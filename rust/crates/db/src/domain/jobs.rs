@@ -145,7 +145,8 @@ impl DomainStorage {
 
     /// The store a job of `inc` planned at `root` seals its outputs through.
     fn sealing(&self, inc: Uuid, root: JobRoot) -> Arc<dyn rtdb_storage::ObjectStore> {
-        self.units.sealing(KeyName { domain: crate::head::incarnation(inc), generation: root.generation })
+        let tag = super::tags::TenureTag::new(Arc::clone(&self.store), inc, Some(root.epoch));
+        self.units.sealing(KeyName { domain: crate::head::incarnation(inc), generation: root.generation }, tag)
     }
 
     /// One builder of each artefact kind the domain registers, for database `inc`, sealing what it builds as a job
@@ -288,10 +289,11 @@ impl DomainStorage {
 impl MultiDatabase {
     /// The root a holder plans jobs at: its newest announced one.
     pub fn job_root(&self) -> Option<JobRoot> {
+        let tenure = self.tenure?;
         self.state().newest_root()
             .map(|root| JobRoot {
                 through: root.announce.through.0, digest: root.announce.root, generation: self.state().generation,
-                horizon: self.state().compaction_horizon(),
+                horizon: self.state().compaction_horizon(), epoch: tenure.epoch.0,
             })
     }
 

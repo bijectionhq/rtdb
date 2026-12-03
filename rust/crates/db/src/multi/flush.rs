@@ -407,7 +407,8 @@ impl MultiDatabase {
 
     /// The store this writer's units are sealed through: under its current generation.
     pub(super) fn sealing(&self) -> Arc<dyn ObjectStore> {
-        self.options.units.sealing(KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation })
+        let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, self.tenure.map(|tenure| tenure.epoch.0));
+        self.options.units.sealing(KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation }, tag)
     }
 
     /// Announces the head's catalog until its pages are re-sealed, then re-announces the newest root under the current

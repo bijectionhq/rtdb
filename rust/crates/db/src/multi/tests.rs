@@ -112,10 +112,6 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
         };
-        let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
-        assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)
-            .err().map(|error| error.code), Some("rtdb.multi/collection-grace".into()),
-            "a grace that cannot cover four flush ages and a job lease is refused");
         let early = DomainOptions { retired_generation_grace: Duration::from_secs(59), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), early)
             .err().map(|error| error.code), Some("rtdb.multi/retired-generation-grace".into()),
@@ -809,17 +805,51 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
 }
 
 #[tokio::test]
-async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
+async fn collection_deletes_an_untagged_unreachable_file_in_the_pass_that_finds_it() {
     let cell = Cell::new();
     let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 
-    assert_eq!(cell.storage.collect().await.unwrap().deleted, 0);
-    cell.at(10 + 60_000_004);
-    assert_eq!(cell.storage.collect().await.unwrap().deleted, 0, "the grace and the drift margin run from when it was first seen");
-    cell.at(10 + 60_000_005);
-    assert_eq!(cell.storage.collect().await.unwrap().deleted, 1);
+    assert_eq!(cell.storage.collect().await.unwrap().deleted, 1, "no clock and no grace");
     assert!(cell.store.get(&stray).await.is_err());
+}
+
+#[tokio::test]
+async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "rooted")).await.unwrap();
+    writer.flush().await.unwrap();
+    let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
+    writer.sealing().put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    assert_eq!(crate::domain::tags::all(cell.store.as_ref()).await.unwrap()[&upload][0].epoch, 1, "tagged before it was uploaded");
+
+    let collected = cell.storage.collect().await.unwrap();
+    assert!(collected.pending >= 1);
+    assert!(cell.store.get_fresh(&upload).await.is_ok(), "its tenure may still publish it");
+
+    writer.park().await.unwrap();
+    log.release(Epoch(1), None).await.unwrap();
+    let _successor = cell.writer(DATABASE, &log, 2).await;
+    cell.storage.collect().await.unwrap();
+    assert!(cell.store.get_fresh(&upload).await.is_err(), "a successor registered, so the tenure is fenced and nothing names it");
+    assert!(!crate::domain::tags::all(cell.store.as_ref()).await.unwrap().contains_key(&upload), "its tag went with it");
+}
+
+#[tokio::test]
+async fn a_tag_goes_once_a_root_reaches_its_object() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap();
+    let tagged_pages = crate::domain::tags::all(cell.store.as_ref()).await.unwrap();
+    assert!(tagged_pages.keys().any(|key| key.as_str().starts_with("catalog/")), "the flush tagged its pages");
+
+    cell.storage.collect().await.unwrap();
+    let after = crate::domain::tags::all(cell.store.as_ref()).await.unwrap();
+    assert!(tagged_pages.keys().all(|key| !after.contains_key(key)), "the registered root reaches them, so reachability governs them");
 }
 
 #[tokio::test]
@@ -3082,7 +3112,7 @@ async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1, horizon: Timestamp::MIN },
+        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1, horizon: Timestamp::MIN, epoch: 1 },
         job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),

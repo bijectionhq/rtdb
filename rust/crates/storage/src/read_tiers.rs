@@ -211,7 +211,7 @@ mod tests {
         async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
             let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
             let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-            node.units.sealing(GENERATION).put(&key, body.clone()).await.unwrap();
+            node.units.untagged_sealing(GENERATION).put(&key, body.clone()).await.unwrap();
             let digest = sha256(&body);
             (key, body, digest)
         }
@@ -234,7 +234,7 @@ mod tests {
         let node = domain.node().await;
         let key = ObjectKey::new("~objects/a/0").unwrap();
         let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-        node.units.sealing(GENERATION).put(&key, body.clone()).await.unwrap();
+        node.units.untagged_sealing(GENERATION).put(&key, body.clone()).await.unwrap();
 
         assert_eq!(node.units.get(&key).await.unwrap(), body);
         let first = domain.provider.reads();
@@ -268,7 +268,7 @@ mod tests {
     async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-        let stored = node.units.sealing(GENERATION).put_unit(&key, body.clone()).await.unwrap();
+        let stored = node.units.untagged_sealing(GENERATION).put_unit(&key, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.get(&key).await.unwrap();
         assert_eq!((stored.sha256, crate::sealing::unit::sealed_length(stored.length)), (sha256(&at_rest), at_rest.len() as u64));
         (key, body, ExpectedObject { sha256: stored.sha256, length: Some(stored.length) })

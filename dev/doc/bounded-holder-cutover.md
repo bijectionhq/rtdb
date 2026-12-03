@@ -443,3 +443,12 @@ A fork edge records the parent's newest root by name when it opens, and collecti
 The 15-minute basis hold is gone: `retained_root` holds nothing, `fork_root` appends a hold with no deadline for the root it reads, and `close_fork_edge` releases it as it closes the edge.
 The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
 An edge whose bind or abort could not reach the parent's holder stays open, with its hold, until a later close.
+
+### 11.7 Tenure tags, and no deletion grace (SPEC r4 §6.3, Q12)
+
+`UnitStore::sealing(generation, tag)` takes an `UploadTag`, and every published object and catalog page it writes is tagged first, as `tags/<db>/<epoch>/<key>`.
+The holder's store tags with its tenure; a worker's with the tenure in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
+A pass removes the tag of an object a root reaches, and deletes an unreachable object only once every tenure its tags name has ended: the database is disposed, or a later tenure registered roots.
+The candidate ledger and its grace are gone, and an untagged unreachable object goes in the pass that finds it.
+`collection_grace` remains for tombstone walks, disposal pacing and notice cadence, which wait on readers restarting on a missing file (T3).
+An object written and superseded between two passes while its tenure lives keeps its tag until the tenure ends.

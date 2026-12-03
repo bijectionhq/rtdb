@@ -37,7 +37,6 @@ pub(crate) use condemned::{condemn_copies, copies_owed};
 const ROOTS: &str = "roots";
 const OBJECTS: &str = "~objects";
 const PAGES: &str = "catalog";
-const CANDIDATES: &str = "collection/candidates";
 const DISPOSED: &str = "disposed";
 
 /// What one collection pass did.
@@ -406,19 +405,6 @@ fn identity(root: &ObjectRef) -> (Vec<u8>, u64, [u8; 32]) {
     (root.name.incarnation.0.to_vec(), root.name.seq, root.digest)
 }
 
-fn decode_ledger(bytes: Option<&Bytes>) -> Result<BTreeMap<String, i64>> {
-    let Some(bytes) = bytes else { return Ok(BTreeMap::new()) };
-    let malformed = || Anomaly::fault("rtdb/collection", "The candidate ledger is malformed");
-    std::str::from_utf8(bytes).map_err(|_| malformed())?.lines().map(|line| {
-        let (since, key) = line.split_once(' ').ok_or_else(malformed)?;
-        Ok((key.to_owned(), since.parse().map_err(|_| malformed())?))
-    }).collect()
-}
-
-fn encode_ledger(ledger: &BTreeMap<String, i64>) -> Bytes {
-    ledger.iter().map(|(key, since)| format!("{since} {key}\n")).collect::<String>().into()
-}
-
 /// One pass, between its walk and its deletions.
 pub(crate) struct Collection<'a> {
     storage: &'a DomainStorage,
@@ -507,7 +493,7 @@ impl DomainStorage {
         let prefixes = [
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
             format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), super::lineage::manifest_prefix(inc),
-            super::unrooted::manifest_prefix(inc),
+            super::unrooted::manifest_prefix(inc), super::tags::prefix(inc),
         ];
         // Unit keys leave through `collect`'s marks, as unreachable published files do.
         let (mut deleted, mut kept) = (0, false);
@@ -611,6 +597,31 @@ impl DomainStorage {
         Ok(roots)
     }
 
+    /// Whether every tenure `tags` name has ended: its database is disposed, or a later tenure has registered roots,
+    /// which it can only do once it has fenced the earlier one. `ended` caches each database's answer for the pass.
+    async fn tenures_ended(&self, tags: &[super::tags::Tag], ended: &mut BTreeMap<Uuid, u64>) -> Result<bool> {
+        let store = self.store.as_ref();
+        for tag in tags {
+            let epoch = match ended.get(&tag.database) {
+                Some(epoch) => *epoch,
+                None => {
+                    let epoch = if super::disposed(store, tag.database).await? {
+                        u64::MAX
+                    } else {
+                        registry(tag.database).read(store).await?.bytes.as_ref()
+                            .map(|bytes| decode_registry(bytes)).transpose()?.map_or(0, |registry| registry.epoch)
+                    };
+                    ended.insert(tag.database, epoch);
+                    epoch
+                }
+            };
+            if epoch <= tag.epoch {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The objects a database's log names beyond every root of it the pass walks, settling the entries one reaches.
     async fn unrooted(&self) -> Result<BTreeSet<ObjectKey>> {
         let store = self.store.as_ref();
@@ -712,52 +723,37 @@ impl Collection<'_> {
         self.reachable.contains(key)
     }
 
+    /// Deletes every listed object no root reaches, unless its tenure tag still protects it (SPEC r4 §6.3): a tag
+    /// whose tenure may still be its database's writer keeps the object, and an object a `Publish` names keeps it
+    /// through `unrooted` until a root reaches that record. A tag whose object a root reaches goes.
     pub(crate) async fn finish(mut self) -> Result<Collected> {
         let store = self.storage.store.as_ref();
-        let now = (self.storage.options.clock)().0;
-        let grace = micros(self.storage.options.collection_grace).saturating_add(self.storage.options.drift_micros);
-        let ledger = Versioned::new(CANDIDATES);
+        let tagged = super::tags::all(store).await?;
+        for (key, tags) in &tagged {
+            if self.reachable.contains(key) {
+                super::tags::untag(store, tags).await?;
+            }
+        }
         let unreachable: Vec<ObjectKey> = self.listed.difference(&self.reachable).cloned().collect();
-        let due = loop {
-            let observed = ledger.read(store).await?;
-            let mut merged = decode_ledger(observed.bytes.as_ref())?;
-            merged.retain(|key, since| {
-                let key = ObjectKey::new(key.clone()).ok();
-                match key {
-                    Some(key) if self.reachable.contains(&key) => false,
-                    Some(key) if self.listed.contains(&key) => true,
-                    _ => now.saturating_sub(*since) < grace.saturating_mul(2),
-                }
-            });
-            for key in &unreachable {
-                merged.entry(key.as_str().to_owned()).and_modify(|since| *since = (*since).min(now)).or_insert(now);
+        let mut ended = BTreeMap::new();
+        let (mut deleted, mut pending) = (0, 0);
+        for key in unreachable {
+            let tags = tagged.get(&key).map_or(&[][..], Vec::as_slice);
+            // The fence is read before the catch-up reads `unrooted`: a `Publish` the fenced tenure appended recorded
+            // its entry before the fence, so the catch-up sees it.
+            if !self.storage.tenures_ended(tags, &mut ended).await? {
+                pending += 1;
+                continue;
             }
-            let due: Vec<ObjectKey> = unreachable.iter()
-                .filter(|key| merged.get(key.as_str()).is_some_and(|since| now.saturating_sub(*since) >= grace))
-                .cloned().collect();
-            if ledger.swap(store, &observed, encode_ledger(&merged)).await? {
-                break due;
-            }
-        };
-        let mut deleted = BTreeSet::new();
-        for key in due {
             self.catch_up().await?;
             if self.reachable.contains(&key) {
                 continue;
             }
             delete_missing_ok(store, &key).await?;
-            deleted.insert(key.as_str().to_owned());
+            super::tags::untag(store, tags).await?;
+            deleted += 1;
         }
-        let pending = loop {
-            let observed = ledger.read(store).await?;
-            let mut merged = decode_ledger(observed.bytes.as_ref())?;
-            merged.retain(|key, _| !deleted.contains(key));
-            let pending = merged.len();
-            if deleted.is_empty() || ledger.swap(store, &observed, encode_ledger(&merged)).await? {
-                break pending;
-            }
-        };
-        Ok(Collected { reachable: self.reachable.len(), deleted: deleted.len(), pending })
+        Ok(Collected { reachable: self.reachable.len(), deleted, pending, named_generations: BTreeSet::new() })
     }
 
     /// Walks every root registered since this pass last looked.

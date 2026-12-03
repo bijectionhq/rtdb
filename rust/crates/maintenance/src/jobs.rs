@@ -34,6 +34,8 @@ pub struct JobRoot {
     pub generation: u64,
     /// The holder's compaction horizon when it planned the job, which the job drops superseded versions under.
     pub horizon: Timestamp,
+    /// The holder's tenure, which tags every object the job uploads.
+    pub epoch: u64,
 }
 
 impl JobRoot {
@@ -218,7 +220,7 @@ mod tests {
 
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1, horizon: Timestamp::MIN },
+            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1, horizon: Timestamp::MIN, epoch: 1 },
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }

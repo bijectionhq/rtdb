@@ -23,6 +23,8 @@ mod jobs;
 mod ledger_key;
 mod lineage;
 mod unrooted;
+pub(crate) mod tags;
+pub(crate) use tags::TenureTag;
 mod versioned;
 
 pub use collection::{Collected, DisposalProgress};
@@ -104,20 +106,7 @@ pub struct DomainStorage {
 }
 
 impl DomainStorage {
-    /// Refuses `rtdb.multi/collection-grace` when `options.collection_grace` cannot cover what no registered root
-    /// reaches yet.
     pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Result<Self> {
-        // Collection deletes what no registered root reaches once it has been unreachable for the grace, and nothing
-        // published after the newest Announce is reachable yet: the holder's live tries until a flush names them, and a
-        // job's output until its reply is applied and announced. A flush lands within `flush_max_age` of its oldest
-        // row, but its cut, its read-back and the Announce after it can each take as long again, so four ages cover a
-        // trie from its write to its root; a job's output also outlives its lease.
-        let job_lease = Duration::from_micros(jobs::LEASE_MICROS.unsigned_abs());
-        let needed = options.flush_max_age.saturating_mul(4).saturating_add(job_lease);
-        if options.collection_grace < needed {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/collection-grace", format!(
-                "collection_grace must be at least {needed:?}: four flush ages and a job lease")));
-        }
         // An unleased read keeps using a root it saw current for up to half the grace, and nothing records that it
         // needs the root's key generation. Retirement's grace has to cover collection's, so that a retired generation
         // outlives the roots that name it for at least as long as collection keeps those roots' files.

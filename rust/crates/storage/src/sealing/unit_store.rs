@@ -57,6 +57,8 @@ pub enum KeyFamily {
     EmptyTombstone,
     /// `collection/`: collection candidates and condemned object names.
     CollectionOfNames,
+    /// `tags/`: tenure tags, empty objects named by a database id, an epoch and an object name.
+    TenureTag,
 }
 
 impl KeyFamily {
@@ -75,6 +77,7 @@ impl KeyFamily {
             ("lost", _) => Some(Self::SuccessorId),
             ("disposed", _) => Some(Self::EmptyTombstone),
             ("collection", _) => Some(Self::CollectionOfNames),
+            ("tags", _) => Some(Self::TenureTag),
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erasures/") => Some(Self::ErasureNotice),
                 Some((_, path)) if path == "ledger" || path.starts_with("ledger/") => Some(Self::SelfSealedLedger),
@@ -91,7 +94,7 @@ impl KeyFamily {
             Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
             Self::WrappedUnitKey | Self::WrappedTokenKey | Self::SelfSealedLedger | Self::RegistryOfNames
             | Self::RootOfPositions | Self::ManifestOfIds | Self::SuccessorId | Self::EmptyTombstone
-            | Self::CollectionOfNames => false,
+            | Self::CollectionOfNames | Self::TenureTag => false,
         }
     }
 
@@ -118,11 +121,25 @@ struct Leased {
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
+/// What a unit writer records before it uploads a published object or a catalog page: the tenure the bytes are written
+/// for, so collection keeps them until a root reaches them or that tenure is known to have ended (SPEC r4 §6.3).
+#[async_trait]
+pub trait UploadTag: Send + Sync {
+    async fn tag(&self, key: &ObjectKey) -> Result<()>;
+}
+
+/// The generation a writer seals under, and the tag it records each upload with.
+#[derive(Clone)]
+struct Sealing {
+    generation: KeyName,
+    tag: Arc<dyn UploadTag>,
+}
+
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<dyn ObjectStore>,
     keys: Arc<UnitKeys>,
-    sealing: Option<KeyName>,
+    sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
     plaintext: Option<Arc<PlaintextCache>>,
 }
@@ -220,13 +237,30 @@ impl UnitStore {
         &self.keys
     }
 
-    /// The same store, sealing the units it writes under `generation`.
-    pub fn sealing(&self, generation: KeyName) -> Arc<dyn ObjectStore> {
-        Arc::new(Self { sealing: Some(generation), ..self.clone() })
+    /// The same store, sealing the units it writes under `generation` and tagging each published object and catalog
+    /// page with `tag` before uploading it.
+    pub fn sealing(&self, generation: KeyName, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
+        Arc::new(Self { sealing: Some(Sealing { generation, tag }), ..self.clone() })
     }
 
-    fn generation(&self, key: &ObjectKey) -> Result<KeyName> {
-        self.sealing.ok_or_else(|| Error::Task(format!("Unit {key} is written only under a sealing generation")))
+    #[cfg(test)]
+    pub(crate) fn untagged_sealing(&self, generation: KeyName) -> Arc<dyn ObjectStore> {
+        struct Untagged;
+        #[async_trait]
+        impl UploadTag for Untagged {
+            async fn tag(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
+        }
+        self.sealing(generation, Arc::new(Untagged))
+    }
+
+    /// The sealing generation, after tagging `key` when collection lists its family.
+    async fn sealed_upload(&self, key: &ObjectKey) -> Result<KeyName> {
+        let sealing = self.sealing.as_ref()
+            .ok_or_else(|| Error::Task(format!("Unit {key} is written only under a sealing generation")))?;
+        if matches!(KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::CatalogPage) {
+            sealing.tag.tag(key).await?;
+        }
+        Ok(sealing.generation)
     }
 
     async fn unit_key(&self, key: &ObjectKey, generation: KeyName) -> Result<Arc<DataKey>> {
@@ -441,7 +475,7 @@ impl ObjectStore for UnitStore {
 
     async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
         if !sealed_family(key)? { return self.inner.put_unit(key, bytes).await; }
-        let generation = self.generation(key)?;
+        let generation = self.sealed_upload(key).await?;
         let unit_key = self.unit_key(key, generation).await?;
         let sealed = unit::seal(&unit_key, generation, key, &bytes)?;
         let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(generation) };
@@ -454,7 +488,7 @@ impl ObjectStore for UnitStore {
 
     async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
         if !sealed_family(key)? { return self.inner.put_unit_file(key, source).await; }
-        let generation = self.generation(key)?;
+        let generation = self.sealed_upload(key).await?;
         let unit_key = self.unit_key(key, generation).await?;
         let (object, path) = (key.clone(), source.to_path_buf());
         let (sealed, sha256, length) = tokio::task::spawn_blocking(move || -> Result<_> {
@@ -555,7 +589,7 @@ mod tests {
         .unwrap();
         let body = Bytes::from_static(b"erasure notice");
         store
-            .sealing(generation)
+            .untagged_sealing(generation)
             .put(&notice, body.clone())
             .await
             .unwrap();
@@ -569,7 +603,7 @@ mod tests {
     async fn units_are_sealed_at_rest_and_open_by_range_while_control_objects_pass_through() {
         let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
         let (raw, store) = store(generation).await;
-        let writer = store.sealing(generation);
+        let writer = store.untagged_sealing(generation);
         let unit = ObjectKey::new("~objects/a/0").unwrap();
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
         let stored = writer.put_unit(&unit, Bytes::from(body.clone())).await.unwrap();
@@ -595,7 +629,7 @@ mod tests {
     async fn a_key_in_no_family_is_refused_and_never_reaches_the_provider() {
         let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
         let (raw, store) = store(generation).await;
-        let writer = store.sealing(generation);
+        let writer = store.untagged_sealing(generation);
         for key in ["tables/public$docs/term-directory/pages/00.arrow", "ordered-index/v2/x", "data/d/other", "~objects", "catalog"] {
             let key = ObjectKey::new(key).unwrap();
             let refused = writer.put(&key, Bytes::from_static(b"plaintext")).await.unwrap_err();
@@ -649,7 +683,7 @@ mod tests {
         keys.create(generation).await.unwrap();
         let store = UnitStore::new(raw, Arc::new(keys));
         let unit = ObjectKey::new("~objects/b/0").unwrap();
-        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
 
         service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a cached key serves until its lease ends");
@@ -687,7 +721,7 @@ mod tests {
         let generation = KeyName { domain: Incarnation([8; 32]), generation: 1 };
         let (raw, _, store, _) = cached_store(generation).await;
         let unit = ObjectKey::new("~objects/c/0").unwrap();
-        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
+        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
         raw.delete(&unit).await.unwrap();
         for _ in 0..3 {
@@ -705,7 +739,7 @@ mod tests {
         let unit = ObjectKey::new("~objects/c/1").unwrap();
         let plaintext = Bytes::from_static(b"verified hot page");
         let stored = store
-            .sealing(generation)
+            .untagged_sealing(generation)
             .put_unit(&unit, plaintext.clone())
             .await
             .unwrap();
@@ -746,7 +780,7 @@ mod tests {
         let generation = KeyName { domain: Incarnation([9; 32]), generation: 1 };
         let (_, service, store, offset) = cached_store(generation).await;
         let unit = ObjectKey::new("~objects/d/0").unwrap();
-        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
 
         service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
@@ -761,7 +795,7 @@ mod tests {
         let generation = KeyName { domain: Incarnation([10; 32]), generation: 1 };
         let (raw, service, store, _) = cached_store(generation).await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
-        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
         let sealed = raw.get(&unit).await.unwrap();
         let delayed = store.open_leased(&unit, &sealed).await.unwrap();
