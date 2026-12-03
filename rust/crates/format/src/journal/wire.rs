@@ -58,6 +58,14 @@ enum Kind {
     Fork(Fork),
     #[prost(message, tag = "25")]
     Forked(Fork),
+    #[prost(message, tag = "26")]
+    FormatFloor(FormatFloor),
+}
+
+#[derive(Message)]
+struct FormatFloor {
+    #[prost(uint64, tag = "1")]
+    version: u64,
 }
 
 /// `Fork` names the child in `incarnation`, `Forked` the parent.
@@ -286,6 +294,7 @@ impl TryFrom<&super::Record> for Record {
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
             Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -383,6 +392,7 @@ impl TryFrom<Record> for super::Record {
                     parent: uuid(&fork.incarnation)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
+                Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
                     change: match hold.change.ok_or_else(|| invalid("A Store hold records its ordered change"))? {

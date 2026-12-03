@@ -240,6 +240,10 @@ pub enum Record {
         at: u64,
         root: [u8; 32],
     },
+    /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
+    FormatFloor {
+        version: u64,
+    },
 }
 
 /// A promise to keep journal positions from `from` on.
