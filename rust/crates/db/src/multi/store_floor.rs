@@ -1,5 +1,6 @@
 use rtdb_format::journal::{Record, StorePurgeClock};
-use rtdb_index::store::{KeyRange, StoreWriterClaim};
+use rtdb_index::{catalog::pressure::Admission, store::{KeyRange, StoreView, StoreWriterClaim, store_table}};
+use rtdb_query::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 use super::{Tenure, Lsn, MultiDatabase, journal_error, next, no_writer};
@@ -33,9 +34,19 @@ impl MultiDatabase {
         let head = state.head;
         let journal_floor = state.floor;
 
-        let meta = &state.transactions.head().meta;
+        let basis = state.transactions.head();
+        let meta = &basis.meta;
         meta.require_store_writer(writer.map(|claim| (since.incarnation(), claim.fence, claim.generation, claim.claim)))?;
-        meta.check_store_purge_guards(since, keep_from, reads)?;
+        meta.check_store_purge_basis(since, keep_from)?;
+        if !reads.is_empty() {
+            let keys = reads.iter().map(|range| {
+                range.check()?;
+                Ok(ReadKey::Range { table: store_table(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default() })
+            }).collect::<Result<_>>()?;
+            let mut admission = Admission::read(&self.options.memory)?;
+            let read_set = prefetch(basis, &self.buffers, &keys, basis.cut(), &mut admission).await?;
+            StoreView::new(&read_set, meta, basis.cut(), basis.snapshot.lineage_keys()).check_store_purge_guards(since, keep_from, reads)?;
+        }
         if since.position() < state.store_purge_floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                 "The purge basis precedes the effective Store floor"));

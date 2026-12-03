@@ -24,6 +24,17 @@ impl FoldMeta {
         self.require_applied(basis)
     }
 
+    pub fn check_store_purge_basis(&self, since: Basis, keep_from: u64) -> Result<()> {
+        if keep_from > since.position() {
+            return Err(Anomaly::incorrect("rtdb.store/purge-floor-ahead", "A purge floor cannot exceed its basis"));
+        }
+        self.require_local_custody()?;
+        if self.has_custody_groups() || self.has_visibility_history() {
+            return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
+        }
+        self.check_retained_store_basis(since)
+    }
+
     /// Raises the floor below which store history is no longer served; compaction drops the superseded versions.
     pub(super) fn raise_store_history_floor(&mut self, keep_from: u64) {
         if keep_from > self.store_history_floor() {

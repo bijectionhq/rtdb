@@ -960,7 +960,7 @@ impl Committed {
                 {
                     return Err(invalid("The store purge floor must advance at a settled writer cut"));
                 }
-                meta.check_store_purge_guards(*since, *keep_from, &[])?;
+                meta.check_store_purge_basis(*since, *keep_from)?;
                 let lower = match &entry.record {
                     Record::StorePurgeReclaim { clock, .. } => clock.lower_bound_micros,
                     _ => i64::MIN,

@@ -971,18 +971,10 @@ impl<'a> StoreView<'a> {
     }
 
     pub fn check_store_purge_guards(&self, since: Basis, keep_from: u64, reads: &[KeyRange]) -> Result<()> {
-        if keep_from > since.position() {
-            return Err(Anomaly::incorrect("rtdb.store/purge-floor-ahead", "A purge floor cannot exceed its basis"));
-        }
+        self.meta.check_store_purge_basis(since, keep_from)?;
         for range in reads {
             range.check()?;
         }
-        self.meta.require_local_custody()?;
-        if self.meta.has_custody_groups() || self.meta.has_visibility_history() {
-            return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
-        }
-        self.meta.require_store_history(since)?;
-        self.meta.require_applied(since)?;
         for (read, range) in reads.iter().enumerate() {
             if self.store_written_since(range, since)?.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-guard",
@@ -1131,6 +1123,8 @@ mod tests {
         assert_eq!(late.store_value(b"a3")?, None);
         assert_eq!(late.store_written_since(&all, cut(1).basis)?.as_deref(), Some(b"a2".as_slice()));
         assert_eq!(late.store_written_since(&all, cut(2).basis)?, None);
+        assert_eq!(late.check_store_purge_guards(cut(1).basis, 1, std::slice::from_ref(&all)).unwrap_err().code, "rtdb.store/purge-guard");
+        late.check_store_purge_guards(cut(2).basis, 1, &[all])?;
         let other = KeyRange { start: b"b".to_vec(), end: None };
         assert_eq!(late.store_written_since(&other, cut(1).basis)?, None);
         Ok(())
