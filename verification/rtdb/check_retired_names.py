@@ -56,7 +56,9 @@ def word_pattern(words):
 
 def references(path, lines, patterns):
     exact_paths, filenames, modules, alloy_modules = patterns
-    suffix = Path(path).suffix
+    file = Path(path)
+    suffix = file.suffix
+    verus_manifest = file.is_relative_to("verification/verus") and file.name == "area.json"
     module_pattern = alloy_modules if suffix == ".als" else modules
     for number, line in enumerate(lines, 1):
         for match in exact_paths.finditer(line):
@@ -75,7 +77,7 @@ def references(path, lines, patterns):
             marked = [line]
         elif suffix == ".als" and re.match(r"^\s*(?:private\s+)?open\b", line):
             marked = [line]
-        elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"}:
+        elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"} and not verus_manifest:
             marked = re.findall(r"""["']([^"']+)["']""", line)
         else:
             marked = []
@@ -147,6 +149,19 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(list(references("guide.md", [f"[Old source]({area}/fixture_contract.rs)"], patterns)),
                          [(1, f"{area}/fixture_contract.rs")])
         self.assertEqual(list(references("guide.md", ["The `obsolete` area"], patterns)), [(1, "obsolete")])
+
+    def test_verus_manifest_module_is_independent_of_retired_area_name(self):
+        area = "verification/verus/obsolete"
+        rows = [dict(path=f"{area}/area.json", area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        manifest = "verification/verus/current/area.json"
+        flags = ['{"flags": ["--verify-module", "obsolete"]}']
+        functions = ['{"required_functions": {"proof::obsolete::check": "source.rs"}}']
+        self.assertEqual(list(references(manifest, flags + functions, patterns)), [])
+        self.assertEqual(list(references(manifest, [f'{{"file": "{area}/area.json"}}'], patterns)),
+                         [(1, f"{area}/area.json")])
+        self.assertEqual(list(references("verification/cases/current.json", ['{"area": "obsolete"}'], patterns)),
+                         [(1, "obsolete")])
 
 
 def main():
