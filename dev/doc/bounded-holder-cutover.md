@@ -534,3 +534,10 @@ By then the child is absent or ended, so nothing reads through the edge, or it i
 A parent whose edge holds a root needs its writer to release the hold: the act wakes it when no writer is here, and fires again if the writer is elsewhere.
 Closing an edge with no hold needs no writer, so an edge from a cold parent closes from a scratch residence.
 A declared loss's successor edge, which nothing closed before, now closes this way too.
+
+### 11.12 An expired empty segment reads as fenced (Logkeeper `37d6fa6c`)
+
+Keepers expire a segment nothing was ever appended to, hours after its genesis, leaving the tombstone `{fenced, accepted: base − 1}`.
+A waker that won its CAS but paused past that expiry finds the tombstone, or `NotFound`, on its first append, and treats either exactly as `Fenced`: `needs_reseal` holds and it reseals onto a fresh segment at the same base.
+No record is at risk, because the segment held none.
+The segment's orphan timers stay on the expired segment, not on its successor; that is the control plane's side.

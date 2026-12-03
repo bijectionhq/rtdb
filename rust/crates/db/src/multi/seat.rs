@@ -110,7 +110,8 @@ impl MultiDatabase {
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
-            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch, witnessed: Arc::clone(&self.witnessed),
+            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch, expired: Arc::default(),
+            witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Some(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
         self.clear_exact_mirror();
@@ -137,9 +138,12 @@ impl MultiDatabase {
         Ok(Pos(state.coordinates.position(state.head)?))
     }
 
-    /// A member of this writer's segment fenced it or was lost: the writer must self-seal ([`Won::reseal`]).
+    /// A member of this writer's segment fenced it or was lost, or the keepers expired it before its first append: the
+    /// writer must self-seal ([`Won::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.stream.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
+        self.stream.seat().is_some_and(|seat| {
+            seat.expired.load(std::sync::atomic::Ordering::Acquire) || seat.log.needs_reseal(seat.segment.id)
+        })
     }
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.

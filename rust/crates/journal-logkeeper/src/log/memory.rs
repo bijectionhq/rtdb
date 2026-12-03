@@ -147,6 +147,17 @@ impl MemoryLog {
         }
     }
 
+    /// The keepers expire `segment` if nothing was ever appended to it, leaving the tombstone `{fenced, accepted:
+    /// base − 1}` (Logkeeper `37d6fa6c`): its writer's first append is refused `Fenced`, and the writer self-seals.
+    pub fn expire(&self, segment: SegmentId) {
+        if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment)
+            && segment.records.is_empty()
+            && segment.minority.is_empty()
+        {
+            segment.fenced = true;
+        }
+    }
+
     /// Two members of `segment` are destroyed: no quorum fence can reach it, so only a declared loss seals past it.
     pub fn lose_quorum(&self, segment: SegmentId) {
         if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment) {
@@ -642,6 +653,19 @@ mod tests {
         let appended = writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
         assert_eq!((appended.end, appended.witnessed.lo, appended.witnessed.hi), (Lsn(1), 700, 1_000));
         assert_eq!(appended.witnessed.acks.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn an_expired_segment_refuses_its_writers_first_append_and_asks_for_a_reseal() {
+        let log = MemoryLog::default();
+        let (writer, segment, _) = awake(&log, ONE).await;
+        log.expire(segment.id);
+        assert_eq!(writer.append(&segment, segment.genesis.base, record(b"a")).await.map(|appended| appended.end), Err(LogError::Fenced));
+        assert!(writer.needs_reseal(segment.id));
+        let resealed = writer.reseal(db()).await.unwrap();
+        let fresh = resealed.head.segment().unwrap();
+        assert_eq!(fresh.genesis.base, segment.genesis.base, "the tombstone accepted nothing");
+        assert_eq!(writer.append(&fresh, fresh.genesis.base, record(b"a")).await.map(|appended| appended.end), Ok(fresh.genesis.base));
     }
 
     #[tokio::test]

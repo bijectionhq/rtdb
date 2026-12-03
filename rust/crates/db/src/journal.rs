@@ -48,6 +48,9 @@ pub(crate) struct Seat {
     pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub(crate) epoch: Epoch,
+    /// Set when the writer's first append finds its segment gone: the keepers expired it before anything was appended,
+    /// and the writer self-seals as if it were fenced.
+    pub(crate) expired: Arc<std::sync::atomic::AtomicBool>,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
     pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
@@ -339,7 +342,13 @@ impl Stream {
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
             head = match &self.seat {
                 Some(seat) => {
-                    let appended = seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?;
+                    let appended = match seat.log.append(&seat.segment, at, group).await {
+                        Err(rtdb_stream_journal::log::LogError::NotFound) if at == seat.segment.genesis.base => {
+                            seat.expired.store(true, std::sync::atomic::Ordering::Release);
+                            Err(log_error(rtdb_stream_journal::log::LogError::Fenced, epoch))
+                        }
+                        appended => appended.map_err(|error| log_error(error, epoch)),
+                    }?;
                     seat.witnessed.witnessed(appended.witnessed);
                     appended.end
                 }

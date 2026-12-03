@@ -483,3 +483,33 @@ async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_success
     assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000));
     assert_eq!(witnessed_lower(&second).await, rtdb_types::Timestamp(1_000));
 }
+
+#[tokio::test]
+async fn a_waker_whose_segment_expired_before_its_first_append_reseals_and_commits() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("born Cold") };
+    let sealed = handle.seal(db(), cold.version, Next::Hot { writer: KEY }).await.unwrap();
+    let segment = sealed.head.segment().unwrap();
+
+    // The waker paused past the keepers' expiry of its empty segment.
+    log.expire(segment.id);
+    let mut paused = residence(&cell).await;
+    let won = Won {
+        log: Arc::new(handle.clone()), db: db(), version: sealed.version, segment,
+        root: ColdImage { root, through, last_masking }, tail: Vec::new(),
+    };
+    let refused = match paused.open_writer(won).await {
+        Ok(_) => paused.transact(&put(1, 1, "after the pause")).await.map(|_| ()),
+        Err(error) => Err(error),
+    };
+    assert!(refused.is_err(), "the first append finds the tombstone");
+    assert!(paused.needs_reseal());
+
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    let mut resealed = residence(&cell).await;
+    resealed.open_writer(won).await.unwrap();
+    resealed.transact(&put(1, 1, "after the reseal")).await.unwrap();
+    assert_eq!(super::visible_docs(&resealed).await, 1);
+}
