@@ -2168,6 +2168,8 @@ surface ConnectionLifecycle {
 -- The same retry identity with another cursor refuses HoldConflict.
 -- Handoff resolves an omitted predecessor epoch from the authenticated current writer in the same ordered operation.
 -- A successful handoff reports a cut in the requested database and the writer epoch immediately following the effective predecessor epoch.
+-- It reports the departing writer's key as the last writer.
+-- The successor's claim is the cell lifecycle's planned-move seal of the head register at the departing writer's version, which installs that following epoch; a seal expecting any other version fails.
 -- An exhausted handoff epoch returns a typed terminal refusal.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- An admitted read encountering declared journal regression returns its surviving head in the same exchange.
@@ -2178,6 +2180,8 @@ surface ConnectionLifecycle {
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
 -- Its page belongs to the requested database, table and starting cursor.
 -- The selected feed limits whole visible groups to the request limit and the serving maximum.
+-- A label-scoped reader admits only the touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody groups.
+-- A put an erase hides is never delivered, and each erase of a key is delivered as that key's erase scope.
 -- The reply uses the history time at the inspected position and preserves the selected point effects, erase scopes and first-touch range indices.
 -- A pending changes exchange can wait for an applied position above its observed head within the request's original deadline.
 -- An empty changes page still reports the positions it covered.
@@ -2189,6 +2193,7 @@ surface ConnectionLifecycle {
 -- An adapter byte table is an ordinary table: each row's entity id is its key bytes, stored under the keyed iid, with the value in a Binary cell v or a counter in an I64 cell n.
 -- Definitions, fork and restore caps, the erase ledger and erasure reach byte tables as they reach any other table.
 -- A submission resolves inside the ordered transaction pipeline as one adapter operation, against a predecessor read from the prefetched view.
+-- That operation, Op::Adapter, carries the digest of the authenticated principal beside the submission.
 -- Its receipt is the transaction receipt under the key derived from the authenticated principal and the retry key.
 -- The ordered record of a submission carries its submit frame, and replay folds that frame rather than resolving the submission again.
 -- An adapter submission applies only while its writer binding's epoch is the database's tenure epoch at the ordered append.
@@ -2340,5 +2345,7 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- A writing adapter batch uses its exact requested time when it advances the predecessor and lies within the authorized lead.
 -- A non-advancing request reports the predecessor's recorded time.
 
--- The adapter checks receipt expiry at the last assigned history time of the confirmed predecessor.
+-- An adapter receipt expires once the folded keeper-witnessed lower bound on now passes its history time by the receipt retention.
+-- The retention is 24 hours, or the database's readable history window when that is shorter.
+-- A retry whose receipt has expired, or whose own requested time has once its receipt is gone, refuses KeyExpired and applies nothing.
 -- A comparable receipt for an assigned abort retains its original cut and refusal.
