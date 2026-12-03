@@ -161,11 +161,11 @@ lean-hosted-trie-release-discard-unfinished-plan
 lean-hosted-trie-release-lose-an-unreleased-file
 lean-hosted-trie-release-queue-before-floor
 lean-ignore-unexpanded-windows
-lean-iid-byte-order-baseline
-lean-iid-byte-order-compare-signed-words
-lean-iid-byte-order-older-row-first
-lean-iid-byte-order-rank-orders-oldest-first
-lean-iid-byte-order-reverse-head-order
+# Retired in b3da2f0dae: lean-iid-byte-order-baseline
+# Retired in b3da2f0dae: lean-iid-byte-order-compare-signed-words
+# Retired in b3da2f0dae: lean-iid-byte-order-older-row-first
+# Retired in b3da2f0dae: lean-iid-byte-order-rank-orders-oldest-first
+# Retired in b3da2f0dae: lean-iid-byte-order-reverse-head-order
 lean-installed-journal-guards-baseline
 lean-installed-journal-guards-drop-append-references
 lean-installed-journal-guards-ignore-reader-serial
@@ -350,11 +350,11 @@ lean-snapshot-ownership-acquire-after-retirement
 lean-snapshot-ownership-baseline
 lean-snapshot-ownership-release-with-another-reader
 lean-snapshot-ownership-retain-retired-owner
-lean-staged-prefix-append-as-oldest
-lean-staged-prefix-baseline
-lean-staged-prefix-discard-applied-rows
-lean-staged-prefix-ignore-block
-lean-staged-prefix-publish-on-stage
+# Retired in b3da2f0dae: lean-staged-prefix-append-as-oldest
+# Retired in b3da2f0dae: lean-staged-prefix-baseline
+# Retired in b3da2f0dae: lean-staged-prefix-discard-applied-rows
+# Retired in b3da2f0dae: lean-staged-prefix-ignore-block
+# Retired in b3da2f0dae: lean-staged-prefix-publish-on-stage
 lean-survivor-checkpoint-accept-old-member
 lean-survivor-checkpoint-baseline
 lean-survivor-checkpoint-drop-marker
