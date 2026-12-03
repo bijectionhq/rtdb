@@ -24,6 +24,9 @@ use rtdb_types::{
 use super::{Tenure, MultiDatabase, no_writer};
 use crate::journal::next;
 
+/// How long keepers seal records under one at-rest key (SPEC r4 §2.9): a writer trims at least this often.
+pub const EPOCH: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// The catalog page codec an `Announce` names.
 const CATALOG_CODEC: u64 = 1;
 
@@ -131,7 +134,31 @@ impl MultiDatabase {
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
         let tenure = self.authority()?;
-        self.flush_as(tenure, Trigger::Policy).await
+        let flushed = self.flush_as(tenure, Trigger::Policy).await?;
+        self.trim_for_epoch(tenure).await?;
+        Ok(flushed)
+    }
+
+    /// Once an epoch (SPEC r4 §2.9, §9 Q20), the writer flushes what is live and cuts two roots, trimming through the
+    /// first: the log then holds only records appended this epoch, so an idle awake database never pins an old epoch's
+    /// key on its keepers. A parked database holds nothing on keepers and needs no trim.
+    async fn trim_for_epoch(&mut self, tenure: Tenure) -> Result<()> {
+        let now = (self.clock)();
+        let micros = i64::try_from(EPOCH.as_micros()).unwrap_or(i64::MAX);
+        let due = self.writer.as_ref().is_some_and(|writer| now.0.saturating_sub(writer.trimmed_at.0) >= micros);
+        if !due || !self.settled_for_flush(tenure)? {
+            return Ok(());
+        }
+        while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+        for _ in 0..2 {
+            self.announce_current_root(tenure).await?;
+            self.trim_to_recovery_roots(tenure).await?;
+        }
+        self.register_roots(tenure, None).await?;
+        if let Some(writer) = self.writer.as_mut() {
+            writer.trimmed_at = now;
+        }
+        Ok(())
     }
 
     /// One whole flush cut, its upload included, as the direct API, a park, a fork basis and a rotation run it.

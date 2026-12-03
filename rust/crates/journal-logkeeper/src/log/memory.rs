@@ -23,6 +23,8 @@ struct Segment {
     minority: Vec<Record>,
     fenced: bool,
     masking_base: u64,
+    /// The first position a read still returns: a trim raises it.
+    floor: u64,
 }
 
 impl Segment {
@@ -148,7 +150,7 @@ impl Log for MemoryLogHandle {
                     state.next_segment += 1;
                     let segment = SegmentId(state.next_segment);
                     state.segments.insert(segment, Segment {
-                        writer: Some(writer), base: end + 1, masking_base: masking, ..Segment::default()
+                        writer: Some(writer), base: end + 1, floor: end + 1, masking_base: masking, ..Segment::default()
                     });
                     Head::Hot { segment, writer }
                 }
@@ -200,20 +202,21 @@ impl Log for MemoryLogHandle {
     fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> {
         ready(self.log.locked(|state| {
             let segment = state.segments.get(&segment).ok_or(LogError::Unknown)?;
-            let skip = usize::try_from(from.0.saturating_sub(segment.base)).unwrap_or(usize::MAX);
+            let skip = usize::try_from(from.0.max(segment.floor).saturating_sub(segment.base)).unwrap_or(usize::MAX);
             let records = segment.records.iter().enumerate().skip(skip).take(max)
                 .map(|(offset, record)| (Lsn(segment.base + offset as u64), record.bytes.clone()))
                 .collect();
-            Ok(Page { floor: Lsn(segment.base), head: Lsn(segment.end()), ended: segment.fenced, records })
+            Ok(Page { floor: Lsn(segment.floor), head: Lsn(segment.end()), ended: segment.fenced, records })
         }))
     }
 
-    fn trim(&self, segment: SegmentId, _through: Lsn) -> BoxFuture<'_, LogResult<()>> {
+    fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>> {
         ready(self.log.locked(|state| {
-            let segment = state.segments.get(&segment).ok_or(LogError::Unknown)?;
+            let segment = state.segments.get_mut(&segment).ok_or(LogError::Unknown)?;
             if segment.writer != Some(self.key) {
                 return Err(LogError::Unauthorized);
             }
+            segment.floor = segment.floor.max(through.0.saturating_add(1)).min(segment.end() + 1);
             Ok(())
         }))
     }

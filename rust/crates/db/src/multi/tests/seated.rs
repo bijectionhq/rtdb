@@ -177,3 +177,23 @@ async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_pare
         .await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
 }
+
+#[tokio::test]
+async fn an_idle_awake_writer_trims_its_log_once_an_epoch() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "yesterday")).await.unwrap();
+    writer.flush().await.unwrap();
+    let floor = writer.retained_floor().unwrap();
+    assert_eq!(writer.flush().await.unwrap(), None);
+    assert_eq!(writer.retained_floor(), Some(floor), "within an epoch an idle writer trims nothing");
+
+    let epoch = i64::try_from(super::super::flush::EPOCH.as_micros()).unwrap();
+    cell.at(10 + epoch);
+    writer.flush().await.unwrap();
+    let head = writer.state().head;
+    assert!(writer.retained_floor().unwrap() > floor, "a day later the log is trimmed past yesterday's records");
+    assert!(writer.retained_floor().unwrap().0 + 1 >= head.0, "only the two newest roots remain");
+}
