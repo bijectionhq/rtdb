@@ -5,6 +5,10 @@
 --
 -- Garbage collection of superseded block-catalog and per-table block files
 -- for one database.
+-- LedgerBackedRecoveryRetention specifies the checkpoint and history roots for ledger-backed collection.
+-- A writer installs confirmed recovery coverage before relinquishing older recovery roots.
+-- Block metadata, directory pages and the history suffix required for the retained checkpoints belong to that coverage.
+-- The existing block-sweep rules cover classic storage, installed journals and Multi releases.
 --
 -- Block files (`blocks/b{idx}.binpb`) and per-table block files
 -- (`tables/{table}/blocks/b{idx}.binpb`) are snapshots of catalog state at a
@@ -377,4 +381,9 @@ contract LedgerBackedRecoveryRetention {
         -- Checkpoints are ordered by replica cut and then by ordered checkpoint identity.
         -- Admission of the replacement and release of its superseded recovery roots share one ledger revision.
         -- Independent read, session and replay roots keep their own coverage.
+
+    @invariant CheckpointClosure
+        -- The edge supplier includes the checkpoint's table metadata and every recorded child page at its authenticated address and digest.
+        -- An incomplete or conflicting closure keeps the affected scope ineligible for collection.
+        -- The provider deletion of an eligible allocation uses the same durable grant and exact provider confirmation as trie collection.
 }

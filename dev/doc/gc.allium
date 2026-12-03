@@ -7,6 +7,11 @@
 -- gc.allium
 --
 -- Garbage collection of superseded tries (data + meta files) for one database.
+-- LedgerBackedObjectCollection specifies rooted collection for a writer with an installed epoch and an applied-history edge supplier.
+-- Each grant comparison uses one authenticated ledger revision at the writer's locked applied head.
+-- A retained session suffix protects all its covered cuts, and escalation protects an individual older cut for each continuing operation that needs it.
+-- The ledger grants only unreachable allocations and the writer mirrors those grants before performing provider deletion.
+-- The existing collection rules cover the age-based sweep and the installed-journal release paths.
 --
 -- Per-database, leader-only, signal-driven.
 -- The node that leads this database's replica log owns its trie GC.
@@ -23,10 +28,8 @@
 -- A trie is eligible for collection once its supersession time is at or before the garbage-as-of horizon.
 -- The horizon is the latest completed transaction of the oldest of the newest `blocks_to_keep` checkpoints (default 10), minus `garbage_lifetime` (default 24 hours).
 -- Native collection counts canonical block catalog files through the block installed in the cycle's captured catalog.
--- Readers register nothing with the collector or with storage. A query, transaction resolution, fragment, compaction or
--- artefact build reads its captured catalog without a reader list, catalog pin, reader ticket or ledger claim, and a
--- reader never blocks or delays a collection. A read whose captured catalog is older than the window may find its
--- files gone and fail, exactly as an XTDB query would.
+-- The classic age-based sweep selects tries without a session root for each reader.
+-- A read of a classic catalog older than the collection window may find a file missing.
 -- At the same cut, the native collector excludes tries recorded as live or nascent in the latest installed checkpoint.
 -- Block adoption installs the replacement protection from the persisted table blocks together with the new block index.
 -- Pending tries remain required because a retained replica notice can complete their compaction cohort after recovery.
@@ -34,13 +37,10 @@
 -- Query execution checks a provider's read lease, where a hosted journal or sealed delivery grants one, before returning a memory or provider answer.
 -- Compactor reset starts a new naming epoch, so a deletion authorized before it can never reach an output planned after it.
 --
--- Only a hosted journal grants per-read custody: an anchored catalog's exact checkpoint and suffix are protected by the
--- journal, with the erasure custody of its plaintext delivery, for as long as the read holds them. That custody is the
--- hosted journal's own protocol and refuses a catalog its erasure floor has passed; it is not a collection registration.
--- No other reader holds a lease: as in XTDB, a replicated snapshot on uncoordinated storage reads its captured catalog
--- until a file it needs is gone, and then fails with `rtdb.storage/missing-object`. The collector waits for no reader on
--- any store, and keeps no first sightings for tries or search runs: the garbage-as-of horizon, computed from stored
--- blocks, alone decides, so a restart neither postpones nor hastens collection.
+-- A hosted journal can protect an anchored catalog's exact checkpoint, suffix and plaintext delivery for the lifetime of the read.
+-- Its erasure floor can refuse admission at a retired cut.
+-- A replicated snapshot on classic uncoordinated storage uses its captured catalog and reports `rtdb.storage/missing-object` when a needed file is gone.
+-- The age-based sweep computes eligibility from stored blocks, so a restart preserves its collection horizon.
 -- Entity and term directory pages are RTDB-only. The table block records each retired directory root with the system
 -- time of the transaction that replaced it, and the collector releases its pages on the same horizon. A retired root
 -- recorded before roots carried that time counts as superseded when its catalog was loaded, and the next table block
@@ -688,6 +688,11 @@ contract LedgerBackedObjectCollection {
         -- Each remote ledger replacement uses the conditional update identity returned with the authenticated revision.
         -- The provider prevents that comparison from replacing changed ledger bytes.
         -- Each locked ledger replacement compares the same authenticated entry under the residence lock.
+
+    @invariant RetentionByReachability
+        -- Recovery, replay and read roots keep every allocation in their authenticated closure.
+        -- An exact session root protects its cut and its allocation closure.
+        -- An unknown edge keeps its affected scope ineligible for a grant.
 
     @invariant DrainedViewRelease
         -- A process admits provider work at cuts covered by its acknowledged session roots.
