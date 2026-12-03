@@ -5,7 +5,7 @@ use rtdb_types::{
     kernel::{ObjectRef, Pos},
 };
 
-use crate::{base4_bucket, bloom::Bloom};
+use crate::bloom::Bloom;
 
 use super::summary_step::{Bounds, BoundsSummary, join_summary};
 
@@ -216,33 +216,6 @@ pub fn select_point_pages(pages: &[PageSummary], iid: Iid) -> Vec<&PageSummary> 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FileClass { L0, Current, Historical }
 
-/// A set of the places a read looks: the live index and the three file classes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ClassMask(u8);
-
-impl ClassMask {
-    pub const NONE: Self = Self(0);
-    pub const LIVE: Self = Self(1);
-    pub const L0: Self = Self(1 << 1);
-    pub const CURRENT: Self = Self(1 << 2);
-    pub const HISTORICAL: Self = Self(1 << 3);
-    /// The places that hold every version with an open system time, which is all a head read needs.
-    pub const HEAD: Self = Self(Self::LIVE.0 | Self::L0.0 | Self::CURRENT.0);
-    pub const ALL: Self = Self(Self::HEAD.0 | Self::HISTORICAL.0);
-
-    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0) }
-    pub const fn contains(self, other: Self) -> bool { self.0 & other.0 == other.0 }
-
-    pub const fn admits(self, class: FileClass) -> bool {
-        self.contains(match class { FileClass::L0 => Self::L0, FileClass::Current => Self::CURRENT, FileClass::Historical => Self::HISTORICAL })
-    }
-}
-
-impl std::ops::BitOr for ClassMask {
-    type Output = Self;
-    fn bitor(self, other: Self) -> Self { self.union(other) }
-}
-
 /// One live data file of a table, as the catalog records it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileMeta {
@@ -251,18 +224,6 @@ pub struct FileMeta {
     /// The file's IID partition as base-4 digits; empty at level 0.
     pub part: Vec<u8>,
     pub class: FileClass,
-}
-
-impl FileMeta {
-    /// Whether every IID under this file's partition starts with `iid`'s digits, i.e. `part ⊑ iid`.
-    pub fn covers(&self, iid: Iid) -> bool {
-        self.part.iter().enumerate().all(|(depth, &digit)| base4_bucket(&iid.0, depth) == Some(digit))
-    }
-}
-
-/// The files of `class` whose partition covers `iid`, in input order.
-pub fn select_point(files: &[FileMeta], iid: Iid, class: ClassMask) -> Vec<&FileMeta> {
-    files.iter().filter(|file| class.admits(file.class) && file.covers(iid)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -450,21 +411,6 @@ mod tests {
         let pages = [summary, PageSummary::from_events(5, &[], None)];
         for row in &rows { assert_eq!(select_point_pages(&pages, row.iid), [&pages[0], &pages[1]]); }
         assert_eq!(select_point_pages(&pages, Iid([9; 16])), [&pages[1]]);
-    }
-
-    #[test]
-    fn point_selection_keeps_files_of_the_class_whose_partition_covers_the_iid() {
-        let file = |seq, class, part: &[u8]| FileMeta {
-            object: ObjectRef { name: rtdb_types::kernel::ObjectName { incarnation: rtdb_types::kernel::Incarnation([0; 32]), seq }, digest: [0; 32] },
-            level: u32::from(class != FileClass::L0), part: part.to_vec(), class,
-        };
-        let files = [file(0, FileClass::L0, &[]), file(1, FileClass::Current, &[1]), file(2, FileClass::Current, &[2]),
-            file(3, FileClass::Historical, &[1, 3])];
-        let iid = Iid([0b0111_0000; 16]);
-        assert_eq!(select_point(&files, iid, ClassMask::HEAD), [&files[0], &files[1]]);
-        assert_eq!(select_point(&files, iid, ClassMask::ALL), [&files[0], &files[1], &files[3]]);
-        assert_eq!(select_point(&files, iid, ClassMask::CURRENT | ClassMask::HISTORICAL), [&files[1], &files[3]]);
-        assert!(ClassMask::HEAD.contains(ClassMask::LIVE) && !ClassMask::HEAD.admits(FileClass::Historical));
     }
 
     fn summary_row(id: u8, position: Option<Pos>, from: i64, to: i64) -> PieceHeader {

@@ -16,8 +16,8 @@ pub use memory::{IidReader, Leaf, MemoryHashTrie, PersistedNode, PersistedTrie, 
 pub use event_row::EventRow;
 pub use bloom::Bloom;
 pub use metadata::{
-    ClassMask, ColumnSummary, Comparison, FileClass, FileMeta, PageSummary, PieceHeader,
-    PruningOptions, ScalarBounds, Summary, TemporalSummary, select_pages, select_point,
+    ColumnSummary, Comparison, FileClass, FileMeta, PageSummary, PieceHeader,
+    PruningOptions, ScalarBounds, Summary, TemporalSummary, select_pages,
     select_point_pages, summarize, summarize_derived, try_summarize,
 };
 #[doc(hidden)]

@@ -75,7 +75,7 @@ flowchart LR
   L0W --> F0
   L0W --> ST
   PD --> PG
-  P -.->|"select_point / range scan"| F0
+  P -.->|"point / range scan"| F0
   P -.-> FN
   P -.-> ST
 

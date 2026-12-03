@@ -36,14 +36,6 @@ def File.selected (file : File Image) (iid : Nat) (classes : FileClass → Bool)
 def File.pointPieces (file : File Image) (probe : Probe) (iid : Nat) : List (Piece Image) :=
   (file.pages.filter (fun page => page.mayContain probe iid)).flatMap Page.pieces
 
-theorem select_point_complete {file : File Image} {page : Page Image} {piece : Piece Image}
-    (probe : Probe) (classes : FileClass → Bool) (inFile : page ∈ file.pages) (held : piece ∈ page.pieces)
-    (kindFits : classes file.kind = true) (covers : file.partitionHas piece.event.iid = true)
-    (filterSound : page.mayContain probe piece.event.iid = true) :
-    file.selected piece.event.iid classes = true ∧ piece ∈ file.pointPieces probe piece.event.iid := by
-  exact ⟨by simp [File.selected, kindFits, covers],
-    List.mem_flatMap.mpr ⟨page, List.mem_filter.mpr ⟨inFile, filterSound⟩, held⟩⟩
-
 def pointPieces (files : List (File Image)) (live : List (Piece Image))
     (probe : Probe) (classes : FileClass → Bool) (iid : Nat) : List (Piece Image) :=
   (files.filter (fun file => file.selected iid classes)).flatMap (fun file => file.pointPieces probe iid) ++ live
@@ -72,10 +64,9 @@ private theorem lookup_mem_iff {files : List (File Image)} {live : List (Piece I
     · obtain ⟨file, member, fromFile⟩ := List.mem_flatMap.mp disk
       obtain ⟨page, contained, fromPage⟩ := List.mem_flatMap.mp fromFile
       obtain ⟨kind, partition, filter⟩ := sound file member page contained piece fromPage key
-      have available := select_point_complete probe classes contained fromPage kind
-        (key.symm ▸ partition) (key.symm ▸ filter)
-      rw [key] at available
-      exact Or.inl (List.mem_flatMap.mpr ⟨file, List.mem_filter.mpr ⟨member, available.1⟩, available.2⟩)
+      have selected : file.selected iid classes = true := by simp [File.selected, kind, partition]
+      exact Or.inl (List.mem_flatMap.mpr ⟨file, List.mem_filter.mpr ⟨member, selected⟩,
+        List.mem_flatMap.mpr ⟨page, List.mem_filter.mpr ⟨contained, filter⟩, fromPage⟩⟩)
     · exact Or.inr staged
 
 theorem lookup_exact (files : List (File Image)) (live : List (Piece Image))
@@ -114,7 +105,6 @@ theorem part_claim_violated :
   exact ⟨rfl, rfl⟩
 
 #print axioms filter_no_false_negative
-#print axioms select_point_complete
 #print axioms lookup_exact
 #print axioms probe_positions_differ_from_build
 #print axioms class_mask_drops_l0

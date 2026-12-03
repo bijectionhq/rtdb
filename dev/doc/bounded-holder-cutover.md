@@ -147,7 +147,7 @@ pub struct ReadSet { /* ReadKey -> fetched events / count / receipt / time, all 
 pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission) -> Result<ReadSet>;
 ```
 
-* Point reads go live index → `select_point` L0 files → one Current file per level.
+* Point reads go live index → the L0 files whose iid prefixes admit the iid → one Current file per level, all through the scan's own pruning.
 * A read set that would exceed its reservation refuses `Overloaded{UnannouncedBytes}` before any effect; a request's read set is a stated per-transaction limit.
 * Requests whose reads depend on earlier reads (derives, address-close folds) resolve in rounds: resolve reports `NeedReads(keys)`, the holder prefetches and re-runs; each round is charged to the same admission.
 * Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
@@ -226,7 +226,6 @@ impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_
 ### 3.3 Point lookup (`rust/crates/trie/src/metadata.rs`, `rust/crates/format/src/bloom.rs`)
 
 ```rust
-pub fn select_point<'a>(files: &'a [FileMeta], iid: Iid, class: ClassMask) -> Vec<&'a FileMeta>;
 pub fn select_point_pages<'a>(pages: &'a [PageSummary], iid: Iid) -> Vec<&'a PageSummary>;
 // PageSummary gains iid_filter: Option<Bloom>, built and probed through one position function:
 pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K];

@@ -28,9 +28,9 @@ use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
-use rtdb_trie::{ClassMask, FileMeta, select_point};
+use rtdb_trie::FileMeta;
 use rtdb_types::{
-    Anomaly, Iid, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
+    Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
     ObjectNameKey, kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
@@ -382,8 +382,6 @@ impl TableTries {
     pub fn admitted(&self) -> &[Pos] { &self.admitted }
     /// The table's latest erase, the witness a publication consuming a tainted file names.
     pub fn last_erase(&self) -> Option<Pos> { self.last_erase }
-    /// The files a point read of `iid` probes under `class`.
-    pub fn select_point(&self, iid: Iid, class: ClassMask) -> Vec<&FileMeta> { select_point(&self.files, iid, class) }
 }
 
 impl BoundedCatalog {
