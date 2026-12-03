@@ -360,6 +360,112 @@ mod tests {
     }
 
     #[test]
+    fn edges_preserve_current_and_held_directory_allocations_with_equal_digests() {
+        use rtdb_format::{keys::TrieKey, log::proto::EntityDirectoryChange};
+        use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog};
+        use rtdb_types::{BlockIndex, Timestamp};
+
+        let table = TableRef::new("public", "docs");
+        let entry = TableEntry::new(1, table.clone()).unwrap();
+        let first: PhysicalObjectName = "~objects/00000000000040008000000000000001/00"
+            .parse()
+            .unwrap();
+        let second = PhysicalObjectName {
+            sequence: 1,
+            ..first
+        };
+        let digest = PageDigest([7; 32]);
+        let directory = |name, block| EntityDirectoryRoot {
+            root: Some(
+                RootRef {
+                    address: PageAddress::Allocated(name),
+                    ..RootRef::legacy(digest, 64, 0, Vec::new())
+                }
+                .encode(),
+            ),
+            through_block: Some(block),
+            source_rows: Some(1),
+            has_erases: Some(false),
+            allocation: Some(vec![block as u8; 16]),
+            writer_fence: Some(1),
+            erase_frontier_digest: Some(vec![0; 32]),
+            ..Default::default()
+        };
+        let trie = |block| TrieKey::l0(BlockIndex(block)).unwrap();
+        let tries = TrieCatalog::new(4)
+            .unwrap()
+            .with_tries(
+                table.clone(),
+                [CatalogTrie::notification(trie(0), 10, None).unwrap()],
+                Timestamp(0),
+            )
+            .unwrap();
+        let older = directory(first, 0);
+        let block = TableBlock::from_parts(
+            Default::default(),
+            &Default::default(),
+            1,
+            tries.partitions(&table).unwrap(),
+        )
+        .unwrap()
+        .with_entity_directory(Some(older.clone()), Vec::new());
+        let bytes = block.encode();
+        let checkpoint = BlockCatalog::from_proto(Block {
+            block_index: Some(0),
+            term_id: Some(0),
+            boundary_replica_msg_id: Some(-1),
+            latest_processed_msg_id: Some(-1),
+            tables: vec![entry.to_proto()],
+            table_block_manifest: Some(TableBlockManifest {
+                sha256_by_oid: [(entry.oid, publication_digest(&bytes).to_vec())].into(),
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+        let table_blocks = BTreeMap::from([(table.clone(), block)]);
+        let partition = PartitionState::new(
+            PartitionValue::loaded(
+                TrieCatalog::load(&table_blocks, 4, Timestamp(0)).unwrap(),
+                TableCatalog::load(Some(checkpoint.clone()), &table_blocks).unwrap(),
+                Default::default(),
+            )
+            .unwrap(),
+        );
+        partition
+            .add_tries(
+                &BTreeMap::from([(
+                    table.clone(),
+                    vec![CatalogTrie::notification(trie(1), 10, None).unwrap()],
+                )]),
+                Timestamp(1),
+            )
+            .unwrap();
+        let changed = EntityDirectoryChange {
+            root: Some(directory(second, 1)),
+            replaces_root: older.root,
+        }
+        .to_artefact()
+        .unwrap();
+        partition.add_artefacts_at(&table, vec![(trie(1), changed)], Timestamp(1));
+
+        let edge = |name| Edge {
+            name: ObjectCoordinate::Default(name).name(),
+            digest: digest.0,
+        };
+        let checkpoint_pages = checkpoint_directory_edges(&checkpoint, &table, &bytes).unwrap();
+        assert_eq!(checkpoint_pages.len(), 1);
+        assert_eq!(checkpoint_pages[0].reclamation_edge().unwrap(), edge(first));
+        let held = held_directory_edges(&partition.trie_collection(), &table)
+            .unwrap()
+            .into_iter()
+            .map(|page| page.reclamation_edge().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(held.len(), 2);
+        assert!(held.contains(&edge(first)));
+        assert!(held.contains(&edge(second)));
+    }
+
+    #[test]
     fn edges_refuse_table_bytes_from_a_different_checkpoint() {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(1, table.clone()).unwrap();
