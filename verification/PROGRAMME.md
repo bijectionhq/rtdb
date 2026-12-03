@@ -501,17 +501,16 @@ The G12 completion path still needs to join the exact unit seals, surviving fork
 
 The Multi erase entry records the subjects and legal deadline before acknowledgement, and a successor writer can recover a pending entry from the folded erasure.
 The pool's erase job writes replacement patches, registers scoped successors and punctures objects that its outside-scope reachability walk did not find.
-It walks files reached only by older retained roots, including roots from before a table drop.
-It reports a late puncture once the legal deadline has less than one keyring lease remaining. [Writer's erase ledger](../rust/crates/db/src/multi/erase_ledger.rs) · [Erase job](../rust/crates/db/src/domain/erasure.rs) · [Older-root coverage](https://github.com/bijectionhq/rtdb/commit/09a509c4c4f2797c80b2836327ebcfa374f0a8f2)
+It protects the newest root, the pending publication root and roots pinned by fork edges.
+A late puncture raises a typed erasure incident and increments `rtdb_erasure_puncture_late_total`. [Writer's erase ledger](../rust/crates/db/src/multi/erase_ledger.rs) · [Current roots](https://github.com/bijectionhq/rtdb/commit/34002a376e422ae20dd7f83770bf08c48278b157) · [Puncture incident](https://github.com/bijectionhq/rtdb/commit/c99e1a0395af319f68f6c3f11855e6a913a2c7a9)
 The release receipt needs a cold held view's first provider open before the deadline and a late-disclosure refusal after the keyring lease, including a keyring change made on another node. [Historical cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
 Unit opens can use a cached keyring for at most 30 seconds on the boot-time clock.
 The local plaintext cache expires an entry at the end of the keyring lease that opened it.
 The inventory needs timed evidence for remote cache reads, resident plaintext and process-key-readable spill while a node is idle. [Keyring leases](../rust/crates/storage/src/sealing/keyrings.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
-A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
+A punctured unit key surfaces as the `rtdb/unit-unreadable` storage fault, with SQLSTATE `XX000` or Flight SQL `Internal` when the read law cannot account for the lost rows. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 The scan omits versions covered by an erasure at the admitted cut.
-The previous custody opener refused a live group with a missing key as `rtdb/unit-unreadable`.
-The Multi keyring opener distinguishes `rtdb/unit-key-missing` for an unexplained missing keyring from `rtdb/unit-erased` for a punctured page or retired keyring. [Historical custody opener](https://github.com/bijectionhq/rtdb/commit/da786a7aaf7cf9e40a3f6ce4e8973511f1382112) · [Current keyring opener](../rust/crates/storage/src/sealing/keyrings.rs)
+The keyring opener reports `rtdb/unit-key-missing` when its keyring is absent and `rtdb/unit-unreadable` for a punctured page or retired keyring. [Keyring opener](../rust/crates/storage/src/sealing/keyrings.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
 G11.2 requires a newly admitted read with `cut < erase ≤ seen` to refuse when it touches the erased scope.
@@ -523,12 +522,12 @@ The Multi rewrite uses the issuer's admission time, and Bijection's LH-12 also s
 The joint gate needs one scope ruling and a child-only write between its fork and the ancestor erasure to distinguish the two boundaries. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Bijection LH-12](https://github.com/bijectionhq/bijection/blob/34ea6847202/verification/kernel/DECISIONS.md) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
-A retirement record now persists the unit seals before any object deletion and keeps them through puncture.
-Orphan and disposal-prefix sweeps also write their seals before deletion so a later pass can finish an interrupted puncture.
-The collector also reads keyring successors fresh when it walks reachability.
-The release gate needs the retirement retry with another object keeping the same keyring live.
-The orphan and disposal-prefix cases must preserve each seal when a slow deleting pass is still active after another pass becomes eligible to resume its intent. [Sweep intents](https://github.com/bijectionhq/rtdb/commit/74b8163a8d70f81cd183cfa2c2aba84490b66112)
-It also needs a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
+Orphan and disposal sweeps walk current reachability and puncture an unreachable object before deleting it.
+The release case needs an interrupted pass after puncture and before deletion, a successful retry, and another object that keeps the same keyring live. [Puncture then delete](https://github.com/bijectionhq/rtdb/commit/34002a376e422ae20dd7f83770bf08c48278b157)
+A disposing database keeps a condemned file while a live database still reaches it.
+The sweep schedules its next pass by the earliest relevant erase deadline.
+Once a surviving reference passes that deadline, it names the reader in an erasure incident and increments `rtdb_erasure_reached_past_deadline_total`. [Disposal deadline and live reader](https://github.com/bijectionhq/rtdb/commit/13a16262c379b4753a393459e1863e702c35eb60)
+The native cases also need a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
 The ordered descendant sketch drop gives replicas a common replay event when they encounter the original or replacement statistics page.
 Fresh metadata also needs to forget counts that include erased rows.
