@@ -122,6 +122,55 @@ fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<tran
     )
 }
 
+/// A signed time interval verified against one ensemble in the journal anchor set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeeperStamp(journal_contract::Stamp);
+
+impl KeeperStamp {
+    pub fn challenge(&self) -> &[u8; 32] {
+        &self.0.challenge
+    }
+
+    /// The lower and upper bounds enclosing every share's interval,
+    /// in microseconds since the Unix epoch.
+    pub fn bound(&self) -> (i64, i64) {
+        (self.0.lower_micros, self.0.upper_micros)
+    }
+
+    /// Each keeper's authenticated bound and signature.
+    pub fn shares(&self) -> &[journal_contract::StampShare] {
+        &self.0.shares
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn keeper_stamp_retains_the_challenge_and_signed_bounds() {
+    use journal_history::{KeeperId, Signer, stamp::Stamp};
+
+    let challenge = [17; 32];
+    let first = Stamp::sign(&Signer::from_seed(&[1; 32]), challenge, KeeperId(1), 10, 12);
+    let second = Stamp::sign(&Signer::from_seed(&[2; 32]), challenge, KeeperId(2), 11, 13);
+    let shares = [first, second]
+        .map(|stamp| journal_contract::StampShare {
+            keeper: stamp.keeper.0,
+            lower_micros: stamp.lower_micros,
+            upper_micros: stamp.upper_micros,
+            signature: stamp.signature,
+        })
+        .to_vec();
+    let stamp = KeeperStamp(journal_contract::Stamp {
+        challenge,
+        lower_micros: 10,
+        upper_micros: 13,
+        shares: shares.clone(),
+    });
+
+    assert_eq!(stamp.challenge(), &challenge);
+    assert_eq!(stamp.bound(), (10, 13));
+    assert_eq!(stamp.shares(), shares);
+}
+
 /// One node's handle on the keepers of one journal. Clones share the
 /// connections and the per-log sessions.
 #[derive(Clone)]
@@ -258,9 +307,9 @@ impl Keepers {
 
     /// Signed time (L1-T): `f + 1` members of a verified anchor-set ensemble
     /// sign the fresh challenge.
-    pub async fn stamp(&self, challenge: [u8; 32]) -> Result<proof::VerifiedStamps> {
+    pub async fn stamp(&self, challenge: [u8; 32]) -> Result<KeeperStamp> {
         match &self.keepers {
-            Some(keepers) => keepers.stamp(challenge).await,
+            Some(keepers) => keepers.stamp(challenge).await.map(KeeperStamp),
             None => Err(JournalError::Unavailable),
         }
     }
