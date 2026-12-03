@@ -6,3 +6,21 @@ pub trait CollectionObserver: Send + Sync {
     /// The time taken to delete one collected object, as XTDB's `xtdb.gc.tries.delete.timer`.
     fn trie_deleted(&self, _elapsed: Duration) {}
 }
+
+/// Process-wide counts of the erasure incidents storage raises, which `rtdb-metrics` exports.
+pub mod erasure_incidents {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Erase jobs whose punctures landed after `erase_by − L_KEY`.
+    pub const PUNCTURE_LATE_TOTAL: &str = "rtdb_erasure_puncture_late_total";
+    /// Files an erase condemned that a live database still reached past the erase's `erase_by`.
+    pub const REACHED_PAST_DEADLINE_TOTAL: &str = "rtdb_erasure_reached_past_deadline_total";
+
+    static PUNCTURE_LATE: AtomicU64 = AtomicU64::new(0);
+    static REACHED_PAST_DEADLINE: AtomicU64 = AtomicU64::new(0);
+
+    pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
+    pub fn reached_past_deadline() -> u64 { REACHED_PAST_DEADLINE.load(Ordering::Relaxed) }
+    pub fn record_puncture_late() { PUNCTURE_LATE.fetch_add(1, Ordering::Relaxed); }
+    pub fn record_reached_past_deadline() { REACHED_PAST_DEADLINE.fetch_add(1, Ordering::Relaxed); }
+}

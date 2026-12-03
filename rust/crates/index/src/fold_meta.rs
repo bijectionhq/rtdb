@@ -31,7 +31,7 @@ mod store_floor;
 mod store_holds;
 pub use addresses::Addresses;
 pub use store_holds::StoreHeld;
-pub use erasure::{ERASURE_DESTROY_LEAD, ERASURE_DESTROY_MARGIN, EraseBy, LEGAL_ERASURE_BOUND, destroy_by};
+pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
 pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};

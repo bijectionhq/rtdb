@@ -35,7 +35,7 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
     let outcomes = cell.storage.run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.reached.contains(&DATABASE) && outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert!(!outcome.late);
+    assert!(outcome.late.is_none());
 
     let parent = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&parent).await, 1, "the issuer reads only the row it kept");
@@ -65,7 +65,7 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
     child.retained_root(None).await.unwrap();
     let second = cell.storage.run_erasures(DATABASE).await.unwrap();
     assert!(second[&position].reached.contains(&CHILD), "the second pass covers the child's new root: {second:?}");
-    assert!(!second[&position].late);
+    assert!(second[&position].late.is_none());
     assert_eq!(applied().await, issued, "the child's coverage applies the issuer's deadline, never one of its own");
 }
 
@@ -678,7 +678,7 @@ async fn a_parked_descendants_older_retained_roots_lose_their_erased_sketch_byte
 
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.sketch_pages >= 2, "the older retained root's sketch page is punctured with the newest's: {outcome:?}");
-    assert!(!outcome.late, "the punctures land before erase_by - L_KEY, with no root retired and no database woken");
+    assert!(outcome.late.is_none(), "the punctures land before erase_by - L_KEY, with no root retired and no database woken");
     assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()),
         "no sketch page any retained root of the subtree names still opens: {outcome:?}");
 
@@ -767,4 +767,18 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     let outcome = cell.storage.run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
     assert!(outcome.replaced > 0 && outcome.punctured > 0,
         "the ended parent's file, which a root it keeps for the child pins, is punctured: {outcome:?}");
+}
+
+#[tokio::test]
+async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let before = erasure_incidents::puncture_late();
+    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    cell.at(3_000 + bound);
+    let raised = cell.storage.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT, "the pass that found it fails with it");
+    assert!(erasure_incidents::puncture_late() > before, "the incident is counted for rtdb-metrics");
+    let again = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
 }

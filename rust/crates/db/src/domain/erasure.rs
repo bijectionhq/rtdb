@@ -206,10 +206,48 @@ pub struct EraseOutcome {
     pub punctured: usize,
     /// The sketch pages of an erased table it punctured.
     pub sketch_pages: usize,
-    /// Whether every puncture landed after `erase_by − L_KEY`.
-    pub late: bool,
+    /// When the punctures landed, where that was after `erase_by − L_KEY`.
+    pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
+}
+
+/// An erase whose deadline the domain missed (IDEAL §6.2 step 5, §7 Disposal). Each is counted
+/// (`rtdb_maintenance::gc::erasure_incidents`) and raised as the error of the pass that found it, so the cell's timer
+/// that ran the pass logs it and fires again; the work it reports is already done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ErasureIncident {
+    /// The erase job's punctures for the erase at `position` of `issuer` landed at `landed`, after `erase_by − L_KEY`.
+    PunctureLate { issuer: Uuid, position: u64, erase_by: Timestamp, landed: Timestamp },
+    /// A disposed database's object, condemned by an erase due at `erase_by`, is still reached by the live database
+    /// `reader` past that deadline.
+    ReachedPastDeadline { object: ObjectKey, erase_by: Timestamp, reader: Uuid },
+}
+
+pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
+
+impl ErasureIncident {
+    /// Counts the incident and logs it, once, where it is found.
+    pub(crate) fn raise(&self) {
+        use rtdb_maintenance::gc::erasure_incidents;
+        match self {
+            Self::PunctureLate { issuer, position, erase_by, landed } => {
+                erasure_incidents::record_puncture_late();
+                tracing::error!(metric = erasure_incidents::PUNCTURE_LATE_TOTAL, %issuer, position, erase_by = erase_by.0,
+                    landed = landed.0, "An erase's punctures landed after erase_by - L_KEY");
+            }
+            Self::ReachedPastDeadline { object, erase_by, reader } => {
+                erasure_incidents::record_reached_past_deadline();
+                tracing::error!(metric = erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, %object, erase_by = erase_by.0, %reader,
+                    "A live database still reaches a file an erase condemned, past the erase's deadline");
+            }
+        }
+    }
+
+    /// The error a pass that found `incidents` fails with.
+    pub(crate) fn failure(incidents: &[Self]) -> Anomaly {
+        Anomaly::fault(ERASURE_INCIDENT, format!("Erasure deadlines were missed: {incidents:?}"))
+    }
 }
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
@@ -483,7 +521,7 @@ impl DomainStorage {
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
-        let (mut failed, mut unfinished) = (Vec::new(), Vec::new());
+        let (mut failed, mut unfinished, mut incidents) = (Vec::new(), Vec::new(), Vec::new());
         for position in positions {
             let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
             let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
@@ -492,6 +530,11 @@ impl DomainStorage {
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
             let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
+            if let Some(landed) = outcome.late {
+                let incident = ErasureIncident::PunctureLate { issuer, position, erase_by: entry.erase_by, landed };
+                incident.raise();
+                incidents.push(incident);
+            }
             if !outcome.reached.is_empty() {
                 let audit = self.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
@@ -518,6 +561,9 @@ impl DomainStorage {
         if !unfinished.is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-audit-unfinished",
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
+        }
+        if !incidents.is_empty() {
+            return Err(ErasureIncident::failure(&incidents));
         }
         Ok(outcomes)
     }
@@ -784,9 +830,7 @@ impl DomainStorage {
         let now = (self.options.clock)();
         let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
         if outcome.punctured > 0 && now > deadline {
-            outcome.late = true;
-            tracing::error!(metric = "rtdb_erasure_puncture_late", %issuer, erase_by = erase_by.0, now = now.0,
-                "An erase's punctures landed after erase_by - L_KEY");
+            outcome.late = Some(now);
         }
         Ok(outcome)
     }
