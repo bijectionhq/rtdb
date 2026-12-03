@@ -97,11 +97,15 @@ The link:../../verification/rtdb/RTDB/Erase/Controls.lean[marker control] distin
 The key-read model classifies a missing manifest key as a storage fault when an authenticated live root covers the exact retained catalog cut.
 Storage reports a missing unit key as `rtdb/unit-unreadable`.
 A scan may treat a page with a missing key as absent only when its admitted erasure or revocation accounts for every row the read could return from that page.
+The whole-page law shows that omitting a lost page preserves the result exactly when the row mask covers the page's full visible contribution.
+Its control keeps a surviving row after erasing another row on the same page. link:../../verification/rtdb/RTDB/Erase/Views.lean[Whole-page coverage law] · link:../../verification/rtdb/RTDB/Erase/Controls.lean[Mixed-page control]
 The native release case needs to retain an affected read's fault if the page can also hold a surviving row, including a newer version of the same IID. link:https://github.com/bijectionhq/rtdb/commit/2ce0616597a5b83998708effde27326e446a1fcd[Storage refusal and scan boundary]
 It applies the clip refusal below the retained floor.
 The delivery classifier reports `rtdb/erased-under-view` only for an erasure stop or the history gate's erasure refusal. link:../../verification/rtdb/RTDB/Erase/Views.lean[Rooted key-read laws]
 The link:../../verification/rtdb/RTDB/System/Execution/ErasureRead.lean[physical-cut laws] derive each cut's recorded time from the batches through its journal position.
 A Kafka barrier can advance the physical cut without changing that time or the observed erasure bound.
+Each affected Multi writer records the issuer's `Punctured` masking marker at its next root publication.
+The release case needs a cached touching read on an idle descendant to refuse at the deadline even before that publication. link:https://github.com/bijectionhq/rtdb/commit/57895481a6b5b15e4ff023c799ef67040a5c31ed[Ordered puncture marker]
 
 G11.4 Fresh metadata after erasure::
 Histories that differ only in erased material agree on fresh inferred schema, catalog statistics, query estimates and search scores.

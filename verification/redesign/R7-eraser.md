@@ -8,6 +8,8 @@ After a clean Default rotation and the deadline, the writer clips affected roots
 The provider's destruction receipts close the ledger-derived Default inventory, including source frames, in-domain backups and process-local roots.
 Multi records the subjects and deadline, writes replacement descriptors in sealed patches, and records scoped successors in the original keyrings.
 It punctures pages whose copies no database outside the erase scope still uses.
+For puncture reachability, an ended ancestor in the issuer's lineage counts with the issuer's subtree.
+Each live database outside that subtree independently protects pages reachable from its own or its birth root. [Ended-ancestor and outside-root control](https://github.com/bijectionhq/rtdb/commit/7ad7669ceb0bbc60c2ae71c10cce1f5e513c7cb8)
 An erase job records each replacement upload as pending before it writes the object.
 Collection preserves pending replacements until the job's keyring swap names them, even if a different tenure begins.
 The job records named replacements before clearing their pending tags, and failed jobs keep their pending objects until issuer disposal.
