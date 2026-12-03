@@ -1326,6 +1326,37 @@ fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_ab
     });
 }
 
+#[cfg(feature = "dst")]
+#[test]
+fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_holder() {
+    use rtdb_flight_sql::{
+        DeploymentAdminAction, DeploymentAdminAuthority, dst::Fixture,
+        rtdb::admin::v1::{ReclaimKeysRequest, ReclaimedKeys},
+    };
+
+    #[derive(Debug)]
+    struct Administrators;
+
+    impl DeploymentAdminAuthority for Administrators {
+        fn authorize(&self, principal: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+            assert_eq!(principal.user_id(), Some("xtdb"));
+            assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
+            Ok(())
+        }
+    }
+
+    replays_identically(47, |io| async move {
+        let fixture = Fixture::start_administered(47, io, Arc::new(Administrators)).await.unwrap();
+        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let body = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
+        let reply = client.action("rtdb.admin.v1.ReclaimKeys", body).await.unwrap();
+        let reclaimed = ReclaimedKeys::decode(reply[0].body.clone()).unwrap();
+        assert_eq!(reclaimed, ReclaimedKeys { deployment: "xtdb".into(), custody_groups: Vec::new(), retired_generation: None });
+        drop(client);
+        fixture.shutdown().await.unwrap();
+    });
+}
+
 async fn linked_store() -> (Running, Client, [u8; 16]) {
     use rtdb_node::serving::NativeServingAuthority;
 
@@ -1651,6 +1682,47 @@ async fn checkpoint_administration_requires_a_verified_unscoped_credential() {
     let mut verified = Client::connect(&running.server, Some("xtdb:secret")).await;
     error(verified.action(action, body).await.unwrap_err(), v1::AnomalyCategory::Incorrect, "rtdb/invalid-request");
     assert_eq!(authority.0.load(Ordering::Relaxed), 1);
+    running.stop().await;
+}
+
+#[cfg(feature = "multi")]
+#[tokio::test]
+async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
+    use rtdb_flight_sql::{
+        DeploymentAdminAction, DeploymentAdminAuthority, rtdb::admin::v1::ReclaimKeysRequest,
+    };
+
+    #[derive(Debug)]
+    struct Authority { admits: bool }
+
+    impl DeploymentAdminAuthority for Authority {
+        fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+            assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
+            if self.admits {
+                Ok(())
+            } else {
+                Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb/deployment-admin-principal", "No grant"))
+            }
+        }
+    }
+
+    let action = "rtdb.admin.v1.ReclaimKeys";
+    let body: Bytes = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
+    let admitted = |admits| FlightConfig { deployment_admin: Some(Arc::new(Authority { admits })), ..Default::default() };
+
+    let running = Running::start(None, admitted(true)).await;
+    let mut unverified = Client::connect(&running.server, Some("xtdb:unverified")).await;
+    assert_eq!(unverified.action(action, body.clone()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    running.stop().await;
+
+    let running = Running::start(Some("secret"), admitted(false)).await;
+    let mut refused = Client::connect(&running.server, Some("xtdb:secret")).await;
+    error(refused.action(action, body.clone()).await.unwrap_err(), v1::AnomalyCategory::Forbidden, "rtdb/forbidden");
+    running.stop().await;
+
+    let running = Running::start(Some("secret"), admitted(true)).await;
+    let mut administrator = Client::connect(&running.server, Some("xtdb:secret")).await;
+    error(administrator.action(action, body).await.unwrap_err(), v1::AnomalyCategory::Unsupported, "rtdb/key-reclamation");
     running.stop().await;
 }
 

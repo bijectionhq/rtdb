@@ -16,7 +16,8 @@ pub(crate) const RESTORE: &str = "rtdb.admin.v1.RestoreDeployment";
 pub(crate) const FORK: &str = "rtdb.admin.v1.ForkDeployment";
 pub(crate) use crate::v1::MANAGED_CREATE as CREATE;
 pub(crate) const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
-pub(crate) const ACTIONS: [&str; 5] = [CREATE, DELETE, FORK, EXPORT, RESTORE];
+pub(crate) const RECLAIM_KEYS: &str = "rtdb.admin.v1.ReclaimKeys";
+pub(crate) const ACTIONS: [&str; 6] = [CREATE, DELETE, FORK, EXPORT, RESTORE, RECLAIM_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
@@ -36,6 +37,9 @@ pub enum DeploymentAdminAction<'a> {
     Fork {
         source: &'a str,
         destination: &'a str,
+    },
+    ReclaimKeys {
+        deployment: &'a str,
     },
 }
 
@@ -296,6 +300,32 @@ impl Service {
                     deployment: request.deployment,
                     basis: Some(basis_wire(basis)),
                     incarnation: basis.incarnation().to_vec(),
+                }
+                .encode_to_vec())
+            }
+            RECLAIM_KEYS => {
+                let request: proto::ReclaimKeysRequest = decode(body)?;
+                authority
+                    .authorize(
+                        principal,
+                        DeploymentAdminAction::ReclaimKeys {
+                            deployment: &request.deployment,
+                        },
+                    )
+                    .map_err(error::anomaly)?;
+                let database = catalog.database(&request.deployment).map_err(error::anomaly)?;
+                let reclaimed = match database.serving_driver() {
+                    Some(driver) => driver.reclaim_keys(&call.cancellation).await,
+                    None => Err(rtdb_types::Anomaly::unsupported(
+                        "rtdb/key-reclamation",
+                        "The attachment holds no key ledgers",
+                    )),
+                }
+                .map_err(error::anomaly)?;
+                Ok(proto::ReclaimedKeys {
+                    deployment: request.deployment,
+                    custody_groups: reclaimed.custody_groups.into_iter().map(Vec::from).collect(),
+                    retired_generation: reclaimed.retired_generation,
                 }
                 .encode_to_vec())
             }

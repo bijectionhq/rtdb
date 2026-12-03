@@ -156,7 +156,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"
         | "rtdb.store/timed-append-shape" | "rtdb.store/timed-append-refused"
         | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization"
-        | "rtdb/default-serving-classic-history" | "rtdb/idempotency-key"
+        | "rtdb/default-serving-classic-history" | "rtdb/idempotency-key" | "rtdb/key-reclamation"
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"

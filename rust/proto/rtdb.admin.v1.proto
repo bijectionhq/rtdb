@@ -10,6 +10,8 @@ service Admin {
   rpc ForkDeployment(ForkDeploymentRequest) returns (Deployment);
   rpc ExportCheckpoint(ExportCheckpointRequest) returns (CheckpointExport);
   rpc RestoreDeployment(RestoreDeploymentRequest) returns (Deployment);
+  // Runs one key reclamation pass on the deployment's Multi holder. Every flush already runs one.
+  rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
 }
 message CreateDeploymentRequest {
   string deployment = 1;
@@ -43,4 +45,13 @@ message RestoreDeploymentRequest {
   string deployment = 1;
   bytes checkpoint = 2;
   string from = 3;
+}
+message ReclaimKeysRequest { string deployment = 1; }
+// What one pass destroyed. A key something still needs is left for a later pass.
+message ReclaimedKeys {
+  string deployment = 1;
+  // The 16-byte ids of the revoked custody groups whose keys were destroyed.
+  repeated bytes custody_groups = 2;
+  // The retired key generation that was destroyed.
+  optional uint64 retired_generation = 3;
 }

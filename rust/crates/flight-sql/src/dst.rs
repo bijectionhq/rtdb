@@ -53,7 +53,7 @@ use tonic::{
 };
 use uuid::Uuid;
 
-use crate::{FlightConfig, ServerDriver, ServerHandle};
+use crate::{DeploymentAdminAuthority, FlightConfig, ServerDriver, ServerHandle};
 
 const DATABASE: &str = "xtdb";
 /// The holder alternates between the cell's nodes 1 and 2; node 3 only observes the log.
@@ -82,6 +82,7 @@ pub struct Fixture {
     holder: Holder,
     residence: Option<Residence>,
     connections: Arc<AtomicU64>,
+    deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
 }
 
 #[derive(Clone, Copy)]
@@ -92,6 +93,15 @@ struct Holder {
 
 impl Fixture {
     pub async fn start(seed: u64, io: Io) -> Result<Self> {
+        Self::start_with(seed, io, None).await
+    }
+
+    /// Like `start`, with each residence's Flight listener serving `rtdb.admin.v1` under `deployment_admin`.
+    pub async fn start_administered(seed: u64, io: Io, deployment_admin: Arc<dyn DeploymentAdminAuthority>) -> Result<Self> {
+        Self::start_with(seed, io, Some(deployment_admin)).await
+    }
+
+    async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
         let objects = Arc::new(ScheduledObjects {
             io: io.clone(),
@@ -122,6 +132,7 @@ impl Fixture {
             holder: Holder { placement: 1, epoch: 1 },
             residence: None,
             connections: Arc::new(AtomicU64::new(0)),
+            deployment_admin,
         };
         fixture.residence = Some(fixture.open(fixture.holder, &[]).await?);
         Ok(fixture)
@@ -138,7 +149,7 @@ impl Fixture {
             MultiServing::new(multi, Arc::clone(&self.cell.memory), Arc::clone(&self.cell.buffers))
                 .with_residence_gate(),
         );
-        Residence::start(self.database, holder, journal, multi, self.clock.clone(), self.io.clone()).await
+        Residence::start(self.database, holder, journal, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone()).await
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
@@ -270,6 +281,7 @@ impl Residence {
         holder: Holder,
         journal: Arc<FaultJournal<dyn Journal>>,
         multi: Arc<MultiServing>,
+        deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
         clock: Arc<VirtualClock>,
         io: Io,
     ) -> Result<Self> {
@@ -314,6 +326,7 @@ impl Residence {
         let config = FlightConfig {
             address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
             store_only: true,
+            deployment_admin,
             ..FlightConfig::default()
         };
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;
