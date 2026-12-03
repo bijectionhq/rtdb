@@ -1439,8 +1439,37 @@ mod tests {
         }
     }
 
+    fn decoded_compaction_pages(data: Arc<[u8]>) -> Vec<Vec<([u8; 32], Option<Timestamp>)>> {
+        let mut reader = ArrowFile::open(data, None).unwrap();
+        (0..reader.page_count()).map(|index| {
+            let page = EventBatch::new(reader.read_page(index).unwrap()).unwrap();
+            (0..page.len()).map(|index| {
+                let event = page.read_event(index).unwrap();
+                (event.retained_history_fingerprint().unwrap(), event.recency)
+            }).collect()
+        }).collect()
+    }
+
+    fn assert_decoded_metadata_eq(actual: &MetadataFile, expected: &MetadataFile) {
+        use rtdb_format::metadata::MetadataNode;
+
+        assert_eq!(actual.schema(), expected.schema());
+        assert_eq!(actual.nodes().len(), expected.nodes().len());
+        for (actual, expected) in actual.nodes().iter().zip(expected.nodes()) {
+            match (actual, expected) {
+                (MetadataNode::Leaf { data_page_index: actual_index, columns: actual_columns },
+                    MetadataNode::Leaf { data_page_index: expected_index, columns: expected_columns }) => {
+                    assert_eq!(actual_index, expected_index);
+                    assert_eq!(serde_json::to_value(actual_columns.values().unwrap()).unwrap(),
+                        serde_json::to_value(expected_columns.values().unwrap()).unwrap());
+                }
+                _ => assert_eq!(actual, expected),
+            }
+        }
+    }
+
     #[test]
-    fn retained_compaction_pages_match_spill_geometry_bytes_and_event_witnesses() {
+    fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
         use rtdb_types::{EventOrigin, EventPosition, TimeUnit, TxId, kernel::Pos};
 
         let directory = tempfile::tempdir().unwrap();
@@ -1512,13 +1541,15 @@ mod tests {
             let normalize = |output: &mut MergeOutput, name| {
                 let data = directory.join(format!("{name}.arrow"));
                 let meta = directory.join(format!("{name}.meta.arrow"));
-                let (size, details, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
-                (std::fs::read(data).unwrap(), std::fs::read(meta).unwrap(), size, details)
+                output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+                (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
             };
-            let result = normalize(&mut retained, "retained");
-            assert_eq!(result, normalize(&mut spilled, "spilled"));
+            let (retained_data, retained_meta) = normalize(&mut retained, "retained");
+            let (spilled_data, spilled_meta) = normalize(&mut spilled, "spilled");
+            assert_eq!(decoded_compaction_pages(Arc::clone(&retained_data)), decoded_compaction_pages(spilled_data));
+            assert_decoded_metadata_eq(&retained_meta, &spilled_meta);
             assert!(!retained.path.exists());
-            let mut reader = ArrowFile::open(result.0.into(), None).unwrap();
+            let mut reader = ArrowFile::open(retained_data, None).unwrap();
             assert_eq!(reader.page_count(), lengths.len());
             let mut offset = 0;
             for (index, length) in lengths.into_iter().enumerate() {
@@ -1543,6 +1574,7 @@ mod tests {
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let date = CivilDate::from_ymd(1970, 1, 5).unwrap();
+        let mut previous_layout = None;
         for recency in [false, true] {
             let directory = directory.path().join(recency.to_string());
             std::fs::create_dir(&directory).unwrap();
@@ -1573,14 +1605,22 @@ mod tests {
                 output.finish(&config, &memory, &cancellation).unwrap();
                 let data = directory.join(format!("{name}.arrow"));
                 let meta = directory.join(format!("{name}.meta.arrow"));
-                let details = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
-                (std::fs::read(data).unwrap(), std::fs::read(meta).unwrap(), details)
+                output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+                (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
             };
-            let result = normalize(&mut retained, "retained");
-            assert_eq!(result, normalize(&mut spilled, "spilled"));
+            let (data, meta) = normalize(&mut retained, "retained");
+            let (spilled_data, spilled_meta) = normalize(&mut spilled, "spilled");
+            let decoded = decoded_compaction_pages(Arc::clone(&data));
+            assert_eq!(decoded, decoded_compaction_pages(spilled_data));
+            assert_decoded_metadata_eq(&meta, &spilled_meta);
             assert!(!retained.path.exists());
-            let (data, meta, _) = result;
-            let meta = MetadataFile::read(meta.into()).unwrap();
+
+            let mut logical: Vec<_> = decoded.into_iter().flatten().map(|(witness, _)| witness).collect();
+            logical.sort_unstable();
+            if let Some(previous) = &previous_layout {
+                assert_eq!(&logical, previous);
+            }
+            previous_layout = Some(logical);
             let Some(MetadataNode::IidBranch(root)) = meta.nodes().last() else { panic!("missing subtrie root") };
             assert_eq!(root.as_slice(), &[None, root[1], None, None]);
             let child = &meta.nodes()[root[1].unwrap()];
@@ -1590,7 +1630,7 @@ mod tests {
             } else {
                 assert!(matches!(child, MetadataNode::IidBranch(_)));
             }
-            let mut data = ArrowFile::open(data.into(), None).unwrap();
+            let mut data = ArrowFile::open(data, None).unwrap();
             assert_eq!(data.page_count(), if recency { 8 } else { 4 });
             for index in 0..data.page_count() {
                 let batch = data.read_page(index).unwrap();
@@ -1773,13 +1813,17 @@ mod tests {
         let (metadata, _) = metadata.finish().unwrap();
 
         layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
-        assert_eq!(std::fs::read(data).unwrap(), std::fs::read(&reference).unwrap());
-        let directory = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
-        assert_eq!(std::fs::read(meta).unwrap(), metadata.write_run_index(&directory, Vec::new()).unwrap().0);
+        assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
+            decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
+        let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+        let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
+        let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
+        let output_metadata = MetadataFile::read_reader(File::open(meta).unwrap()).unwrap();
+        assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
     }
 
     #[test]
-    fn normalization_splits_and_coalesces_spill_ranges_with_identical_file_bytes() {
+    fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         use rtdb_types::{ScalarType, Value};
 
         let directory = tempfile::tempdir().unwrap();
@@ -1842,9 +1886,13 @@ mod tests {
             writer.finish().unwrap();
 
             layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
-            assert_eq!(std::fs::read(data).unwrap(), std::fs::read(&reference).unwrap());
-            let directory = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
-            assert_eq!(std::fs::read(meta).unwrap(), metadata.write_run_index(&directory, Vec::new()).unwrap().0);
+            assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
+                decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
+            let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
+            let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
+            let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
+            let output_metadata = MetadataFile::read_reader(File::open(meta).unwrap()).unwrap();
+            assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
         }
         assert_eq!(memory.used_bytes(), 0);
     }

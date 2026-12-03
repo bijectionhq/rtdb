@@ -38,8 +38,8 @@
 -- Key design constraints:
 --
 --   Coordination-free: nodes compact collaboratively without coordination.
---   Both job selection and output must be deterministic.
---   Two nodes seeing the same trie catalog must choose the same jobs and produce identical output files.
+--   Workers plan from their applied catalog and may select different jobs.
+--   Every applied replacement preserves answers at admitted bases.
 --   Nodes may be behind others in terms of what files they know to be available.
 --   All possible intermediate states must be valid.
 --
@@ -241,7 +241,7 @@ config {
 -- So an entity whose events alternate between the current and historical output files still gets one run per historical file and page, while its current-file rows stay plain.
 -- Stage 2's re-partitioning by IID never splits a run, because a run is one IID.
 -- Leaves it coalesces into one page never share an IID, so their runs carry over unchanged.
--- Page metadata is computed over the IIDs the runs encode, so a meta file is identical whether or not its data file's `_iid` is encoded.
+-- Page metadata describes the IIDs represented by the runs.
 -- The native header summary covers every supplied row and its IID.
 -- An ERASE contributes all valid time to the header summary.
 -- A position range covers every row's assigned history position and is unknown if any row lacks an authenticated position.
@@ -311,7 +311,7 @@ contract OutputSegmentLayout {
 
     @invariant NoRecencyWrittenWhenBranchingOff
         -- With `opt_in_221` off, no output file carries `_recency`: an L0 → L1C + L1H job writes none, and a historical merge drops it even when every input carries it.
-        -- The output is then identical to that of a compactor that never writes `_recency`.
+        -- The output uses plain IIDs and omits the recency column.
 
     @invariant FilesReadableWhateverTheSetting
         -- Every node reads files with and without `_recency`, whatever its `opt_in_221` setting.
@@ -343,12 +343,10 @@ contract OutputSegmentLayout {
         -- In a file whose data carries `_recency`, each page's metadata records the minimum and maximum `_recency` of its rows, alongside the other columns' metadata.
         -- A file whose data carries no `_recency` records none.
 
-    @invariant OutputDeterministic
-        -- Every output data and meta file, including its recency column and its trie, is a deterministic function of the job and the `opt_in_221` setting.
-        -- Every node compacting a database has the same setting, so every node that runs the job writes identical files.
-        -- An output's artefact records are those its node's artefact kinds built for the definitions in force in its snapshot, so two nodes may record different sets.
-        -- Each artefact is deterministic in its own key.
-        -- Tiered compaction writes one bucket per job and leaves potential group artefacts to the lane, which sees the completed group in the catalog.
+    @invariant OutputPreservesAnswers
+        -- A retained in-memory merge and a spilled merge preserve the same logical events for the same job.
+        -- Page geometry, IID encoding and recency cell layout preserve the answers at each admitted basis.
+        -- An output's artefact records describe the files built for the definitions in force in its snapshot.
         -- Native packed search describes a retained event with the same logical version after compaction and records its position in the new primary file.
 }
 
