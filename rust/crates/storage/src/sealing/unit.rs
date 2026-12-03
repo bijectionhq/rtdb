@@ -127,7 +127,9 @@ struct Frames {
 impl Frames {
     fn new(unit_key: &[u8; 32], header: &UnitHeader, object: &ObjectKey) -> crate::Result<Self> {
         let info = [INFO, object.as_str().as_bytes()];
-        let okm = hkdf::Salt::new(hkdf::HKDF_SHA256, &header.salt).extract(unit_key).expand(&info, &AES_256_GCM)
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &header.salt).extract(unit_key);
+        let okm = prk
+            .expand(&info, &AES_256_GCM)
             .map_err(|_| Error::Task("HKDF refused the unit frame key".into()))?;
         Ok(Self { key: LessSafeKey::new(UnboundKey::from(okm)), header: header.encode(), frames: header.frames() })
     }
