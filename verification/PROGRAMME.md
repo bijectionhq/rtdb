@@ -219,7 +219,7 @@ The winner retains the raw event for this check, and ordinary reads mask it when
 [BranchIndex apply](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches.rs) ·
 [Store readback](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches/store.rs)
 
-Verus 0.2026.11.05.31e44e6 checked 22 functions in `root_store_tombstone` on source commit `7dd59b34f8`.
+Verus 0.2026.11.05.31e44e6 checked 22 functions in the historical tombstone verifier at `7dd59b34f8`.
 All 32 cases passed across this area and the replayed row, retained range, and publication areas.
 The new witness places the exact tombstone ahead of an older live zero-byte row.
 The six controls cover skipped deletion checks, loss of the selected raw event, inferred deletion from absence, wrong system time, empty values treated as deletions, and foreign branch admission.

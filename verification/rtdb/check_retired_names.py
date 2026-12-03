@@ -13,9 +13,13 @@ MODEL_SUFFIXES = {".lean", ".tla", ".cfg", ".als", ".maude", ".smv", ".hltl", ".
 REFERENCE_SUFFIXES = MODEL_SUFFIXES | {".in", ".json", ".sh", ".adoc", ".md", ".yml", ".yaml", ".toml"}
 ARCHIVE_ROOTS = ("verification/kernel/", "verification/results/", "verification/rtdb/evidence/")
 MANIFESTS = {"verification/rtdb/OWNERS.tsv", "verification/rtdb/inventory.tsv", "verification/cases/original-list.txt"}
+PACKAGE_FILES = {"lakefile.lean"}
+PINNED_SOURCE_LINK = re.compile(r"\]\(https://github\.com/bijectionhq/rtdb/blob/[0-9a-f]{40}/[^\s)]+\)")
 
 
 def model_name(path):
+    if path.name in PACKAGE_FILES:
+        return None
     if path.is_relative_to("verification/verus"):
         if path.name == "area.json":
             return path.parent.name
@@ -40,7 +44,7 @@ def retired_patterns(rows):
     live_names = {model_name(path) for path in live_files}
     live_basenames = {path.name for path in live_files}
     full_names = set(map(str, retired))
-    filenames = {path.name for path in retired if path.name not in live_basenames}
+    filenames = {path.name for path in retired if path.name not in live_basenames | PACKAGE_FILES}
     modules = {
         name for path in retired
         if path.suffix != ".als" and (name := model_name(path)) and name not in live_names
@@ -58,9 +62,12 @@ def references(path, lines, patterns):
     exact_paths, filenames, modules, alloy_modules = patterns
     file = Path(path)
     suffix = file.suffix
+    documentation = suffix in {".adoc", ".md"}
     verus_manifest = file.is_relative_to("verification/verus") and file.name == "area.json"
     module_pattern = alloy_modules if suffix == ".als" else modules
     for number, line in enumerate(lines, 1):
+        if documentation:
+            line = PINNED_SOURCE_LINK.sub("]()", line)
         for match in exact_paths.finditer(line):
             yield number, match[0]
         for match in filenames.finditer(line):
@@ -69,7 +76,7 @@ def references(path, lines, patterns):
             ):
                 continue
             yield number, match[0]
-        if suffix in {".adoc", ".md"}:
+        if documentation:
             marked = re.findall(r"`([^`]+)`", line)
         elif suffix == ".lean" and re.match(r"^\s*(?:(?:public|private|meta) )*import\b", line):
             marked = [line]
@@ -162,6 +169,26 @@ class RetirementTests(unittest.TestCase):
                          [(1, f"{area}/area.json")])
         self.assertEqual(list(references("verification/cases/current.json", ['{"area": "obsolete"}'], patterns)),
                          [(1, "obsolete")])
+
+    def test_pinned_source_link_can_cite_historical_input(self):
+        path = "verification/verus/obsolete/proof.rs"
+        rows = [dict(path=path, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        base = "https://github.com/bijectionhq/rtdb/blob"
+        sha = "abcd" * 10
+        lines = [f"[Earlier proof]({base}/{sha}/{path}#L10)",
+                 f"[Moved proof]({base}/main/{path})",
+                 f"[Earlier proof]({base}/{sha}/{path}) and [working copy]({path})"]
+        self.assertEqual(list(references("guide.md", lines, patterns)), [(2, path), (3, path)])
+        self.assertEqual(list(references("manifest.json", [f'{{"path": "{base}/{sha}/{path}"}}'], patterns)),
+                         [(1, path)])
+
+    def test_lake_package_file_requires_the_retired_path(self):
+        path = str(Path("verification/multi") / "lakefile.lean")
+        rows = [dict(path=path, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        lines = ['lakefile = root / "lakefile.lean"', f'old = root / "{path}"']
+        self.assertEqual(list(references("runner.py", lines, patterns)), [(2, path)])
 
 
 def main():
