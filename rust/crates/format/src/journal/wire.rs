@@ -106,6 +106,8 @@ struct HistoryPin {
     time: i64,
     #[prost(int64, tag = "3")]
     expires: i64,
+    #[prost(uint64, optional, tag = "4")]
+    after: Option<u64>,
 }
 
 #[derive(Message)]
@@ -423,7 +425,7 @@ impl TryFrom<&super::Record> for Record {
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root, cap } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
-            HistoryPin { name, time, expires } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires }),
+            HistoryPin { name, time, expires, after } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires, after: *after }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept } => Kind::Restored(self::Restored {
                 cap: *cap, position: *position, at: *at, root: root.to_vec(),
@@ -544,7 +546,7 @@ impl TryFrom<Record> for super::Record {
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
-                Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires },
+                Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires, after: pin.after },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::Restored(restored) => Self::Restored {
                     cap: restored.cap, position: restored.position, at: restored.at,

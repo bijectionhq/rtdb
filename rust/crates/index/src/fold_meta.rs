@@ -382,6 +382,9 @@ pub enum FoldMetaEffect {
         expires: Timestamp,
         #[serde(default)]
         at: Option<u64>,
+        /// The feed cursor a feed hold was taken from.
+        #[serde(default)]
+        after: Option<u64>,
     },
     /// A `HistoryPinReleased` drops the pin `name`.
     ReleasePin { name: String },
@@ -816,7 +819,7 @@ impl FoldMeta {
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
             FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
-            FoldMetaEffect::Pin { name, time, expires, at } => self.apply_pin(name, HeldPin { time, expires, at })?,
+            FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
             FoldMetaEffect::Witnessed { lo } => {
                 self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));

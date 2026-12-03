@@ -274,10 +274,12 @@ pub enum Record {
         at: u64,
     },
     /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
+    /// `after` is the feed cursor a feed hold was taken from, which identifies a repeat of it.
     HistoryPin {
         name: String,
         time: i64,
         expires: i64,
+        after: Option<u64>,
     },
     /// Drops the pin `name`.
     HistoryPinReleased {

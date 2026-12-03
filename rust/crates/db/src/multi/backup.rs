@@ -47,6 +47,10 @@ impl MultiDatabase {
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_index::fold_meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
+        self.pin_from(name, time, expires, None).await
+    }
+
+    async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HeldPin> {
         Box::pin(async move {
             self.refresh().await?;
             let tenure = self.authority()?;
@@ -54,10 +58,10 @@ impl MultiDatabase {
             if time < range.from || time > range.through {
                 return Err(basis_retired());
             }
-            let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None };
+            let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
-            self.append_control(tenure, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0 }).await?;
+            self.append_control(tenure, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0, after }).await?;
             Ok(held)
         }).await
     }
@@ -129,18 +133,19 @@ impl MultiDatabase {
     /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
     /// Returns the cut of the hold's record, after `after`; a repeat with the same name and `after` returns that same
     /// cut and appends nothing, so a retried hold is idempotent.
-    /// Refuses as [`MultiDatabase::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`.
+    /// Refuses as [`MultiDatabase::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
+    /// exactly rather than by the cursor's batch time.
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::head::Cut> {
         self.refresh().await?;
         let time = self.basis_time(Basis::new(self.incarnation(), after)).await?;
         let held = match self.head().meta.pin(name) {
-            Some(held) if held.time != time => {
+            Some(held) if held.after != Some(after) => {
                 return Err(Anomaly::incorrect(rtdb_types::PIN_CONFLICT, "The hold id names a hold from another cursor")
                     .with_context("pin", name.into()));
             }
-            Some(held) if held.at.is_some() => held,
-            _ => {
-                self.pin_time(name, time, until).await?;
+            Some(held) => held,
+            None => {
+                self.pin_from(name, time, until, Some(after)).await?;
                 self.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };

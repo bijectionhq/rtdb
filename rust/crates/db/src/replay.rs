@@ -792,10 +792,11 @@ impl Committed {
                 }
                 self.generation
             }
-            Record::HistoryPin { name, time, expires } => {
+            Record::HistoryPin { name, time, expires, after } => {
                 if !self.rooted(lsn)? {
                     let effect = FoldMetaEffect::Pin {
                         name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires), at: Some(self.coordinates.position(lsn)?),
+                        after: *after,
                     };
                     self.transactions.fold_control(effect)?;
                 }
