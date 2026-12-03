@@ -30,7 +30,7 @@ use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::lifecycle::{CellLifecycle, Outcome, log_error, millis};
+use super::lifecycle::{CellLifecycle, Outcome, checked, log_error, millis};
 use super::rank::{self, K};
 use super::seam::{Fut, Owed};
 use super::db_id;
@@ -238,10 +238,15 @@ impl Runner {
         Ok(fired)
     }
 
-    /// The head of the database a marker is about; `None` when it has none.
+    /// The head of the database a marker is about; `None` when it has none. Checked ([`checked`]) before the marker
+    /// settles on it: an `End` whose certificate is forged would otherwise clear an erasure marker unrun. A refusal
+    /// leaves the marker to fire again.
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
-            Ok(head) => Ok(Some(head.head)),
+            Ok(head) => {
+                checked(&head.head)?;
+                Ok(Some(head.head))
+            }
             Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }

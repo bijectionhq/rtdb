@@ -154,9 +154,13 @@ impl CellLifecycle {
         }
     }
 
+    /// `db`'s head in this pool, checked ([`checked`]) before anything here acts on it.
     async fn head(&self, db: Db) -> Result<Option<Versioned>> {
         match self.own.head(db_id(db)).await {
-            Ok(head) => Ok(Some(head)),
+            Ok(head) => {
+                checked(&head.head)?;
+                Ok(Some(head))
+            }
             Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
@@ -295,7 +299,8 @@ impl CellLifecycle {
         for _ in 0..4 {
             let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
             match &current.head {
-                Head::End { successor: Some((pool, _)), .. } => return Ok(Outcome::Elsewhere { pool: pool_of(pool) }),
+                Head::End { successor: Some((pool, _)), lost: false, .. } => return Ok(Outcome::Elsewhere { pool: pool_of(pool) }),
+                // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
                 Head::End { .. } => return Ok(Outcome::Gone),
                 Head::Hot { writer, .. } if *writer != self.options.me && !failover => return Ok(Outcome::Redirect { writer: *writer }),
                 _ => {}
@@ -533,7 +538,7 @@ impl CellLifecycle {
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
         match current.head {
-            Head::End { successor: Some((pool, _)), .. } => return Ok(Outcome::Elsewhere { pool: pool_of(&pool) }),
+            Head::End { successor: Some((pool, _)), lost: false, .. } => return Ok(Outcome::Elsewhere { pool: pool_of(&pool) }),
             Head::End { .. } => return Ok(Outcome::Gone),
             Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
             Head::Hot { .. } => {
@@ -557,10 +562,14 @@ impl CellLifecycle {
 
     /// Pool move, in `B` (steps 3 and 4): read `A`'s `End`, create `head/<B>/<db> = Cold{root, through: end}` from it
     /// alone, and bind the name in `B`. Idempotent: a repeat finds both done.
+    ///
+    /// The `End` is checked ([`checked`]) before anything is adopted: `A`'s register took it by a CAS that cannot
+    /// inspect it, so a forged certificate is refused `rtdb/fence-certificate` here, before `B` has a head or a name.
+    /// The adopt carries the `End`'s chain and certificate on, and `B`'s log checks them again.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
         let old = self.logs.of(from)?.head(db_id(db)).await.map_err(log_error)?;
-        old.head.verify_recorded().map_err(log_error)?;
-        let Head::End { end, root: Some(root), chain, sealed, successor: Some((pool, successor)), last_masking, .. } = old.head else {
+        checked(&old.head)?;
+        let Head::End { end, root: Some(root), chain, sealed, successor: Some((pool, successor)), lost: false, last_masking } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
         };
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
@@ -637,6 +646,8 @@ impl CellLifecycle {
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
                     writer.fork_root(db, from, window).await?
                 }
+                // The parent's chain and certificate stay behind: `head()` checked them, and the child is a new history
+                // whose `Cold{ForkRoot}` starts its own chain (a fork adopts no `sealed`).
                 Head::Cold { root, through, last_masking, .. } => {
                     self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, from, window).await?
                 }
@@ -894,7 +905,42 @@ pub(crate) fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_m
 /// but a park to retry through storage, which folds the recovered tail into a new root and seals again.
 pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
 
+/// The code of a head whose fence certificate does not admit the end it records, or a log refusal of one
+/// (`LogError::InvalidFence`).
+pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
+
+pub(crate) fn fence_refused() -> Anomaly {
+    Anomaly::fault(FENCE_CERTIFICATE, "A head's fence certificate does not admit the end and chain it records")
+}
+
+/// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
+/// answering `Gone` or `Elsewhere` from it, waking or forking from it, a timer settling on it. The register's
+/// compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the certificate a `Cold`
+/// or `End` carries rather than trust whoever wrote it. Refuses [`FENCE_CERTIFICATE`] when:
+/// - `Head::verify_recorded` fails: the replies are not from distinct members of the sealed segment signing under their
+///   `Member.key`, or neither a quorum's end and chain nor a declared loss's are the ones the head records;
+/// - a `Cold`, or an `End` that declares no loss, records its end on a certificate short of a quorum. Only a declared
+///   loss may (the answering minority's certificate, `end = base − 1`, the base chain), and `verify_recorded` alone
+///   would admit one on any head whose segment held nothing;
+/// - an `End` declares a loss with no sealed segment: a declared loss seals over the segment it lost.
+///
+/// A `Hot` value, and a `Cold` or `End` with no certificate (after a create, a fork, a cold re-root, or an adopt
+/// without one), pass. The loss evidence itself is not in the head (`Head::End` keeps only `lost`): Logkeeper's seal
+/// checked it against the genesis.
+pub(crate) fn checked(head: &Head) -> Result<()> {
+    let admitted = head.verify_recorded().is_ok() && match head {
+        Head::Cold { through: end, chain, sealed: Some(sealed), .. }
+        | Head::End { end, chain, sealed: Some(sealed), lost: false, .. } => sealed.admits(*end, chain, false).is_ok(),
+        Head::End { sealed: None, lost: true, .. } => false,
+        _ => true,
+    };
+    if admitted { Ok(()) } else { Err(fence_refused()) }
+}
+
 pub(crate) fn log_error(error: LogError) -> Anomaly {
+    if let LogError::InvalidFence = &error {
+        return fence_refused();
+    }
     if let LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } = &error {
         return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
     }

@@ -13,7 +13,7 @@ use rtdb_journal_logkeeper::log::{Head, Log, Lsn};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_directory::Db;
-use super::lifecycle::log_error;
+use super::lifecycle::{checked, log_error};
 use super::seam::Fut;
 use super::db_id;
 
@@ -62,6 +62,8 @@ pub async fn position(log: &Arc<dyn Log>, db: Db, local: &dyn Local, freshness: 
 pub async fn fresh(log: &Arc<dyn Log>, db: Db, local: &dyn Local, within: Duration) -> Result<Answered> {
     for _ in 0..4 {
         let head = log.head(db_id(db)).await.map_err(log_error)?;
+        // A `Cold`'s `through` decides what a fresh read must cover: check the certificate that admits it first.
+        checked(&head.head)?;
         let segment = match head.head {
             Head::Hot { genesis, .. } => rtdb_journal_logkeeper::log::SegmentRef::new(genesis),
             // Parked: the head's root is everything committed. Local state must cover it.

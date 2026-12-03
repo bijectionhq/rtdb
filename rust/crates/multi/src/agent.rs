@@ -25,7 +25,7 @@ use parking_lot::Mutex;
 use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, Lsn, Versioned, WriterKey};
+use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, Lsn, Predecessor, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch;
@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
-use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, loss_undeclared};
+use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, loss_undeclared};
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
@@ -389,8 +389,16 @@ impl Agent {
         let Some(segment) = won.head.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
-        previous.verify_recorded()
-            .map_err(|_| Anomaly::fault("rtdb/fence-certificate", "The parked head's fence certificate does not admit its end"))?;
+        // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
+        checked(&previous)?;
+        // The woken segment continues the parked end and chain the certificate admits: Logkeeper's seal from `Cold`
+        // names it as `Predecessor::Root{through, chain}`. Storage checks the root object's own chain against it.
+        if let Head::Cold { through, chain, .. } = &previous
+            && !matches!(&segment.genesis.predecessor, Predecessor::Root { through: from, chain: continued, .. }
+                if from == through && continued == chain)
+        {
+            return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
+        }
         let won = match previous {
             Head::Cold { root, through, last_masking, .. } => Won {
                 log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through, last_masking }, tail: Vec::new(),
