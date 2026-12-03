@@ -172,6 +172,31 @@ fn admission_kernel_readback_uses_the_providers_stored_digest() {
 }
 
 #[tokio::test]
+async fn admission_checks_the_ordinary_selector_even_on_the_prepared_transaction_path() {
+    use crate::logs::{DecodedReplica, ReplicaFrameAttestation};
+    use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
+    use rtdb_storage::log::AuthenticatedFrame;
+
+    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
+    let record = raw(4, 2, 1, resolved(5, 0));
+    let fingerprint = crate::readback_identity::fingerprint(&record.payload);
+    let attest = |sequence| Some(ReplicaFrameAttestation {
+        digest: [0x61; 32],
+        authenticated: Some(AuthenticatedFrame {
+            header: SealHeader { stream: [0x33; 32], coordinate: SealCoordinate::Replica { term: 2, sequence } },
+            generation: 1,
+        }),
+    });
+    let expected = |sequence| (sequence == Some(TermSequence(1))).then_some(fingerprint);
+    let decoded = fixture.logs.decode_readback(record.clone(), attest(1), None, Some(Term(2)), Some(&expected)).unwrap();
+    assert!(matches!(decoded, DecodedReplica::Known(record) if record.fingerprint == Some(fingerprint)));
+    for pending in [Some(&expected as &dyn Fn(_) -> _), None] {
+        let refused = fixture.logs.decode_readback(record.clone(), attest(2), None, Some(Term(2)), pending).err().unwrap();
+        assert_eq!(refused.code, "rtdb/journal-regressed");
+    }
+}
+
+#[tokio::test]
 async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
     use crate::logs::ReplicaFrameAttestation;
     use rtdb_format::envelope::{

@@ -76,12 +76,7 @@ pub struct ChainedReplicaFrame {
 
 impl ChainedReplicaFrame {
     pub fn matches_replica_selector(&self, selector: super::seal_header::SealCoordinate) -> bool {
-        matches!(
-            selector,
-            super::seal_header::SealCoordinate::Replica { term, sequence }
-                if u64::try_from(self.term.0) == Ok(term)
-                    && u64::try_from(self.sequence.0) == Ok(sequence)
-        )
+        selector.matches_replica(self.term, Some(self.sequence))
     }
 
     pub fn encode(self) -> Result<Vec<u8>> {

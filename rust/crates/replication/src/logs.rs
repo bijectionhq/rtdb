@@ -486,6 +486,16 @@ impl PartitionLogs {
             None => self.memory.reserve(replica_decode_bound(record.payload.len())?)?,
         };
         let metadata = ReplicaMetadata { position: ReplicaPosition::from_epoch_offset(self.replica_epoch, record.metadata.offset.0)?, timestamp: record.metadata.timestamp };
+        let selector = attestation.as_ref().and_then(|frame| frame.authenticated).map(|frame| frame.header.coordinate);
+        let check_selector = |term, sequence| {
+            if selector.is_some_and(|selector| !selector.matches_replica(term, sequence)) {
+                return Err(Anomaly::fault(
+                    "rtdb/journal-regressed",
+                    "Replica record disagrees with its authenticated selector",
+                ));
+            }
+            Ok(())
+        };
         let mut observed = None;
         if let Some(pending_fingerprint) = pending_fingerprint
             && let Some(peek) = ReplicaPeek::read(&record.payload)
@@ -495,6 +505,7 @@ impl PartitionLogs {
         {
             let digest = fingerprint(&record.payload);
             if expected == digest {
+                check_selector(peek.term, peek.term_sequence)?;
                 let envelope = ReplicaEnvelope { term: peek.term, term_sequence: peek.term_sequence,
                     message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
                         tx_id, search_delta: search_delta.map(|delta| record.payload.slice_ref(delta)), ..Default::default()
@@ -511,14 +522,7 @@ impl PartitionLogs {
                 "The replica delivery has no stored-frame attestation",
             ))?;
             let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
-            if let Some(authenticated) = attestation.authenticated
-                && !frame.matches_replica_selector(authenticated.header.coordinate)
-            {
-                return Err(Anomaly::fault(
-                    "rtdb/journal-regressed",
-                    "Replica record disagrees with its authenticated selector",
-                ));
-            }
+            check_selector(frame.term, Some(frame.sequence))?;
             return Ok(DecodedReplica::Kernel(KernelRecord {
                 metadata, frame, stored: attestation.digest, _reservation: reservation,
             }));
@@ -527,6 +531,7 @@ impl PartitionLogs {
         let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }
             else { ReplicaFrame::decode_bytes(record.payload.clone())? };
         let (term, sequence) = (frame.term, frame.term_sequence);
+        check_selector(term, sequence)?;
         let Some(envelope) = frame.into_envelope() else { return Ok(DecodedReplica::Unrecognized { term, sequence }); };
         if let ReplicaBody::NoOp(message) = &envelope.message
             && let Some((_, _, cutoff)) = crate::serving::funded_guard(message)?

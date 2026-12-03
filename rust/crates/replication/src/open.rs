@@ -8,7 +8,6 @@ use rtdb_format::{
         ReplicaFrame, ReplicaPeek,
         barrier::Barrier,
         chained::{self, ChainedBody, ChainedReplicaFrame},
-        seal_header::SealCoordinate,
     },
 };
 use rtdb_index::{
@@ -366,11 +365,7 @@ async fn newest_announce(
                     (frame.term, frame.term_sequence)
                 }
             };
-            if selector.is_some_and(|selector| !matches!(selector,
-                SealCoordinate::Replica { term: sealed_term, sequence: sealed_sequence }
-                    if u64::try_from(term.0) == Ok(sealed_term)
-                        && sequence.and_then(|seq| u64::try_from(seq.0).ok()) == Some(sealed_sequence)))
-            {
+            if selector.is_some_and(|selector| !selector.matches_replica(term, sequence)) {
                 return Err(invalid("The replica record disagrees with the authenticated selector"));
             }
             scan_fence.admit(term, sequence)?;

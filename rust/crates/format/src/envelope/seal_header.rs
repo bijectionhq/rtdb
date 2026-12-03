@@ -1,5 +1,5 @@
 use bytes::BufMut;
-use rtdb_types::Result;
+use rtdb_types::{Result, Term, TermSequence};
 
 const VERSION: &[u8] = b"RTDB-SEALED-LOG\x01";
 const SOURCE: u8 = 0;
@@ -13,6 +13,14 @@ pub enum SealCoordinate {
     Replica { term: u64, sequence: u64 },
     Barrier { term: u64, nonce: [u8; 16] },
     Lineage,
+}
+
+impl SealCoordinate {
+    pub fn matches_replica(self, term: Term, sequence: Option<TermSequence>) -> bool {
+        matches!(self, Self::Replica { term: sealed_term, sequence: sealed_sequence }
+            if u64::try_from(term.0) == Ok(sealed_term)
+                && sequence.and_then(|seq| u64::try_from(seq.0).ok()) == Some(sealed_sequence))
+    }
 }
 
 /// The visible selector repeated inside the authenticated plaintext of a sealed log record.
