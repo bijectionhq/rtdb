@@ -644,8 +644,9 @@ async fn parked_with_two_rows(cell: &Cell, handle: &MemoryLogHandle, cold: Versi
 async fn fork_racing_a_pass(cell: &Cell, handle: &MemoryLogHandle, sealed: &Versioned) -> MultiDatabase {
     let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
+    let child = CHILD.to_string();
     let (forked, pass) = futures::join!(
-        parent.fork_cold(&named, &CHILD.to_string(), ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
+        parent.fork_cold(&named, &child, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
         cell.storage.collect_db(DATABASE),
     );
     let forked = forked.unwrap();

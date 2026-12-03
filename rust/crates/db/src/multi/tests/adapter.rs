@@ -73,16 +73,20 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let written = submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let write = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let written = submit(&mut writer, epoch, write).await;
     let since = written.basis.position();
     writer.flush().await.unwrap().expect("live rows are due");
 
     let unchanged = || Guard::Unchanged { table: bytes_table(), range: adapter::ByteRange::new(b"a".to_vec(), Some(b"z".to_vec())).unwrap(), since };
-    let held = submit(&mut writer, epoch, submission(&writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")])).await;
+    let guarded = submission(&writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")]);
+    let held = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(held.adapter, Some(Evidence::Applied { .. })), "nothing in the range changed since: {held:?}");
 
-    submit(&mut writer, epoch, submission(&writer, 3, vec![], vec![put_value(b"k", b"two")])).await;
-    let moved = submit(&mut writer, epoch, submission(&writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")])).await;
+    let write = submission(&writer, 3, vec![], vec![put_value(b"k", b"two")]);
+    submit(&mut writer, epoch, write).await;
+    let guarded = submission(&writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")]);
+    let moved = submit(&mut writer, epoch, guarded).await;
     assert_eq!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "a later put of a key in range");
 }
 
@@ -151,7 +155,8 @@ async fn an_erased_byte_table_key_reads_absent() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"subject", b"personal")])).await;
+    let write = submission(&writer, 1, vec![], vec![put_value(b"subject", b"personal")]);
+    submit(&mut writer, epoch, write).await;
     writer.transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
     writer.erase_rows(crate::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
@@ -186,8 +191,10 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let first = submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
-    let second = submit(&mut writer, epoch, submission(&writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
+    let write = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let first = submit(&mut writer, epoch, write).await;
+    let write = submission(&writer, 2, vec![], vec![put_value(b"k", b"two")]);
+    let second = submit(&mut writer, epoch, write).await;
     let at_first = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
     assert_eq!(writer.adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
     assert_ne!(writer.adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
