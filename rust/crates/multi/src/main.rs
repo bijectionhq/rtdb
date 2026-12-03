@@ -327,7 +327,7 @@ fn static_standing(identity: NodeIdentity) -> watch::Receiver<Standing> {
     let not_after = identity.not_after();
     let lead = rtdb_identity::Policy::default().release_lead;
     let release_at = not_after.checked_sub(lead).unwrap_or(identity.not_before()).max(identity.not_before());
-    let standing = |now: SystemTime| {
+    let standing = move |now: SystemTime| {
         if now >= not_after { Standing::Expired }
         else if now >= release_at { Standing::Release { not_after } }
         else { Standing::Serving { not_after } }
