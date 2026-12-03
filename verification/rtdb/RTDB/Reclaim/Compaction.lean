@@ -1,4 +1,5 @@
 import RTDB.Reclaim.Interval
+import RTDB.Reclaim.Policy
 import RTDB.Repr.Catalog
 
 namespace RTDB.Reclaim.Compaction
@@ -126,6 +127,19 @@ theorem life_edges_exact (earlier later : List (Pos × Record)) (cut : Pos) (fil
     HasFileAt (foldCatalog {} (earlier ++ later)) cut file ↔ file ∈ (foldCatalog {} earlier).live := by
   rw [← catalog_fold_det {}, checkpoint_roundtrip, suffix_keeps_earlier_files _ _ cut afterCut file]
   exact (folded_catalog_matches_lifetimes earlier cut beforeCut file).symm
+
+theorem held_catalog_file_stays_open {state : State} {id : RootId} {root : Root}
+    (before : TableCat) (later : List (Pos × Record)) (cut : Pos) (file : File)
+    (objects : Catalog.Name → RTDB.Reclaim.Name) (afterCut : ∀ entry ∈ later, cut < entry.1)
+    (held : state.live id root) (includes : state.expand root.target (state.cutName cut))
+    (safe : state.safe) (readable : HasFileAt before cut file)
+    (projects : HasFileAt (foldCatalog before later) cut file →
+      state.edges (state.cutName cut) (objects file.name)) :
+    ¬ state.closed (objects file.name) := by
+  have preserved := (suffix_keeps_earlier_files before later cut afterCut file).mpr readable
+  apply safe (objects file.name)
+  apply ReaderRetention.cut_uses_is_reached held includes
+  exact .edge (.seed rfl) (projects preserved)
 
 theorem no_granted_output {before after : TableCat} {publication : Publication} {position : Pos}
     (applied : publish before position publication = (after, .applied))
@@ -264,6 +278,7 @@ theorem lock_free_from_fresh_refusals (attempt : Nat → StaleAttempt)
 #print axioms retirement_keeps_earlier_files
 #print axioms suffix_keeps_earlier_files
 #print axioms life_edges_exact
+#print axioms held_catalog_file_stays_open
 #print axioms no_granted_output
 #print axioms writer_admission_refuses_ended_producer
 #print axioms writer_admission_outputs_reachable
