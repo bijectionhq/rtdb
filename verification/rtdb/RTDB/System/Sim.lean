@@ -6,5 +6,6 @@ import RTDB.System.Sim.Lifecycle
 import RTDB.System.Sim.Oracles.Durable
 import RTDB.System.Sim.Oracles.DurableWire
 import RTDB.System.Sim.Oracles.Serving
+import RTDB.System.Sim.Oracles.ServingWire
 
 import RTDB.System.Sim.Wire
