@@ -305,10 +305,13 @@ Publish ==
                          !.ledger = [ledger EXCEPT !.recovery = IF PrefixProfile \/ TransportProfile THEN @ ELSE @ \cup {1},
                                                    !.version = @ + 1]]
 
+PriorRecoveryMayRelease == 0 \in ledger.recovery /\ (1 \in ledger.recovery \/ Mutation = "release-last-recovery")
+
+ReleasePriorRecovery == [ledger EXCEPT !.recovery = @ \ {0}, !.version = @ + 1]
+
 ReleaseRecovery ==
-    /\ 0 \in ledger.recovery
-    /\ (1 \in ledger.recovery \/ Mutation = "release-last-recovery")
-    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.recovery = @ \ {0}, !.version = @ + 1]]
+    /\ PriorRecoveryMayRelease
+    /\ state' = [state EXCEPT !.ledger = ReleasePriorRecovery]
 
 Trim ==
     /\ Serving
@@ -487,27 +490,28 @@ DrainBodyIO ==
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 AdmitRecovery(cut) ==
-    /\ (Profile = "residence" \/ RecoveryProfile) /\ Serving
+    /\ (Profile = "residence" \/ RecoveryProfile \/ ResidenceReplay) /\ Serving
     /\ state.activeRecovery = 2 /\ ~state.finishedRecovery
     /\ \/ cut \in ledger.recovery /\ ledger.floor <= cut
        \/ Mutation = "select-checkpoint-below-floor" /\ cut < ledger.floor
     /\ Needs(cut) \subseteq present \ ledger.granted
     /\ state' = [state EXCEPT !.activeRecovery = cut, !.ledger.version = @ + 1]
 
-CompletedRecovery(reopened) ==
-    [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.ledger.version = @ + 1,
-                  !.recoveredAfterCollection = reopened]
+CompletedRecovery(releasePrior, reopened) ==
+    [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.recoveredAfterCollection = reopened,
+        !.ledger = IF releasePrior THEN ReleasePriorRecovery ELSE [ledger EXCEPT !.version = @ + 1]]
 
-FinishRecovery ==
+FinishRecovery(releasePrior) ==
     /\ state.activeRecovery \in 0..1
-    /\ state' = CompletedRecovery(FALSE)
+    /\ (~releasePrior \/ (state.activeRecovery = 0 /\ PriorRecoveryMayRelease))
+    /\ state' = CompletedRecovery(releasePrior, FALSE)
 
 OpenRecoveryCheckpoint ==
     /\ RecoveryProfile
     /\ state.activeRecovery \in 0..1
     /\ ledger.floor <= state.activeRecovery
     /\ Needs(state.activeRecovery) \subseteq present
-    /\ state' = CompletedRecovery(state.activeRecovery = 1 /\ "old" \notin present /\ ledger.floor = 1)
+    /\ state' = CompletedRecovery(FALSE, state.activeRecovery = 1 /\ "old" \notin present /\ ledger.floor = 1)
 
 OpenCurrentQuery ==
     /\ Profile = "residence"
@@ -733,7 +737,7 @@ NextAt(applied) ==
     \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
     \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
     \/ \E cut \in 0..1 : AdmitRecovery(cut)
-    \/ FinishRecovery \/ OpenRecoveryCheckpoint \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
+    \/ FinishRecovery(FALSE) \/ OpenRecoveryCheckpoint \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
     \/ \E x \in Names : CopyForkName(x)
     \/ \E e \in 1..term : PrepareGrant(e)
     \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x) \/ WriteRecoveryObject(x)

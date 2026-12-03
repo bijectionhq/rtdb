@@ -4,7 +4,7 @@ EXTENDS RTDBReclaim, RTDBReclaimReplayEvents, Sequences
 VARIABLES cursor, replay
 
 ReplayVars == <<state, cursor, replay>>
-TraceInit == Init /\ cursor = 0 /\ replay = [checkpoint |-> 0, recovery |-> "none", forkEvidence |-> "none"]
+TraceInit == Init /\ cursor = 0 /\ replay = [checkpoint |-> 0, forkEvidence |-> "none"]
 
 ObserveCheckpoint(cut) ==
     /\ Serving /\ cut = 1 /\ head = cut /\ replay.checkpoint = 0
@@ -13,15 +13,14 @@ ObserveCheckpoint(cut) ==
     /\ replay' = [replay EXCEPT !.checkpoint = cut]
 
 ObserveRecoveryAdmission(cut) ==
-    /\ Serving /\ cut = 0 /\ cut = replay.checkpoint
-    /\ replay.recovery = "none" /\ cut \in ledger.recovery /\ Needs(cut) \subseteq present
-    /\ replay' = [replay EXCEPT !.recovery = "active"]
-    /\ UNCHANGED state
+    /\ cut = 0 /\ cut = replay.checkpoint
+    /\ AdmitRecovery(cut)
+    /\ UNCHANGED replay
 
 ObserveRecoveryDrain(cut) ==
-    /\ cut = 0 /\ replay.recovery = "active" /\ replay.checkpoint = 1
-    /\ ReleaseRecovery
-    /\ replay' = [replay EXCEPT !.recovery = "drained"]
+    /\ cut = state.activeRecovery /\ cut = 0 /\ replay.checkpoint = 1
+    /\ FinishRecovery(TRUE)
+    /\ UNCHANGED replay
 
 ObserveCatalogFloor(cut) ==
     /\ Serving /\ head = cut /\ cut = 1 /\ replay.checkpoint = 1
@@ -121,7 +120,7 @@ StorageObservation(kind, cut, publication, epoch) ==
       [] kind = "publish-fork" -> IF ExtendedResidenceReplay THEN PublishFork /\ ForkCut = cut
            ELSE PublishObservedFork(cut)
       [] kind = "authorize-disposal" ->
-          /\ replay.recovery # "active" /\ ~prefix.readHeld
+          /\ ~prefix.readHeld
           /\ ledger.granted = ledger.dead /\ DisposeResidence
       [] kind = "copy-fork" -> ForkCut = cut /\ CopyForkName(publication)
       [] kind = "erase-residence" -> ObserveResidenceRemoval(publication)
