@@ -14,7 +14,6 @@
     "proof::production::may_append": "rust/crates/tenure/src/session_rules.rs",
     "proof::production::install_matches": "rust/crates/tenure/src/session_rules.rs",
     "proof::production::can_retake": "rust/crates/tenure/src/session_rules.rs",
-    "proof::production::accepts_committed": "rust/crates/tenure/src/session_rules.rs",
     "proof::production::ack_if_applied": "rust/crates/tenure/src/session_rules.rs",
     "proof::production::can_refuse": "rust/crates/tenure/src/session_rules.rs"
   },
@@ -151,23 +150,6 @@
         {
           "file": "rust/crates/tenure/src/session_rules.rs",
           "function": "can_retake",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "release-not-closing": {
-      "defect": "release not closing",
-      "mutate": [
-        {
-          "file": "rust/crates/tenure/src/session_rules.rs",
-          "find": "if released {\n            epoch > highest",
-          "replace": "if released {\n            epoch >= highest"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tenure/src/session_rules.rs",
-          "function": "accepts_committed",
           "category": "postcondition not satisfied"
         }
       ]

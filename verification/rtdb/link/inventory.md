@@ -36,7 +36,7 @@ Area owners can register additional links as the source definitions and projecti
 | `erase_kernel` | `Erase` taint, arm, admit, clip, fork, plan, withhold and receipt decisions | Ready for cut/interval decisions and sum-type projections. Project planner effects to a finite ledger delta and receipt coordinates. | Map/graph composition by differential. Use only explicit clock samples at the timed boundary. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
 | `envelope` | `Erase.Keys` and `Erase.Receipts` authenticated binding | Ready for first-order AAD field projections and version guards. | Serialization and randomized authenticated encryption by differential and native crypto contracts. |
-| `writer_session` | `Writer.Session` admission, session step and next epoch | Ready for next epoch and guards. Project session state and result as tagged values. | Preserve range checks and full ballot identity. Journal behavior is a port premise. |
+| `writer_session` | `Writer.Session` admission, session step and next epoch | Project the session decisions as tagged values. | Keepers decide admission after a committed release. The native withdrawal regression checks release effect order and fresh re-claim. |
 | `takeover_policy` | `Writer.Policy.plan` | Ready for an explicit policy state, reading and plan enum. | Keep monotonic clock samples and waits in the policy layer. |
 | `activation` | `Multi.Activation` change step and may-publish, `Serve.Lease` lease/drain guards | Ready for status/delta enum and pure inequalities over sampled clocks. | Multi directory/CAS, clock conversion and I/O evidence remain substrate premises. |
 
@@ -83,4 +83,4 @@ These names come from the current area manifests and their matching equivalence 
 | `temporal` | `link_admit`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_load` | `link_ordered` |
 | `trie_leaf_merge` | `link_ordered` |
-| `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_accepts_committed`, `link_retry_target` |
+| `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_retry_target` |

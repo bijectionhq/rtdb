@@ -1,6 +1,5 @@
 import RTDB.Link.Generated
 import RTDB.Writer.Session
-import RTDB.Writer.Tenure
 
 namespace RTDB.Link.writer_session
 
@@ -60,10 +59,6 @@ theorem link_ack_if_applied (last applied : Nat) (committed : Bool) :
 theorem link_can_refuse (uncertain whole : Bool) :
     can_refuse uncertain whole ↔ Session.canRefuse uncertain whole := by
   cases uncertain <;> cases whole <;> simp [can_refuse, Session.canRefuse]
-
-theorem link_accepts_committed (retired released : Bool) (highest epoch : Nat) :
-    accepts_committed retired released highest epoch = Tenure.acceptsCommitted retired released highest epoch := by
-  cases retired <;> cases released <;> simp [accepts_committed, Tenure.acceptsCommitted]
 
 private def outcome (retry : Session.Retry) (last : Nat) : Option (Bool × Nat) :=
   match retry with

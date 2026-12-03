@@ -10,7 +10,6 @@
       "can_retake": "RTDB.Writer.Session.canRetake",
       "ack_if_applied": "RTDB.Writer.Session.ackIfApplied",
       "can_refuse": "RTDB.Writer.Session.canRefuse",
-      "accepts_committed": "RTDB.Writer.Tenure.acceptsCommitted",
       "retry_target": "RTDB.Writer.Session.afterUnavailable"
     }
   },
