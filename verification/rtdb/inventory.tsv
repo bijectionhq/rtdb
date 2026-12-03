@@ -1477,12 +1477,12 @@ verification/verus/rank_cutoff/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design
 verification/verus/rank_cutoff/laws.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/rank_cutoff/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/rank_cutoff/proof.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/read_lease/area.json	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
-verification/verus/read_lease/area.json	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
-verification/verus/read_lease/laws.rs	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
-verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
-verification/verus/read_lease/proof.rs	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
-verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/area.json	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/area.json	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/laws.rs	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/proof.rs	-	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
+verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w3-storage	Serve.Lease.valid remains. c394c7713d removed activation link_fresh. link_lease_valid pending.	design	retired
 verification/verus/readback_identity/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/area.json	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/projection.rs	-	verus	keep	r-w2-fold	RTDB.Read.Ack	design	active
