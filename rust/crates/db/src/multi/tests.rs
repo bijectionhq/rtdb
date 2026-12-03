@@ -744,7 +744,8 @@ async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
     writer.flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.sealing().put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
-    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].epoch, writer.authority().unwrap().epoch.0,
+    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].holder,
+        crate::domain::tags::TagHolder::Tenure(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
 
     collect_all(&cell).await;

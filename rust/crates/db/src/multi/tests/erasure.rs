@@ -137,11 +137,11 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
 }
 
 #[tokio::test]
-async fn an_erase_pass_tagged_under_a_fenced_tenure_records_nothing() {
+async fn an_erase_pass_after_a_failover_records_its_coverage() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let _failed_over = cell.writer(DATABASE, 2).await;
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert!(!outcome.fenced, "a pass reads the tenure it runs under when it starts");
+    assert!(outcome.replaced > 0, "{outcome:?}");
     let again = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty(), "the covered roots are not walked again");
 }
@@ -378,20 +378,44 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
 }
 
 #[tokio::test]
-async fn collection_keeps_a_patch_whose_tenure_ended_before_a_successor_named_it() {
+async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_tenure() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let _later = cell.writer(DATABASE, 2).await;
     let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
     let key = rtdb_store::ObjectKey::new(format!("data/test/patches/{}/raced", DATABASE.simple())).unwrap();
-    raw.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
     let ring = rtdb_types::kernel::KeyringId { lineage: rtdb_types::kernel::LineageId([1; 16]), keyring: [2; 16] };
-    let tag = crate::domain::TenureTag::new(Arc::clone(&raw), DATABASE, Some(1));
-    rtdb_storage::sealing::unit_store::UploadTag::tag(tag.as_ref(), &key, ring).await.unwrap();
+    let uploads = crate::domain::tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
+    rtdb_storage::sealing::unit_store::UploadTag::tag(uploads.as_ref(), &key, ring).await.unwrap();
+    raw.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    // The interleaving the pass has to survive: a later tenure registers and collection runs between the upload and the
+    // keyring compare-and-swap that would name it.
+    let _later = cell.writer(DATABASE, 2).await;
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
         cell.storage.collect().await.unwrap();
     }
-    assert!(raw.get(&key).await.is_ok(), "a swap still in flight under the ended tenure may yet name the patch");
+    assert!(raw.get(&key).await.is_ok(), "a swap still in flight may yet name the upload");
+
+    uploads.name_all().await.unwrap();
+    for step in 4..7 {
+        cell.at(10_000 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    assert!(raw.get(&key).await.is_err(), "once named, an upload no root reaches through its successor goes");
+}
+
+#[tokio::test]
+async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
+    let (cell, parent, child) = erased_in_a_family().await;
+    drop(child);
+    drop(parent);
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let _later = cell.writer(DATABASE, 2).await;
+    for step in 1..4 {
+        cell.at(10_000 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    let parent = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&parent).await, 1, "the kept row is still read through its successor's replacement");
 }
 
 #[tokio::test]

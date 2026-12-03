@@ -595,28 +595,30 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// Deletes what `db` uploaded under a tenure that has ended and no current root of the lineage reaches, keeping what
-    /// a `Publish` beyond `db`'s newest root names. An object a root reaches loses its tag instead.
+    /// Deletes what `db` uploaded under a tenure that has ended, and what its erase job uploaded and named, that no
+    /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
+    /// reaches loses its tag instead. An erase upload not yet named stays until `db` is disposed: the job's keyring
+    /// swap may still name it.
     /// Reads `db`'s own tags only, so a database whose tenures have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.store.as_ref();
         self.finish_intents(family, db).await?;
         let tags = super::tags::of(store, db).await?;
-        let ended_before = if family.disposed.contains(&db) {
-            u64::MAX
-        } else {
-            read_registry(store, db).await?.map_or(0, |registry| registry.epoch)
+        let disposed = family.disposed.contains(&db);
+        let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
+        let collectable = |tag: &super::tags::Tag| disposed || match tag.holder {
+            super::tags::TagHolder::Tenure(epoch) => epoch < registered,
+            super::tags::TagHolder::EraseNamed => true,
+            super::tags::TagHolder::ErasePending => false,
         };
         let ended: Vec<(&ObjectKey, &Vec<super::tags::Tag>)> = tags.iter()
-            .filter(|(_, tags)| tags.iter().all(|tag| tag.epoch < ended_before)).collect();
+            .filter(|(_, tags)| tags.iter().all(collectable)).collect();
         if ended.is_empty() {
             return Ok(0);
         }
         let kept = self.unrooted(db).await?;
-        let patches = super::erasure::patch_prefix(self.domain.as_str(), db);
         let ended: Vec<_> = ended.into_iter().filter(|(key, _)| !kept.contains(*key)).collect();
-        let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone())
-            .filter(|key| !key.as_str().starts_with(&patches)).collect();
+        let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();
         let intent = retirements::write_intent(store, db, retirements::IntentPass::Orphan, (self.options.clock)(),
             &seals.iter().map(|(key, seal)| (key.clone(), *seal)).collect::<Vec<_>>()).await?;
@@ -627,10 +629,6 @@ impl DomainStorage {
                 super::tags::untag(store, tags).await?;
                 continue;
             }
-            // An erase job's keyring compare-and-swap may name a patch after its tenure has ended, and nothing fences
-            // the swap against this pass: a patch goes only once a successor has named it and no root reaches that
-            // successor, or with the issuer's disposal.
-            if key.as_str().starts_with(&patches) { continue; }
             delete_missing_ok(store, key).await?;
             super::tags::untag(store, tags).await?;
             rings.extend(tags.iter().filter_map(|tag| tag.ring));

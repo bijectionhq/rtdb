@@ -208,10 +208,7 @@ pub struct EraseOutcome {
     pub sketch_pages: usize,
     /// Whether every puncture landed after `erase_by − L_KEY`.
     pub late: bool,
-    /// Whether a later tenure of the issuer registered roots while the pass ran, so that it recorded nothing: the next
-    /// pass, tagged under that tenure, redoes it.
-    pub fenced: bool,
-    /// What the audit after the pass found, where the pass reached a database and was not fenced.
+    /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
 }
 
@@ -255,7 +252,7 @@ pub(crate) enum Read {
 
 /// Where a [`ContentAudit`] records the objects it read clean.
 struct AuditRecord<'a> {
-    sealing: Arc<dyn ObjectStore>,
+    store: Arc<dyn ObjectStore>,
     domain: &'a str,
     issuer: Uuid,
     position: u64,
@@ -290,7 +287,7 @@ impl<'a> ContentAudit<'a> {
             return Ok(Read::Holds);
         }
         if let Some(record) = &self.record {
-            erase_ledger::record_audited(record.sealing.as_ref(), record.domain, record.issuer, record.position, &name).await?;
+            erase_ledger::record_audited(record.store.as_ref(), record.domain, record.issuer, record.position, &name).await?;
         }
         self.clean.insert(name);
         Ok(Read::Clean)
@@ -468,9 +465,9 @@ impl DomainStorage {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged under the issuer's registered tenure, read when the pass starts. Collection keeps them
-    /// while that tenure may still be the issuer's, and afterwards exactly while a successor naming them is reachable.
-    /// A pass that finds a later tenure registered before it records successors abandons its uploads to collection.
+    /// Its uploads are tagged pending ([`super::tags::EraseUploads`]), whatever the issuer's tenure: collection deletes
+    /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
+    /// replacement collection has taken. A pass that fails before its swap leaves its uploads to the issuer's disposal.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         let domain = self.domain.as_str().to_owned();
         let mut outcomes = BTreeMap::new();
@@ -478,10 +475,11 @@ impl DomainStorage {
         if positions.is_empty() {
             return Ok(outcomes);
         }
+        // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
         let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
         let members = self.members().await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
-        let Some(lineage) = own.catalog.fold_meta()?.map(|meta| meta.lineage()) else { return Ok(outcomes) };
+        if own.catalog.fold_meta()?.is_none() { return Ok(outcomes) }
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
@@ -489,14 +487,12 @@ impl DomainStorage {
         for position in positions {
             let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
             let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
-            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-            let sealing = self.units.sealing(Arc::clone(&keys), super::tags::TenureTag::new(Arc::clone(&self.store), issuer, Some(tenure)));
             let clean = erase_ledger::audited(self.store.as_ref(), &domain, issuer, position).await?;
-            let record = AuditRecord { sealing: Arc::clone(&sealing), domain: &domain, issuer, position };
+            let record = AuditRecord { store: Arc::clone(&self.store), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
             let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
-            if !outcome.fenced && !outcome.reached.is_empty() {
+            if !outcome.reached.is_empty() {
                 let audit = self.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
@@ -507,12 +503,11 @@ impl DomainStorage {
                 }
                 outcome.audit = Some(audit);
             }
-            if !outcome.fenced && outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
+            if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
-                    erase_ledger::record_covered(sealing.as_ref(), &domain, issuer, position, member.database, member.through).await?;
+                    erase_ledger::record_covered(self.store.as_ref(), &domain, issuer, position, member.database, member.through).await?;
                 }
             }
-            keys.publish().await?;
             outcomes.insert(position, outcome);
         }
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
@@ -678,14 +673,14 @@ impl DomainStorage {
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut edits: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
-        let tag = super::tags::TenureTag::new(Arc::clone(&self.store), issuer, Some(tenure));
+        let uploads = super::tags::EraseUploads::new(Arc::clone(&self.store), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut edits, &mut outcome).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-            let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(&tag));
+            let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
             let mut files: Vec<Option<Vec<u8>>> = Vec::new();
             let mut replaced: Vec<(publication::File, u32)> = Vec::new();
             let catalogs = self.retained_catalogs(member).await?;
@@ -768,13 +763,10 @@ impl DomainStorage {
                 outcome.replaced += 1;
             }
         }
-        if super::registered_tenure(self.store.as_ref(), issuer).await? != tenure {
-            outcome.fenced = true;
-            return Ok(outcome);
-        }
         for (ring, edits) in edits {
             self.units.keys().erase(ring, &edits).await?;
         }
+        uploads.name_all().await?;
         let now = (self.options.clock)();
         let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
         if outcome.punctured > 0 && now > deadline {
