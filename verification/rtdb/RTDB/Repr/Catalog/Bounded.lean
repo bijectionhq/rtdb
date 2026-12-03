@@ -169,6 +169,20 @@ theorem publish_refusal_frame {state : State} {position : Pos} {pub : Publicatio
     (step state position (.publication pub)).1 = state := by
   cases outcome <;> simp_all [step]
 
+theorem latest_notice_masks_iff (notices : List Pos) (admitted : Pos) :
+    notices.max?.any (fun position => Decidable.decide (admitted < position)) = true ↔
+      ∃ position ∈ notices, admitted < position := by
+  cases latest : notices.max? with
+  | none => simp [List.max?_eq_none_iff.mp latest]
+  | some position =>
+    obtain ⟨member, upper⟩ := List.max?_eq_some_iff.mp latest
+    change Decidable.decide (admitted < position) = true ↔ _
+    rw [decide_eq_true_eq]
+    constructor
+    · exact fun after => ⟨position, member, after⟩
+    · rintro ⟨earlier, included, after⟩
+      exact Nat.lt_of_lt_of_le after (upper earlier included)
+
 private theorem life_count (life : List Life) :
     life.length = (life.filter (·.removed.isNone)).length + (life.filter (·.removed.isSome)).length := by
   induction life with
@@ -189,6 +203,7 @@ theorem catalog_size_bound (state : State)
 #print axioms accepted_floor_is_monotone
 #print axioms last_erase_equiv
 #print axioms publish_refusal_frame
+#print axioms latest_notice_masks_iff
 #print axioms catalog_size_bound
 
 end RTDB.Repr.Catalog.Bounded

@@ -47,13 +47,25 @@ impl EraseMask {
 
     pub fn witness(&self) -> Pos { self.witness }
 
+    pub(crate) fn from_window(
+        since: Pos, witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>,
+    ) -> Result<Self> {
+        if since >= witness || erases.iter().any(|erase| erase.at <= since || erase.at > witness) {
+            return Err(crate::invalid("Erasure mask contains a notice outside its captured range"));
+        }
+        if erases.iter().any(|erase| erase.pages == 0) {
+            return Err(crate::invalid("An erasure notice must name at least one subject page"));
+        }
+        Ok(Self::new(witness, table, erases, source))
+    }
+
     /// A cursor holding at most one page of each erase's subjects, each charged to `memory`.
     pub fn cursor(&self, memory: &Arc<MemoryBudget>) -> MaskCursor {
         MaskCursor {
             table: self.table.clone(),
             source: Arc::clone(&self.source),
             memory: Arc::clone(memory),
-            streams: self.erases.iter().map(|erased| Stream { erased: *erased, page: 0, loaded: None }).collect(),
+            streams: self.erases.iter().map(|erased| Stream { erased: *erased, page: 0, loaded: None, last_subject: None }).collect(),
             last: None,
         }
     }
@@ -84,6 +96,7 @@ struct Stream {
     erased: Erased,
     page: u32,
     loaded: Option<Loaded>,
+    last_subject: Option<Iid>,
 }
 
 struct Loaded {
@@ -98,10 +111,14 @@ impl MaskCursor {
     pub async fn latest(&mut self, iids: &[Iid]) -> Result<BTreeMap<Iid, Pos>> {
         let mut latest = BTreeMap::new();
         let Some(first) = iids.first() else { return Ok(latest) };
+        if iids.windows(2).any(|pair| pair[0] > pair[1]) {
+            return Err(crate::invalid("An erasure mask requires ascending input IIDs"));
+        }
         if self.last.is_some_and(|last| *first < last) {
             for stream in &mut self.streams {
                 stream.page = 0;
                 stream.loaded = None;
+                stream.last_subject = None;
             }
         }
         for stream in &mut self.streams {
@@ -125,7 +142,16 @@ impl Stream {
             if self.loaded.is_none() {
                 if self.page >= self.erased.pages { return Ok(false); }
                 let subjects = source.subjects(table, self.erased.at, self.page).await?;
+                let Some((&first, &last)) = subjects.first().zip(subjects.last()) else {
+                    return Err(crate::invalid("An erasure notice page has no subjects"));
+                };
+                if self.last_subject.is_some_and(|previous| previous >= first)
+                    || subjects.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err(crate::invalid("Erasure notice subjects require strict IID order across pages"));
+                }
                 let charge = memory.reserve(subjects.len().saturating_mul(size_of::<Iid>()))?;
+                self.last_subject = Some(last);
                 self.loaded = Some(Loaded { subjects, next: 0, _charge: charge });
             }
             let loaded = self.loaded.as_mut().expect("the page was loaded above");
@@ -180,6 +206,43 @@ pub(crate) mod tests {
         let mut bytes = [0; 16];
         bytes[..4].copy_from_slice(&n.to_be_bytes());
         Iid(bytes)
+    }
+
+    #[test]
+    fn erase_mask_refuses_notices_outside_its_captured_range() {
+        for at in [Pos(3), Pos(10)] {
+            let table = TableRef::new("public", "docs");
+            let invalid = vec![Erased { at, pages: 1 }];
+            assert!(EraseMask::from_window(Pos(3), Pos(9), table, invalid, Arc::new(NoErasures)).is_err());
+        }
+    }
+
+    #[test]
+    fn erase_mask_refuses_an_erase_with_zero_pages_and_accepts_an_empty_notice_list() {
+        let table = TableRef::new("public", "docs");
+        let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
+        let erase = Erased { at: Pos(5), pages: 0 };
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), vec![erase], Arc::clone(&source)).is_err());
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table, Vec::new(), source).is_ok());
+    }
+
+    #[tokio::test]
+    async fn erase_mask_refuses_empty_or_unordered_subject_pages() {
+        for (page, subjects) in [
+            (1, vec![]),
+            (1, vec![iid(2), iid(1)]),
+            (2, vec![iid(2), iid(1)]),
+            (1, vec![iid(1), iid(1)]),
+            (2, vec![iid(1), iid(1)]),
+        ] {
+            let at = Pos(5);
+            let pages = subjects.len().div_ceil(page).max(1) as u32;
+            let source = Arc::new(Paged { erases: vec![(at, subjects)], page, reads: AtomicUsize::new(0) });
+            let table = TableRef::new("public", "docs");
+            let mask = EraseMask::new(at, table, vec![Erased { at, pages }], source);
+            let mut cursor = mask.cursor(&MemoryBudget::new(4096));
+            assert!(cursor.latest(&[iid(3)]).await.is_err());
+        }
     }
 
     #[tokio::test]
