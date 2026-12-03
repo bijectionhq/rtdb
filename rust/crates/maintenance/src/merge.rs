@@ -37,7 +37,6 @@ use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
 #[derive(Clone, Debug)]
 pub struct MergeConfig {
     pub page_size: usize,
-    pub run_end_encoded_iids: bool,
     pub within_file_recency_branching: bool,
     pub recency_partition: RecencyPartition,
     pub temporary_directory: PathBuf,
@@ -46,7 +45,7 @@ pub struct MergeConfig {
 }
 
 impl Default for MergeConfig {
-    fn default() -> Self { Self { page_size: 1024, run_end_encoded_iids: false, within_file_recency_branching: false,
+    fn default() -> Self { Self { page_size: 1024, within_file_recency_branching: false,
         recency_partition: RecencyPartition::Week, temporary_directory: std::env::temp_dir(), temporary_byte_limit: u64::MAX } }
 }
 
