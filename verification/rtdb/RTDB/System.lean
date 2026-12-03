@@ -4,6 +4,7 @@ import RTDB.System.Assumptions.ErasureReceipts
 import RTDB.System.Assumptions.ErasureRewrite
 import RTDB.System.Assumptions.ErasureSettlement
 import RTDB.System.Assumptions.Kafka
+import RTDB.System.Assumptions.KeeperQuiet
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Assumptions.RetryScope
 import RTDB.System.Compose
