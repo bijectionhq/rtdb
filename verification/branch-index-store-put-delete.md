@@ -1,12 +1,15 @@
 # Root Store put and delete at retained exact cuts
 
+This projection describes the historical BranchIndex source at [`c57d08231a`](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/index/src/branches.rs).
+The bounded cutover moved those source paths. [BranchIndex source move](https://github.com/bijectionhq/rtdb/commit/a774d655cbd5e36f8b2ffda8c34c8430d3bfd5e3).
+
 This local Lean check covers an admitted ordinary Root Store put and a later delete of the same binary key in one retained incarnation and one Store table generation.
 It requires their exact histories after replay, a retained exact basis for each observation, and ordinary valid-time and binary-value inputs.
 
 The ordered Store lowering produces `Op::Put` with a binary row and `Op::Delete` with the same binary entity ID and Root Store address.
 Both operations publish `BranchEffect::Write` at their original receipt cut through the same candidate and BranchIndex append.
 The delete has a missing row image.
-The [exact Put projection](branch-index-store-put.md) supplies the append and address-frame shape, and the [Verus raw-point delete proof](verus/root_store_tombstone/proof.rs) supplies the exact tombstone readback and publication decision for a furnished winner.
+The [exact Put projection](branch-index-store-put.md) supplies the append and address-frame shape, and the [Verus raw-point delete proof](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/verification/verus/root_store_tombstone/proof.rs) supplies the exact tombstone readback and publication decision for a furnished winner.
 The new check uses the two per-record append and frame equalities as inputs and proves their retained-read composition.
 
 The lowered selector reads the requested key's rows in reverse append order, uses the retained basis position and the half-open valid-time interval separately, and retains the selected raw event even if its image is absent.
@@ -23,6 +26,8 @@ Five controls substitute clock order, exclude the exact position, scan oldest fi
 The model holds the Root branch and table generation fixed and assumes each used exact cut survives the Store history floor.
 It covers ordinary non-expiring clear Store images and supplies the selected key's retained history.
 Concrete table iteration, catalog and lifetime effects, physical erasure, codec and async replay, checkpoint ancestry and suffix completeness, and installed durability remain correspondence obligations.
+
+Run the following command from a checkout of `c57d08231a`. [Clean Lean 4.35.0 gate](rtdb/evidence/W9-branch-index-wire-basis-lean.md).
 
 ```sh
 BIJECTION_LOCAL_EXECUTION=owner-authorized PYTHONDONTWRITEBYTECODE=1 python3 verification/lean/branch_index_store_put_delete.py \

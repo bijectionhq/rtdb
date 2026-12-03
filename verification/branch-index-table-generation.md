@@ -1,5 +1,8 @@
 # BranchIndex table generation across drop and redeclaration
 
+This projection describes the historical BranchIndex source at [`c57d08231a`](https://github.com/bijectionhq/rtdb/blob/c57d08231a8905588b400c0d5bb8ee063f7e4c04/rust/crates/index/src/branches.rs).
+The bounded cutover moved those source paths. [BranchIndex source move](https://github.com/bijectionhq/rtdb/commit/a774d655cbd5e36f8b2ffda8c34c8430d3bfd5e3).
+
 This local Lean slice covers a selected ordinary Root relation with an existing table definition, a table drop, a schema redeclaration, and an admitted put immediately after that redeclaration in effect order.
 The drop and redeclaration may occur at separate receipt positions or in the same effect group.
 It uses the exact admitted cuts and a clear, non-expiring row whose valid interval is supplied by the ordered effect.
@@ -24,6 +27,8 @@ This check adds the generation change to a single ordinary relation and assumes 
 The check holds one ordered incarnation and the ordinary Root layer fixed.
 It assumes valid admitted declarations, no intervening effects on that relation, retained exact cuts and complete input histories.
 Native maps and row layout, schema and label admission, async replay and codec, checkpoint completeness, installed log durability and deployment correspondence remain outside the checked projection.
+
+Run the following command from a checkout of `c57d08231a`. [Clean Lean 4.35.0 gate](rtdb/evidence/W9-branch-index-wire-basis-lean.md).
 
 ```sh
 BIJECTION_LOCAL_EXECUTION=owner-authorized PYTHONDONTWRITEBYTECODE=1 python3 verification/lean/branch_index_table_generation.py \
