@@ -3,7 +3,17 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "min_verified_functions": 11,
+  "required_functions": {
+    "proof::prepared_landing_basis::generation_matches": "rust/crates/tx/src/resolver/prepared_landing_basis.rs",
+    "proof::prepared_landing_basis::prepared_authority_matches": "rust/crates/tx/src/resolver/prepared_landing_basis.rs",
+    "proof::prepared_landing_basis::select_generation": "rust/crates/tx/src/resolver/prepared_landing_basis.rs",
+    "proof::prepared_order::same_stage_order": "rust/crates/index/src/prepared_order.rs",
+    "proof::prepared_order::shift_metadata_position": "rust/crates/index/src/prepared_order.rs",
+    "proof::prepared_order::next_landing_position": "rust/crates/index/src/prepared_order.rs",
+    "proof::laws::switch_preserves_prepared_basis": "verification/verus/prepared_landing_basis/laws.rs",
+    "proof::laws::select_original_staged_landing": "verification/verus/prepared_landing_basis/laws.rs",
+    "proof::laws::apply_one_landing_order": "verification/verus/prepared_landing_basis/laws.rs"
+  },
   "controls": {
     "substitute-predecessor": {
       "defect": "A prepared generation can switch after another source transaction advances its predecessor.",
@@ -119,12 +129,12 @@
       "min_verified_functions": 1
     },
     "shift-foreign-metadata": {
-      "defect": "A physical event from another transaction can join the selected order.",
+      "defect": "A physical event from another transaction can join the selected order by taking its transaction position.",
       "mutate": [
         {
           "file": "rust/crates/index/src/prepared_order.rs",
-          "find": "    if transaction != assigned {\n        return None;\n    }\n",
-          "replace": ""
+          "find": "    if transaction != assigned {\n        return None;\n    }\n    Some((transaction, ordinal.checked_add(application_rows)?))",
+          "replace": "    Some((assigned, ordinal.checked_add(application_rows)?))"
         }
       ],
       "expect": [
@@ -142,7 +152,7 @@
         {
           "file": "rust/crates/index/src/prepared_order.rs",
           "find": "    Some((transaction, ordinal.checked_add(application_rows)?))",
-          "replace": "    Some((transaction, ordinal))"
+          "replace": "    ordinal.checked_add(application_rows)?;\n    Some((transaction, ordinal))"
         }
       ],
       "expect": [
@@ -160,7 +170,7 @@
         {
           "file": "rust/crates/index/src/prepared_order.rs",
           "find": "    prior.checked_add(1)",
-          "replace": "    Some(prior)"
+          "replace": "    prior.checked_add(1)?;\n    Some(prior)"
         }
       ],
       "expect": [
