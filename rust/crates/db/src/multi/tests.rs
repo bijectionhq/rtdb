@@ -1420,6 +1420,18 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
 }
 
 #[tokio::test]
+async fn a_failed_custody_key_destroy_arms_a_revoke_due_item_now() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.obligation_sink = Some(due.clone());
+    writer.arm_revocation().await;
+    assert!(due.at(DATABASE, crate::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
+}
+
+#[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
     use crate::ObligationReason;
     let cell = Cell::new();

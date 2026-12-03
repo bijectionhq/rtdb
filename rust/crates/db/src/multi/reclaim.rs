@@ -36,7 +36,33 @@ impl MultiDatabase {
 
     /// Destroys, in the key home, the key of each custody group this database created and the fold has revoked; a
     /// group inherited from an ancestor keeps its key, and the fold hides it here alone. Repeatable.
+    /// A failure arms a `Revoke` due item, due now, whose sweep reaches this database's writer again, so the tombstone
+    /// is retried without waiting for the next commit or writer start.
     pub(super) async fn revoke_custody_keys(&mut self) -> Result<ReclaimedKeys> {
+        let revoked = self.destroy_revoked_custody_keys().await;
+        if revoked.is_err() {
+            self.arm_revocation().await;
+        }
+        revoked
+    }
+
+    pub(super) async fn arm_revocation(&self) {
+        let Some(sink) = self.options.obligation_sink.clone() else { return };
+        let state = self.state();
+        let armed = match state.coordinates.position(state.head) {
+            Ok(through) => {
+                let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };
+                sink.arm(self.options.database, &set).await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = armed {
+            tracing::error!(metric = "rtdb_obligation_arm_failed", inc = %self.options.database, code = %error.code,
+                "A revoked custody key's retry could not be armed; the next commit or writer start retries it");
+        }
+    }
+
+    async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.authority()?;
         let meta = std::sync::Arc::clone(&self.state().transactions.head().meta);
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());

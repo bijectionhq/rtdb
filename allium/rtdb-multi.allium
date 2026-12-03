@@ -194,7 +194,7 @@ contract DomainCollection {
 
     @invariant CustodyKeysInTheKeyHome
         -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
-        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the holder writes a tombstone in both buckets once the revocation commits, and again on the next writer start or reclaim pass if that failed.
+        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the holder writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
         -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
         -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.

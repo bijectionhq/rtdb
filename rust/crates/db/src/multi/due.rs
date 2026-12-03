@@ -32,6 +32,7 @@ impl MultiDatabase {
         let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().filter_map(|obligation| match obligation.reason {
             ObligationReason::Erase => Some(Due { kind: DueKind::Erasure, at: obligation.at }),
             ObligationReason::Collect => Some(Due { kind: DueKind::Collect, at: obligation.at }),
+            ObligationReason::Revoke => Some(Due { kind: DueKind::Sweep, at: obligation.at }),
         }).collect();
         if !due.is_empty() {
             let micros = i64::try_from(SWEEP_EVERY.as_micros()).unwrap_or(i64::MAX);

@@ -13,7 +13,8 @@ pub trait ObligationSink: Send + Sync {
     /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
     /// would skip an earlier one.
     /// The exceptions: a set holding only `ObligationReason::Collect`, which a root cut arms by itself, since no fold
-    /// carries it, so no full set ever would; and a set holding only `ObligationReason::Erase`, at `through` 0, which a
+    /// carries it, so no full set ever would; a set holding only `ObligationReason::Revoke`, which a holder whose
+    /// destroy of a revoked custody key failed arms for the same reason; and a set holding only `ObligationReason::Erase`, at `through` 0, which a
     /// descendant's writer arms for an ancestor whose erase job failed for the descendant's new root.
     fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;
 }

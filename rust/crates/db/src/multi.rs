@@ -549,7 +549,7 @@ impl MultiDatabase {
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
         } else if obligation_sink::revokes_custody(request) {
-            // A failed revocation of the key is left to the due item the obligations arm.
+            // A failed revocation of the key is retried by the due item `revoke_custody_keys` arms.
             if let Err(error) = self.revoke_custody_keys().await {
                 tracing::warn!(inc = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
             }

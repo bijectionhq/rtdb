@@ -110,6 +110,8 @@ impl TimerSink {
             let at = obligation.at.0.div_euclid(1_000);
             match obligation.reason {
                 rtdb_db::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
+                // A sweep reaches the writer, and a writer's start destroys every revoked key still readable.
+                rtdb_db::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
                 rtdb_db::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();

@@ -31,6 +31,9 @@ pub enum ObligationReason {
     /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
     /// own by the holder that cut the root, never folded: the pending retirement records are what the pass reads.
     Collect,
+    /// A revoked custody group's key was not destroyed when its revocation committed. Armed on its own by the holder
+    /// whose destroy failed, never folded: the due item reaches the database's writer, whose start destroys it.
+    Revoke,
 }
 
 impl MultiDatabase {

@@ -505,6 +505,21 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
     assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
 }
 
+#[tokio::test]
+async fn the_commit_sink_arms_a_failed_custody_revocation_as_a_sweep_that_reaches_the_writer() {
+    use rtdb_db::ObligationSink;
+    let registers = registers();
+    let p = pool("p");
+    let db = Db(uuid::Uuid::new_v4());
+    let sink = super::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let set = rtdb_db::ObligationSet {
+        through: Default::default(),
+        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_db::ObligationReason::Revoke }],
+    };
+    sink.arm(db.0, &set).await.expect("arm");
+    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 4: a pool move through End{successor}
 
