@@ -120,7 +120,6 @@ pub(crate) struct Committed {
     pub(crate) rotation: Option<Rotation>,
     pub(crate) coordinates: JournalCoordinates,
     pub(crate) store_purge_floor: u64,
-    pub(crate) store_holds: StoreHolds,
     /// The journal holds with no `Unhold` yet, which bound every trim (P7).
     pub(crate) holds: Holds,
     /// The `Announce` this state was opened from, whose `through` bounds the records replay skipped.
@@ -161,13 +160,45 @@ struct Decoded {
 }
 
 impl Committed {
+    /// Folds a Store hold change into the head's fold metadata, where a root carries it.
+    fn fold_store_hold(&mut self, change: StoreHoldChange, lower_bound_micros: i64, generation: u64) -> Result<()> {
+        if self.generation != generation
+            || self.transactions.recover_pending().is_some()
+            || self.transactions.pending_erasure().is_some()
+        {
+            return Err(invalid("A Store hold requires a settled writer and clock"));
+        }
+        let head = self.transactions.head();
+        let hold = match change {
+            StoreHoldChange::Retain(hold) | StoreHoldChange::Release(hold)
+                | StoreHoldChange::DrainedWatch { turn: hold, .. } => hold,
+        };
+        if hold.basis.incarnation() != head.cut().basis.incarnation() {
+            return Err(invalid("A Store hold belongs to another incarnation"));
+        }
+        if matches!(change, StoreHoldChange::Retain(_)) {
+            if head.meta.has_custody_groups() || head.meta.has_visibility_history() {
+                return Err(invalid("The ordered-bytes store serves only an unlabelled database"));
+            }
+            if hold.basis.position() < self.store_purge_floor.max(head.meta.store_history_floor()) {
+                return Err(store_delivery_expired());
+            }
+        }
+        let floor = head.catalog.fold().read_floor();
+        let effect = self.store_holds().effect(change, lower_bound_micros, floor)?;
+        self.transactions.fold_control(effect)?;
+        Ok(())
+    }
+
+    pub(crate) fn store_holds(&self) -> StoreHolds<'_> { StoreHolds::of(&self.transactions.head().meta) }
+
     /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
-    /// under. It reads folded values alone, so replay checks a `Publish` against the same value its holder planned
-    /// under. It never falls: the floor only rises, a new hold records a floor no lower than the current one, and a
-    /// released hold only raises the minimum.
+    /// under. It reads the fold metadata and image alone, which a root carries, so every residence opened from a root
+    /// computes the value its holder planned under. It never falls: the floor only rises, a new hold records a floor no
+    /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), self.store_holds.oldest_floor()]
+        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -232,7 +263,6 @@ impl Committed {
             rotation: None,
             coordinates,
             store_purge_floor: 0,
-            store_holds: StoreHolds::default(),
             holds: Holds::default(),
             root,
             announces,
@@ -811,8 +841,8 @@ impl Committed {
                     Record::StorePurgeReclaim { clock, .. } => clock.lower_bound_micros,
                     _ => i64::MIN,
                 };
-                self.store_holds.check_floor(*keep_from, lower)?;
-                self.store_holds.expire(lower);
+                self.store_holds().check_floor(*keep_from, lower)?;
+                self.transactions.fold_control(FoldMetaEffect::ExpireStoreHolds { lower })?;
                 if reclaim {
                     self.transactions.reclaim_store_history(*keep_from)?;
                 }
@@ -820,30 +850,10 @@ impl Committed {
                 self.generation
             }
             Record::StoreHold { change, lower_bound_micros } => {
-                if self.generation != entry.generation
-                    || self.transactions.recover_pending().is_some()
-                    || self.transactions.pending_erasure().is_some()
-                {
-                    return Err(invalid("A Store hold requires a settled writer and clock"));
+                // The root's fold metadata already holds the holds admitted at or before it.
+                if !self.rooted(lsn)? {
+                    self.fold_store_hold(*change, *lower_bound_micros, entry.generation)?;
                 }
-                let head = self.transactions.head();
-                let hold = match change {
-                    StoreHoldChange::Retain(hold) | StoreHoldChange::Release(hold)
-                        | StoreHoldChange::DrainedWatch { turn: hold, .. } => hold,
-                };
-                if hold.basis.incarnation() != head.cut().basis.incarnation() {
-                    return Err(invalid("A Store hold belongs to another incarnation"));
-                }
-                if matches!(change, StoreHoldChange::Retain(_)) {
-                    if head.meta.has_custody_groups() || head.meta.has_visibility_history() {
-                        return Err(invalid("The ordered-bytes store serves only an unlabelled database"));
-                    }
-                    if hold.basis.position() < self.store_purge_floor.max(head.meta.store_history_floor()) {
-                        return Err(store_delivery_expired());
-                    }
-                }
-                let floor = head.catalog.fold().read_floor();
-                self.store_holds.apply(*change, *lower_bound_micros, floor)?;
                 self.generation
             }
             Record::KeyRotate { generation, at } => {

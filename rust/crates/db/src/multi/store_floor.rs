@@ -56,7 +56,7 @@ impl MultiDatabase {
         }
         self.require_store_writer_prefix(tenure, head).await?;
         self.store_reads.check_floor(keep_from)?;
-        self.state().store_holds.check_floor(keep_from, clock.lower_bound_micros)?;
+        self.state().store_holds().check_floor(keep_from, clock.lower_bound_micros)?;
         // The journal compares the next slot and writer fence when the caller appends.
         Ok(Some((tenure, clock)))
     }

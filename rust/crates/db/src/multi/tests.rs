@@ -1741,6 +1741,48 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 }
 
 #[tokio::test]
+async fn a_follower_opened_from_a_root_folds_the_store_holds_before_it_and_plans_under_the_holders_horizon_once_promoted() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(500_000);
+    writer.transact(&put(9, 9, "before the hold")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    cell.at(1_000_000);
+    let held = writer.transact(&put(1, 1, "held")).await.unwrap().basis;
+    let reply = writer.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: held, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: false,
+    }).await.unwrap();
+    assert!(matches!(reply, StoreVersionHoldReply::Held(_)));
+    for key in 2..=3u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.transact(&put(key, 1, "superseding")).await.unwrap();
+        writer.flush().await.unwrap().expect("live rows are due");
+    }
+    let horizon = writer.state().compaction_horizon();
+    assert!(horizon < Timestamp(2_000_000), "the hold keeps the horizon below the held version's successor");
+    assert!(horizon < writer.history_floor());
+    let follower = cell.reader(DATABASE, &log).await;
+    assert_eq!(follower.state().compaction_horizon(), horizon, "the newest root carries the hold taken before it");
+    drop(follower);
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let promoted = cell.writer(DATABASE, &log, 2).await;
+    assert_eq!(promoted.state().compaction_horizon(), horizon);
+    let root = promoted.job_root().expect("an announced root");
+    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the flushed files are offered for compaction");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the job");
+    assert!(built.publication().horizon.is_none_or(|planned| planned <= horizon),
+        "the promoted holder's compaction keeps every version a read at the held basis sees");
+}
+
+#[tokio::test]
 async fn holder_and_worker_publish_a_compaction_under_the_horizon_the_holder_planned() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();

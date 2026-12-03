@@ -25,6 +25,8 @@ mod group_counts;
 mod schema;
 mod scoped_hold;
 mod store_floor;
+mod store_holds;
+pub use store_holds::StoreHeld;
 pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
 pub use fork_pins::PinnedRoot;
 pub use grants::GrantedKey;
@@ -291,6 +293,7 @@ pub struct FoldMetaLimits {
     pub custody_releases_per_group: usize,
     pub custody_transfers: usize,
     pub scoped_holds: usize,
+    pub store_holds: usize,
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
     pub issued_grants: usize,
@@ -301,7 +304,7 @@ impl Default for FoldMetaLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
-            custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
+            custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
             attached_databases: 1024, issued_grants: 1024, fork_pins: 1024,
         }
     }
@@ -319,6 +322,12 @@ pub enum FoldMetaEffect {
     NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
+    /// A Store hold admitted at the history floor `held.floor`, then every hold past `lower` expired.
+    RetainStoreHold { held: StoreHeld, lower: i64 },
+    /// A Store hold released or its watch turn drained, then every hold past `lower` expired.
+    ReleaseStoreHold { id: [u8; 16], lower: i64 },
+    /// Every Store hold past `lower` expired, as a Store purge observes.
+    ExpireStoreHolds { lower: i64 },
     NativeDependentCustody(NativeDependentCustodyOrder),
     StoreWriterFence { incarnation: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { incarnation: [u8; 16], handoff: StoreWriterHandoff },
@@ -422,6 +431,8 @@ pub struct FoldMeta {
     used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    store_holds: Map<[u8; 16], StoreHeld>,
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     attached: Map<String, AttachedConfig>,
@@ -457,7 +468,7 @@ impl FoldMeta {
             head: Cut { basis: Basis::new(incarnation, 0), system_time: Timestamp::MIN },
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
-            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
+            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
             attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
@@ -597,6 +608,9 @@ impl FoldMeta {
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),
+            FoldMetaEffect::RetainStoreHold { held, lower } => self.retain_store_hold(held, lower),
+            FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
+            FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
         }
         Ok(())
     }
@@ -610,6 +624,7 @@ impl FoldMeta {
             ("custody-releases", self.custody.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
             ("custody-transfers", self.custody_transfers.len() > limits.custody_transfers),
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
+            ("store-holds", self.store_holds.len() > limits.store_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("issued-grants", self.grants.len() > limits.issued_grants),

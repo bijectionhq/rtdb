@@ -208,7 +208,8 @@ Pub := { table : TableRef,
          tail : Option (Pos × Pos),     -- absorbed live-index segment (lo, hi]: flush and Multi pack
          outputs : List FileMeta,
          drop_markers_below : Option Pos,   -- marker elision bound (CL-7)
-         absorbs_erase : Option Pos }       -- erasure rewrite only (CL-14)
+         absorbs_erase : Option Pos,        -- erasure rewrite only (CL-14)
+         horizon : Option Time }            -- compaction horizon: versions whose recency is at or before it are dropped; at most the holder's and replay's folded horizon
 
 Outcome := Applied | AlreadyApplied
          | Refused (InputNotLive Name | OutputNotFresh Name | TailMismatch | ErasedSincePlan Pos

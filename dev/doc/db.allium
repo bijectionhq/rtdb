@@ -3139,6 +3139,8 @@ value Announce {
     -- The floor is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
     -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied.
+    -- Both kinds of hold are folded into the fold metadata, which every root carries, so a residence opened from a root computes the horizon its holder had; a Store hold record at or below the root's `through` is not folded again.
+    -- A fork child starts with neither kind of hold.
     -- A held basis was readable when its hold was taken, so its system time is at or above that recorded floor.
     -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.
     -- Fork-basis holds are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.

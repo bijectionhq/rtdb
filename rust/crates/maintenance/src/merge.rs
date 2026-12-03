@@ -1239,6 +1239,16 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn an_erase_marker_above_the_horizon_survives_a_rewrite_of_its_newer_file_while_an_older_file_holds_an_earlier_event() -> Result<()> {
+        // The older file's version from 10 is in no input: only the marker in the newer file masks it.
+        let newer = versions(&[(30, StoredOperation::Delete), (20, StoredOperation::Erase)]);
+        let merged = merged_under(&newer, Some(Timestamp(35))).await?;
+        assert!(merged.contains(&newer[1]), "the marker survives while an older file still holds an earlier event");
+        assert!(merged.contains(&newer[0]));
+        Ok(())
+    }
+
     #[test]
     fn default_compaction_spill_has_no_fixed_disk_quota() {
         let directory = tempfile::tempdir().unwrap();

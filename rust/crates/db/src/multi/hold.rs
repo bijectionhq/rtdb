@@ -92,7 +92,7 @@ impl MultiDatabase {
         }
         let state = self.state();
         // Store hold records are not carried by the catalog root, so a live reader keeps its record retained.
-        if state.store_holds.has_live_readers(self.lower()) {
+        if state.store_holds().has_live_readers(self.lower()) {
             return Ok(Some(store_watch_trim_busy()));
         }
         Ok(state.holds.blocks(through.0, self.lower()).then(held))

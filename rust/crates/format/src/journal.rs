@@ -104,7 +104,7 @@ pub struct Pin {
 
 /// A private byte retention promise in one Store incarnation. The reader
 /// is an opaque identity and the deadline is exclusive in UTC microseconds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OrderedStoreHold {
     pub basis: Basis,
     pub id: [u8; 16],
@@ -117,13 +117,13 @@ pub struct OrderedStoreHold {
     pub watch_turn: Option<OrderedStoreWatchTurn>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OrderedStoreWatchTurn {
     pub receipt: [u8; 16],
     pub receiver: StoreWatchReceiver,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StoreWatchReceiver {
     pub session: [u8; 16],
     pub drain_key: [u8; 32],

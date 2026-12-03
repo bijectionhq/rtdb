@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak}, time::{Duration,
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::journal::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
-use rtdb_index::fold_meta::FoldMeta;
+use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect, StoreHeld};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{Lookup, ReadKey};
 use rtdb_types::{
@@ -161,15 +161,9 @@ pub enum StoreVersionHoldReply {
     WatchDrained { key: StoreVersionHoldKey, receiver: [u8; 16] },
 }
 
-/// The settled writer's byte promises are replayed with its journal.
-#[derive(Default)]
-pub(crate) struct StoreHolds(BTreeMap<[u8; 16], StoreHeld>);
-
-/// An admitted Store hold, with the history floor when it was applied.
-struct StoreHeld {
-    hold: OrderedStoreHold,
-    floor: Timestamp,
-}
+/// Passive: a view of the Store holds folded into the head's fold metadata, which a root carries, so that a residence
+/// opened from a root holds every hold admitted before it.
+pub(crate) struct StoreHolds<'a>(&'a FoldMeta);
 
 fn retains(hold: &OrderedStoreHold, lower: i64) -> bool {
     hold.watch_turn.is_some() || lower < hold.expires_at_micros
@@ -180,18 +174,15 @@ fn valid_read_admission(hold: &OrderedStoreHold) -> bool {
         && turn.receipt != hold.id && turn.receiver.session != [0; 16] && turn.receiver.drain_key != [0; 32])
 }
 
-impl StoreHolds {
-    fn holds(&self) -> impl Iterator<Item = &OrderedStoreHold> {
-        self.0.values().map(|held| &held.hold)
+impl<'a> StoreHolds<'a> {
+    pub(crate) fn of(meta: &'a FoldMeta) -> Self { Self(meta) }
+
+    fn holds(&self) -> impl Iterator<Item = &'a OrderedStoreHold> + 'a {
+        self.0.store_holds().map(|held| &held.hold)
     }
 
-    pub(crate) fn expire(&mut self, lower: i64) {
-        self.0.retain(|_, held| retains(&held.hold, lower));
-    }
-
-    /// The lowest history floor any folded Store hold was applied under: the compaction horizon stays at or below it.
-    pub(crate) fn oldest_floor(&self) -> Option<Timestamp> {
-        self.0.values().map(|held| held.floor).min()
+    fn held(&self, id: &[u8; 16]) -> Option<&'a OrderedStoreHold> {
+        self.0.store_hold(id).map(|held| &held.hold)
     }
 
     pub(crate) fn has_live_readers(&self, lower: i64) -> bool {
@@ -216,7 +207,7 @@ impl StoreHolds {
     }
 
     fn check_new(&self, hold: OrderedStoreHold, lower: i64) -> Result<()> {
-        if hold.id == [0; 16] || hold.reader == [0; 32] || self.0.contains_key(&hold.id) || hold.expires_at_micros <= lower
+        if hold.id == [0; 16] || hold.reader == [0; 32] || self.held(&hold.id).is_some() || hold.expires_at_micros <= lower
             || !valid_read_admission(&hold)
         {
             return Err(invalid_hold("A Store hold must be new, live and bound to its reader"));
@@ -237,31 +228,29 @@ impl StoreHolds {
         Ok(())
     }
 
-    /// `floor` is the history floor where `change` applies.
-    pub(crate) fn apply(&mut self, change: StoreHoldChange, lower: i64, floor: Timestamp) -> Result<()> {
+    /// The fold-metadata effect of `change`, checked against the folded holds; `floor` is the history floor where it
+    /// applies.
+    pub(crate) fn effect(&self, change: StoreHoldChange, lower: i64, floor: Timestamp) -> Result<FoldMetaEffect> {
         match change {
             StoreHoldChange::Retain(hold) => {
                 self.check_new(hold, lower)?;
-                self.0.insert(hold.id, StoreHeld { hold, floor });
+                Ok(FoldMetaEffect::RetainStoreHold { held: StoreHeld { hold, floor }, lower })
             },
-            StoreHoldChange::Release(hold) => self.release(hold, lower)?,
+            StoreHoldChange::Release(hold) => self.release(hold, lower),
             StoreHoldChange::DrainedWatch { turn, signature } => {
                 let watch = turn.watch_turn.ok_or_else(|| invalid_hold("A Store watch drain needs an ordered turn"))?;
                 let proof = WatchDrainProof { receiver: watch.receiver.session, signature };
                 proof.verify(&watch.receiver.drain_key)?;
-                self.release(turn, lower)?;
+                self.release(turn, lower)
             },
         }
-        self.expire(lower);
-        Ok(())
     }
 
-    fn release(&mut self, hold: OrderedStoreHold, lower: i64) -> Result<()> {
-        if self.0.get(&hold.id).map(|held| &held.hold) != Some(&hold) || !retains(&hold, lower) {
+    fn release(&self, hold: OrderedStoreHold, lower: i64) -> Result<FoldMetaEffect> {
+        if self.held(&hold.id) != Some(&hold) || !retains(&hold, lower) {
             return Err(invalid_hold("A Store hold release must name its exact ordered admission"));
         }
-        self.0.remove(&hold.id);
-        Ok(())
+        Ok(FoldMetaEffect::ReleaseStoreHold { id: hold.id, lower })
     }
 
     fn plan(
@@ -306,11 +295,11 @@ impl StoreHolds {
     }
 
     fn in_flight(&self, key: StoreVersionHoldKey) -> Option<OrderedStoreHold> {
-        self.0.get(&key.id).map(|held| &held.hold).filter(|hold| hold.watch_turn.is_some() && hold.basis == key.basis).copied()
+        self.held(&key.id).filter(|hold| hold.watch_turn.is_some() && hold.basis == key.basis).copied()
     }
 
     fn find(&self, key: StoreVersionHoldKey, reader: [u8; 32], now: i64) -> Result<OrderedStoreHold> {
-        self.0.get(&key.id).map(|held| &held.hold)
+        self.held(&key.id)
             .filter(|hold| hold.watch_turn.is_none() && hold.reader == reader && hold.basis == key.basis && now < hold.expires_at_micros)
             .copied().ok_or_else(unavailable)
     }
@@ -382,7 +371,7 @@ impl MultiDatabase {
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let retained = self.state().store_holds.find(hold, reader, self.upper()).map_err(|_| watch_gap())?;
+        let retained = self.state().store_holds().find(hold, reader, self.upper()).map_err(|_| watch_gap())?;
         if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
@@ -390,7 +379,7 @@ impl MultiDatabase {
         let lower = self.lower();
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
-        self.state().store_holds.check_new(use_record, lower)?;
+        self.state().store_holds().check_new(use_record, lower)?;
         self.append_control(tenure, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
@@ -403,7 +392,7 @@ impl MultiDatabase {
         &mut self, key: StoreVersionHoldKey, reader: [u8; 32], receiver: StoreWatchReceiver,
     ) -> Result<()> {
         self.refresh().await?;
-        let Some(hold) = self.state().store_holds.in_flight(key) else { return Ok(()); };
+        let Some(hold) = self.state().store_holds().in_flight(key) else { return Ok(()); };
         if hold.reader != reader || hold.watch_turn.is_none_or(|turn| turn.receiver != receiver) {
             return Err(stale_read_turn());
         }
@@ -582,7 +571,7 @@ impl MultiDatabase {
         let owner = Arc::downgrade(&turn.owner);
         let meta = &self.durable_transactions().head().meta;
         require_plain_store(meta)?;
-        let ordered = turn.watch.is_none_or(|(key, admission)| self.state().store_holds.in_flight(key)
+        let ordered = turn.watch.is_none_or(|(key, admission)| self.state().store_holds().in_flight(key)
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
         let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
@@ -598,7 +587,7 @@ impl MultiDatabase {
     pub(super) fn preserves_store_watch_history(&self, through: Lsn) -> Result<bool> {
         let state = self.state();
         let through = state.changes_lost_through(through)?;
-        Ok(!state.store_holds.retains_changes_before(through, self.lower())
+        Ok(!state.store_holds().retains_changes_before(through, self.lower())
             && !self.store_reads.retains_changes_before(through))
     }
 
@@ -633,7 +622,7 @@ impl MultiDatabase {
             }
             self.store_read_basis(At::Exactly(basis), 0).await?;
         }
-        let (reply, changes) = self.state().store_holds.plan(request, reader, lower, upper)?;
+        let (reply, changes) = self.state().store_holds().plan(request, reader, lower, upper)?;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if hold.change_history)
             && basis.position() < self.state().retained_changes_after()?
         {
