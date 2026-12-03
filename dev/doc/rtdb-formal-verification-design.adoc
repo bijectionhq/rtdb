@@ -724,7 +724,7 @@ After a fork initializes its manifest, concurrent reaper edits can only withdraw
 Each attempt reads a confirmed head, edits that snapshot at its immediate successor, and verifies the current head before acknowledging the withdrawal.
 A fresh read also verifies its head after fetching the manifest body, since a delayed write can repopulate a pruned slot.
 The reaper withdraws a shadowed fallback before removing the local copy and keeps its release evidence through a failed removal.
-The local replay checks the live reaper path. Readers retaining an older manifest and cross-owner provider effects still need the coordinated admission and settlement contract. link:../../verification/tla/MonotoneReferenceManifest.tla[Manifest withdrawal model]
+The local replay checks the live reaper path. Readers retaining an older manifest and cross-owner provider effects still need the coordinated admission and settlement contract. link:../../verification/tla/RTDBReclaim-reference-manifest.cfg[Manifest withdrawal configuration]
 
 The Rust reference reaper scans the deployment inventory before reaching the provider delete.
 The existing local maintenance lock serializes local fork preparation with that sweep.
@@ -789,7 +789,7 @@ Lean proves that either policy excludes every possible dependency at the time of
 It proves that exact tracking admits every deletion permitted by the generation cutoff, and gives an example where it permits more.
 These results concern candidate protocols in one residence.
 For production, identify the authoritative cut and receipt producers, connect storage admission and I/O draining for all query paths, and verify the garbage adapter and physical delete's identity.
-Exact historical admission, recovery dependencies, mixed-version deployments, and forks that share physical files require composition with their respective authorities. link:../../verification/tla/ResidenceReaderRetention.tla[Comparable model] · link:../../verification/rtdb/RTDB/Reclaim/ReaderRetention.lean[General safety and comparison laws]
+Exact historical admission, recovery dependencies, mixed-version deployments, and forks that share physical files require composition with their respective authorities. link:../../verification/tla/RTDBReclaim-reader-sweep-exact.cfg[Exact dependency sweep configuration] · link:../../verification/rtdb/RTDB/Reclaim/ReaderRetention.lean[General safety and comparison laws]
 
 === The catalog cut used at reader admission
 
@@ -824,7 +824,7 @@ The bounded-lease path observes installed replica progress before taking a new s
 A system-role membership query takes its lease from the primary database whose snapshot it captures.
 It uses a separate status field that advances when deferred effects have applied.
 An unrecognized record freezes this progress even if the replica keeps receiving records.
-The cut embedded in a snapshot remains the authority for the exact captured catalog, including captures taken before the watch advanced. link:../../verification/tla/CatalogCutPublication.tla[Capture and publication model] · link:../../rust/crates/replication/src/driver.rs[Driver transitions] · link:../../rust/crates/multi/src/catalog_readers.rs[Hosted reader registration]
+The cut embedded in a snapshot remains the authority for the exact captured catalog, including captures taken before the watch advanced. link:../../verification/tla/RTDBReclaim-catalog-cut.cfg[Capture and publication configuration] · link:../../rust/crates/replication/src/driver.rs[Driver transitions] · link:../../rust/crates/multi/src/catalog_readers.rs[Hosted reader registration]
 
 === Publication of retirement certificates
 
@@ -1040,7 +1040,7 @@ TLC checks independent authorization and deletion with overlapping readers.
 Verus checks the native comparison against both bounds.
 The native adapter replay exercises packed and loose metadata while a provider read outlives its cancelled caller.
 The protection is for startup metadata in one Multi residence.
-Serving trie pages, artefacts, shared lineage inventories, and the complete snapshot lifetime need their own refinement against the reaper and compaction transitions. link:../../verification/tla/CheckpointMetadataRetention.tla[Metadata retention model] · link:../../verification/lean/CheckpointMetadataRetention.lean[Interleaving proof]
+Serving trie pages, artefacts, shared lineage inventories, and the complete snapshot lifetime need their own refinement against the reaper and compaction transitions. link:../../verification/tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention configuration] · link:../../verification/lean/CheckpointMetadataRetention.lean[Interleaving proof]
 
 == Production boundary and responsibilities
 

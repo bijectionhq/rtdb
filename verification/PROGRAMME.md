@@ -111,7 +111,7 @@ Source and external transaction resolution request a store catalog hold before e
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
 **Start from:** `storage/src/io_region.rs` and `storage/src/reclaim/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, and `index/src/partition.rs`.
-The bounded configurations cover serving leases and retained reader I/O. [RTDBTakeover lease](tla/RTDBTakeover_lease.cfg) · [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [ResidenceReaderRetention](tla/ResidenceReaderRetention.tla)
+The bounded configurations cover serving leases and retained reader I/O. [RTDBTakeover lease](tla/RTDBTakeover_lease.cfg) · [RTDBReclaim reader](tla/RTDBReclaim-reader.cfg) · [RTDBReclaim reader sweep](tla/RTDBReclaim-reader-sweep-exact.cfg)
 
 **Open obligations:**
 
@@ -119,7 +119,7 @@ The bounded configurations cover serving leases and retained reader I/O. [RTDBTa
 2. Audit every other deletion path against the same contract: block GC, artefact removal and repair, ordered-index storage reaping, and Multi region release, deployment removal and forks.
 3. Leadership turnover: extend the shared-journal handoff to hosted term placement and cover the provider-drain and reaper contracts across the same deployment.
 4. Confirm a fresh read against a linearizable head observation and the acknowledged-prefix coverage law in [`RTDB.Read.Fresh`](rtdb/RTDB/Read/Fresh.lean).
-5. Connect the peer study `ResidenceReaderRetention` (generation cutoff vs exact dependencies) to the Multi reaper's actual release records.
+5. Connect the generation cutoff and exact dependency sweep configurations to the Multi reaper's actual release records. [Reader sweep configurations](rtdb/evidence/W3-reader-sweep-landed.md)
 6. LIVE-2: extend the idle-successor retry and deferred-settlement checks to renewed residence holds and providers under qualification.
 
 **Done when:** each path above has either a native replay that fails under the matching mutation or a recorded reason it cannot strand a reader.
