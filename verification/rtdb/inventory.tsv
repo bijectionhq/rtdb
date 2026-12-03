@@ -214,6 +214,7 @@ rust/crates/temporal/src/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.
 rust/crates/temporal/src/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
 rust/crates/temporal/src/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/temporal/src/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
 rust/crates/tenure/src/activation_rules.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
@@ -223,6 +224,7 @@ rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compacti
 rust/crates/trie/src/leaf_sort_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_split_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/partition_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
@@ -232,11 +234,13 @@ rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active
 rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact marker emission (cff9edd80d)	design	active
 rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase retirement scan continuation (f0942a1805)	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	keep	r-w4-temporal	fold	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/tx/src/transact/publication.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 rust/crates/tx/src/transact/publication.rs	hosted_held_index_apply	verus	keep	r-w4-temporal	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_multikey_replay	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
@@ -804,6 +808,12 @@ verification/verus/activation/area.json	-	verus	keep	r-w6-tenure	RTDB.Activation
 verification/verus/activation/area.json	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/proof.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
+verification/verus/apply_before_observe/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
+verification/verus/apply_before_observe/area.json	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
+verification/verus/apply_before_observe/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
+verification/verus/apply_before_observe/link_projection.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
+verification/verus/apply_before_observe/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
+verification/verus/apply_before_observe/proof.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 verification/verus/catalog_cut/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/area.json	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
@@ -1020,6 +1030,8 @@ verification/verus/idempotency_window/area.json	-	verus	keep	r-w4-temporal	RTDB.
 verification/verus/idempotency_window/area.json	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/idempotency_window/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/idempotency_window/laws.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/idempotency_window/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	active
+verification/verus/idempotency_window/link_projection.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.Resolve receipt projection (4a7f29eab8)	design	active
 verification/verus/idempotency_window/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/idempotency_window/proof.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/iid_partition/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1032,6 +1044,8 @@ verification/verus/interval_intersection/area.json	-	verus	keep	r-w4-temporal	RT
 verification/verus/interval_intersection/area.json	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/interval_intersection/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/interval_intersection/laws.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/interval_intersection/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal interval projection (887069accc)	design	active
+verification/verus/interval_intersection/link_projection.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.Temporal interval projection (887069accc)	design	active
 verification/verus/interval_intersection/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/interval_intersection/proof.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/key_state/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
@@ -1321,6 +1335,8 @@ verification/verus/system_time/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Hi
 verification/verus/system_time/area.json	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/system_time/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
+verification/verus/system_time/link_projection.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/proof.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/takeover_policy/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
