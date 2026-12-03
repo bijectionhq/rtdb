@@ -99,7 +99,7 @@ impl CellApplication {
             journal: connect_journal(binding)?, authority,
             kms: Arc::new(rtdb_crypt::FileKms::open(vault, || SystemClock.now().0)?), storage,
             cached: None, apple_sync: rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?,
-            object_io: rtdb_storage::IoLane::cell(), prepared_checkpoints: Arc::default(),
+            object_io: rtdb_storage::IoLane::cell(), holder: super::HolderBudget::new(),
             #[cfg(feature = "dst")]
             simulation: None,
         };
@@ -170,7 +170,7 @@ impl CellApplication {
             cached: None,
             apple_sync: settings.apple_sync,
             object_io: rtdb_storage::IoLane::cell(),
-            prepared_checkpoints: Arc::default(),
+            holder: super::HolderBudget::new(),
             #[cfg(feature = "dst")]
             simulation: None,
         })

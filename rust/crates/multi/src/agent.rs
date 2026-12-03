@@ -1447,7 +1447,6 @@ impl NodeAgent {
     pub async fn reconcile(&self) {
         let now = self.lease.now_ms();
         self.pending_placements.lock().retain(|_, pending| pending.intent.expires_at_ms > now);
-        self.application.expire_prepared_checkpoints();
         self.relieve_execution_memory(None).await;
         let local_member = self.lease.record();
         if let Some(gate) = &self.work_gate
@@ -1609,12 +1608,6 @@ impl Handler for NodeAgent {
             Request::ReleaseRegionalSource { source } => self.release_regional_source(&source).await,
             Request::ReleasePreparedSource { work, residence } => self.release_prepared_source(&work, residence).await,
             Request::PrepareRegionalWriter { request } => self.prepare_regional_writer(&request).await,
-            Request::WarmRecovery { name, order, offer } => async {
-                let record = self.record(&name).await?;
-                let _permit = self.work_permit()?;
-                self.application.prewarm_recovery(&record, order, &offer).await?;
-                Ok(Response::Done)
-            }.await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),

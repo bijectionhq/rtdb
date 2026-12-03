@@ -7,7 +7,7 @@ mod maintenance;
 mod placement;
 mod standby;
 
-use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
@@ -22,7 +22,8 @@ use rtdb_server::{
         root_stream::connect_journal,
     },
 };
-use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectKey, ObjectStore, disk_cache::DiskCache};
+use rtdb_index::catalog::Limits;
+use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectKey, ObjectStore, cache::{BufferPool, CacheBudget}, disk_cache::DiskCache};
 use rtdb_stream_journal::{Journal, JournalError, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -39,7 +40,7 @@ pub(crate) struct CellApplication {
     cached: Option<(Arc<DiskCache>, ObjectKey)>,
     apple_sync: rtdb_storage::AppleSync,
     object_io: Arc<IoLane>,
-    prepared_checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
+    holder: HolderBudget,
     #[cfg(feature = "dst")]
     simulation: Option<crate::process::HostedSimulation>,
 }
@@ -78,7 +79,7 @@ impl CellApplication {
             journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
-            prepared_checkpoints: Arc::default(),
+            holder: HolderBudget::new(),
             #[cfg(feature = "dst")]
             simulation: None,
         })
@@ -94,7 +95,7 @@ impl CellApplication {
             journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
-            prepared_checkpoints: Arc::default(),
+            holder: HolderBudget::new(),
             #[cfg(feature = "dst")]
             simulation: None,
         })
@@ -261,8 +262,9 @@ impl CellApplication {
         let io = IoRegion::new();
         let scope = self.authority.scope(name)?;
         let commissioned = tokio::time::timeout(remaining, async {
-            let database = self.database(name, binding, 0, stream, scope, self.objects(Some(name), io.clone()).await?)?
-                .with_stream_genesis(genesis)?;
+            let store = self.objects(Some(name), io.clone()).await?;
+            let (database, _) = self.database(name, binding, 0, stream, scope, store, &self.holder.memory)?;
+            let database = database.with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
             self.authority.commission_bound_application(name, binding, &self.journal).await?;
@@ -316,9 +318,8 @@ impl CellApplication {
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
-            let mut database = self.database(
-                name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(name, io.clone()).await?,
-            )?.with_prepared_checkpoints(Some(self.prepared_checkpoints.clone()));
+            let store = self.serving_objects(name, io.clone()).await?;
+            let (mut database, buffers) = self.database(name, selected.binding, selected.serving_epoch, stream, scope, store, &memory)?;
             if managed {
                 let residence = self.journal.new_proposer().map_err(journal_unavailable)?;
                 database = database.with_history_journal(Arc::new(residence)).with_ordered_writer_grants();
@@ -335,7 +336,7 @@ impl CellApplication {
                 database = database.with_residence_journal_limit(demand.replay_bytes).await?;
             }
             database.check_activation_scope(head).await?;
-            let driver = MultiServing::new(database, memory).with_writer_work_gate(work_gate).with_residence_gate();
+            let driver = MultiServing::new(database, memory, buffers).with_writer_work_gate(work_gate).with_residence_gate();
             let driver = match demand {
                 Some(demand) => driver.with_placement_cpu_limit(demand.cpu_millis_per_second)?,
                 None => driver,
@@ -380,30 +381,66 @@ impl CellApplication {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn database(
         &self, name: &str, binding: Binding, serving_epoch: u64, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
-    ) -> Result<MultiDatabase> {
-        Ok(self.database_for_maintenance(binding.incarnation, stream, scope, store)?
-            .with_serving_authority(self.authority.serving_authority_at(name, binding, serving_epoch)?))
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(MultiDatabase, Arc<BufferPool>)> {
+        let (database, buffers) = self.open_database(binding.incarnation, stream, scope, store, memory)?;
+        Ok((database.with_serving_authority(self.authority.serving_authority_at(name, binding, serving_epoch)?), buffers))
     }
 
     fn database_for_maintenance(
         &self, incarnation: Uuid, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
+        Ok(self.open_database(incarnation, stream, scope, store, &self.holder.memory)?.0)
+    }
+
+    fn open_database(
+        &self, incarnation: Uuid, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
+    ) -> Result<(MultiDatabase, Arc<BufferPool>)> {
         let journal = self.journal.clone();
         let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(|| SystemClock.now());
         #[cfg(feature = "dst")]
         let clock = self.simulation.as_ref().map_or(clock, |simulation| simulation.journal_clock.clone());
-        Ok(MultiDatabase::new(
-            MultiOptions {
-                database: incarnation, stream, node: local_address(), lease_micros: HOSTED_WRITER_LEASE_MICROS,
-                drift_micros: HOSTED_WRITER_DRIFT_MICROS,
-            },
+        let buffers = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(&self.holder.buffers)));
+        let database = MultiDatabase::new(
+            holder_options(incarnation, stream, Arc::clone(memory), Arc::clone(&buffers)),
             journal, store, self.kms.clone(), clock,
         )?.with_history_journal(self.journal.clone())
             .with_keeper_clock(self.journal.clone())
             .with_row_custody()?
-            .with_activation_scope(scope)?)
+            .with_activation_scope(scope)?;
+        Ok((database, buffers))
+    }
+}
+
+const UNANNOUNCED_BYTES: u64 = 256 << 20;
+const L0_FILES_PER_TABLE: u32 = 16;
+const FLUSH_MAX_AGE: Duration = Duration::from_secs(60);
+const CACHE_BYTES: u64 = 64 << 20;
+const BUFFER_BYTES: usize = 256 << 20;
+const MAINTENANCE_MEMORY_BYTES: usize = 512 << 20;
+
+/// The holder bounds this cell process shares across every database it opens.
+struct HolderBudget {
+    /// Charged by the opens no serving residence admitted: installation, replay verification and disposal.
+    memory: Arc<MemoryBudget>,
+    buffers: Arc<CacheBudget>,
+}
+
+impl HolderBudget {
+    fn new() -> Self {
+        Self { memory: MemoryBudget::new(MAINTENANCE_MEMORY_BYTES), buffers: CacheBudget::new(BUFFER_BYTES) }
+    }
+}
+
+fn holder_options(database: Uuid, stream: StreamId, memory: Arc<MemoryBudget>, buffers: Arc<BufferPool>) -> MultiOptions {
+    MultiOptions {
+        database, stream, node: local_address(),
+        lease_micros: HOSTED_WRITER_LEASE_MICROS, drift_micros: HOSTED_WRITER_DRIFT_MICROS,
+        limits: Limits { unannounced_bytes: UNANNOUNCED_BYTES, l0_files_per_table: L0_FILES_PER_TABLE },
+        flush_max_age: FLUSH_MAX_AGE, cache_bytes: CACHE_BYTES, memory, buffers,
     }
 }
 

@@ -43,9 +43,10 @@ use rtdb_node::{
     ApplicationPlacement, Clock, Membership, MultiServing, Node, NodeOptions, NodeServices,
 };
 use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{LocalStore, MemoryStore, ObjectStore};
+use rtdb_index::catalog::Limits;
+use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool};
 use rtdb_stream_journal::{
-    Epoch, Genesis, Identity, Journal, StreamJournal, reference::MemoryJournal, testing as journal_testing,
+    Epoch, Genesis, Identity, Journal, StreamId, StreamJournal, reference::MemoryJournal, testing as journal_testing,
 };
 use tokio_rustls::{
     TlsConnector,
@@ -241,9 +242,11 @@ impl NodeFixture {
         }
     }
 
-    async fn attach(&self, installation: Uuid, directory_epoch: u64, database: MultiDatabase) -> Arc<MultiServing> {
+    async fn attach(
+        &self, installation: Uuid, directory_epoch: u64, database: MultiDatabase, buffers: Arc<BufferPool>,
+    ) -> Arc<MultiServing> {
         let memory = Arc::clone(self.node.memory());
-        let serving = Arc::new(MultiServing::new(database, memory));
+        let serving = Arc::new(MultiServing::new(database, memory, buffers));
         let permit = self.node.try_reserve_placed_open().unwrap().unwrap();
         self.node
             .attach_multi(
@@ -294,24 +297,33 @@ fn open_multi_database(
     store: Arc<MemoryStore>,
     kms: Arc<dyn rtdb_crypt::Kms>,
     clock: SharedClock,
-) -> MultiDatabase {
+) -> (MultiDatabase, Arc<BufferPool>) {
     let genesis = reference_genesis(installation);
-    MultiDatabase::new(
-        MultiOptions {
-            database: installation,
-            stream: genesis.stream_id(),
-            node: node_ip,
-            lease_micros: LEASE_MICROS,
-            drift_micros: DRIFT_MICROS,
-        },
-        journal,
-        store,
-        kms,
-        Arc::new(move || clock.now()),
-    )
-    .unwrap()
-    .with_stream_genesis(genesis)
-    .unwrap()
+    let (options, buffers) = holder_options(installation, genesis.stream_id(), node_ip, store.clone());
+    let database = MultiDatabase::new(options, journal, store, kms, Arc::new(move || clock.now()))
+        .unwrap()
+        .with_stream_genesis(genesis)
+        .unwrap();
+    (database, buffers)
+}
+
+fn holder_options(
+    database: Uuid, stream: StreamId, node: IpAddr, store: Arc<dyn ObjectStore>,
+) -> (MultiOptions, Arc<BufferPool>) {
+    let buffers = Arc::new(BufferPool::new(store, 1 << 20));
+    let options = MultiOptions {
+        database,
+        stream,
+        node,
+        lease_micros: LEASE_MICROS,
+        drift_micros: DRIFT_MICROS,
+        limits: Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 16 },
+        flush_max_age: Duration::from_secs(60),
+        cache_bytes: 1 << 20,
+        memory: MemoryBudget::new(64 << 20),
+        buffers: Arc::clone(&buffers),
+    };
+    (options, buffers)
 }
 
 async fn channel(address: SocketAddr) -> Channel {
@@ -729,7 +741,7 @@ async fn retained_store_reply_refuses_delivery_when_attachment_is_invalidated_be
     let incarnation = *installation.as_bytes();
 
     let writer_ip = IpAddr::from([127, 0, 0, 1]);
-    let mut db = open_multi_database(
+    let (mut db, buffers) = open_multi_database(
         installation,
         writer_ip,
         Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
@@ -741,7 +753,7 @@ async fn retained_store_reply_refuses_delivery_when_attachment_is_invalidated_be
     db.tick(&BTreeSet::from([writer_ip])).await.unwrap();
 
     let node1 = NodeFixture::start("node-1", Arc::clone(&secret), &directory, clock.clone(), true).await;
-    node1.attach(installation, 1, db).await;
+    node1.attach(installation, 1, db, buffers).await;
 
     let mut deployment = DeploymentRecord::new(DATABASE, "acme", 0);
     deployment.id = installation.to_string();
@@ -883,7 +895,7 @@ async fn retained_store_reply_keeps_purge_floor_blocked_until_exact_receiver_dra
     let stream_id = reference_genesis(installation).stream_id();
 
     let writer1_ip = IpAddr::from([127, 0, 0, 1]);
-    let mut db1 = open_multi_database(
+    let (mut db1, buffers1) = open_multi_database(
         installation,
         writer1_ip,
         Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
@@ -895,7 +907,7 @@ async fn retained_store_reply_keeps_purge_floor_blocked_until_exact_receiver_dra
     db1.tick(&BTreeSet::from([writer1_ip])).await.unwrap();
 
     let node1 = NodeFixture::start("node-1", Arc::clone(&secret), &directory, clock.clone(), false).await;
-    node1.attach(installation, 1, db1).await;
+    node1.attach(installation, 1, db1, buffers1).await;
 
     let mut deployment = DeploymentRecord::new(DATABASE, "acme", 0);
     deployment.id = installation.to_string();
@@ -997,7 +1009,7 @@ async fn retained_store_reply_keeps_purge_floor_blocked_until_exact_receiver_dra
     journal2.seal(stream_id, Epoch(2)).await.unwrap();
     clock.advance(2 * LEASE_MICROS);
     let writer2_ip = IpAddr::from([127, 0, 0, 2]);
-    let mut db2 = open_multi_database(
+    let (mut db2, buffers2) = open_multi_database(
         installation,
         writer2_ip,
         journal2,
@@ -1008,7 +1020,7 @@ async fn retained_store_reply_keeps_purge_floor_blocked_until_exact_receiver_dra
     db2.tick(&BTreeSet::from([writer2_ip])).await.unwrap();
 
     let node2 = NodeFixture::start("node-2", Arc::clone(&secret), &directory, clock.clone(), false).await;
-    node2.attach(installation, 2, db2).await;
+    node2.attach(installation, 2, db2, buffers2).await;
 
     let mut next_deployment = deployment;
     next_deployment.holder = Some(node2.member_id.clone());
@@ -1135,7 +1147,7 @@ async fn stalled_flight_socket_withholds_protected_retained_bytes_past_hold_dead
     let incarnation = *installation.as_bytes();
 
     let writer_ip = IpAddr::from([127, 0, 0, 1]);
-    let mut db = open_multi_database(
+    let (mut db, buffers) = open_multi_database(
         installation,
         writer_ip,
         Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
@@ -1147,7 +1159,7 @@ async fn stalled_flight_socket_withholds_protected_retained_bytes_past_hold_dead
     db.tick(&BTreeSet::from([writer_ip])).await.unwrap();
 
     let node1 = NodeFixture::start("node-1", Arc::clone(&secret), &directory, clock.clone(), false).await;
-    node1.attach(installation, 1, db).await;
+    node1.attach(installation, 1, db, buffers).await;
 
     let mut deployment = DeploymentRecord::new(DATABASE, "acme", 0);
     deployment.id = installation.to_string();
@@ -1592,14 +1604,9 @@ async fn signed_keeper_tls_flight_gateway_enforces_retained_delivery_replacement
     let incarnation = *installation.as_bytes();
 
     let writer1_ip = IpAddr::from([127, 0, 0, 1]);
+    let (options, buffers1) = holder_options(installation, stream_id, writer1_ip, Arc::clone(&store));
     let mut db1 = MultiDatabase::new(
-        MultiOptions {
-            database: installation,
-            stream: stream_id,
-            node: writer1_ip,
-            lease_micros: LEASE_MICROS,
-            drift_micros: DRIFT_MICROS,
-        },
+        options,
         journal1.clone(),
         Arc::clone(&store),
         Arc::clone(&kms),
@@ -1614,7 +1621,7 @@ async fn signed_keeper_tls_flight_gateway_enforces_retained_delivery_replacement
     db1.tick(&BTreeSet::from([writer1_ip])).await.unwrap();
 
     let node1 = NodeFixture::start("node-1", Arc::clone(&secret), &directory, clock.clone(), false).await;
-    let serving1 = node1.attach(installation, 1, db1).await;
+    let serving1 = node1.attach(installation, 1, db1, buffers1).await;
 
     let mut deployment = DeploymentRecord::new(DATABASE, "acme", 0);
     deployment.id = installation.to_string();
@@ -1825,14 +1832,9 @@ async fn signed_keeper_tls_flight_gateway_enforces_retained_delivery_replacement
     journal2.seal(stream_id, Epoch(2)).await.unwrap();
     clock.advance(2 * LEASE_MICROS);
     let writer2_ip = IpAddr::from([127, 0, 0, 2]);
+    let (options, buffers2) = holder_options(installation, stream_id, writer2_ip, Arc::clone(&store));
     let mut db2 = MultiDatabase::new(
-        MultiOptions {
-            database: installation,
-            stream: stream_id,
-            node: writer2_ip,
-            lease_micros: LEASE_MICROS,
-            drift_micros: DRIFT_MICROS,
-        },
+        options,
         journal2.clone(),
         Arc::clone(&store),
         Arc::clone(&kms),
@@ -1852,7 +1854,7 @@ async fn signed_keeper_tls_flight_gateway_enforces_retained_delivery_replacement
     }
 
     let node2 = NodeFixture::start("node-2", Arc::clone(&secret), &directory, clock.clone(), false).await;
-    node2.attach(installation, 2, db2).await;
+    node2.attach(installation, 2, db2, buffers2).await;
     let mut next_deployment = deployment;
     next_deployment.holder = Some(node2.member_id.clone());
     next_deployment.epoch = 2;

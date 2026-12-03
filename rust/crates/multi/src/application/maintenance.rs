@@ -1,11 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
+use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
-#[cfg(unix)]
-use rtdb_server::multi::{HostedRecovery, PlannedStandby};
 use rtdb_server::multi::HostedRecoveryCursor;
-use rtdb_server::multi::activation::Binding;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -13,35 +10,19 @@ use super::CellApplication;
 use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(10);
-#[cfg(unix)]
-const RECOVERY_INTERVAL: Duration = Duration::from_secs(1);
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
     pub(crate) async fn reap(
-        &self, directory: Arc<dyn Directory>, control: ControlKey, #[cfg(unix)] recovery: Option<HostedRecovery>, cancellation: CancellationToken,
+        &self, directory: Arc<dyn Directory>, control: ControlKey, cancellation: CancellationToken,
     ) -> Result<()> {
-        #[cfg(unix)]
-        if let Some(recovery) = &recovery {
-            recovery.require_authority(&self.authority)?;
-        }
         let namespaces = self.storage_namespaces().await?;
         let maintenance = self.reap_maintenance(directory.as_ref(), namespaces, &control, &cancellation);
         let moves = self.reap_regional_moves(directory.as_ref(), &control, &cancellation);
         #[cfg(unix)]
         {
-            let recoveries = async {
-                if let Some(recovery) = &recovery {
-                    self.reap_recoveries(directory.as_ref(), namespaces, recovery, &cancellation).await;
-                }
-            };
-            let warm = async {
-                if let Some(recovery) = &recovery {
-                    self.reap_prepared_checkpoints(directory.as_ref(), namespaces, &control, recovery, &cancellation).await;
-                }
-            };
             let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &control, &cancellation);
-            tokio::join!(maintenance, recoveries, warm, source_drains, moves);
+            tokio::join!(maintenance, source_drains, moves);
         }
         #[cfg(not(unix))]
         tokio::join!(maintenance, moves);
@@ -99,45 +80,6 @@ impl CellApplication {
         }
     }
 
-    #[cfg(unix)]
-    async fn reap_prepared_checkpoints(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey,
-        recovery: &HostedRecovery, cancellation: &CancellationToken,
-    ) {
-        let mut cursor = HostedRecoveryCursor::default();
-        loop {
-            let pass = recovery.warm_batch(
-                &self.authority, &mut cursor,
-                |name, order| async move {
-                    Ok(directory.deployment_by_name(&name).await?.is_some_and(|record| {
-                        record.lifecycle == Lifecycle::Restoring && record.storage_namespaces == Some(namespaces)
-                            && record.recovery_standby.is_some_and(|standby| standby.operation == order.operation_id)
-                    }))
-                },
-                |name, order, offer| async move {
-                    let Some(mut record) = directory.deployment_by_name(&name).await?.filter(|record| {
-                        record.lifecycle == Lifecycle::Restoring && record.storage_namespaces == Some(namespaces)
-                            && record.recovery_standby.is_some_and(|standby| standby.operation == order.operation_id)
-                    }) else { return Ok(false); };
-                    record.lifecycle = Lifecycle::Live;
-                    let members = directory.members().await?.into_iter()
-                        .filter(|member| member.storage_namespaces == Some(namespaces))
-                        .map(|member| (member.id.clone(), member)).collect();
-                    let Some(address) = crate::gateway::writer_candidates(&record, &members, now_ms()).first()
-                        .and_then(|member| member.control_address.as_deref()) else { return Ok(false); };
-                    let reply = control::call(address, &Request::WarmRecovery { name, order, offer }, MAINTENANCE_TIMEOUT, control).await?;
-                    Ok(matches!(reply, Response::Done))
-                },
-            );
-            match cancellation.run_until_cancelled(Box::pin(pass)).await {
-                Some(Ok(())) => (),
-                Some(Err(error)) => tracing::warn!(code = %error.code, "Prepared recovery warm pass deferred"),
-                None => return,
-            }
-            if cancellation.run_until_cancelled(tokio::time::sleep(RECOVERY_INTERVAL)).await.is_none() { return; }
-        }
-    }
-
     async fn advance_retirements(&self, directory: &dyn Directory, namespaces: StorageNamespaces) -> Result<()> {
         for record in directory.take_application_retirements(namespaces, now_ms()).await? {
             if let Err(error) = Box::pin(self.resume_disposal(directory, &record, namespaces)).await {
@@ -145,49 +87,6 @@ impl CellApplication {
             }
         }
         Ok(())
-    }
-
-    #[cfg(unix)]
-    async fn reap_recoveries(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cancellation: &CancellationToken,
-    ) {
-        let run = recovery.run(
-            &self.authority, cancellation,
-            |name, order| async move {
-                let Some(record) = directory.deployment_by_name(&name).await?.filter(|record| {
-                    record.storage_namespaces == Some(namespaces)
-                }) else { return Ok(false); };
-                match record.lifecycle {
-                    Lifecycle::Live | Lifecycle::Quarantined => Ok(record.install_attempt.is_none() && record.regional_placement.is_none()),
-                    Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() && record.regional_placement.is_none() => {
-                        let installation = record.id.parse().map_err(|_| super::install_conflict())?;
-                        let selection = self.authority.hosted_recovery_placement(&name, installation, &record.org, order).await?;
-                        let media = rtdb_server::multi::activation::HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-                        selection.require_durability(media)?;
-                        Ok(selection.published.is_none() && selection.standby_reserved
-                            && record.install_attempt == Some(selection.reservation.attempt)
-                            && record.recovery_standby.is_some_and(|standby| {
-                                standby.operation == order.operation_id && Some(standby.selection) == selection.selection
-                            }))
-                    }
-                    _ => Ok(false),
-                }
-            },
-            |name, binding| async move {
-                self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
-            },
-            |name, order, reservation, action| async move {
-                match action {
-                    PlannedStandby::Reserve { capacity } => self.prepare_recovery(directory, &name, &reservation.org,
-                        reservation.installation, order, capacity).await,
-                    PlannedStandby::Release => self.release_recovery(directory, &name, &reservation.org,
-                        reservation.installation, order).await,
-                }
-            },
-        );
-        if let Err(error) = Box::pin(run).await {
-            tracing::warn!(code = %error.code, "Application recovery unavailable");
-        }
     }
 
     async fn maintenance_pass(
@@ -209,40 +108,6 @@ impl CellApplication {
 
     pub(crate) async fn release_published_recovery_hold(&self, name: &str, driver: &MultiServing) -> Result<()> {
         self.authority.release_published_recovery_hold(name, driver).await
-    }
-
-    pub(super) async fn rearm_application_checkpoint(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, name: &str, binding: Binding,
-    ) -> Result<()> {
-        let pending = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/application-checkpoint-rearm",
-            "The destination installation could not record the published recovery");
-        let current = self.authority.status(name).await?.binding;
-        if current.revision > binding.revision { return Ok(()); }
-        if current != binding { return Err(pending()); }
-        for _ in 0..8 {
-            let Some(mut record) = directory.deployment_by_name(name).await?.filter(|record| {
-                record.storage_namespaces == Some(namespaces)
-            }) else { return Err(pending()); };
-            let rearmed = record.rearm_application_checkpoint(binding.revision);
-            if record.lifecycle == Lifecycle::Restoring {
-                if record.regional_placement.is_some() { return Ok(()); }
-                let installation = record.id.parse().map_err(|_| pending())?;
-                let Some(active) = self.authority.active_hosted_binding(name, installation, &record.org).await? else { return Err(pending()); };
-                if active.binding != binding || !record.recovery_standby.is_some_and(|standby| Some(standby.operation) == active.recovery_operation)
-                    || record.install_attempt != Some(active.install_attempt) || record.holder.is_some()
-                {
-                    return Err(pending());
-                }
-                let selected = self.serving_application(name).await?.filter(|selected| selected.binding == binding).ok_or_else(pending)?;
-                selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
-                record.lifecycle = Lifecycle::Live;
-            } else if !rearmed {
-                return Ok(());
-            }
-            let expected = record.version;
-            if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
-        }
-        Err(pending())
     }
 
     async fn checkpoint_parked(

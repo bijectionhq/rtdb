@@ -57,7 +57,6 @@ pub enum Request {
     ReleaseRegionalSource { source: RegionalSource },
     ReleasePreparedSource { work: rtdb_server::multi::activation::HostedSourceDrainWork, residence: uuid::Uuid },
     PrepareRegionalWriter { request: RegionalWriterRequest },
-    WarmRecovery { name: String, order: rtdb_server::multi::activation::HostedRecoveryOrder, offer: rtdb_db::PreparedCheckpointOffer },
     QuiesceOwnedWriter { request: crate::writer_quiescence::OwnedWriterClose, challenge: uuid::Uuid },
     SettleOwnedHolding { name: String, proof: crate::writer_retirement::completion::HoldingCompletionProof },
     ConfirmRepairedHolding { name: String, epoch: u64, proof: crate::writer_retirement::completion::HoldingRepairProof, challenge: uuid::Uuid },
