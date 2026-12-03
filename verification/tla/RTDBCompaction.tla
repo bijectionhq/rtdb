@@ -230,4 +230,121 @@ OnlyParentsCaptured == compaction.reader \subseteq {Source}
 NoReplacementActivated == compaction.published = Idle
 
 EventuallyCompacted == (Source \in compaction.live) ~> (compaction.published # Idle)
+
+RetirementActors == 1..2
+ArchivedVersion == 0
+OldVersions == {ArchivedVersion} \cup RetirementActors
+
+RetirementInit ==
+    compaction = [
+        closed |-> FALSE,
+        replacement |-> "pending",
+        uploads |-> {},
+        readers |-> {},
+        copies |-> {},
+        versions |-> {ArchivedVersion},
+        granted |-> FALSE,
+        discovered |-> FALSE,
+        owed |-> {},
+        acknowledged |-> FALSE
+    ]
+
+RetirementAdmitUpload(writer) ==
+    /\ ~compaction.closed
+    /\ writer \notin compaction.uploads
+    /\ compaction' = [compaction EXCEPT !.uploads = @ \cup {writer}]
+
+RetirementFinishUpload(writer) ==
+    /\ writer \in compaction.uploads
+    /\ compaction' = [compaction EXCEPT
+           !.uploads = @ \ {writer},
+           !.versions = @ \cup {writer}]
+
+RetirementCapture(reader) ==
+    /\ ~compaction.closed \/ (compaction.acknowledged /\ Mutation = "forget_definition_fence")
+    /\ reader \notin compaction.readers
+    /\ compaction' = [compaction EXCEPT !.readers = @ \cup {reader}]
+
+RetirementDecode(reader) ==
+    /\ reader \in compaction.readers
+    /\ reader \notin compaction.copies
+    /\ ArchivedVersion \in compaction.versions
+    /\ compaction' = [compaction EXCEPT !.copies = @ \cup {reader}]
+
+RetirementRelease(reader) ==
+    /\ reader \in compaction.readers
+    /\ compaction' = [compaction EXCEPT !.readers = @ \ {reader}, !.copies = @ \ {reader}]
+
+RetirementReplay(masked) ==
+    LET result == IF masked THEN "clean" ELSE "tainted" IN
+    /\ compaction.replacement # result
+    /\ masked \/ Mutation = "replay_unscrubbed_replacement"
+    /\ compaction' = [compaction EXCEPT !.replacement = result]
+
+RetirementSwitch ==
+    /\ ~compaction.closed
+    /\ compaction.replacement # "pending"
+    /\ compaction' = [compaction EXCEPT !.closed = TRUE]
+
+RetirementGrant ==
+    /\ compaction.closed
+    /\ ~compaction.granted
+    /\ compaction.readers = {} \/ Mutation = "skip_reader_drain"
+    /\ compaction.uploads = {} \/ Mutation = "skip_upload_settlement"
+    /\ compaction' = [compaction EXCEPT !.granted = TRUE]
+
+RetirementInventory ==
+    /\ compaction.granted
+    /\ ~compaction.discovered
+    /\ compaction' = [compaction EXCEPT
+           !.discovered = TRUE,
+           !.owed = IF Mutation = "skip_noncurrent_versions"
+                    THEN compaction.versions \ {ArchivedVersion}
+                    ELSE compaction.versions]
+
+RetirementSettle ==
+    /\ compaction.owed # {}
+    /\ compaction' = [compaction EXCEPT !.versions = @ \ compaction.owed, !.owed = {}]
+
+RetirementAcknowledge ==
+    /\ compaction.discovered
+    /\ compaction.owed = {}
+    /\ ~compaction.acknowledged
+    /\ compaction' = [compaction EXCEPT !.acknowledged = TRUE]
+
+RetirementNext ==
+    \/ \E actor \in RetirementActors:
+        \/ RetirementAdmitUpload(actor) \/ RetirementFinishUpload(actor)
+        \/ RetirementCapture(actor) \/ RetirementDecode(actor) \/ RetirementRelease(actor)
+    \/ \E masked \in BOOLEAN: RetirementReplay(masked)
+    \/ RetirementSwitch \/ RetirementGrant \/ RetirementInventory
+    \/ RetirementSettle \/ RetirementAcknowledge
+
+RetirementSpec ==
+    /\ RetirementInit /\ [][RetirementNext]_compaction
+    /\ WF_compaction(RetirementReplay(TRUE))
+    /\ WF_compaction(RetirementSwitch)
+    /\ \A actor \in RetirementActors: WF_compaction(RetirementFinishUpload(actor))
+    /\ \A actor \in RetirementActors: WF_compaction(RetirementRelease(actor))
+    /\ WF_compaction(RetirementGrant) /\ WF_compaction(RetirementInventory)
+    /\ WF_compaction(RetirementSettle) /\ WF_compaction(RetirementAcknowledge)
+
+RetirementTypeOK ==
+    /\ compaction.closed \in BOOLEAN
+    /\ compaction.replacement \in {"pending", "clean", "tainted"}
+    /\ compaction.uploads \subseteq RetirementActors
+    /\ compaction.readers \subseteq RetirementActors
+    /\ compaction.copies \subseteq compaction.readers
+    /\ compaction.versions \subseteq OldVersions
+    /\ compaction.owed \subseteq compaction.versions
+    /\ compaction.granted \in BOOLEAN
+    /\ compaction.discovered \in BOOLEAN
+    /\ compaction.acknowledged \in BOOLEAN
+
+NoRetiredStorage == compaction.acknowledged => compaction.versions = {}
+NoRetiredReaderCopy == compaction.acknowledged => compaction.copies = {}
+NoReopenedDefinition == compaction.acknowledged => compaction.readers = {}
+NoRestoredErasedPayload == compaction.replacement # "tainted"
+PreservesScrubbedReplacement == compaction.closed => compaction.replacement = "clean"
+CompletesRetirement == <>compaction.acknowledged
 =============================================================================
