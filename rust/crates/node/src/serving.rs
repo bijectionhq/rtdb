@@ -335,6 +335,11 @@ pub fn branches_retired() -> Anomaly {
 }
 
 /// The refusal of backup, export, pinned and managed checkpoints and restore, deleted from the holder until EG-W4.
+/// A driver that keeps no history window to pin exports nothing; a Multi database exports through its pins.
+pub fn export_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb/export-unsupported", "This database's driver does not export checkpoints")
+}
+
 pub fn backup_retired() -> Anomaly {
     Anomaly::unsupported("rtdb/backup-retired", "Backup, export and restore are retired until EG-W4")
 }
@@ -499,12 +504,12 @@ pub trait ServingDriver: Send + Sync {
 
     #[cfg(feature = "multi")]
     async fn export_checkpoint(&self, _pin: uuid::Uuid, _basis: Basis, _until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        Err(backup_retired())
+        Err(export_unsupported())
     }
 
     #[cfg(feature = "multi")]
     async fn release_checkpoint_export(&self, _ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
-        Err(backup_retired())
+        Err(export_unsupported())
     }
 
     fn supports_query_tokens(&self) -> bool { true }

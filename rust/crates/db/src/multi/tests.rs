@@ -1044,6 +1044,45 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
 }
 
 #[tokio::test]
+async fn a_pin_holds_the_root_a_fork_at_its_time_reads_until_it_is_released() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let first = parent.transact(&put(1, 1, "before the pin")).await.unwrap();
+    parent.flush().await.unwrap();
+    let time = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the pin")).await.unwrap();
+    assert_eq!(parent.basis_time(first.basis).await.unwrap(), first.system_time, "an export at a basis pins its batch's time");
+
+    let pin = parent.pin_time("nightly", time).await.unwrap();
+    assert_eq!(parent.pin_time("nightly", time).await.unwrap(), pin, "a repeat returns the first pin");
+    let held = parent.head().meta.fork_pin(crate::pin_id("nightly", time).as_bytes()).expect("the pin is held as a fork pin");
+    assert_eq!((held.at, held.root), (pin.at, pin.root));
+    parent.release_pin("nightly", time).await.unwrap();
+    assert!(parent.head().meta.fork_pin(crate::pin_id("nightly", time).as_bytes()).is_none(), "a release drops the pin");
+    parent.release_pin("nightly", time).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_export_of_a_pin_names_its_root_cap_definitions_sealed_files_and_keys() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the pin")).await.unwrap();
+    parent.flush().await.unwrap();
+    let time = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the pin")).await.unwrap();
+    let pin = parent.pin_time("nightly", time).await.unwrap();
+
+    let manifest = parent.export_pin("nightly", time).await.unwrap();
+    assert_eq!(manifest.root.digest, pin.root);
+    assert_eq!(manifest.cap, Some(time), "the export reads the pinned root as of the pin's time");
+    assert!(!manifest.files.is_empty(), "the export names the root's sealed files");
+    assert!(!manifest.keys.is_empty(), "the export names the key generations its files are sealed under");
+    assert_eq!(parent.export_pin("other", time).await.unwrap_err().code, "rtdb/pin-unknown");
+}
+
+#[tokio::test]
 async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

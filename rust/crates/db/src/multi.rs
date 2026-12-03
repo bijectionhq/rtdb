@@ -34,6 +34,7 @@ pub use obligation_sink::ObligationSink;
 pub use obligations::{Obligation, ObligationReason, ObligationSet};
 pub use notices::{DescendantWaker, WakeReason};
 pub(crate) mod fork;
+pub mod backup;
 pub(crate) mod hold;
 mod pipeline;
 mod read_fence;

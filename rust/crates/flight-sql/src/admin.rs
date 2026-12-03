@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{Principal, WorkloadOperation};
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Timestamp, rtdb_v1::Basis};
 use tonic::Status;
 use uuid::Uuid;
 
@@ -117,8 +117,10 @@ impl Service {
                 "The session cannot administer deployments",
             ));
         }
-        if matches!(name, EXPORT | RESTORE | FORK) && catalog.is_managed() {
-            return Err(error::anomaly(rtdb_node::serving::backup_retired()));
+        if matches!(name, RESTORE | FORK) && catalog.is_managed() {
+            return Err(error::anomaly(Anomaly::unsupported(
+                "rtdb.admin/managed-restore", "A managed deployment is restored or forked through its lifecycle's RestoreAt and Fork requests",
+            )));
         }
         match name {
             CREATE => {

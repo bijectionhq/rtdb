@@ -178,7 +178,7 @@ async fn capped_cut(
 }
 
 /// The system time of `head`'s batch at `position`.
-async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
     let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: BATCH_TIME_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
     reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
