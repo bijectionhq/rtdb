@@ -49,6 +49,9 @@ impl ControlBatch {
         }
         let name = match &operation {
             ControlOp::Attach { database, log, .. } => {
+                if database.config.is_none() {
+                    return Err(super::invalid("Database attachment has no configuration"));
+                }
                 if log.is_empty() {
                     return Err(super::invalid("Database attachment has no log identity"));
                 }
@@ -347,6 +350,35 @@ mod tests {
             assert_eq!(observed.tx_id, outcome.tx_id);
             assert_eq!(observed.src_msg_id, outcome.src_msg_id);
         }
+    }
+
+    #[test]
+    fn envelope_chained_db_op_refuses_an_attachment_without_its_configuration() {
+        let outcome = proto::ResolvedTx {
+            committed: Some(true),
+            tx_id: Some(8),
+            src_msg_id: Some(2),
+            system_time_micros: Some(100),
+            ..Default::default()
+        };
+        let database = proto::AttachDatabase {
+            db_name: Some("inventory".into()),
+            config: None,
+        };
+        let incarnation = Incarnation([7; 32]);
+        let log = "inventory-epoch-7".to_owned();
+        assert!(ControlBatch::new(outcome.clone(), ControlOp::Attach {
+            database: database.clone(), incarnation, log: log.clone(),
+        }).is_err());
+        let wire = proto::DefaultControlBatch {
+            outcome: Some(outcome),
+            operation: Some(proto::default_control_batch::Operation::Attach(proto::AttachControl {
+                database: Some(database),
+                incarnation: Some(incarnation.0.to_vec()),
+                log: Some(log),
+            })),
+        };
+        assert!(ControlBatch::try_from(wire).is_err());
     }
 
     #[test]
