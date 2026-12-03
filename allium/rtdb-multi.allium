@@ -92,11 +92,12 @@ contract DomainCollection {
 
     @invariant UnreachableForTheGrace
         -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.
-        -- An object becomes due once it has stayed unreachable for collectionGrace.
+        -- An object becomes due once it has stayed unreachable for collectionGrace plus the clock drift bound.
         -- A reachable object leaves the ledger, and an entry for an object no longer listed is forgotten after twice collectionGrace.
+        -- A reader lease counts until the clock drift bound past its expiry, and each pass removes the sessions whose leases have lapsed by then.
 
     @invariant WalkBeforeEachDeletion
-        -- Just before each deletion the collector re-reads the registry and walks any root registered since its walk.
+        -- Just before each deletion the collector re-reads the registry and the session leases, and walks any root registered or leased since its walk.
         -- An object that the catch-up reaches is not deleted.
         -- Several collectors may run at once; they merge into the candidate ledger by compare-and-swap.
 
