@@ -2177,6 +2177,7 @@ surface ConnectionLifecycle {
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- An admitted read encountering declared journal regression returns its surviving head in the same exchange.
 -- Requested read evidence identifies the exact authenticated journal position and stays fixed on every chunk.
+-- When the retained journal reports the exact cut frame unavailable, an evidence-required Read refuses IncompleteHistory.
 -- A loss refusal during a streamed read reports a surviving cut in the same journal as its admitted pages.
 -- Requested original write positions follow Arrow row order and carry the ancestor's database id, from the fork edge, for ancestor writes.
 -- The admitted cut meets the logical position and history time floors of every selected table.
@@ -2206,7 +2207,8 @@ surface ConnectionLifecycle {
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A family-wide erase from below the lineage root refuses Forbidden; the lineage root, or the declared successor of a lost root, issues it as an erase whose descendants are the whole family.
 -- A byte-range erase resolves to the entity keys its ranges hold at the latest cut, and a retry whose key already has a receipt returns that receipt without resolving again.
--- Each erase records the digest of its table and selector create-only under its key before it commits, so a retry or a concurrent request under that key naming other ranges or other keys refuses `rtdb/idempotency-key` rather than returning the receipt.
+-- Each erase records the digest of its table and selector create-only under its key before it commits.
+-- A retry or concurrent request under that key naming another table or selector refuses KeyConflict.
 -- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.
 
 ---- RTDB v1 row visibility (target design)

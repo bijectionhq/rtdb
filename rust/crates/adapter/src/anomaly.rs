@@ -31,7 +31,8 @@ impl From<OverloadCause> for OverloadDimension {
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
 /// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotWriter` for a node without the writer
 /// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
-/// `Fenced` for a superseded writer binding, and the erase and pin refusals by their codes, a pin conflict as `HoldConflict`. Any other anomaly is not one of these refusals.
+/// and `Fenced` for a superseded writer binding.
+/// Routes also distinguish conflicting retry keys, missing cut evidence and erase and pin refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(cause) = error.overload_cause() {
         return Some(Reason::Overloaded(Overloaded {
@@ -60,6 +61,8 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
+        "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
+        "rtdb.adapter/frame-unavailable" => Some(Reason::IncompleteHistory(Empty {})),
         PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
         PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error
@@ -76,6 +79,25 @@ mod tests {
     use rtdb_types::AnomalyCategory;
 
     use super::*;
+
+    #[test]
+    fn adapter_refusals_preserve_retry_conflict_and_missing_cut_evidence() {
+        let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "");
+        assert_eq!(
+            anomaly_refusal(&conflict),
+            Some(Reason::KeyConflict(Empty {}))
+        );
+
+        let missing = Anomaly::new(
+            AnomalyCategory::NotFound,
+            "rtdb.adapter/frame-unavailable",
+            "",
+        );
+        assert_eq!(
+            anomaly_refusal(&missing),
+            Some(Reason::IncompleteHistory(Empty {}))
+        );
+    }
 
     #[test]
     fn adapter_refusals_name_the_overload_dimension_gone_and_not_writer() {
