@@ -50,7 +50,8 @@ pub(crate) async fn projected(
     Ok(Basis::new(cut.basis.incarnation(), projected_basis(head, storage, memory, cut, scope).await?))
 }
 
-/// The raw cut at which `scope` first sees `projected` batches. Projection rises with position, so this bisects.
+/// The last raw cut at which `scope` sees exactly `projected` batches, so that a projected cursor stands past every
+/// batch it cannot see, a restore's cap included. Projection rises with position, so this bisects.
 pub(crate) async fn source_cut(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<Cut> {
@@ -66,8 +67,8 @@ pub(crate) async fn source_cut(
     if at(current.basis.position()).await?.1 < projected.position() { return Err(super::cut::basis_ahead()); }
     let (mut low, mut high) = (0, current.basis.position());
     while low < high {
-        let middle = low + (high - low) / 2;
-        if at(middle).await?.1 >= projected.position() { high = middle } else { low = middle + 1 }
+        let middle = low + (high - low).div_ceil(2);
+        if at(middle).await?.1 <= projected.position() { low = middle } else { high = middle - 1 }
     }
     Ok(at(low).await?.0)
 }

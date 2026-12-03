@@ -363,6 +363,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
+        use crate::serving::reads::{projected, source_cut};
+        let (head, storage) = head_without_the_later_docs_file().await;
+        let restore = rtdb_index::fold_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let memory = MemoryBudget::new(1 << 20);
+        let labels = rtdb_types::rtdb_v1::LabelScope::default();
+        let tip = head.cut();
+        let cap = projected(&head, &storage, &memory, &labels,
+            Cut { basis: Basis::new(tip.basis.incarnation(), 2), system_time: Timestamp(20) }).await.unwrap();
+        assert_eq!(projected(&head, &storage, &memory, &labels, tip).await.unwrap(), cap, "the scope sees no undone batch");
+        let raw = source_cut(&head, &storage, &memory, &labels, cap).await.unwrap();
+        assert_eq!(raw.basis, tip.basis, "the cursor stands past every batch it cannot see, not at the first raw cut");
+    }
+
+    #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
         use crate::serving::{StoreChanges, changed_store_keys, store_touches};
         let (head, storage) = head_without_the_later_docs_file().await;

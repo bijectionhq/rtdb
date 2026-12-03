@@ -98,7 +98,15 @@ impl ServingScope {
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
         let raw_after = match request.after {
             Some(basis) if after > projected_head.position() => Basis::new(basis.incarnation(), head.cut().basis.position()),
-            Some(basis) if after > 0 => source_cut(head, storage, memory, &self.labels, basis).await?.basis,
+            Some(basis) => {
+                // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
+                // the undone interval: the cursor stands at the cap, where it gets the marker.
+                let last = source_cut(head, storage, memory, &self.labels, basis).await?.basis;
+                let cap = head.meta.restores().iter().rev()
+                    .find(|restore| restore.position < last.position() && last.position() < restore.at)
+                    .map(|restore| restore.position);
+                Basis::new(last.incarnation(), cap.unwrap_or(last.position()))
+            }
             _ => Basis::new(projected_head.incarnation(), 0),
         };
         let raw_head = head.cut().basis;
