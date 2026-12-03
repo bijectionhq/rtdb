@@ -352,6 +352,26 @@
     {
       "name": "tlc-rtdb-reclaim-ordered-reader",
       "config": "verification/tla/RTDBReclaim-ordered-reader.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-dispose-while-recovering",
+      "config": "verification/tla/RTDBReclaim-residence-dispose-while-recovering.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-trim-active-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-trim-active-recovery.cfg",
+      "violation": "ReplaySurvivesTrim"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-grant-active-recovery-body",
+      "config": "verification/tla/RTDBReclaim-residence-grant-active-recovery-body.cfg",
+      "violation": "BodyGrantExcludesRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-admitted-body-read-witness",
+      "config": "verification/tla/RTDBReclaim-residence-admitted-body-read-witness.cfg",
+      "violation": "action:NoReadAfterCheckpointTurnover"
     }
   ]
 }

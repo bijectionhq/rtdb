@@ -52,7 +52,9 @@ DetachedRoot == UsesDetachedSteps("orphan") /\
 
 Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
-RecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
+RecoveryNeeds == (IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {})
+                 \cup (IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {})
+RecoveryNeedsBody == 0 \in ledger.recovery \/ state.activeRecovery = 0
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
 SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 
@@ -60,7 +62,7 @@ ReachWithoutFork ==
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN {"new"} ELSE {}) ELSE {})
     \cup (IF Mutation = "ignore-recovery-on-grant" THEN {} ELSE RecoveryNeeds)
-    \cup (IF Profile = "residence" /\ (0 \in ledger.recovery \/ state.bodyIO = "active")
+    \cup (IF Profile = "residence" /\ (RecoveryNeedsBody \/ state.bodyIO = "active")
         THEN {"orphan"} ELSE {})
     \cup (IF ledger.reader THEN Needs(0) ELSE {})
     \cup (IF prefix.readHeld THEN Needs(prefix.captureCut) ELSE {})
@@ -106,6 +108,8 @@ Init ==
              forkCopy |-> {},
              stalePublication |-> FALSE,
              bodyIO |-> "idle",
+             activeRecovery |-> 2,
+             finishedRecovery |-> FALSE,
              cutFloor |-> 0,
              currentQuery |-> "none",
              bodyDependency |-> [holds |-> {}, coverage |-> {}, inherited |-> {}, released |-> {},
@@ -199,6 +203,7 @@ Trim ==
     /\ ledger.floor = 0
     /\ (~PrefixProfile \/ prefix.fence \/ Mutation = "trim-without-fence")
     /\ (0 \notin ledger.recovery \/ Mutation = "trim-past-recovery")
+    /\ (state.activeRecovery # 0 \/ Mutation = "trim-ignores-active-recovery")
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.floor = 1, !.version = @ + 1]]
 
 OpenReader ==
@@ -282,6 +287,9 @@ Collect(x) ==
     /\ \/ x \in Candidates
        \/ Mutation = "grant-reachable"
        \/ Mutation = "grant-held-body" /\ x = "orphan" /\ 0 \in ledger.recovery
+       \/ Mutation = "grant-active-recovery-body" /\ Profile = "residence" /\ x = "orphan"
+          /\ 0 \notin ledger.recovery /\ state.activeRecovery = 0
+          /\ ~ledger.producer /\ state.bodyIO # "active"
        \/ Mutation = "grant-held-detached-body" /\ Profile = "dependencies"
           /\ x = "orphan" /\ BodyPosition \in body.holds
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.granted = @ \cup {x}, !.version = @ + 1],
@@ -342,7 +350,7 @@ BeginBodyIO ==
     /\ Profile = "residence"
     /\ Serving
     /\ state.bodyIO = "idle"
-    /\ \/ 0 \in ledger.recovery /\ "orphan" \notin ledger.granted
+    /\ \/ RecoveryNeedsBody /\ "orphan" \notin ledger.granted
        \/ Mutation = "reopen-body-dependency" /\ "orphan" \in ledger.granted
     /\ state' = [state EXCEPT !.bodyIO = "active",
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
@@ -351,6 +359,17 @@ DrainBodyIO ==
     /\ state.bodyIO = "active"
     /\ state' = [state EXCEPT !.bodyIO = "drained",
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+AdmitRecovery(cut) ==
+    /\ Profile = "residence" /\ Serving
+    /\ state.activeRecovery = 2 /\ ~state.finishedRecovery
+    /\ cut \in ledger.recovery /\ ledger.floor <= cut
+    /\ Needs(cut) \cap ledger.granted = {}
+    /\ state' = [state EXCEPT !.activeRecovery = cut, !.ledger.version = @ + 1]
+
+FinishRecovery ==
+    /\ state.activeRecovery \in 0..1
+    /\ state' = [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.ledger.version = @ + 1]
 
 OpenCurrentQuery ==
     /\ Profile = "residence"
@@ -380,6 +399,7 @@ DisposeResidence ==
     /\ state.currentQuery # "open"
     /\ ((io # "active" /\ state.bodyIO # "active") \/ Mutation = "dispose-before-drain")
     /\ (~TransportActive \/ Mutation = "dispose-ignores-answer")
+    /\ (state.activeRecovery = 2 \/ Mutation = "dispose-ignores-recovery-drain")
     /\ (state.forkPreparation \notin {"selected", "verified"} \/ Mutation = "publish-fork-after-close")
     /\ state' = [state EXCEPT !.residence = "disposing",
                          !.ledger = [ledger EXCEPT !.reader = FALSE, !.recovery = {},
@@ -411,7 +431,8 @@ NextAt(applied) ==
     \/ RetainFork \/ EndFork \/ EndSession \/ LatePut
     \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
     \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
-    \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
+    \/ \E cut \in 0..1 : AdmitRecovery(cut)
+    \/ FinishRecovery \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
     \/ \E x \in Names : CopyForkName(x)
     \/ \E e \in 1..term : PrepareGrant(e)
     \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
@@ -768,6 +789,8 @@ TypeOK ==
     /\ state.forkCopy \subseteq Names
     /\ state.stalePublication \in BOOLEAN
     /\ state.bodyIO \in {"idle", "active", "drained"}
+    /\ state.activeRecovery \in 0..2
+    /\ state.finishedRecovery \in BOOLEAN
     /\ state.cutFloor \in 0..head
     /\ state.currentQuery \in {"none", "open", "closed"}
     /\ cache.generation \in 0..1
@@ -848,11 +871,13 @@ PublishedForkHasInventory == Profile \in {"residence", "dependencies"} /\ fork =
     state.forkInventoryComplete
 ClosedAfterDrain == ~Serving =>
     /\ reader # "open" /\ state.currentQuery # "open" /\ io # "active" /\ state.bodyIO # "active"
-    /\ ~TransportActive
+    /\ ~TransportActive /\ state.activeRecovery = 2
 FloorKeepsHeldCatalogs == state.cutFloor = 1 => ReaderNeeds = {}
 RetainedCutsReadable == (ReaderNeeds \cup RecoveryNeeds) \subseteq present /\
     (Serving => Needs(head) \subseteq present)
-ReplaySurvivesTrim == \A c \in ledger.recovery : ledger.floor <= c
+ReplaySurvivesTrim ==
+    /\ \A c \in ledger.recovery : ledger.floor <= c
+    /\ state.activeRecovery # 2 => ledger.floor <= state.activeRecovery
 ReceiptConfirmsAbsence == state.residence = "settled" => present = {} /\ ledger.dead = Names
 PublicationRespectsClose == ~state.stalePublication
 ClosedBodyDependencies ==
@@ -864,7 +889,10 @@ BodyGrantExcludesRecovery ==
     IF UsesDetachedSteps("orphan")
     THEN "orphan" \in ledger.granted =>
         BodyPosition \in body.coverage /\ BodyPosition \notin body.holds /\ ~body.read /\ ~body.upload
-    ELSE 0 \in ledger.recovery => "orphan" \notin ledger.granted
+    ELSE RecoveryNeedsBody => "orphan" \notin ledger.granted
+NoReadAfterCheckpointTurnover ==
+    [][(state.bodyIO = "idle" /\ state'.bodyIO = "active") =>
+        (0 \in ledger.recovery \/ state.activeRecovery # 0)]_Vars
 RepairUsedVerifiedInventory == repair # "unverified"
 WithdrawnForkHasCopies == state.forkRetargeted => Needs(ForkCut) \subseteq state.forkCopy
 NeverSettlesBodyAcrossHoldAndMissingJournal ==
