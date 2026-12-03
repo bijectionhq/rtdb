@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
-    catalog::{BoundedCatalog, CatalogEvent, PageCache, TableTries},
+    catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries},
     fold_meta::{FoldMeta, FoldMetaLimits},
 };
 
@@ -28,6 +28,12 @@ pub struct HeadState {
     pub snapshot: Snapshot,
     pub catalog: Arc<BoundedCatalog>,
     pub meta: Arc<FoldMeta>,
+}
+
+#[derive(Debug)]
+pub enum CatalogApplyOutcome {
+    Applied(HeadState),
+    Unchanged(CatalogRefusal),
 }
 
 impl HeadState {
@@ -99,6 +105,14 @@ impl HeadState {
         }
     }
 
+    /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
+    pub async fn apply_catalog_event(&self, at: Pos, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
+        match self.catalog.step_loaded(at, event).await? {
+            Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
+            Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
+        }
+    }
+
     /// Folds one catalog event at `at`, whose [`HeadState::touched_tables`] must be resident.
     ///
     /// A publication with a tail moves the rows of `(lo, hi]` into files. The live index absorbs them only once every
@@ -108,6 +122,10 @@ impl HeadState {
     pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
         let catalog = self.catalog.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
+        self.with_catalog_event(catalog, event)
+    }
+
+    fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
         let changed = match event {
             CatalogEvent::Publish(record) => Some(&record.publication().table),
             CatalogEvent::Retire { table } => Some(table),
@@ -184,7 +202,13 @@ mod tests {
         let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
-            trie_key: Some(TrieKey::l0(Pos(hi as u64)).unwrap().to_string()),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(ObjectName { seq: seq + 100, ..output.name }.into()),
+                sha256: Some(vec![1; 32]),
+                length: Some(32),
+                version: None,
+            }),
+            trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
             ..Default::default()
         };
         let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
@@ -215,6 +239,42 @@ mod tests {
         assert_eq!(both.snapshot.trie_entries(&other()).len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    #[tokio::test]
+    async fn ordered_catalog_apply_returns_the_replay_noop() {
+        use crate::catalog::Decision;
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (_, both) = flushed_head(&store);
+        let before = both.catalog.top_digest();
+        let event = flush(docs(), 2, 10);
+        let verdict = both.apply_catalog_event(Pos(5), &event).await.unwrap();
+        assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
+        assert_eq!(both.catalog.top_digest(), before);
+        assert_eq!(both.catalog.at(), Pos(4));
+        assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn ordered_catalog_apply_retires_an_installed_table_with_no_shared_cache() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (_, both) = flushed_head(&store);
+        let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        for (name, bytes) in &delta.pages {
+            store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap();
+        }
+        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(0),
+            LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+        let table = docs();
+        assert!(!head.catalog.is_resident(&table));
+        let event = CatalogEvent::Retire { table: table.clone() };
+        let CatalogApplyOutcome::Applied(next) = head.apply_catalog_event(Pos(5), &event).await.unwrap() else {
+            panic!("the installed table must retire");
+        };
+        assert_eq!(next.catalog.at(), Pos(5));
+        assert!(next.catalog.resident_tries(&table).unwrap().files().is_empty());
+        assert_eq!(head.catalog.tries(&table).await.unwrap().files().len(), 1);
     }
 
     #[tokio::test]

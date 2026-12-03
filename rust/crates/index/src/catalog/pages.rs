@@ -391,6 +391,57 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    pub(crate) async fn step_loaded(
+        &self,
+        at: Pos,
+        event: &CatalogEvent,
+    ) -> Result<std::result::Result<Self, CatalogRefusal>> {
+        let table = match event {
+            CatalogEvent::Publish(record) => &record.publication().table,
+            CatalogEvent::Retire { table } => table,
+            CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
+            _ => return Ok(self.step(at, event)),
+        };
+        let mut candidate = self.clone();
+        if let Some(body) = self.load_resident(table).await? {
+            candidate.tables.get_mut(table).expect("loaded table").body = Some(body);
+        }
+        Ok(candidate.step(at, event))
+    }
+
+    async fn remove_loaded(
+        &self,
+        at: Pos,
+        names: &[ObjectName],
+    ) -> Result<std::result::Result<Self, CatalogRefusal>> {
+        let mut next = self.clone();
+        for table in self.tables.keys() {
+            let Some(body) = self.load_resident(table).await? else { continue };
+            if !names.iter().any(|name| {
+                body.cat.life_of(name).is_some() || body.cat.live_file(name).is_some()
+            }) {
+                continue;
+            }
+            let cat = match body.cat.remove(names) {
+                Ok(cat) => cat,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            let slot = next.tables.get_mut(table).expect("loaded table");
+            let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
+            slot.body = Some(body);
+            next.put_table(table, TableCat { flushed, last_write, last_erase, floor, retired, ..cat });
+        }
+        next.at = at;
+        Ok(Ok(next))
+    }
+
+    async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
+        match self.resident(table) {
+            Ok(body) => Ok(body),
+            Err(_) => self.load(table).await.map(Some),
+        }
+    }
+
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         if !self.tables.contains_key(table) { return Ok(Arc::new(TableTries::of(table, None))); }
@@ -947,6 +998,47 @@ mod tests {
             assert_eq!(view.history_floor(&retained), Some(Pos(2)));
             assert_eq!(view.history_floor(&other), Some(Pos(0)));
         }
+    }
+
+    #[tokio::test]
+    async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(0));
+        let live_table = TableRef::new("public", "still_live");
+        let live = Publication {
+            table: live_table.clone(),
+            base: Pos(1),
+            inputs: vec![],
+            tail: Some((Pos(0), Pos(1))),
+            outputs: vec![output(200)],
+            drop_markers_below: None,
+            absorbs_erase: None,
+        };
+        let live = CatalogEvent::Publish(rtdb_format::PublishRecord::new(&live, vec![l0(200)]).unwrap());
+        let catalog = empty
+            .step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .step(Pos(3), &live).unwrap()
+            .step(Pos(4), &CatalogEvent::Retire { table: table() }).unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(0)).await.unwrap();
+        assert!(!installed.is_resident(&table()));
+        assert!(!installed.is_resident(&live_table));
+        let retired = output(100).name;
+        let visible = output(200).name;
+
+        let names = CatalogEvent::Removed(vec![retired, visible]);
+        let refused = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap_err();
+        assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(visible)));
+        assert_eq!(installed.top_digest(), root.digest);
+        let prior = installed.load_resident(&table()).await.unwrap().unwrap();
+        assert!(prior.cat.life_of(&retired).is_some());
+
+        let names = CatalogEvent::Removed(vec![retired]);
+        let removed = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap();
+        let current = removed.load_resident(&table()).await.unwrap().unwrap();
+        assert!(current.cat.life_of(&retired).is_none());
+        assert!(!removed.is_resident(&live_table));
+        assert_eq!(removed.at(), Pos(5));
     }
 
     #[tokio::test]

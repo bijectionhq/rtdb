@@ -230,6 +230,9 @@ entity TrieCatalog {
     -- Also tracks max_through per shard for staleness detection.
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.
     -- Primary trie replacement and search-run replacement advance their respective inventories in the catalog cut.
+    -- An applied bounded publication replaces its listed inputs and installs every listed output at one ordered position.
+    -- An already-applied publication or a refused publication preserves the file inventory.
+    -- A Removed record forgets retired file lifetimes and preserves the whole catalog if any name is still live.
     -- A checkpoint carries active run receipts and pending retirements with the primary trie inventory.
     -- The search-pending intent records the staging owner during upload.
     -- Ordered abandonment retires an unadopted allocation and its receipt survives checkpoint recovery.
