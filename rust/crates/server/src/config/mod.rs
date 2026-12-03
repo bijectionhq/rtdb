@@ -176,7 +176,9 @@ impl NodeConfiguration {
         let mut value = parse_yaml(text)?;
         hosted::check(&value)?;
         resolve_env_vars(&mut value, &environment)?;
-        Self::from_value(value, &environment, false)
+        let config = Self::from_value(value, &environment, false)?;
+        hosted::require_kms_key_home(config.domain_storage.as_ref())?;
+        Ok(config)
     }
 
     pub fn from_ingest_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true) }

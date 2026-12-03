@@ -74,6 +74,8 @@ Each medium's S3 and KMS clients use the region its key ARN names, so each key b
 A key ARN must have the form `arn:<partition>:kms:<region>:<account>:key/<id>`; one whose region does not parse is refused.
 For standalone and development use, `keyService: {files: <path>}` puts both media in directories under one local path instead, with no bucket or KMS key; it takes no other field.
 That medium is durable on its one disk only, with no replica and no irreversible destruction.
+A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home`, unless `keyService` names the key buckets and `kmsKeyArn`: AWS KMS is its only key home, and neither `files` nor a missing `domainStorage`, which would leave it on a file or in-memory KMS, is accepted.
+The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.
 A standalone installation keeps its token and checkpoint keys on it, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection deletes an object in the first pass that finds no retained root reaching it and no live writer tenure tagging it; there is no grace.
