@@ -364,6 +364,17 @@ The design doc's *Production boundary and responsibilities* table names one owne
 
 Goal: state and witness the progress guarantees RTDB adopts, and verify the optional contracts the owner adopted.
 
+The [takeover progress profile](tla/RTDBTakeover_progress.cfg) checks Multi's guarded Writer claim and eventual writable service under its fairness assumptions.
+The [Kafka progress profile](tla/RTDBTakeover_kafka_progress.cfg) checks the sequenced Default claim.
+Both check that serving follows catch-up and that the new tenure covers acknowledged history.
+
+| Earlier obligation | Current coverage |
+| --- | --- |
+| Provider deadline and clock margin before collection | [Rooted I/O](rtdb/RTDB/Reclaim/Process.lean) keeps dependencies through drain. The [serving lease](rtdb/RTDB/Serve/Lease.lean) supplies the strict cutoff and rate margin for bounded stale service. |
+| Writer startup independent of the last recorded stamp | [Takeover stamps](tla/RTDBTakeover_stamps.cfg) checks `StartIndependentOfRecordedStamp` and monotone recorded times. |
+| Holder admission during an activation outage | [Serving lease controls](tla/RTDBTakeover_control_response_time.cfg) check `NoLateService`, and the [receipt authority control](tla/RTDBTakeoverReceipts_control_directory.cfg) checks the separate outage guard. |
+| Clock-anchor prefix and concurrent confirmation | [Fresh basis](rtdb/RTDB/Read/Fresh.lean) proves acknowledged-prefix coverage from one linearizable observation. The current currency study still checks monotone anchors, pending observations and confirmation with a competing observer. |
+
 1. LIVE-1: give an eligible request in stable service a progress witness, plus a mutation that disables the needed progress step or fairness assumption.
 2. LIVE-2: show that a retired generation becomes reclaimable after its last obligation ends; this shares a witness with W1 item 6.
 3. OPT-1: exercise reply loss, repair, and same- and changed-body retries against engine-owned receipts.

@@ -9,7 +9,7 @@ An independent export has its own encryption keys and custody.
 An in-domain backup whose required generations have been erased refuses restoration after the physical deadline.
 
 The erasure at journal position `e` fixes the logical scope.
-A new touching read admitted from a cut below `e` after observing `e` refuses.
+A new touching read requested at a cut below `e` after observing `e` receives the erasure refusal.
 A touching read on an earlier admitted view keeps its original answer until the recorded deadline `δₑ` and refuses from that deadline onward.
 The writer installs clean replacement roots and waits for the required drain before granting destruction for unreachable generations.
 The key service's exact destruction receipts establish physical completion within the declared provider bound `P` after `δₑ`.

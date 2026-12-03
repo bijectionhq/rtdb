@@ -364,6 +364,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * The link:tla/RTDBTakeover_lease.cfg[takeover lease configuration] checks serving expiry, reader object availability and lease clearing on restart.
   Its controls reject age-only collection and stale-follower admission.
   The link:tla/RTDBTakeover_stamps.cfg[stamp configuration] checks that recorded stamps increase across takeovers.
+  It also checks that writer startup proceeds independently of the last recorded timestamp.
+  The link:tla/RTDBTakeover_progress.cfg[Multi progress configuration] and link:tla/RTDBTakeover_kafka_progress.cfg[Kafka progress configuration] check eventual serving under their stated fairness assumptions.
   The link:tla/RTDBTakeoverReceipts.cfg[receipt configuration] checks exact attempt identity, applied bases and receipt removal after close.
 * `tla/ReaderIO.tla` separates admission and in-flight I/O, with controls for clock error, expiry, overrun, release, and authority change.
 * `tla/DelegatedScan.tla` separates a worker's preliminary progress observation, actual snapshot capture, provider drain and the coordinator's fallback.
