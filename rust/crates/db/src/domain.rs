@@ -108,6 +108,10 @@ impl DomainStorage {
         self.domain.clone()
     }
 
+    pub fn collection_grace(&self) -> Duration {
+        self.options.collection_grace
+    }
+
     /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`; only a writer
     /// residence's open creates it.
     async fn ledger_key(&self, opener: ledger_key::Opener) -> Result<Arc<Cipher>> {
