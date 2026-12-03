@@ -47,6 +47,8 @@ pub struct DomainOptions {
     pub ledger_cipher: Arc<Cipher>,
     /// How long past its retirement deadline a key generation stays before the holder condemns it.
     pub retired_generation_grace: Duration,
+    /// The derived artefacts the domain's jobs build, one builder per database.
+    pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
 }
 
 /// Passive: the key ledgers a residence writes, its database's and its key domain's.
@@ -57,6 +59,7 @@ pub struct Ledgers {
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
+#[derive(Clone)]
 pub struct DomainStorage {
     domain: DomainId,
     store: Arc<dyn ObjectStore>,

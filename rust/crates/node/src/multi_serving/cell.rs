@@ -56,6 +56,7 @@ impl TestCell {
             collection_grace: Duration::from_secs(60),
             ledger_cipher: Arc::new(Cipher::new(&[7; 32]).unwrap()),
             retired_generation_grace: Duration::from_secs(7 * 24 * 60 * 60),
+            artefact_kinds: Vec::new(),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options);
         Self { journal: MemoryJournal::new(), memory, buffers, storage }

@@ -1,42 +1,72 @@
 //! A domain worker's side of the job protocol (`rtdb_maintenance::jobs`), and the holder's planning and acceptance.
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
-//! files a root names. It plans the job again there and builds it with the same compactor a holder would run.
+//! files a root names. It plans the job again there and builds it with the compactor, or the artefact builder of the
+//! domain's registered kinds, that a holder would run.
 //!
 //! For as long as it reads the root, the job holds a ledger session lease on the root and the key generations it
 //! names, renewed before it expires. A lease it cannot renew abandons the job, whose outputs no root then reaches.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use rtdb_format::keys::CURRENT_STORAGE_VERSION;
+use rtdb_format::{PublishRecord, keys::CURRENT_STORAGE_VERSION};
 use rtdb_index::{
     LiveIndex, PartitionValue, catalog::{BoundedCatalog, Decision, root_name},
     head::HeadState,
 };
 use rtdb_maintenance::{
-    CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs,
+    ArtefactBuilder, ArtefactDatabase, ArtefactSource, CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource,
+    available_artefact_jobs, available_jobs, retired_artefacts,
     jobs::{JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction},
 };
+use rtdb_storage::{HeldView, IoRegion, reclaim::key_ledger::{LeasedRoot, SessionLease}};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId, kernel::{ObjectRef, Pos},
+    Anomaly, AnomalyCategory, Result, StorageEpoch, Timestamp, TransactionKey, TxId, kernel::{KeyName, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_storage::reclaim::key_ledger::{LeasedRoot, SessionLease};
-use rtdb_types::{Timestamp, kernel::KeyName};
-
 use super::{DomainStorage, disposed, registered_root};
+use crate::MultiDatabase;
 
 /// How long one grant of a job's lease lasts; the job renews it every third of that.
 const LEASE_MICROS: i64 = 60_000_000;
-use crate::MultiDatabase;
 
 /// A fixed partition: the files of the root a job was planned at.
 struct AtRoot(Arc<PartitionValue>);
 impl SnapshotSource for AtRoot {
     fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
+}
+
+/// Takes a builder's first publication as the job's result instead of appending it, and stops the build there: the
+/// holder decides it, and whatever the builder would have published next depends on that decision.
+struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
+
+#[async_trait::async_trait]
+impl rtdb_index::DerivedPublisher for Captured {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+        let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if captured.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.jobs/captured", "The job has its publication"));
+        }
+        *captured = Some(record);
+        self.stop.cancel();
+        Ok(Decision::Applied)
+    }
+}
+
+impl Captured {
+    fn new(cancellation: &CancellationToken) -> Self { Self { record: Mutex::new(None), stop: cancellation.child_token() } }
+
+    /// The captured publication, whatever the builder made of its interruption after it.
+    fn take(self, built: Result<()>) -> Result<Option<PublishRecord>> {
+        match (self.record.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner), built) {
+            (Some(record), _) => Ok(Some(record)),
+            (None, Ok(())) => Ok(None),
+            (None, Err(error)) => Err(error),
+        }
+    }
 }
 
 impl DomainStorage {
@@ -58,25 +88,111 @@ impl DomainStorage {
         Ok(available_jobs(&catalog).await?.iter().map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
     }
 
-    async fn build_compaction(
-        &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_format::PublishRecord>> {
+    /// The partition `root` of `inc` names, with `tables` resident, or `None` once collection has removed the root.
+    async fn root_partition(&self, inc: Uuid, root: JobRoot, tables: Option<&[rtdb_types::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
-        let Some(job) = offered_compaction(&catalog, table, output).await? else { return Ok(None); };
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
+        let all = catalog.tables().cloned().collect::<Vec<_>>();
         let head = HeadState::from_parts(catalog.as_ref().clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()))?
-            .make_resident(std::slice::from_ref(table)).await?;
+            .make_resident(tables.unwrap_or(&all)).await?;
         let flushed = TransactionKey {
             tx_id: TxId(i64::try_from(root.through).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root position overflows"))?),
             system_time: head.cut().system_time,
         };
-        let value = PartitionValue::loaded(head.snapshot.trie_catalog().clone(), head.snapshot.table_catalog().clone(),
-            Some(flushed), TrieConfig::default());
-        let compactor = SegmentCompactor::new(Arc::clone(&self.store), Arc::new(AtRoot(Arc::new(value))),
+        Ok(Some(Arc::new(PartitionValue::loaded(head.snapshot.trie_catalog().clone(), head.snapshot.table_catalog().clone(),
+            Some(flushed), TrieConfig::default()))))
+    }
+
+    async fn build_compaction(
+        &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
+    ) -> Result<Option<PublishRecord>> {
+        let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
+        let Some(job) = offered_compaction(&catalog, table, output).await? else { return Ok(None); };
+        let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
+        let compactor = SegmentCompactor::new(Arc::clone(&self.store), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
     }
+
+    /// One builder of each artefact kind the domain registers, for database `inc`.
+    fn artefact_builders(&self, inc: Uuid) -> Result<Vec<(String, Arc<dyn ArtefactBuilder>)>> {
+        self.options.artefact_kinds.iter().map(|kind| {
+            let builder = kind.builder(ArtefactDatabase {
+                name: inc.to_string(), store: Arc::clone(&self.store), storage: Arc::clone(&self.options.buffers),
+                memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
+            })?;
+            Ok((kind.name().to_owned(), builder))
+        }).collect()
+    }
+
+    /// The artefact builds and passes `root` of `inc` offers, as requests a worker can build.
+    pub async fn artefact_requests(&self, inc: Uuid, root: JobRoot, cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
+        let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(Vec::new()); };
+        let mut requests = Vec::new();
+        for (kind, builder) in self.artefact_builders(inc)? {
+            let mut jobs = builder.repairs(&value, cancellation).await?;
+            jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
+            requests.extend(jobs.iter().map(|job| JobRequest::artefact(*inc.as_bytes(), root, job)));
+            requests.push(JobRequest { incarnation: *inc.as_bytes(), root, job: JobKind::Pass { kind } });
+        }
+        Ok(requests)
+    }
+
+    /// Retires, through `publisher`, every derived file whose definition version has left force at `root` of `inc`.
+    /// A retirement builds nothing, so the holder publishes it itself.
+    pub async fn retire_artefacts(&self, inc: Uuid, root: JobRoot, publisher: &dyn rtdb_index::DerivedPublisher,
+        cancellation: &CancellationToken) -> Result<()>
+    {
+        let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(()); };
+        let base = value.head()?.catalog.at();
+        let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
+        for (kind, builder) in self.artefact_builders(inc)? {
+            let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
+            for table in value.snapshot().tables() {
+                let mut records = retired_artefacts(value.trie_catalog(), &table, &kind, &definitions, basis);
+                records.retain(|(_, record)| !builder.retire_with_owner(record));
+                let retirements = records.iter().filter_map(|(_, record)| rtdb_format::Retirement::of(record))
+                    .collect::<std::collections::BTreeSet<_>>();
+                if !retirements.is_empty() {
+                    rtdb_index::retire_derived(publisher, &table, base, retirements.into_iter().collect()).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn build_artefact(&self, inc: Uuid, root: JobRoot, job: &JobKind, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+        let JobKind::Artefact { table, kind, .. } = job else { return Ok(None); };
+        let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(None); };
+        let Some((_, builder)) = self.artefact_builders(inc)?.into_iter().find(|(name, _)| name == kind) else {
+            return Err(unregistered(kind));
+        };
+        let mut jobs = builder.repairs(&value, cancellation).await?;
+        jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
+        let Some(artefact) = jobs.into_iter().find(|offered| &offered.definition.table == table && job.names_artefact(offered)) else {
+            return Ok(None);
+        };
+        let base = value.head()?.catalog.at();
+        let captured = Captured::new(cancellation);
+        let view = HeldView::catalog(self.store.as_ref(), Arc::clone(&value), value.snapshot().catalog_cut()).await?;
+        let built = IoRegion::reading(view, builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop)).await;
+        captured.take(built.map(drop))
+    }
+
+    async fn build_pass(&self, inc: Uuid, root: JobRoot, kind: &str, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+        let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(None); };
+        let Some((_, builder)) = self.artefact_builders(inc)?.into_iter().find(|(name, _)| name == kind) else {
+            return Err(unregistered(kind));
+        };
+        let captured = Captured::new(cancellation);
+        let built = builder.maintain_independent(&AtRoot(value), &captured, (CURRENT_STORAGE_VERSION, StorageEpoch(0)), &captured.stop).await;
+        captured.take(built)
+    }
+}
+
+fn unregistered(kind: &str) -> Anomaly {
+    Anomaly::unsupported("rtdb.jobs/kind-unregistered", format!("This domain registers no {kind} artefact builder"))
 }
 
 /// The domain's worker: builds every request against the root it names.
@@ -84,11 +200,8 @@ pub(crate) struct DomainJobs<'a>(pub(crate) &'a DomainStorage);
 
 #[async_trait::async_trait]
 impl JobBuilder for DomainJobs<'_> {
-    async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<rtdb_format::PublishRecord>> {
+    async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
         let inc = Uuid::from_bytes(request.incarnation);
-        let JobKind::Compaction { table, output } = &request.job else {
-            return Err(Anomaly::unsupported("rtdb.jobs/artefact-unsupported", "This domain's workers have no derived-artefact builders"));
-        };
         let storage = self.0;
         let root = request.root;
         let Some(keys) = registered_root(storage.store.as_ref(), inc, root.through, root.digest).await? else { return Ok(None) };
@@ -107,7 +220,7 @@ impl JobBuilder for DomainJobs<'_> {
                 }
             };
             tokio::select! {
-                built = storage.build_compaction(inc, root, table, output, cancellation) => built,
+                built = storage.build_job(inc, root, &request.job, cancellation) => built,
                 error = renewed => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.jobs/lease-lost",
                     format!("The job's lease on its root could not be renewed: {}", error.message.as_deref().unwrap_or(&error.code)))),
             }
@@ -120,6 +233,14 @@ impl JobBuilder for DomainJobs<'_> {
 }
 
 impl DomainStorage {
+    async fn build_job(&self, inc: Uuid, root: JobRoot, job: &JobKind, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
+        match job {
+            JobKind::Compaction { table, output } => self.build_compaction(inc, root, table, output, cancellation).await,
+            JobKind::Artefact { .. } => self.build_artefact(inc, root, job, cancellation).await,
+            JobKind::Pass { kind } => self.build_pass(inc, root, kind, cancellation).await,
+        }
+    }
+
     fn job_lease(&self, inc: Uuid, root: JobRoot, keys: &[KeyName]) -> SessionLease {
         SessionLease {
             expires: Timestamp((self.options.clock)().0.saturating_add(LEASE_MICROS)),

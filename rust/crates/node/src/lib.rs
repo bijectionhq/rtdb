@@ -44,7 +44,7 @@ pub use node::{OwnedStorageUsage, ExpiryCandidate, ExpiryCandidatePage, OwnedIde
 pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 pub use node::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
 pub use node::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
-pub use node::SearchFileFormat;
+pub use node::{SearchFileFormat, default_artefact_kinds};
 #[cfg(feature = "multi")]
 pub use node::PlacedOpenPermit;
 #[cfg(feature = "search")]

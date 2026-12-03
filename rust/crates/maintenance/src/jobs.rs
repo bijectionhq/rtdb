@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::{CompactionJob, job::available_jobs};
+use crate::{ArtefactDefinition, ArtefactJob, CompactionJob, job::available_jobs};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
@@ -37,8 +37,11 @@ pub struct JobRoot {
 pub enum JobKind {
     /// The compaction of `table` whose output trie is `output`.
     Compaction { table: TableRef, output: String },
-    /// The derived artefact `definition` of the tries `tries` of `table`.
-    Artefact { table: TableRef, definition: String, tries: Vec<String> },
+    /// The derived artefact of definition `id` at `version`, of kind `kind`, over the tries `tries` of `table`.
+    Artefact { table: TableRef, kind: String, id: String, version: i64, tries: Vec<String> },
+    /// One publication of the pass a kind's builder makes over the whole database beside its per-trie jobs, such as
+    /// search's sealing of its logical runs.
+    Pass { kind: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +55,41 @@ impl JobRequest {
     /// The request for `job`, planned at `root` of the database `incarnation`.
     pub fn compaction(incarnation: [u8; 16], root: JobRoot, job: &CompactionJob) -> Self {
         Self { incarnation, root, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
+    }
+
+    pub fn artefact(incarnation: [u8; 16], root: JobRoot, job: &ArtefactJob) -> Self {
+        let ArtefactDefinition { table, kind, id, version, .. } = &job.definition;
+        Self { incarnation, root, job: JobKind::Artefact {
+            table: table.clone(), kind: kind.clone(), id: id.clone(), version: *version,
+            tries: job.tries().iter().map(ToString::to_string).collect(),
+        } }
+    }
+
+    /// What a dispatcher ranks workers by: one table's jobs, or one kind's pass, go to the same worker while it lives.
+    pub fn affinity(&self) -> Vec<u8> {
+        let mut key = self.incarnation.to_vec();
+        match &self.job {
+            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => {
+                key.extend_from_slice(table.schema.as_bytes());
+                key.push(0);
+                key.extend_from_slice(table.table.as_bytes());
+            }
+            JobKind::Pass { kind } => {
+                key.push(1);
+                key.extend_from_slice(kind.as_bytes());
+            }
+        }
+        key
+    }
+}
+
+impl JobKind {
+    /// Whether `job` is the artefact this names.
+    pub fn names_artefact(&self, job: &ArtefactJob) -> bool {
+        matches!(self, Self::Artefact { table, kind, id, version, tries }
+            if *table == job.definition.table && *kind == job.definition.kind && *id == job.definition.id
+                && *version == job.definition.version
+                && job.tries().iter().map(ToString::to_string).eq(tries.iter().cloned()))
     }
 }
 

@@ -70,6 +70,7 @@ impl Cell {
     collection_grace: Duration::from_secs(60),
     ledger_cipher: Arc::new(rtdb_storage::sealing::cipher::Cipher::new(&[7; 32]).unwrap()),
     retired_generation_grace: Duration::from_secs(1),
+            artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
@@ -662,3 +663,26 @@ fn put(key: u8, id: i64, text: &str) -> Transact {
     )
 }
 
+
+#[tokio::test]
+async fn a_worker_builds_a_derived_artefact_at_the_holders_root_and_the_holder_records_it_once() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "history")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let root = writer.job_root().expect("an announced root");
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let request = cell.storage.artefact_requests(DATABASE, root, &cancellation).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
+            if kind == rtdb_format::entity_history::KIND && *offered == table()))
+        .expect("the flushed trie lacks its entity history");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
+        .expect("the root offers the artefact");
+    assert!(built.is_derived(), "an artefact job publishes a derived file");
+    assert_eq!(writer.accept_job(JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let again = writer.accept_job(JobReply::Built(built)).await.unwrap();
+    assert!(again.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
+}
