@@ -98,6 +98,7 @@ struct TestBackend {
     recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
     changed_read_cut: bool,
     change_ready: Option<Arc<AtomicBool>>,
+    restored: Option<(Incarnation, u64, u64)>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
     writer_epoch: Arc<AtomicU64>,
@@ -112,6 +113,7 @@ impl TestBackend {
             recorded_refusal: None,
             changed_read_cut: false,
             change_ready: None,
+            restored: None,
             recorded_hold: cut(2),
             handed_off: proto::Handoff {
                 cut: Some(cut(2)),
@@ -222,6 +224,13 @@ impl Backend for TestBackend {
         request: &proto::ChangesRequest,
         wait: ChangeWait,
     ) -> Outcome<ChangePoll> {
+        if let Some((incarnation, cap, at)) = self.restored {
+            return Ok(Poll::Ready(ChangeResponse::Restored {
+                incarnation,
+                cap,
+                at,
+            }));
+        }
         let Some(ready) = &self.change_ready else {
             return Err(proto::refusal::Reason::CursorExpired(
                 proto::refusal::CursorExpired { floor: 42 },
@@ -231,7 +240,7 @@ impl Backend for TestBackend {
             assert_eq!(wait, ChangeWait::BeforeDeadline);
             return Ok(Poll::Pending { observed: 4 });
         }
-        Ok(Poll::Ready((
+        Ok(Poll::Ready(ChangeResponse::Page(
             proto::ChangePage {
                 after: request.after,
                 through: Some(cut(7)),
@@ -1020,6 +1029,81 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
         if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
     );
     assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn adapter_restore_reply_names_cap_and_marker_without_rows() {
+    use proto::changes_reply::Outcome;
+
+    for (cap, after, at) in [(0, 0, 1), (3, 5, 10)] {
+        let mut backend = TestBackend::new();
+        backend.restored = Some((Incarnation(INCARNATION), cap, at));
+        let request = proto::ChangesRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            after,
+            through: Some(at),
+            projection: proto::ChangeProjection::Full.into(),
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            ..Default::default()
+        };
+        let mut output = exchange(
+            backend,
+            schema("rtdb.adapter.v1.changes"),
+            stream::iter([frame(request, Rows::empty())]),
+        )
+        .unwrap();
+        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+        let (reply, rows) =
+            decode_frame::<proto::ChangesReply>(output.next().await.unwrap().unwrap()).unwrap();
+        assert!(rows.is_empty());
+        assert_eq!(
+            reply.outcome,
+            Some(Outcome::Restored(proto::Restored {
+                cap: Some(cap),
+                at: Some(at),
+            }))
+        );
+        assert!(output.next().await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn adapter_restore_reply_rejects_an_unrelated_incarnation_or_interval() {
+    let request = proto::ChangesRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        after: 5,
+        through: Some(10),
+        projection: proto::ChangeProjection::Full.into(),
+        table: Some(proto::Table {
+            schema: "public".into(),
+            name: "items".into(),
+        }),
+        ..Default::default()
+    };
+    for restored in [
+        (Incarnation([18; 32]), 3, 10),
+        (Incarnation(INCARNATION), 6, 10),
+        (Incarnation(INCARNATION), 3, 5),
+        (Incarnation(INCARNATION), 3, 11),
+    ] {
+        let mut backend = TestBackend::new();
+        backend.restored = Some(restored);
+        let mut output = exchange(
+            backend,
+            schema("rtdb.adapter.v1.changes"),
+            stream::iter([frame(request.clone(), Rows::empty())]),
+        )
+        .unwrap();
+
+        let error = output.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Internal);
+        assert_eq!(error.message(), "invalid adapter changes restore position");
+        assert!(output.next().await.is_none());
+    }
 }
 
 #[test]

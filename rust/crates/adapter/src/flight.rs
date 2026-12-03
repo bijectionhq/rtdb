@@ -150,7 +150,16 @@ fn shared_binary(array: &BinaryArray, index: usize) -> Bytes {
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
 pub type ReadStream = BoxStream<'static, Outcome<(proto::ReadPage, Rows)>>;
-pub type ChangePoll = Poll<(proto::ChangePage, Rows)>;
+pub type ChangePoll = Poll<ChangeResponse>;
+
+pub enum ChangeResponse {
+    Page(proto::ChangePage, Rows),
+    Restored {
+        incarnation: Incarnation,
+        cap: u64,
+        at: u64,
+    },
+}
 
 pub enum SubmitResult {
     Applied(proto::Applied),
@@ -194,6 +203,7 @@ pub trait SubmitBackend: Send + Sync + 'static {
 pub trait Backend: SubmitBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
+    /// When a restore interrupts coverage, page through its cap before returning the marker.
     async fn changes(
         &self,
         request: &proto::ChangesRequest,
@@ -444,9 +454,27 @@ async fn unary(
             )
             .await
             {
-                Ok((page, rows)) => {
+                Ok(ChangeResponse::Page(page, rows)) => {
                     validate::change_page(&page, &rows, &request)?;
                     (Outcome::Page(page), rows)
+                }
+                Ok(ChangeResponse::Restored {
+                    incarnation,
+                    cap,
+                    at,
+                }) => {
+                    if request.incarnation.as_ref() != incarnation.0
+                        || cap > request.after
+                        || request.after >= at
+                        || request.through.is_some_and(|through| at > through)
+                    {
+                        return Err(Status::internal("invalid adapter changes restore position"));
+                    }
+                    let restored = proto::Restored {
+                        cap: Some(cap),
+                        at: Some(at),
+                    };
+                    (Outcome::Restored(restored), Rows::empty())
                 }
                 Err(reason) => (Outcome::Refusal(refusal(reason)), Rows::empty()),
             };

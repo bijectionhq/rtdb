@@ -27,6 +27,7 @@ A write-free validation carries both the requested time and the confirmed cut's 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.
 A changes page advances to its covered position even when selection returns no visible groups.
+A restore ends a changes exchange with the position to rebuild at and the marker to resume after.
 Feed holds pin the required journal suffix against trimming until history reaches their declared expiry.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.
@@ -63,6 +64,9 @@ A recorded refusal returns its original cut and cause, which can carry a differe
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
 It lowers the requested ranges and caps the group count at the backend's configured maximum.
 Supply `FeedValue` for selected point effects to encode a reply with `FeedPage::into_wire`.
+Use `ChangeResponse::Restored` when the captured history shows that the request cursor lies between the restored position and the marker within the requested interval.
+The cap is the batch position selected by the restore.
+Return a page through the cap for a cursor before it, so the client sees the intact prefix first.
 Read the history time and cut identity for `FeedPage::inspected_through` from the same authorized snapshot.
 The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.
 The final attempt uses the same deadline and returns its covered page.

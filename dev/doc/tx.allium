@@ -2168,6 +2168,9 @@ surface ConnectionLifecycle {
 -- The reply uses the history time at the inspected position and preserves the selected point effects, erase scopes and first-touch range indices.
 -- A pending changes exchange can wait for an applied position above its observed head within the request's original deadline.
 -- An empty changes page still reports the positions it covered.
+-- A changes cursor before a restore's cap can read its intact prefix through the cap.
+-- A cursor at or after the cap but before its restore marker receives both positions in a typed reply when the requested interval contains the marker.
+-- The restore reply carries no rows and lets the client rebuild at the cap before resuming after the marker.
 
 ---- RTDB v1 row visibility (target design)
 

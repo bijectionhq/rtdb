@@ -17,8 +17,8 @@ mod validate;
 pub use anomaly::anomaly_refusal;
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb,
-    WriterBinding, exchange, read_exchange, submit_exchange,
+    Backend, ChangePoll, ChangeResponse, Outcome, ReadStream, Row, Rows, SubmitBackend,
+    SubmitResult, Verb, WriterBinding, exchange, read_exchange, submit_exchange,
 };
 pub use held::{HeldCutEvidenceError, held_cut_evidence};
 pub use native::{

@@ -299,7 +299,14 @@ message ChangesReply {
   oneof outcome {
     ChangePage page = 1;
     Refusal refusal = 2;
+    Restored restored = 3;
   }
+}
+
+// Both positions belong to the requested incarnation. Rebuild at cap, then resume after at.
+message Restored {
+  optional uint64 cap = 1;
+  optional uint64 at = 2;
 }
 
 message HoldRequest {
