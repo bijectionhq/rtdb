@@ -83,6 +83,9 @@ The paired control observes a different answer when a fresh cut includes an inte
 At and after `δₑ`, a touching read at a cut below `e` refuses with `rtdb/erased-under-view`.
 A new admission at cut `c` with `c < e ≤ seen` refuses touching reads immediately.
 At and after the deadline, a server that has yet to apply `e` or has a pending inherited erasure also refuses touching reads.
+A sharing descendant retains the earliest observed refusal cutoff for that exact inherited erasure.
+A later observation keeps a due refusal in force.
+The inherited-erasure proof checks that property across repeated observations, and the control shows that selecting a later cutoff can reopen a due read. link:../../verification/rtdb/evidence/W7-inherited-sharing-scope-and-first-refusal.md[Inherited refusal control]
 Fresh reads at or beyond the applied erasure omit the erased events at every system-time cap.
 The link:../../verification/rtdb/RTDB/Erase/Temporal.lean[fresh history projection law] preserves answers when two histories agree after removing the targeted events and keeping their common erasure marker at the selected cut.
 The link:../../verification/rtdb/RTDB/Erase/Controls.lean[marker control] distinguishes an erased-view refusal from an empty answer.
@@ -105,7 +108,9 @@ G12 Physical erasure and disposal::
 By `δₑ + P`, where `P` is the declared physical-erasure bound, the complete engine inventory can no longer yield erased material.
 This covers sealed source and replica frames, checkpoint and object versions, in-domain backups, replicas, receipts, sharing forks and process-local caches.
 Plaintext returned to a client and independently keyed exports fall outside that inventory.
-The deadline uses a writer observation after committed read-back and can advance if the ledger CAS finishes too late to leave the required serving-lease margin.
+The deadline uses a writer observation after committed read-back.
+Before acknowledgement, the writer can replace a proposal if the ledger CAS finishes too late to leave the required serving-lease margin.
+The acknowledged deadline remains fixed on retry.
 The default-mode engine rotates and destroys key generations using its ledger-derived inventory, and each plaintext cache follows the life of its root.
 Multi seals objects under publication keyrings and makes retired pages unreadable by puncturing their derivation seeds.
 Multi's physical bound includes the lifetime of copies of those keyrings and their opened plaintext. link:../../rust/crates/storage/src/sealing/keyrings.rs[Keyring leases] · link:../../rust/crates/storage/src/sealing/plaintext_cache.rs[Plaintext cache]
