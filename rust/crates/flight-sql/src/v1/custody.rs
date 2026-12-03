@@ -449,42 +449,18 @@ impl Service {
         let expires_at = self.0.node.now().0.checked_add(120_000_000)
             .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
-        let mut reviewed_source_sha256 = None;
+        let reviewed_source_sha256 = None;
         if !contributors.is_empty() || review.is_some() {
             let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let index = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
-                let (original, occurrence) = index.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
-                let written_at = index.exact(occurrence.written).map_err(error::anomaly)?.system_time;
+                let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
+                let written_at = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
                 inventory.contributors.push(confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?);
             }
-            if let Some((branch, selection)) = review {
-                let group = selection.group.as_slice().try_into().map_err(|_| unavailable())?;
-                let selected: [u8; 32] = selection.selected_occurrence_sha256.as_slice().try_into().map_err(|_| unavailable())?;
-                if !contributors.contains(&(group, selected)) { return Err(unavailable()); }
-                let (review, original, _) = index.custody_review_at(
-                    branch, basis, Timestamp(selection.valid_at_micros), group, selected,
-                ).map_err(error::anomaly)?;
-                let original_commitment = original.commitment(group);
-                let selected_evidence = inventory.contributors.iter().find(|entry| {
-                    entry.group.as_slice() == group.as_slice() && entry.occurrence.as_slice() == selected.as_slice()
-                }).ok_or_else(unavailable)?.clone();
-                let original = if original_commitment == selected {
-                    selected_evidence.clone()
-                } else {
-                    let written_at = index.exact(original.written).map_err(error::anomaly)?.system_time;
-                    confirmed_occurrence(call, driver, group, original_commitment, original, written_at).await?
-                };
-                let source = review.commitment(group, original_commitment, selected);
-                reviewed_source_sha256 = Some(source);
-                inventory.reviewed_source = Some(proto::CustodyReviewedSource {
-                    cut: Some(proto::CustodyReviewCut {
-                        branch: review.branch, basis: Some(review.basis.into()), valid_at_micros: review.valid_at.0,
-                        inventory_sha256: review.inventory_sha256.to_vec(),
-                    }),
-                    original: Some(original), selected: Some(selected_evidence), proof_expires_at_micros: expires_at.0,
-                });
+            if review.is_some() {
+                return Err(error::anomaly(rtdb_node::serving::branches_retired()));
             }
         }
         let proof = CustodyReadProof {
@@ -586,12 +562,12 @@ impl Service {
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let index = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
-            let (original, occurrence) = index.custody_read_occurrence(read.source, group, commitment)
+            let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
-            let written = index.exact(occurrence.written).map_err(error::anomaly)?;
+            let written = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?;
             let receipt = driver.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
                 .await.map_err(error::anomaly)?;
             if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
@@ -615,12 +591,12 @@ impl Service {
             return Ok(inventory);
         }
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let index = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
-            let (original, occurrence) = index.custody_read_occurrence(read.source, group, commitment)
+            let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
-            let written_at = index.exact(occurrence.written).map_err(error::anomaly)?.system_time;
+            let written_at = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
             let evidence = confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?;
             // Include the repeated field tag and length prefix.
             let evidence_length = evidence.encoded_len();
@@ -888,8 +864,8 @@ impl Service {
                             .map(|contributor| contributor.registration(authority, part, cutoff))
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
-                        let index = release.driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
-                        index.promoted_custody_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
+                        let head = release.driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+                        head.meta.promoted_custody_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
                     };
                     if registrations.iter().any(|registration| registration.expires_at > latest_cutoff) {
                         return Err(unavailable());

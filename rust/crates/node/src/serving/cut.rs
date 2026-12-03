@@ -22,7 +22,7 @@ pub async fn resolve(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Res
     }
 }
 
-pub(crate) async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) -> Result<Cut> {
+pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) -> Result<Cut> {
     let current = head.cut();
     require_incarnation(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }
