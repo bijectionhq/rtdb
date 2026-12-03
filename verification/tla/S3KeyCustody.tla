@@ -1,1 +1,1 @@
-../../rust/crates/keystore-file/qualification/S3KeyCustody.tla
+../../rust/crates/crypt/qualification/S3KeyCustody.tla
