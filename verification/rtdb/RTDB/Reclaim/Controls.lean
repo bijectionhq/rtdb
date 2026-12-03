@@ -23,6 +23,16 @@ example : ¬ ({ first := 5, exact := [2] } : Cover).includes 4 := by
 
 example : dropLocal ⟨3, 5, false, 1⟩ = some ⟨3, 5, true, 1⟩ := rfl
 
+example {s after : State} {sourceName : Name} {epoch : Option Epoch} {rotation erased cut : Position}
+    (accepted : apply s epoch (.clip rotation erased) = .ok after)
+    (_stale : after.supplied sourceName (after.cutName cut)) (older : cut < rotation) :
+    ¬ after.reach (after.cutName cut) :=
+  clip_unreach accepted older
+
+example {s : State} {sourceName : Name} (retained : s.supplied sourceName (s.cutName s.cutFloor)) :
+    s.edges sourceName (s.cutName s.cutFloor) :=
+  ⟨Nat.le_refl _, Or.inr (Or.inl retained)⟩
+
 example : (Exec.trace 0).length = 23 := by decide
 
 open Exec.Observations

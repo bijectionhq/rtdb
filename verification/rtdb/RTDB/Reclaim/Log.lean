@@ -64,14 +64,16 @@ theorem recovery_not_trimmed {s : State} {id : RootId} {checkpoint p : Position}
   exact trim_bound_safe s p (Nat.lt_of_le_of_lt (Nat.zero_le checkpoint) later) trimmed (recovery_suffix_reached complete later applied)
 
 theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : Root}
-    {image : Name} {required : Names} (live : s.live id root) (imagePinned : image ∈ root.target.names)
-    (complete : ∀ name, required name → Reach s.edges (· = image) name) :
+    {image : RTDB.Core.ObjectName} {required : Names} (live : s.live id root)
+    (imagePinned : .obj image ∈ root.target.names)
+    (complete : ∀ name, required name → Reach s.edges (· = .obj image) name) :
     Subset required s.reach := by
   intro name member
-  have pin : s.reach image := .seed (Or.inr (Or.inr ⟨id, root, live, Or.inl imagePinned⟩))
+  have pin : s.reach (.obj image) :=
+    .seed (Or.inr (Or.inr ⟨id, root, live, Or.inl imagePinned⟩))
   exact closure_least
     (edges := s.edges) (closed := s.reach)
-    (fun x (here : x = image) => here.symm ▸ pin)
+    (fun x (here : x = .obj image) => here.symm ▸ pin)
     (fun _ _ reaches edge => .edge reaches edge) name (complete name member)
 
 theorem active_recovery_survives_trim {s : State} {id : RootId} {checkpoint : Position}

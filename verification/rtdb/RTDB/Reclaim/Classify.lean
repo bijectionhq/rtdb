@@ -78,42 +78,54 @@ theorem clip_classifies {s : State} {clipReason : Position → Reason}
     classify s clipReason id cut = .refusal (clipReason cut) := by
   simp [classify, removed]
 
-theorem clip_unreaches_below {s : State} {rotation erased cut : Position}
-    (rotationApplied : rotation ≤ s.head) (older : cut < rotation)
-    (virtual : ∀ x, ¬ (s.clipped rotation erased).edges x (s.cutName cut))
-    (noAllocation : s.allocations (s.cutName cut) = none) :
-    ¬ (s.clipped rotation erased).reach (s.cutName cut) := by
+private theorem cut_below_floor_unreachable {s : State} {cut : Position}
+    (belowFloor : cut < s.cutFloor) (beforeHead : cut < s.head) :
+    ¬ s.reach (s.cutName cut) := by
+  have excluded : ¬ s.notClipped (s.cutName cut) := Nat.not_le_of_lt belowFloor
   intro reached
   cases reached with
-  | edge _ incoming => exact virtual _ incoming
+  | edge _ incoming => exact excluded incoming.1
   | seed seeded =>
     rcases seeded with current | inflight | ⟨id, root, live, expanded⟩
     · have eq := congrArg RTDB.Core.Cut.through (RTDB.Core.Name.cut.inj current)
       change cut = s.head at eq
-      exact (Nat.not_lt_of_ge rotationApplied) (eq ▸ older)
-    · obtain ⟨_, _, producer, identified, _⟩ := inflight
-      change s.allocations (s.cutName cut) = some producer at identified
-      rw [noAllocation] at identified
-      contradiction
-    · rcases expanded with explicit | ⟨range, c, selected, eq, retained, _, _⟩ |
-        ⟨position, p, suffix, eq, _, _⟩
-      · have clippedRoot := live.1
-        unfold State.clipped at clippedRoot
-        cases before : s.roots id with
-        | none => simp [before] at clippedRoot
-        | some old =>
-          cases clipped : old.target.clip rotation with
-          | none => simp [before, clipped] at clippedRoot
-          | some target =>
-            simp [before, clipped] at clippedRoot
-            subst root
-            rw [Target.clipped_names clipped] at explicit
-            have retained := (List.mem_filter.mp explicit).2
-            exact (Nat.not_le_of_lt older) (by simpa [State.cutName] using retained)
+      exact Nat.ne_of_lt beforeHead eq
+    · exact inflight.1
+    · rcases expanded with explicit | ⟨_, c, _, eq, retained, _, _⟩ | ⟨_, _, _, eq, _, _⟩
+      · exact excluded explicit.2
       · have eq := congrArg RTDB.Core.Cut.through (RTDB.Core.Name.cut.inj eq)
         change cut = c at eq
         subst c
-        exact (Nat.not_le_of_lt older) (Nat.le_trans (Nat.le_max_right _ _) retained)
+        exact (Nat.not_le_of_lt belowFloor) retained
+      · cases eq
+
+theorem clip_unreaches_below {s : State} {rotation erased cut : Position}
+    (rotationApplied : rotation ≤ s.head) (older : cut < rotation) :
+    ¬ (s.clipped rotation erased).reach (s.cutName cut) :=
+  cut_below_floor_unreachable
+    (Nat.lt_of_lt_of_le older (Nat.le_max_right s.cutFloor rotation))
+    (Nat.lt_of_lt_of_le older rotationApplied)
+
+theorem clip_unreach {s after : State} {epoch : Option Epoch} {rotation erased cut : Position}
+    (accepted : apply s epoch (.clip rotation erased) = .ok after) (older : cut < rotation) :
+    ¬ after.reach (after.cutName cut) := by
+  have drafted := (apply_sound accepted).2.2
+  simp only [draft] at drafted
+  split at drafted
+  · contradiction
+  · split at drafted
+    · contradiction
+    · rename_i invalid
+      have rotationApplied : rotation ≤ s.head :=
+        Nat.le_of_not_gt fun beyondHead => invalid (Or.inr beyondHead)
+      split at drafted
       · contradiction
+      · split at drafted
+        · rename_i alreadyClipped
+          cases drafted
+          exact cut_below_floor_unreachable
+            (Nat.lt_of_lt_of_le older alreadyClipped) (Nat.lt_of_lt_of_le older rotationApplied)
+        · cases drafted
+          exact clip_unreaches_below rotationApplied older
 
 end RTDB.Reclaim

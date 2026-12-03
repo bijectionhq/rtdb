@@ -46,18 +46,33 @@ theorem cut_name_identifies_database {a b : State} {p q : Position}
   have cut := RTDB.Core.Name.cut.inj same
   exact ⟨congrArg RTDB.Core.Cut.incarnation cut, congrArg RTDB.Core.Cut.through cut⟩
 
+def State.notClipped (s : State) : Names
+  | .cut cut => s.cutFloor ≤ cut.through
+  | _ => True
+
 def State.edges (s : State) : EdgeRel := fun x y =>
-  s.graph.edges x y ∨ s.supplied x y ∨ chain s.head x y
+  let follows := s.graph.edges x y ∨ s.supplied x y ∨ chain s.head x y
+  match y with
+  | .cut _ => s.notClipped y ∧ follows
+  | _ => follows
 
 def State.live (s : State) (id : RootId) (root : Root) : Prop :=
   s.roots id = some root ∧ s.ended root.owner = none ∧ s.released id = none
 
 def State.inflight (s : State) (x : Name) : Prop :=
-  s.born x ∧ ¬ s.dropped x ∧ ∃ producer, s.allocations x = some producer ∧
+  (match x with
+    | .cut _ => False
+    | name => s.born name) ∧
+  ¬ s.dropped x ∧ ∃ producer, s.allocations x = some producer ∧
     s.ended (.session producer) = none
 
+def State.explicitName (s : State) (target : Target) (x : Name) : Prop :=
+  match x with
+  | .cut _ => x ∈ target.names ∧ s.notClipped x
+  | _ => x ∈ target.names
+
 def State.expand (s : State) (target : Target) : Names := fun x =>
-  x ∈ target.names ∨
+  s.explicitName target x ∨
     (∃ cuts c, target.cuts = some cuts ∧ x = s.cutName c ∧ s.cutFloor ≤ c ∧ c ≤ s.head ∧ cuts.covers c) ∨
     (∃ first p, target.suffix = some first ∧ x = .pos p ∧ first ≤ p ∧ p ≤ s.head)
 
