@@ -166,3 +166,58 @@ fn jittered(base: Duration) -> Duration {
     let fraction = (uuid::Uuid::new_v4().as_u128() % 1_000) as u32;
     base / 2 + base * fraction / 1_000
 }
+
+/// How long a node reuses a domain's worker list before reading the roster again.
+const WORKERS_FRESH: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The holder's view of a domain's workers for `rtdb_db::JobDispatcher`: the
+/// domain's worker roster (`worker#<domain>#…`), Serving and unexpired only,
+/// read eventually consistently and cached for `WORKERS_FRESH`. The roster is
+/// a hint: two holders may route one job differently, which is safe because a
+/// worker's output takes effect only through the holder's own `Publish`.
+pub struct RosterWorkers {
+    table: Arc<dyn Table>,
+    cache: parking_lot::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>)>>,
+}
+
+impl RosterWorkers {
+    pub fn new(table: Arc<dyn Table>) -> Arc<Self> {
+        Arc::new(Self { table, cache: parking_lot::Mutex::default() })
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_db::WorkerDirectory for RosterWorkers {
+    async fn workers(&self, domain: &rtdb_db::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
+        let key = domain.as_str().to_owned();
+        if let Some((at, workers)) = self.cache.lock().get(&key)
+            && at.elapsed() < WORKERS_FRESH
+        {
+            return Ok(workers.clone());
+        }
+        let now = now_ms();
+        let members = self.table.query_workers(&Domain::new(key.as_str()), Read::Eventual).await?;
+        let workers: Vec<_> = members
+            .into_iter()
+            .filter(|(_, member)| {
+                member.value.role == rtdb_directory::MemberRole::Worker
+                    && member.value.state == rtdb_directory::MemberState::Serving
+                    && member.value.expires_at > now
+            })
+            .filter_map(|(node, member)| {
+                let node = uuid::Uuid::parse_str(node.as_str()).ok().map(rtdb_identity::NodeId)?;
+                let addr = member.value.addr.parse().ok()?;
+                Some((node, addr))
+            })
+            .collect();
+        self.cache.lock().insert(key, (std::time::Instant::now(), workers.clone()));
+        Ok(workers)
+    }
+}
+
+/// The holder's TLS client for job dispatch: presents the node certificate and
+/// admits only `worker` certificates of the node's own cell, the mirror of the
+/// worker's `admit_roles(cell, [Node])`.
+pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<tokio_rustls::rustls::ClientConfig>> {
+    identity.client_config(admit_roles(identity.scope().cell, &[Role::Worker]))
+}

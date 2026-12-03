@@ -28,7 +28,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 pub use lifecycle::{Lifecycle, Outcome, Request, Timing};
 pub use port::{Activation, Holders, Holding};
-pub use residence::{jobs, residences, scratch_residences};
+pub use residence::{RosterWorkers, jobs, residences, scratch_residences, worker_client_tls};
 
 use crate::agent::Agent;
 use crate::candidates::{self, now_ms};
