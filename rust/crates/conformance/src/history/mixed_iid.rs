@@ -75,10 +75,10 @@ async fn ingest(node: &Node, clock: &FixtureClock, ticks: Range<i64>) -> Result<
     }
     flush(node).await?;
     let database = node.catalog().database("xtdb")?;
-    let block = database.status().adopted_block.ok_or("Mixed IID fixture has no adopted block")?;
-    let last_tx = committed.last().and_then(|last| last["tx_id"].as_i64());
-    if block.latest_completed_tx().map(|key| key.tx_id.0) != last_tx {
-        return Err("Mixed IID flush did not adopt the last fixture transaction".into());
+    let root = database.status().announced.ok_or("Mixed IID fixture has no announced root")?;
+    let last_tx = committed.last().and_then(|last| last["tx_id"].as_u64());
+    if Some(root.announce.through.0) != last_tx {
+        return Err("Mixed IID flush did not announce the last fixture transaction".into());
     }
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let context = session.query_context().await?;

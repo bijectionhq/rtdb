@@ -6,7 +6,7 @@ use rtdb_node::{NativeResources, Node};
 use rtdb_query::PreparedQuery;
 use rtdb_storage::log::{LocalLog, LocalLogOptions, Log};
 use rtdb_tx::{Documents, SourceTransaction, SubmitOptions, TxOp};
-use rtdb_types::{BlockIndex, SourcePosition, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{SourcePosition, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_types::StructFields;
@@ -196,7 +196,7 @@ async fn check_pushdown(node: &Node, sql: &str, table: &str, column: &str, expec
     Ok(())
 }
 
-async fn check_layout(node: &Node, tx: TransactionKey, adopted: Option<BlockIndex>) -> Result<(), Error> {
+async fn check_layout(node: &Node, tx: TransactionKey, flushed: Option<Pos>) -> Result<(), Error> {
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let context = session.query_context().await?;
     let partition = &context.catalog.database("xtdb")?.partitions[0];
@@ -205,17 +205,17 @@ async fn check_layout(node: &Node, tx: TransactionKey, adopted: Option<BlockInde
         let table = TableRef::new("public", name);
         let live = !partition.segments(&table).is_empty();
         let tries = partition.trie_entries(&table);
-        let expected = match adopted {
+        let expected = match flushed {
             None => live && tries.is_empty(),
-            Some(index) => !live && tries.len() == 1
-                && tries[0].key.level() == 0 && tries[0].key.block_index() == index,
+            Some(through) => !live && tries.len() == 1
+                && tries[0].key.level() == 0 && tries[0].key.through() == through,
         };
         if !expected { return Err(format!("Unexpected live or adopted L0 layout for {name}").into()); }
     }
     check_join_rows(node).await?;
     check_pushdown(node, &logical_join(REPLAY, ""), REPLAY, "_id", None).await?;
     check_pushdown(node, &raw_join(""), REPLAY, "_iid", Some(1)).await?;
-    check_pushdown(node, &logical_join(CANONICAL, ""), CANONICAL, "_id", adopted.is_none().then_some(1)).await
+    check_pushdown(node, &logical_join(CANONICAL, ""), CANONICAL, "_id", flushed.is_none().then_some(1)).await
 }
 
 async fn await_restart(node: &Node) -> Result<(), Error> {
@@ -236,7 +236,6 @@ async fn await_restart(node: &Node) -> Result<(), Error> {
 async fn joins_on_replayed_iids_keep_visible_rows_through_l0_and_restart() -> Result<(), Error> {
     let directory = tempfile::tempdir()?;
     let source = seed_source_log(directory.path()).await?;
-    let tx = TransactionKey { tx_id: TxId(source.0), system_time: SECOND_TIME };
     let clock = Arc::new(FixtureClock(AtomicI64::new(QUERY_TIME.0)));
     let running = RunningNode::open(directory.path(), Arc::clone(&clock), Arc::new(Reads::default())).await?;
     let work = async {
@@ -244,7 +243,8 @@ async fn joins_on_replayed_iids_keep_visible_rows_through_l0_and_restart() -> Re
         node.sync_all(Duration::from_secs(30), node.cancellation()).await?;
         let database = node.catalog().database("xtdb")?;
         let progress = database.progress().current();
-        if progress.source_position != source
+        let tx = progress.tx_key.ok_or("Fixture has no applied transaction")?;
+        if progress.source_position != source || tx.system_time != SECOND_TIME
             || !progress.latest_result.is_some_and(|completed| completed.result().committed() && completed.result().tx_key() == tx)
         {
             return Err("Fixture source transactions did not commit through the local log".into());
@@ -253,14 +253,14 @@ async fn joins_on_replayed_iids_keep_visible_rows_through_l0_and_restart() -> Re
         tokio::time::timeout(Duration::from_secs(60), compactor.compact_all()).await??;
         check_layout(node, tx, None).await?;
         flush(node).await?;
-        let block = database.status().adopted_block.clone().ok_or("Fixture block was not adopted")?;
-        if block.latest_completed_tx() != Some(tx) || block.latest_source_position().is_none_or(|position| position < source) {
-            return Err("Adopted fixture block does not cover the replayed source".into());
+        let root = database.status().announced.ok_or("Fixture has no announced root")?;
+        if root.announce.through != Pos(u64::try_from(tx.tx_id.0)?) || root.announce.t_through != tx.system_time {
+            return Err("The fixture root does not cover the replayed transaction".into());
         }
-        check_layout(node, tx, Some(block.block_index())).await?;
-        Ok(block)
+        check_layout(node, tx, Some(root.announce.through)).await?;
+        Ok((tx, root))
     }.await;
-    let block = combine(work, running.close().await)?;
+    let (tx, root) = combine(work, running.close().await)?;
 
     let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
     let restarted = RunningNode::open_with_resources(directory.path(), clock, Arc::new(Reads::default()), resources, true).await?;
@@ -268,15 +268,12 @@ async fn joins_on_replayed_iids_keep_visible_rows_through_l0_and_restart() -> Re
         let node = &restarted.node;
         await_restart(node).await?;
         let database = node.catalog().database("xtdb")?;
-        let recovered = database.status().adopted_block.clone().ok_or("Reopened fixture has no adopted block")?;
-        if recovered.block_index() != block.block_index()
-            || recovered.latest_completed_tx() != block.latest_completed_tx()
-            || recovered.latest_source_position() != block.latest_source_position()
-            || recovered.boundary_replica_position() != block.boundary_replica_position()
+        let recovered = database.status().announced.ok_or("Reopened fixture has no announced root")?;
+        if recovered != root || database.progress().current().source_position < source
         {
             return Err("Reopened fixture has another persisted basis".into());
         }
-        check_layout(node, tx, Some(block.block_index())).await
+        check_layout(node, tx, Some(root.announce.through)).await
     }.await;
     combine(work, restarted.close().await)
 }

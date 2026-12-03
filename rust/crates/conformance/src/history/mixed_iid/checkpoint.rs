@@ -297,21 +297,21 @@ pub(super) async fn observe_recovery(node: &Node, heads: &Heads) -> Result<Json,
     let progress = database.progress().current();
     let status = database.status();
     let key = progress.tx_key.ok_or("Native checkpoint has no recovered transaction")?;
-    let adopted = status.adopted_block.as_ref().ok_or("Native checkpoint has no recovered block catalog")?;
+    let root = status.announced.as_ref().ok_or("Native checkpoint has no recovered announcement")?;
     let mut session = node.session("xtdb", Arc::new(Identity))?;
     let context = session.query_context().await?;
     let snapshot = &context.catalog.database("xtdb")?.partitions[0];
     if progress.source_position != SourcePosition(heads.source) || status.replica_position < ReplicaPosition(heads.replica)
-        || key.system_time != LAST_PREFIX_TIME || key.tx_id.0 < 0 || key.tx_id.0 > heads.source
-        || snapshot.tx_basis() != Some(key) || adopted.latest_completed_tx() != Some(key)
-        || adopted.block_index().0.checked_add(1) != Some(status.open_block.0)
+        || key.system_time != LAST_PREFIX_TIME || snapshot.tx_basis() != Some(key)
+        || root.announce.through.0 != u64::try_from(key.tx_id.0)?
+        || root.announce.t_through != key.system_time
     {
         return Err("Native startup did not recover the protected JVM tick-39 basis".into());
     }
     Ok(json!({"archive_source_position":heads.source, "archive_replica_position":heads.replica,
               "source_position":progress.source_position.0, "replica_position":status.replica_position.0,
               "tx_id":key.tx_id.0, "system_time_micros":key.system_time.0,
-              "adopted_block":adopted.block_index().0, "open_block":status.open_block.0}))
+              "announced_through":root.announce.through.0,"announcement_position":root.at.0}))
 }
 
 #[cfg(test)]
@@ -334,10 +334,10 @@ mod tests {
         use arrow_schema::Field;
         use rtdb_columnar::build_iids;
         use rtdb_format::keys::TrieKey;
-        use rtdb_types::{BlockIndex, Iid};
+        use rtdb_types::{Iid, kernel::Pos};
 
         let directory = tempfile::tempdir().unwrap();
-        let key = TrieKey::new(1, None, Vec::new(), BlockIndex(0)).unwrap().to_string();
+        let key = TrieKey::new(1, None, Vec::new(), Pos(0)).unwrap().to_string();
         let schema = Arc::new(ArrowSchema::new(vec![Field::new("_iid", DataType::FixedSizeBinary(16), false)]));
         let page = RecordBatch::try_new(schema.clone(), vec![build_iids(&[Iid([19; 16]), Iid([19; 16])], None).unwrap()])
             .unwrap();

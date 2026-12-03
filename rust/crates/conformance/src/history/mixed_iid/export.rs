@@ -160,7 +160,7 @@ mod tests {
         for name in ["LOG", "REPLICA_LOG"] {
             fs::write(root.join("log").join(name), [1, 2]).unwrap();
         }
-        fs::write(root.join(storage.join(rtdb_format::keys::block_key(rtdb_types::BlockIndex(0)).unwrap())), [3]).unwrap();
+        fs::write(root.join(storage.join("blocks/b00.binpb")), [3]).unwrap();
         (directory, root, storage)
     }
 

@@ -3,7 +3,7 @@ use crate::{ObservationReceipt, Outcome};
 use rtdb_columnar::read_value;
 use rtdb_node::{AutonomousTxOptions, NativeSession, Node};
 use rtdb_tx::{Documents, EntityIds, TxOp};
-use rtdb_types::{BlockIndex, EntityId, Keyword, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_types::{EntityId, Keyword, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use serde::Deserialize;
 use serde_json::json;
 use rtdb_types::StructFields;
@@ -28,21 +28,21 @@ struct Query {
     flushed_observation: String,
 }
 
-async fn require_layout(node: &Node, session: &mut NativeSession, table: &TableRef, tx: TransactionKey, live: bool) -> Result<BlockIndex, Error> {
+async fn require_layout(node: &Node, session: &mut NativeSession, table: &TableRef, tx: TransactionKey, live: bool) -> Result<Pos, Error> {
     let database = node.catalog().database("xtdb")?;
     let status = database.status();
-    let block = status.adopted_block.as_ref().ok_or("erase fixture has no adopted block")?;
+    let root = status.announced.ok_or("erase fixture has no announced root")?.announce;
     let context = session.query_context().await?;
     let snapshot = &context.catalog.database("xtdb")?.partitions[0];
     let has_live_docs = !snapshot.segments(table).is_empty();
     let l0_matches = snapshot.trie_entries(table).iter()
-        .any(|trie| trie.key.level() == 0 && trie.key.block_index() == block.block_index());
+        .any(|trie| trie.key.level() == 0 && trie.key.through() == root.through);
     if database.progress().current().tx_key != Some(tx) || has_live_docs != live
-        || !l0_matches || (!live && block.latest_completed_tx() != Some(tx))
+        || !l0_matches || (!live && (root.through != Pos(u64::try_from(tx.tx_id.0)?) || root.t_through != tx.system_time))
     {
         return Err("erase fixture is missing its applied transaction or required docs layout".into());
     }
-    Ok(block.block_index())
+    Ok(root.through)
 }
 
 async fn query(session: &mut NativeSession, query: &Query, live: bool) -> Result<ObservationReceipt, Error> {
@@ -88,7 +88,7 @@ async fn observe_node(node: &Node, clock: &FixtureClock, fixture: &Fixture, put_
         return Err("erase fixture put did not commit at its fixture clock reading".into());
     }
     flush(node).await?;
-    let put_block = require_layout(node, &mut session, &table, put.tx_key(), false).await?;
+    let put_cut = require_layout(node, &mut session, &table, put.tx_key(), false).await?;
 
     clock.0.store(erase_time.0, Ordering::SeqCst);
     let erase = TxOp::EraseDocs { table: table.clone(), ids: EntityIds::new(vec![erased], node.memory())? };
@@ -96,8 +96,8 @@ async fn observe_node(node: &Node, clock: &FixtureClock, fixture: &Fixture, put_
     if !erase.committed() || erase.tx_key().system_time != erase_time {
         return Err("erase fixture erase did not commit at its fixture clock reading".into());
     }
-    if require_layout(node, &mut session, &table, erase.tx_key(), true).await? != put_block {
-        return Err("erase fixture moved to a later block before its live queries".into());
+    if require_layout(node, &mut session, &table, erase.tx_key(), true).await? != put_cut {
+        return Err("erase fixture moved to a later cut before its live queries".into());
     }
     let mut observations = Vec::with_capacity(4);
     for sql in &fixture.queries {
@@ -105,8 +105,8 @@ async fn observe_node(node: &Node, clock: &FixtureClock, fixture: &Fixture, put_
     }
 
     flush(node).await?;
-    if require_layout(node, &mut session, &table, erase.tx_key(), false).await? <= put_block {
-        return Err("erase fixture did not adopt a block after flushing the erase".into());
+    if require_layout(node, &mut session, &table, erase.tx_key(), false).await? <= put_cut {
+        return Err("erase fixture did not announce a new cut after flushing the erase".into());
     }
     for sql in &fixture.queries {
         observations.push(query(&mut session, sql, false).await?);
