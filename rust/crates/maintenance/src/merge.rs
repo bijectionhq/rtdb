@@ -21,7 +21,7 @@ use bytes::Bytes;
 use rtdb_types::CivilDate;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
-    log::proto::TriesAdded, metadata::MetadataFile};
+    log::proto, metadata::MetadataFile};
 use rtdb_index::{PartitionValue, TrieState};
 use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_temporal::AdmittedPolygonCalculator;
@@ -752,7 +752,7 @@ pub fn recency_partition(recency: Timestamp, partition: RecencyPartition) -> Res
 
 #[async_trait]
 impl CompactionExecutor for SegmentCompactor {
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<TriesAdded> {
+    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<proto::Publication> {
         let snapshot = self.snapshots.snapshot();
         if self.store.defers_trie_releases() && job.inputs.iter().any(|key| {
             !snapshot.trie_catalog().trie(&job.table, key).is_some_and(|trie| trie.state == TrieState::Live)
@@ -777,7 +777,7 @@ impl CompactionExecutor for SegmentCompactor {
 }
 
 impl SegmentCompactor {
-    async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<TriesAdded> {
+    async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<proto::Publication> {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
@@ -794,7 +794,7 @@ impl SegmentCompactor {
                 result => break (directory, result?),
             }
         };
-        self.publish_outputs(job, &snapshot, &entry, directory.path(), outputs, cancellation).await
+        self.publish_outputs(job, &entry, directory.path(), outputs, cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, snapshot: &PartitionValue, slug: &rtdb_format::keys::TableSlug, directory: &Path,

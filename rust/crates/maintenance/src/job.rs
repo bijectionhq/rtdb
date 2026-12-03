@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use rtdb_format::keys::TrieKey;
-use rtdb_index::{CatalogTrie, Shard, TrieCatalog};
-use rtdb_types::{Result, TableRef};
+use rtdb_index::{CatalogTrie, Shard, TableTries, catalog::BoundedCatalog};
+use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -9,7 +9,11 @@ pub enum RecencyMode { Partition, Preserve }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompactionJob {
     pub table: TableRef,
+    /// The catalog position the job was planned at: its `Publish` is refused if an ERASE has since landed.
+    pub base: Pos,
     pub inputs: Vec<TrieKey>,
+    /// The inputs' object names, in the order of `inputs`, as the `Publish` retires them.
+    pub names: Vec<ObjectName>,
     pub part: Vec<u8>,
     pub output: TrieKey,
     pub recency_mode: RecencyMode,
@@ -19,12 +23,25 @@ impl CompactionJob {
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
 }
 
-pub fn available_jobs(catalog: &TrieCatalog) -> Result<Vec<CompactionJob>> {
+/// Plans over the bounded catalog, loading one table's leaf pages at a time.
+pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
+    let base = catalog.position();
+    let mut jobs = Vec::new();
+    for table in catalog.tables() {
+        let tries = catalog.tries(table).await?;
+        jobs.extend(table_jobs(table, &tries, base)?);
+    }
+    Ok(jobs)
+}
+
+fn table_jobs(table: &TableRef, catalog: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
     let mut jobs = Vec::new();
     let target = catalog.file_size_target();
     let epoch = catalog.naming_epoch();
-    for table in catalog.tables() {
-        let current = catalog.current_tries(table);
+    let name = |key: &TrieKey| catalog.name_of(key).ok_or_else(|| crate::invalid("A live trie has no object name"));
+    let names = |keys: &[TrieKey]| keys.iter().map(name).collect::<Result<Vec<_>>>();
+    {
+        let current = catalog.current_tries();
         if table.stores_expiring_transaction_metadata() {
             // Include older receipt puts even when the erase arrived long after their first compaction.
             if let Some(block) = current.iter().filter(|trie| trie.key.level() == 0)
@@ -32,10 +49,10 @@ pub fn available_jobs(catalog: &TrieCatalog) -> Result<Vec<CompactionJob>> {
             {
                 let inputs = current.iter().filter(|trie| trie.key.block_index() <= block)
                     .map(|trie| trie.key.clone()).collect();
-                jobs.push(CompactionJob { table: table.clone(), inputs, part: Vec::new(),
+                jobs.push(CompactionJob { table: table.clone(), base, names: names(&inputs)?, inputs, part: Vec::new(),
                     output: TrieKey::new(1, None, Vec::new(), block)?.with_epoch(epoch), recency_mode: RecencyMode::Preserve });
             }
-            continue;
+            return Ok(jobs);
         }
         let mut shards: BTreeMap<Shard, Vec<&CatalogTrie>> = BTreeMap::new();
         for trie in current { shards.entry(Shard::of(&trie.key)).or_default().push(trie); }
@@ -47,7 +64,7 @@ pub fn available_jobs(catalog: &TrieCatalog) -> Result<Vec<CompactionJob>> {
                 inputs.push(partial.key.clone());
             }
             inputs.push(l0.key.clone());
-            jobs.push(CompactionJob { table: table.clone(), inputs, part: Vec::new(),
+            jobs.push(CompactionJob { table: table.clone(), base, names: names(&inputs)?, inputs, part: Vec::new(),
                 output: TrieKey::new(1, None, Vec::new(), l0.key.block_index())?.with_epoch(epoch), recency_mode: RecencyMode::Partition });
         }
         for (shard, l1h) in &shards {
@@ -59,7 +76,8 @@ pub fn available_jobs(catalog: &TrieCatalog) -> Result<Vec<CompactionJob>> {
                 inputs.push(trie);
                 size = size.checked_add(trie.data_file_size).ok_or_else(|| crate::invalid("Compaction input size overflow"))?;
                 if inputs.len() == 4 || size >= target {
-                    jobs.push(CompactionJob { table: table.clone(), inputs: inputs.iter().map(|trie| trie.key.clone()).collect(), part: Vec::new(),
+                    let keys: Vec<TrieKey> = inputs.iter().map(|trie| trie.key.clone()).collect();
+                    jobs.push(CompactionJob { table: table.clone(), base, names: names(&keys)?, inputs: keys, part: Vec::new(),
                         output: TrieKey::new(2, shard.recency, Vec::new(), trie.key.block_index())?.with_epoch(epoch), recency_mode: RecencyMode::Preserve });
                     break;
                 }
@@ -76,10 +94,11 @@ pub fn available_jobs(catalog: &TrieCatalog) -> Result<Vec<CompactionJob>> {
                 let mut part = shard.part.clone();
                 part.push(bucket);
                 let output_shard = Shard { level: next_level, recency: shard.recency, part: part.clone() };
-                let floor = catalog.max_block_index(table, &output_shard);
+                let floor = catalog.max_block_index(&output_shard);
                 let inputs: Vec<_> = candidates.iter().copied().filter(|trie| trie.key.block_index() > floor).take(4).collect();
                 if inputs.len() == 4 {
-                    jobs.push(CompactionJob { table: table.clone(), inputs: inputs.iter().map(|trie| trie.key.clone()).collect(),
+                    let keys: Vec<TrieKey> = inputs.iter().map(|trie| trie.key.clone()).collect();
+                    jobs.push(CompactionJob { table: table.clone(), base, names: names(&keys)?, inputs: keys,
                         output: TrieKey::new(next_level, shard.recency, part.clone(), inputs[3].key.block_index())?.with_epoch(epoch),
                         part, recency_mode: RecencyMode::Preserve });
                 }

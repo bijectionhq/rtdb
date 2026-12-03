@@ -151,10 +151,10 @@ impl ReplicationDriver {
     }
 
     /// Compaction and the collector reach the log through the writer's term, as `Publish` and `Removed`.
-    pub(super) fn enqueue_publication(&mut self, publication: Publication,
+    pub(super) fn enqueue_publication(&mut self, publication: rtdb_format::log::proto::Publication,
         completion: tokio::sync::oneshot::Sender<Result<Applied>>) -> Result<()> {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        leader.enqueue_kernel(ChainedBody::Publication(publication.into()), Some(completion), &self.resolve.memory)?;
+        leader.enqueue_kernel(ChainedBody::Publication(publication), Some(completion), &self.resolve.memory)?;
         Ok(())
     }
 

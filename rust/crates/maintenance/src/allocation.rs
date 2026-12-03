@@ -1,17 +1,18 @@
 use std::path::Path;
 
 use rtdb_format::{
-    keys::{TableSlug, TrieKey},
-    log::proto::TrieFileVersions,
+    keys::{PhysicalObjectName, TableSlug, TrieKey},
+    log::proto::{TrieFileVersions, publication},
 };
 use rtdb_storage::{
     ObjectKey,
     reclaim::{
         allocate::{AllocationWriter, CompletedFile, StoredAllocation},
         kernel::{Edge, Edges, Position},
-        names::ObjectCoordinate,
+        names::{ObjectCoordinate, legacy_incarnation},
     },
 };
+use rtdb_types::kernel::ObjectName;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 
@@ -57,7 +58,36 @@ pub async fn allocate_trie_files(
     Ok(AllocatedTrieFiles { data, metadata })
 }
 
+/// Output names under a producer incarnation drawn for one job, so a retried job never reuses a name.
+pub(super) struct FreshNames { incarnation: uuid::Uuid, sequence: u64 }
+
+impl FreshNames {
+    pub(super) fn new() -> Self { Self { incarnation: uuid::Uuid::new_v4(), sequence: 0 } }
+
+    fn next(&mut self) -> PhysicalObjectName {
+        let name = PhysicalObjectName { incarnation: self.incarnation, sequence: self.sequence };
+        self.sequence += 1;
+        name
+    }
+}
+
 impl SegmentCompactor {
+    /// Writes a finished output file under a fresh name and describes it by that name and its content digest.
+    pub(super) async fn put_fresh(&self, names: &mut FreshNames, path: &Path) -> Result<publication::PhysicalObject> {
+        let name = names.next();
+        let (digest, length) = file_digest(path).await?;
+        let key = ObjectKey::new(name.to_string()).map_err(crate::invalid)?;
+        self.store.put_file(&key, path).await.map_err(|error| {
+            rtdb_types::Anomaly::from(error).with_context("key", key.to_string().into()).with_context("operation", "put_file".into())
+        })?;
+        Ok(publication::PhysicalObject {
+            name: Some(ObjectName { incarnation: legacy_incarnation(name.incarnation), seq: name.sequence }.into()),
+            sha256: Some(digest.to_vec()),
+            length: Some(length),
+            version: None,
+        })
+    }
+
     pub(super) async fn publish_trie_files(
         &self,
         slug: &TableSlug,
@@ -186,4 +216,23 @@ mod tests {
             }])
         );
     }
+}
+
+async fn file_digest(path: &Path) -> Result<([u8; 32], u64)> {
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(&path).map_err(crate::invalid)?;
+        let mut hash = sha2::Sha256::new();
+        let mut buffer = vec![0; 1 << 16];
+        let mut length = 0u64;
+        loop {
+            let read = file.read(&mut buffer).map_err(crate::invalid)?;
+            if read == 0 { break; }
+            hash.update(&buffer[..read]);
+            length += read as u64;
+        }
+        Ok((hash.finalize().into(), length))
+    }).await.map_err(crate::invalid)?
 }

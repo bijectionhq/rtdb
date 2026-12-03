@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{catalog::legacy_table_ref, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
 use rtdb_index::catalog::{BoundedCatalog, pressure::{Admission, Limits}};
-use rtdb_types::kernel::{Publication, Removed};
+use rtdb_types::kernel::Removed;
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
@@ -289,7 +289,8 @@ impl TermHandle {
     }
 
     /// Appends a compaction's `Publish` in this term and returns the catalog's verdict on it once read back.
-    pub async fn publish(&self, publication: Publication) -> Result<rtdb_index::catalog::Decision> {
+    /// The publication carries its outputs' full file descriptors, as the replica log records them.
+    pub async fn publish(&self, publication: proto::Publication) -> Result<rtdb_index::catalog::Decision> {
         let (sender, receiver) = oneshot::channel();
         self.handle.commands.send(Command::Publish { term: self.term, publication, completion: sender }).await.map_err(|_| term_ended())?;
         match receiver.await.map_err(|_| term_ended())?? {
@@ -341,7 +342,7 @@ enum Command {
     ReleaseCheckpoint { term: Term, release: ReleaseControl, completion: oneshot::Sender<Result<Applied>> },
     ServingValidate { term: Term, request: NativeRequest, completion: serving::Completion },
     ServingStatus { key: Vec<u8>, lookup: serving::ReceiptLookup, completion: serving::Completion },
-    Publish { term: Term, publication: Publication, completion: oneshot::Sender<Result<Applied>> },
+    Publish { term: Term, publication: proto::Publication, completion: oneshot::Sender<Result<Applied>> },
     Remove { term: Term, removed: Removed, completion: oneshot::Sender<Result<Applied>> },
     Retire { term: Term, tables: Vec<TableRef>, as_of: Timestamp, completion: oneshot::Sender<Result<Applied>> },
     External { term: Term, writer: Box<dyn TransactionWriter>, system_time: Option<Timestamp>, token: Option<Vec<u8>>, completion: oneshot::Sender<Result<Applied>> },

@@ -2,17 +2,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_format::{keys::TrieKey, log::proto::TriesAdded};
+use rtdb_format::{keys::TrieKey, log::proto};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-use crate::{CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, SnapshotSource, LoggingCompactionObserver, available_jobs};
+use crate::{CatalogSource, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, LoggingCompactionObserver, available_jobs};
 
 #[async_trait]
 pub trait CompactionExecutor: Send + Sync {
     /// Cancellation is cooperative; this future must finish any started file upload before releasing its files.
     /// The executor moves synchronous I/O and computation off the async runtime.
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<TriesAdded>;
+    /// Returns the job's `Publish{inputs, outputs}`, its outputs written under fresh names.
+    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<proto::Publication>;
 }
 
 #[derive(Clone)]
@@ -34,7 +35,7 @@ impl CompactionHandle {
 }
 
 pub struct CompactionDriver {
-    snapshots: Arc<dyn SnapshotSource>,
+    catalogs: Arc<dyn CatalogSource>,
     executor: Arc<dyn CompactionExecutor>,
     publisher: Arc<dyn CompactionPublisher>,
     observer: Arc<dyn CompactionObserver>,
@@ -51,12 +52,12 @@ impl Completion { pub(crate) fn send(self, result: Result<()>) { let _ = self.re
 type JobKey = (TableRef, TrieKey);
 
 impl CompactionDriver {
-    pub fn new(snapshots: Arc<dyn SnapshotSource>, executor: Arc<dyn CompactionExecutor>, publisher: Arc<dyn CompactionPublisher>,
+    pub fn new(catalogs: Arc<dyn CatalogSource>, executor: Arc<dyn CompactionExecutor>, publisher: Arc<dyn CompactionPublisher>,
         parallelism: usize, request_capacity: usize, ignore_signal: bool) -> Result<(Self, CompactionHandle)> {
         if parallelism == 0 || request_capacity == 0 { return Err(crate::invalid("Maintenance concurrency and request capacity must be positive")); }
         let (signals, signal_receiver) = mpsc::channel(1);
         let (requests, request_receiver) = mpsc::channel(request_capacity);
-        Ok((Self { snapshots, executor, publisher, observer: Arc::new(LoggingCompactionObserver), job_slots: None, parallelism, automatic: !ignore_signal,
+        Ok((Self { catalogs, executor, publisher, observer: Arc::new(LoggingCompactionObserver), job_slots: None, parallelism, automatic: !ignore_signal,
                 signals: signal_receiver, requests: request_receiver },
             CompactionHandle { signals, requests, capacity: Arc::new(Semaphore::new(request_capacity)), ignore_signal }))
     }
@@ -85,8 +86,8 @@ impl CompactionDriver {
         let outcome = loop {
             if cancellation.is_cancelled() { break Ok(()); }
             let jobs = if self.automatic || !pending.is_empty() {
-                let snapshot = self.snapshots.snapshot();
-                match available_jobs(snapshot.trie_catalog()) { Ok(jobs) => jobs, Err(error) => break Err(error) }
+                let catalog = self.catalogs.catalog();
+                match available_jobs(&catalog).await { Ok(jobs) => jobs, Err(error) => break Err(error) }
             } else { Vec::new() };
             for job in jobs {
                 if running.len() == self.parallelism { break; }
@@ -95,12 +96,12 @@ impl CompactionDriver {
                 active.insert(key.clone());
                 let executor = Arc::clone(&self.executor);
                 let publisher = Arc::clone(&self.publisher);
-                let snapshots = Arc::clone(&self.snapshots);
+                let catalogs = Arc::clone(&self.catalogs);
                 let job_slots = self.job_slots.clone();
                 let token = workers.clone();
                 running.push(async move {
                     let result = async {
-                        let notification = {
+                        let publication = {
                             let _slot = if let Some(slots) = job_slots {
                                 Some(tokio::select! {
                                     biased;
@@ -110,7 +111,7 @@ impl CompactionDriver {
                             } else { None };
                             let worker_token = token.clone();
                             let worker = tokio::spawn(async move {
-                                if !available_jobs(snapshots.snapshot().trie_catalog())?.iter().any(|available| available == &job) {
+                                if !available_jobs(&catalogs.catalog()).await?.iter().any(|available| available == &job) {
                                     return Ok(None);
                                 }
                                 executor.execute(&job, &worker_token).await.map(Some)
@@ -118,13 +119,14 @@ impl CompactionDriver {
                             let result = worker.await.map_err(|error| Anomaly::fault(
                                 "rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"),
                             ))??;
-                            let Some(notification) = result else { return Ok(()); };
-                            notification
+                            let Some(publication) = result else { return Ok(()); };
+                            publication
                         };
+                        // A refused publication leaves orphan outputs, which the collector reclaims; the job is re-planned.
                         tokio::select! {
                             biased;
                             _ = token.cancelled() => Err(crate::closed()),
-                            result = publisher.publish(notification) => result.map(|_| ()),
+                            result = publisher.publish(publication) => result.map(|_| ()),
                         }
                     }.await;
                     (key, result)

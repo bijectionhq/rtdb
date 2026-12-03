@@ -1,34 +1,33 @@
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use rtdb_format::{
     catalog::TableEntry,
     keys::TrieKey,
-    log::proto::{TrieDetails, TriesAdded},
+    log::proto::{self, publication},
 };
-use rtdb_index::PartitionValue;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
 
-use super::{MergeOutput, SegmentCompactor, check_disk};
+use super::{MergeOutput, SegmentCompactor, allocation::FreshNames, check_disk};
 
 impl SegmentCompactor {
     pub(super) async fn publish_outputs(
         &self,
         job: &CompactionJob,
-        snapshot: &Arc<PartitionValue>,
         entry: &TableEntry,
         directory: &Path,
         mut outputs: Vec<MergeOutput>,
         cancellation: &CancellationToken,
-    ) -> Result<TriesAdded> {
+    ) -> Result<proto::Publication> {
         for output in &mut outputs {
             output.finish(&self.config, &self.memory, cancellation)?;
         }
         let mut outputs = outputs.into_iter().enumerate();
         let initial = outputs.next();
-        let mut tries = Vec::new();
+        let mut files = Vec::new();
+        let mut names = FreshNames::new();
         for (index, mut output) in outputs.chain(initial) {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
@@ -42,42 +41,40 @@ impl SegmentCompactor {
             .with_epoch(job.output.epoch());
             let data_path = directory.join(format!("output-{index}.arrow"));
             let meta_path = directory.join(format!("output-{index}.meta.arrow"));
-            let (size, metadata, run_index) = output.normalize(
+            let (_, metadata, run_index) = output.normalize(
                 &self.config,
                 &self.memory,
                 &data_path,
                 &meta_path,
                 cancellation,
             )?;
-            let metadata_file_size = std::fs::metadata(&meta_path).map_err(crate::invalid)?.len();
             drop(output);
             check_disk(directory, self.config.temporary_byte_limit, 0)?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let published_files = self
-                .publish_trie_files(&entry.slug, &key, &data_path, &meta_path, cancellation)
-                .await?;
-            let artefacts = self
-                .artefacts_of(snapshot, &job.table, &key, &data_path, size, cancellation)
-                .await;
-            tries.push(TrieDetails {
-                table_name: Some(entry.table.schema_and_table()),
+            let data = self.put_fresh(&mut names, &data_path).await?;
+            if cancellation.is_cancelled() {
+                return Err(crate::closed());
+            }
+            let meta = self.put_fresh(&mut names, &meta_path).await?;
+            files.push(publication::File {
+                data: Some(data),
+                metadata: Some(meta),
                 trie_key: Some(key.to_string()),
-                data_file_size: Some(i64::try_from(size).map_err(crate::invalid)?),
-                trie_metadata: Some(metadata),
-                artefacts,
-                published_files,
-                metadata_file_size: Some(metadata_file_size),
+                summary: Some(publication::Summary { metadata: Some(metadata), ..Default::default() }),
                 run_index: Some(run_index.into()),
                 ..Default::default()
             });
         }
-        Ok(TriesAdded {
-            storage_version: Some(self.version.0),
-            storage_epoch: Some(self.epoch.0),
-            tries,
-            ..Default::default()
+        Ok(proto::Publication {
+            table: Some(publication::Table { schema: Some(entry.table.schema.clone()), name: Some(entry.table.table.clone()) }),
+            base: Some(job.base.0),
+            inputs: job.names.iter().copied().map(Into::into).collect(),
+            tail: None,
+            outputs: files,
+            drop_markers_below: None,
+            absorbs_erase: None,
         })
     }
 }

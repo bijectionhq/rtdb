@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_format::{keys::TrieKey, log::proto::TriesAdded};
-use rtdb_index::{PartitionState, PartitionValue};
-use rtdb_types::{ReplicaPosition, Result, SourcePosition, TableRef, Timestamp};
+use rtdb_format::log::proto;
+use rtdb_index::{PartitionState, PartitionValue, catalog::{BoundedCatalog, Decision}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::ObjectName};
 use tokio_util::sync::CancellationToken;
 
 pub trait SnapshotSource: Send + Sync {
@@ -13,17 +13,23 @@ impl SnapshotSource for PartitionState {
     fn snapshot(&self) -> Arc<PartitionValue> { self.value() }
 }
 
-#[async_trait]
-pub trait CompactionPublisher: Send + Sync {
-    /// Completes after the source record is durably appended and admitted processing has applied it.
-    async fn publish(&self, notification: TriesAdded) -> Result<SourcePosition>;
+/// The database's current bounded catalog, which compaction plans over.
+pub trait CatalogSource: Send + Sync {
+    fn catalog(&self) -> Arc<BoundedCatalog>;
 }
 
 #[async_trait]
-pub trait TrieDeletionPublisher: Send + Sync {
-    /// Confirms the removal from this term's installed replica prefix and checkpoint view.
+pub trait CompactionPublisher: Send + Sync {
+    /// Submits the job's `Publish{inputs, outputs}` to the writer and returns the catalog's verdict once read back.
+    /// `AlreadyApplied`, `InputNotLive` and `ErasedSincePlan` are outcomes, not errors: the outputs become orphans.
+    async fn publish(&self, publication: proto::Publication) -> Result<Decision>;
+}
+
+#[async_trait]
+pub trait RemovalPublisher: Send + Sync {
+    /// Appends `Removed{names}` once the collector's grants for them have committed.
     /// Term teardown must fail both queued and appended requests that have not completed.
-    async fn publish(&self, table: TableRef, keys: Vec<TrieKey>) -> Result<ReplicaPosition>;
+    async fn remove(&self, names: Vec<ObjectName>) -> Result<()>;
 }
 
 /// Selects the tables of retired relations that collection may now supersede, and publishes their retirement (gc.allium: RetireDueTables).
