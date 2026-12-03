@@ -429,10 +429,6 @@ impl CatalogSnapshot {
 }
 
 impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
-    fn entity_iid(&self, database: &str, table: &TableRef, id: &rtdb_types::EntityId) -> Result<rtdb_types::Iid> {
-        Ok(self.database(database)?.iids(table)?.of(id))
-    }
-
     fn relations(&self, allocation: &rtdb_expr::EvaluationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = crate::system_schema::allocation_bound(name)?;

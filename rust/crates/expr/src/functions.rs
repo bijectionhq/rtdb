@@ -78,7 +78,6 @@ pub(crate) enum ScalarFunction {
     UpperInf,
     Length,
     EpochNanosBe,
-    Iid,
     Keyword,
     Namespace,
     LocalName,
@@ -151,7 +150,6 @@ impl ScalarFunction {
             "upper_inf" => Self::UpperInf,
             "length" => Self::Length,
             "epoch_nanos_be" => Self::EpochNanosBe,
-            "_iid" => Self::Iid,
             "keyword" => Self::Keyword,
             "namespace" => Self::Namespace,
             "local_name" => Self::LocalName,
@@ -240,7 +238,6 @@ impl ScalarFunction {
             Self::UpperInf => "upper_inf",
             Self::Length => "length",
             Self::EpochNanosBe => "epoch_nanos_be",
-            Self::Iid => "_iid",
             Self::Keyword => "keyword",
             Self::Namespace => "namespace",
             Self::LocalName => "local_name",
@@ -274,7 +271,7 @@ impl ScalarFunction {
                 | StringFunction::Str | StringFunction::Concat | StringFunction::Format
                 | StringFunction::StringToArray
             )
-            | Self::Iid | Self::Keyword | Self::Namespace | Self::LocalName
+            | Self::Keyword | Self::Namespace | Self::LocalName
             | Self::SessionInfo(SessionInfoFunction::CurrentSchemas | SessionInfoFunction::CurrentSetting)
             | Self::UriScheme | Self::UriUserInfo | Self::UriHost | Self::UriPort | Self::UriPath | Self::UriQuery | Self::UriFragment
             | Self::LikeRegex | Self::Patch | Self::Boolean | Self::TrueQ | Self::FalseQ | Self::NilQ | Self::IsNull
@@ -580,15 +577,6 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             let nanos = u64::try_from(nanos).map_err(|_| overflow())?;
             Ok(Value::Binary(nanos.to_be_bytes().to_vec()))
         }
-        ScalarFunction::Iid => {
-            let [Value::Utf8(database), Value::Utf8(schema), Value::Utf8(table), id] = args else {
-                return Err(inapplicable(name, &args.iter().collect::<Vec<_>>()));
-            };
-            let catalog = context.catalog.ok_or_else(|| rtdb_types::Anomaly::fault(
-                "rtdb.expr/iid-without-catalog", "An iid is derived under its database's key, which only a captured catalog holds"))?;
-            let iid = catalog.entity_iid(database, &rtdb_types::TableRef::new(schema.as_str(), table.as_str()), &id.entity_id()?)?;
-            Ok(Value::FixedSizeBinary(iid.0.to_vec()))
-        }
         ScalarFunction::Keyword => match &args[0] {
             Value::Utf8(text) => Ok(Value::Keyword(rtdb_types::Keyword::from_name(text))),
             value => Err(inapplicable(name, &[value])),
@@ -793,7 +781,7 @@ mod tests {
             ScalarFunction::StrictEq, ScalarFunction::PeriodConstructor, ScalarFunction::Set,
             ScalarFunction::SnapshotToken, ScalarFunction::Abs, ScalarFunction::Lower, ScalarFunction::Upper,
             ScalarFunction::LowerInf, ScalarFunction::UpperInf, ScalarFunction::Length, ScalarFunction::EpochNanosBe,
-            ScalarFunction::Iid, ScalarFunction::Keyword, ScalarFunction::Namespace, ScalarFunction::LocalName,
+            ScalarFunction::Keyword, ScalarFunction::Namespace, ScalarFunction::LocalName,
             ScalarFunction::Cardinality, ScalarFunction::Nth, ScalarFunction::Greatest, ScalarFunction::Least,
             ScalarFunction::LikeRegex, ScalarFunction::RegexpReplace, ScalarFunction::Floor, ScalarFunction::Ceil,
             ScalarFunction::Ceiling, ScalarFunction::Round, ScalarFunction::Mod, ScalarFunction::IdEqAny,
