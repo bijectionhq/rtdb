@@ -769,6 +769,12 @@ verification/tla/RTDBReclaim-erasure-ignore-transport.cfg	-	tla	keep	r-w3-reclai
 verification/tla/RTDBReclaim-erasure-skip-transport-deadline.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-erasure-transport.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-erasure-use-revoked-cache.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence-rebind.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence-trust-plan.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-fragment-residence.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-grant-reachable.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-handoff-admits-granted-source.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-handoff-after-prior-settlement-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
@@ -862,6 +868,11 @@ verification/tla/RTDBReclaim-replica-reader-skip-empty-close.cfg	-	tla	keep	r-w3
 verification/tla/RTDBReclaim-replica-reader-timeout.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-replica-reader-trim-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-replica-reader.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reset-retirement-early-receipt.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reset-retirement-held-reader.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reset-retirement-resumed-release-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reset-retirement-unpersisted-floor.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reset-retirement.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-admit-below-floor.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-admitted-body-read-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-copy-wrong-identity.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
@@ -883,6 +894,12 @@ verification/tla/RTDBReclaim-residence-settle-before-absence.cfg	-	tla	keep	r-w3
 verification/tla/RTDBReclaim-residence-trim-active-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-trim-ignores-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt-discard-hidden-marker.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt-ignore-authentication.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt-ignore-cut.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt-ignore-marker-reader.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt-resume-without-receipt-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-retained-release-receipt.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-retry-omits-hold.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-retry-only-block-signals.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-retry-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active

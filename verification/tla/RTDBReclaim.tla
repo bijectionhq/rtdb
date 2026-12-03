@@ -97,6 +97,31 @@ ReplaySource == {"l0-data", "l0-metadata"}
 ReplayArtefact == {"shared-search"}
 ReplayFiles == ReplayPrimary \cup ReplaySource \cup ReplayArtefact
 
+reset == state.reset
+ResetProfile == Profile = "reset-retirement"
+release == state.retainedRelease
+ReleaseReceiptProfile == Profile = "retained-release-receipt"
+FragmentProfile == Profile = "fragment-residence"
+fragment == state.fragment
+FragmentOrigin == [storage |-> 0, epoch |-> 0]
+FragmentMoved == [storage |-> 1, epoch |-> 0]
+FragmentNewJournal == [storage |-> 0, epoch |-> 1]
+FragmentAbsent == [storage |-> 2, epoch |-> 2]
+FragmentReplacements == {FragmentMoved, FragmentNewJournal}
+ReleaseTarget == IF release.receipt = "matching" THEN "old" ELSE "new"
+ReleaseAuthorized(x) ==
+    /\ release.phase = "queued" /\ release.marker
+    /\ (~release.reader \/ Mutation = "release-ignores-marker-reader")
+    /\ x = ReleaseTarget
+    /\ \/ release.receipt = "matching"
+       \/ release.receipt = "other-cut" /\ Mutation = "release-ignores-cut"
+       \/ release.receipt = "unsigned" /\ Mutation = "release-ignores-signature"
+ResetCanAuthorize(x) ==
+    /\ x = "old" /\ reset.receipt /\ reset.adopted
+    /\ (reset.floor \/ Mutation = "reset-skips-floor")
+ResetReaderRoots == IF reset.reader THEN {"old"} ELSE {}
+ReleaseReaderRoots == IF release.reader THEN {"retained-marker"} ELSE {}
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -118,10 +143,12 @@ Names == IF PhysicalOwnersProfile THEN PhysicalOwners
     ELSE {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
         \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
         \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
+        \cup (IF ReleaseReceiptProfile THEN {"retained-marker"} ELSE {})
         \cup (IF HandoffProfile THEN {"inherited-pack", "relocated-pack"} ELSE {})
         \cup (IF RecoveryProfile THEN {"new-root"} ELSE {})
 MetadataCuts == {metadata.held[r] : r \in
     {readerId \in MetadataReaders : metadata.held[readerId] \in 1..3}}
+
 HeldMetadata == {MetadataNames[g] : g \in UNION {first..3 : first \in MetadataCuts}}
 CurrentAndFutureMetadata == {MetadataNames[g] : g \in metadata.published..3}
 MetadataReach == CurrentAndFutureMetadata \cup
@@ -153,8 +180,13 @@ CurrentReaderNeeds == IF state.currentQuery = "open" \/ state.currentIO = "activ
 OldPrefixHold == prefix.readHeld /\ prefix.captureCut = 0
 OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 
-ReachWithoutFork == IF PhysicalOwnersProfile THEN owners.held
-    ELSE IF MetadataProfile THEN MetadataReach ELSE
+ReachWithoutFork == CASE PhysicalOwnersProfile -> owners.held
+    [] MetadataProfile -> MetadataReach
+    [] ResetProfile -> (Names \ {"old"}) \cup (IF Mutation = "reset-ignores-reader" THEN {} ELSE ResetReaderRoots)
+    [] ReleaseReceiptProfile -> (Names \ {"old", "new", "retained-marker"})
+        \cup (IF release.marker THEN {"retained-marker"} ELSE {})
+        \cup (IF ReleaseAuthorized("new") THEN {} ELSE {"new"})
+    [] OTHER ->
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN ReplacementObjects ELSE {}) ELSE {})
     \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
@@ -185,13 +217,14 @@ Reach == ReachWithoutFork \cup
 ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
 ActualReach == IF PhysicalOwnersProfile THEN owners.held
     ELSE IF MetadataProfile THEN Reach \cup HeldMetadata
-    ELSE Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {})
+    ELSE Reach \cup ReaderNeeds \cup (IF ResetProfile \/ ReleaseReceiptProfile THEN {} ELSE RecoveryNeeds)
+        \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {}) \cup ResetReaderRoots \cup ReleaseReaderRoots
 Candidates == Names \ (ledger.granted \cup
     (IF CatalogCutProfile /\ catalog.floor = 0 THEN {"old"} ELSE {}) \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
 Init ==
-    state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
+    \E releaseReceipt \in (IF ReleaseReceiptProfile THEN {"matching", "other-cut", "unsigned"} ELSE {"matching"}) : state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
                   recovery |-> (IF RetryProfile THEN {1} ELSE {0}), producer |-> ~ResidenceReplay, floor |-> 0,
                   granted |-> {}, dead |-> {}],
              term |-> 1,
@@ -216,6 +249,12 @@ Init ==
                          accepted |-> FALSE, partialRefusal |-> FALSE],
              replayCopy |-> [table |-> 1, hasArtefact |-> TRUE, planned |-> 0,
                              copiedTable |-> 0, copiedFiles |-> {}, published |-> FALSE],
+             reset |-> [prepared |-> FALSE, published |-> FALSE, adopted |-> FALSE, receipt |-> FALSE,
+                       floor |-> FALSE, reader |-> FALSE, restarted |-> FALSE],
+             retainedRelease |-> [receipt |-> releaseReceipt, marker |-> TRUE, reader |-> FALSE,
+                                  phase |-> "queued", resumed |-> FALSE],
+             fragment |-> [route |-> FragmentOrigin, opened |-> FragmentOrigin, requested |-> FragmentAbsent,
+                            captured |-> FragmentAbsent, phase |-> "planning", answer |-> FragmentAbsent],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -431,6 +470,8 @@ EndSession ==
 
 Collect(x) ==
     /\ x \notin ledger.granted
+    /\ (~ResetProfile \/ ResetCanAuthorize(x))
+    /\ (~ReleaseReceiptProfile \/ ReleaseAuthorized(x))
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
     /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (AuthorityComposition /\ ~Serving)
         \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
@@ -455,10 +496,12 @@ Collect(x) ==
                          !.grantUnder = ledger.epoch,
                          !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @,
                          !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "granted" ELSE @,
-                         !.offloaded.pending = IF OffloadedProfile THEN TRUE ELSE @]
+                         !.offloaded.pending = IF OffloadedProfile THEN TRUE ELSE @,
+                         !.retainedRelease.phase = IF ReleaseReceiptProfile THEN "authorized" ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
+    /\ (~ResetProfile \/ reset.adopted)
     /\ (~UsesDetachedSteps(x) \/ body.phase = "key-withdrawn")
     /\ (~OffloadedProfile \/
         (offloaded.pending /\ (offloaded.keyWithdrawn \/ Mutation = "offloaded-delete-before-key")
@@ -467,7 +510,8 @@ Delete(x) ==
         (IF (Mutation = "reuse-generation-path" /\ x = "old") \/ Mutation = "offloaded-delete-by-path"
          THEN {OffloadedReplacement} ELSE {})),
         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @,
-        !.handoff.orphanRemovedDuringRead = (@ \/ (handoff.reading /\ x = "orphan"))]
+        !.handoff.orphanRemovedDuringRead = (@ \/ (handoff.reading /\ x = "orphan")),
+        !.retainedRelease.resumed = (@ \/ (ReleaseReceiptProfile /\ release.receipt = "missing"))]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
 
@@ -478,7 +522,10 @@ Settle(x) ==
     /\ (~OffloadedProfile \/ offloaded.pending)
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1],
                              !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "settled" ELSE @,
-                             !.offloaded.pending = IF OffloadedProfile THEN FALSE ELSE @]
+                             !.offloaded.pending = IF OffloadedProfile THEN FALSE ELSE @,
+        !.retainedRelease.phase = IF ReleaseReceiptProfile THEN "settled" ELSE @,
+        !.retainedRelease.marker = IF ReleaseReceiptProfile THEN FALSE ELSE @,
+        !.present = IF ReleaseReceiptProfile THEN @ \ {"retained-marker"} ELSE @]
 
 LatePut ==
     /\ Profile = "composition"
@@ -1522,6 +1569,97 @@ ReplayCopyNext ==
     \/ ReplaceReplayTable \/ LoseReplayArtefact \/ ObserveReplayTable \/ CopyReplayTable \/ PublishReplayCopy
     \/ \E x \in ReplayFiles : CopyReplayMember(x)
 
+StageReset ==
+    /\ ~reset.prepared
+    /\ state' = [state EXCEPT !.reset.prepared = TRUE]
+
+PublishReset ==
+    /\ reset.prepared /\ ~reset.published
+    /\ state' = [state EXCEPT !.reset.published = TRUE]
+
+AdoptReset ==
+    /\ reset.published /\ ~reset.adopted
+    /\ state' = [state EXCEPT !.reset.adopted = TRUE]
+
+RestartReset ==
+    /\ ~reset.restarted /\ "old" \in present
+    /\ state' = [state EXCEPT !.reset.restarted = TRUE, !.reset.adopted = FALSE]
+
+AdmitResetReader ==
+    /\ ~reset.reader /\ ~reset.floor /\ ~reset.adopted
+    /\ state' = [state EXCEPT !.reset.reader = TRUE]
+
+DrainResetReader ==
+    /\ reset.reader
+    /\ state' = [state EXCEPT !.reset.reader = FALSE]
+
+InstallResetReceipt ==
+    /\ reset.prepared /\ ~reset.receipt
+    /\ (reset.adopted \/ Mutation = "reset-skips-adoption")
+    /\ state' = [state EXCEPT !.reset.receipt = TRUE]
+
+AdvanceResetFloor ==
+    /\ reset.receipt /\ ~reset.floor
+    /\ (~reset.reader \/ Mutation = "reset-ignores-reader")
+    /\ state' = [state EXCEPT !.reset.floor = TRUE]
+
+ResetNext ==
+    \/ StageReset \/ PublishReset \/ AdoptReset \/ RestartReset
+    \/ AdmitResetReader \/ DrainResetReader \/ InstallResetReceipt \/ AdvanceResetFloor
+    \/ Collect("old") \/ Delete("old") \/ Settle("old")
+
+AdmitRetainedMarkerRead ==
+    /\ release.marker /\ ~release.reader /\ release.phase = "queued"
+    /\ state' = [state EXCEPT !.retainedRelease.reader = TRUE]
+
+DrainRetainedMarkerRead ==
+    /\ release.reader
+    /\ state' = [state EXCEPT !.retainedRelease.reader = FALSE]
+
+ForgetRetainedMarker ==
+    /\ Mutation = "release-forgets-hidden-marker" /\ release.phase = "queued" /\ release.marker
+    /\ state' = [state EXCEPT !.retainedRelease.marker = FALSE, !.present = @ \ {"retained-marker"}]
+
+LoseReleaseReceipt ==
+    /\ release.receipt # "missing"
+    /\ state' = [state EXCEPT !.retainedRelease.receipt = "missing"]
+
+RetainedReleaseNext ==
+    \/ AdmitRetainedMarkerRead \/ DrainRetainedMarkerRead \/ ForgetRetainedMarker \/ LoseReleaseReceipt
+    \/ \E x \in {"old", "new"} : Collect(x) \/ Delete(x) \/ Settle(x)
+
+ReplaceFragmentRoute(route) ==
+    /\ fragment.route = FragmentOrigin /\ route \in FragmentReplacements
+    /\ state' = [state EXCEPT !.fragment.route = route]
+
+OpenFragmentRoute ==
+    /\ fragment.opened # fragment.route
+    /\ state' = [state EXCEPT !.fragment.opened = fragment.route]
+
+PlanFragment ==
+    /\ fragment.phase = "planning"
+    /\ LET requested == IF Mutation = "fragment-rebinds" THEN fragment.route ELSE FragmentOrigin
+           sent == requested = fragment.route
+       IN state' = [state EXCEPT !.fragment = [fragment EXCEPT !.requested = requested,
+            !.phase = IF sent THEN "sent" ELSE "fallback",
+            !.answer = IF sent THEN FragmentAbsent ELSE FragmentOrigin]]
+
+ReceiveFragment ==
+    /\ fragment.phase = "sent"
+    /\ LET matches == CASE Mutation = "fragment-trusts-plan" -> TRUE
+                         [] Mutation = "fragment-ignores-epoch" -> fragment.opened.storage = fragment.requested.storage
+                         [] OTHER -> fragment.opened = fragment.requested
+       IN state' = [state EXCEPT !.fragment = [fragment EXCEPT !.captured = fragment.opened,
+             !.phase = IF matches THEN "reading" ELSE "fallback",
+             !.answer = IF matches THEN FragmentAbsent ELSE FragmentOrigin]]
+
+CompleteFragment ==
+    /\ fragment.phase = "reading"
+    /\ state' = [state EXCEPT !.fragment = [fragment EXCEPT !.phase = "answered", !.answer = fragment.captured]]
+
+FragmentNext == \E route \in FragmentReplacements : ReplaceFragmentRoute(route)
+    \/ OpenFragmentRoute \/ PlanFragment \/ ReceiveFragment \/ CompleteFragment
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1541,6 +1679,9 @@ Next == CASE Profile = "cache" -> CacheNext
           [] HandoffProfile -> HandoffNext
           [] PhysicalOwnersProfile -> PhysicalOwnersNext
           [] ReplayCopyProfile -> ReplayCopyNext
+          [] ResetProfile -> ResetNext
+          [] ReleaseReceiptProfile -> RetainedReleaseNext
+          [] FragmentProfile -> FragmentNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1554,7 +1695,8 @@ Spec ==
     /\ (OffloadedProfile => OffloadedFair)
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
-                            "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy"} => Fair)
+                            "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
+                            "fragment-residence"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -1796,6 +1938,17 @@ DiscoveryIsBound == replayCopy.planned # 0 => replayCopy.planned = 1
 CopyIsBound == replayCopy.copiedTable # 0 => replayCopy.copiedTable = replayCopy.planned
 PublicationIsComplete == replayCopy.published => replayCopy.copiedTable = 1 /\ ReplayFiles \subseteq replayCopy.copiedFiles
 NeverPublishesAfterSourceLoss == ~(replayCopy.published /\ ~replayCopy.hasArtefact)
+
+ResetRetirementSafe == (reset.receipt => reset.published) /\
+    ("old" \notin present => reset.receipt /\ reset.floor /\ ~reset.reader)
+NeverSettlesAfterRestart == ~(reset.restarted /\ "old" \in ledger.dead)
+KeepsEvidence == release.phase = "queued" => release.marker
+KeepsReaders == release.reader => release.marker
+KeepsReplacement == "new" \in present
+NeverResumesWithoutReceipt == ~(release.resumed /\ release.phase = "settled")
+SameHistory == fragment.phase \in {"answered", "fallback"} => fragment.answer = FragmentOrigin
+NoMatchingResponse == fragment.phase # "answered"
+NoReceiverFallback == fragment.phase # "fallback" \/ fragment.captured \notin FragmentReplacements
 
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"

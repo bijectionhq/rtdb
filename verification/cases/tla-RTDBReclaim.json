@@ -856,6 +856,88 @@
       "name": "tlc-rtdb-reclaim-replay-copy-source-loss-witness",
       "config": "verification/tla/RTDBReclaim-replay-copy-source-loss-witness.cfg",
       "violation": "NeverPublishesAfterSourceLoss"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement",
+      "config": "verification/tla/RTDBReclaim-reset-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-early-receipt",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-early-receipt.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-held-reader",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-held-reader.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-unpersisted-floor",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-unpersisted-floor.cfg",
+      "violation": "ResetRetirementSafe"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reset-retirement-resumed-release-witness",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-resumed-release-witness.cfg",
+      "violation": "NeverSettlesAfterRestart"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-discard-hidden-marker",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-discard-hidden-marker.cfg",
+      "violation": "KeepsEvidence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-marker-reader",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-marker-reader.cfg",
+      "violation": "KeepsReaders"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-cut",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-cut.cfg",
+      "violation": "KeepsReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-ignore-authentication",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-ignore-authentication.cfg",
+      "violation": "KeepsReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retained-release-receipt-resume-without-receipt-witness",
+      "config": "verification/tla/RTDBReclaim-retained-release-receipt-resume-without-receipt-witness.cfg",
+      "violation": "NeverResumesWithoutReceipt"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence",
+      "config": "verification/tla/RTDBReclaim-fragment-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-rebind",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-rebind.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-trust-plan",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-trust-plan.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-ignore-epoch",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg",
+      "violation": "SameHistory"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-matching-witness",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg",
+      "violation": "NoMatchingResponse"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-fragment-residence-receiver-refusal-witness",
+      "config": "verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg",
+      "violation": "NoReceiverFallback"
     }
   ]
 }
