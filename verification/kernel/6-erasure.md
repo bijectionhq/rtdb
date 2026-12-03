@@ -130,6 +130,17 @@ Owning layer: **engine kernel** (`crypt` port and envelope, `reclaim` erasure mo
 | **DEC-E19** | Backups and recovery roots | (recovery holds become B2 roots) | Backups are recovery roots, re-based; pre-erase backups unrestorable (C OD-E8(a)) | In-domain portable backups die with their keys; independent exports re-encrypt | **C = P.** In-domain backups and `K` recovery roots below `r` are clipped like any root; B1 L19 guarantees a clean base (the rotation checkpoint) exists before any old generation is destroyed. The operator sees which backups became unrestorable. OD-ER14. |
 | **DEC-E20** | Models in other tools | Port `ErasureCustody`, `S3KeyCustody`, `KeyLineageEnrollment`, retire all | Retire `ErasureCustody`; **keep** `S3KeyCustody` as provider qualification | Same as C | **C = P.** `S3KeyCustody.tla` checks a platform adapter's A-keys obligation, not the engine; it moves with `keystore-file`'s qualification. Everything else is ported to `RTDB.Erase` and retired (§3.2). |
 
+**Implementation status of DEC-E1 and DEC-E2.**
+DEC-E1 is implemented per generation, without manifest key tables.
+Each `(incarnation, generation)` has one random unit key, sealed through the key service and stored create-only at `unit-keys/<incarnation>/<generation>`.
+Every published object and catalog page is a framed AES-256-GCM envelope under a subkey derived from that unit key and the object key, and its header names the generation.
+Re-wrapping is not used: a unit is moved to a new generation by rewriting it under a fresh name, as a `Rewrite` job for files and by renaming every page at the first root of the new generation.
+Tainted-unit rewrite (DEC-E8) is not implemented yet; the `Rewrite` job selects by generation only.
+DEC-E2 is implemented per reference: each file reference records the `(incarnation, generation)` that sealed it, and each root counts them in a fixed-size summary, beside the generations its pages may be sealed under.
+A root's `Announce` names those generations; collection marks a unit key reached exactly when a walked root's summary counts it.
+A destroyed generation's units refuse `rtdb/unit-erased`, after at most the 30-second unit-key cache lease (DEC-E6).
+Not implemented yet: the erasure deadline overriding reachability, the fan-out of `Rewrite` jobs to the descendants that name a condemned generation, and the forced-destruction incident.
+
 ### 2.1 State
 
 This boundary adds four fields to B2's per-incarnation `State` (B2 §2.1) and one to each unit's creation record. Nothing else is stored.
