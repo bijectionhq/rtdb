@@ -122,6 +122,41 @@ theorem live_excludes_erased {events : List (Event Key Value)} {event eraser : E
   rw [someErase] at admitted
   simp at admitted
 
+theorem no_resurrection {events : List (Event Key Value)} {event eraser : Event Key Value}
+    (selected : winner events basis event.iid system valid = some event)
+    (admitted : eraser ∈ events.filter (inCut basis)) (sameIid : eraser.iid = event.iid)
+    (scope : eraser.op.erasesAt event.time = true) (distinct : eraser.coord ≠ event.coord) :
+    eraser.coord < event.coord := by
+  have live : event ∈ liveEvents events basis :=
+    (List.mem_filter.mp (List.mem_mergeSort.mp (List.mem_of_head? selected))).1
+  have survives := live_excludes_erased live admitted
+  have noLater : event.earlier eraser = false := by
+    simpa [erases, sameIid, scope] using survives
+  have notLater : ¬ Coord.Lt event.coord eraser.coord := by
+    intro order
+    have earlier : event.earlier eraser = true := by
+      unfold Event.earlier Event.time Event.ordinal
+      rcases order with earlier | ⟨sameTime, earlierOrdinal⟩
+      · simp [earlier]
+      · simp [sameTime, earlierOrdinal]
+    rw [earlier] at noLater
+    contradiction
+  change Coord.Lt eraser.coord event.coord
+  rcases eraser with ⟨_, ⟨eraseTime, eraseOrdinal⟩, _⟩
+  rcases event with ⟨_, ⟨eventTime, eventOrdinal⟩, _⟩
+  change ¬ (eventTime < eraseTime ∨ eventTime = eraseTime ∧ eventOrdinal < eraseOrdinal) at notLater
+  have different : ¬ (eraseTime = eventTime ∧ eraseOrdinal = eventOrdinal) := by
+    rintro ⟨rfl, rfl⟩
+    exact distinct rfl
+  change eraseTime < eventTime ∨ eraseTime = eventTime ∧ eraseOrdinal < eventOrdinal
+  rcases Int.lt_trichotomy eraseTime eventTime with earlier | simultaneous | later
+  · exact Or.inl earlier
+  · rcases Nat.lt_trichotomy eraseOrdinal eventOrdinal with earlier | sameOrdinal | later
+    · exact Or.inr ⟨simultaneous, earlier⟩
+    · exact False.elim (different ⟨simultaneous, sameOrdinal⟩)
+    · exact False.elim (notLater (Or.inr ⟨simultaneous.symm, later⟩))
+  · exact False.elim (notLater (Or.inl later))
+
 def keepAfterErase [DecidableEq Value] (eraser event : Event Key Value) : Bool :=
   event != eraser && !erases eraser event
 
