@@ -78,23 +78,30 @@ A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home
 The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.
 A standalone installation keeps its token and checkpoint keys on it, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
-Collection deletes an object in the first pass that finds no retained root reaching it and no live writer tenure tagging it; there is no grace.
-A read that finds a file gone before it has returned anything restarts on the database's newest root, up to three times, and a read still running after 60 seconds leases its root.
+Collection runs per database and walks the retained roots of its lineage before deleting retired objects.
+An ended writer's stray uploads become eligible when no retained root or unrooted publication needs them.
+An erasure patch can become reachable through a later keyring update, so collection checks that dependency when retiring the predecessor or sweeping the disposed issuer.
+A read that loses a file before producing any output restarts on the database's newest root up to three times, then returns `rtdb/read-restarts-exhausted`.
+A read that has already produced output returns the retryable `rtdb/root-collected` error if it loses a file. link:../../rust/crates/node/src/serving/restart.rs[Read restart policy]
 A control plane collecting a disposed database passes over it again every `collectionInterval` until it is gone.
-After a generation's retirement deadline, reclamation can destroy its key once retained roots, live leases and descendant notice cursors allow it.
-The holder schedules forced destruction 40 seconds before the unreadability deadline to leave time for outstanding key leases.
+Each publication has its own keyring under the fork family's lineage key.
+The erase job writes replacement patches, registers the scoped replacements and punctures sealed pages that databases outside the erase scope no longer need.
+The collector retires the keyring when its covered objects are gone, and the last disposed member triggers destruction of the family's lineage key. link:../../rust/crates/db/src/domain/erasure.rs[Erase job] · link:../../rust/crates/db/src/domain/collection.rs[Collection and disposal]
 The holder plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.
 `plaintextCache` keeps up to `memoryBytes` of opened units in memory.
-A hit at or after its 30-second key lease deadline rechecks the key before returning the bytes.
+A cache entry expires when the keyring lease that opened it ends, at most 30 seconds from the keyring read.
+An open after expiry reads the current keyring before returning bytes.
 Enabling it turns off core dumps for the process and locks the cache's memory with `mlock`.
 If `mlock` fails, for example under a low `RLIMIT_MEMLOCK`, the cache stays off with a warning unless `swapEncrypted` declares the node's swap encrypted; raise the limit to at least `memoryBytes`, or encrypt swap and set `swapEncrypted: true`.
 With `spillPath`, entries evicted for space spill to that directory, up to `spillBytes`, sealed under a key that lives only in the process's memory; the directory is emptied at startup, and a restart leaves anything left there unreadable.
 Only nodes collect: a worker's task role may create and read objects, never delete them.
-Reads of the domain's immutable units (data files, artefacts, catalog pages and roots, erasure notices) go through the process's disk cache, then a same-zone peer's disk cache, then S3.
+Reads of the domain's immutable units (data files, artefacts, catalog pages and roots, erase ledger entries and erasure patches) go through the process's disk cache, then a same-zone peer's disk cache, then S3.
 `peerCache: {enabled, timeout}` (enabled by default, 50 ms) controls the peer step; a process with `enabled: false` neither asks peers nor serves them.
 Nodes and workers serve their caches on `--peer-cache-port` (3003 by default) to the cell's `node` and `worker` certificates only, and find their zone's peers through the member and worker items in the cell's table.
 
-Each database's history window (7 days by default, at most 35) lives in its own log as a folded `HistoryWindow` record.
+Each database's history window starts in its birth root and later changes fold from `HistoryWindow` records in its own log.
+A Free database starts with a one-day window and can keep at most one day.
+A Standard database starts with seven days by default and can keep up to 35 days.
 As-of reads reach any committed position whose system time is at or above the database's readable floor, `newest t_through − history window`, which only ever rises.
 Compaction keeps every row version superseded inside the window, so the window costs storage.
 `RestorePoints` reports the readable floor and an inclusive system-time interval through the current head.
