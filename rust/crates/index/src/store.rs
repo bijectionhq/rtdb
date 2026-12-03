@@ -1042,7 +1042,7 @@ mod tests {
     #[test]
     fn the_vendored_store_filter_is_bijections_pinned_copy() {
         use sha2::{Digest, Sha256};
-        let source = include_bytes!("../../../../vendor/bijection-store-filter/src/lib.rs");
+        let source = include_bytes!("../../../vendor/bijection-store-filter/src/lib.rs");
         let digest = Sha256::digest(source).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         assert_eq!(digest, BIJECTION_STORE_FILTER_SHA256, "vendor/bijection-store-filter drifted from Bijection's filter.rs");
     }
