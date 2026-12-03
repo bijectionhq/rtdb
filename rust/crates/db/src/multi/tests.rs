@@ -68,7 +68,6 @@ impl Cell {
             buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20)),
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
     collection_grace: Duration::from_secs(60),
-    ledger_cipher: Arc::new(rtdb_storage::sealing::cipher::Cipher::new(&[7; 32]).unwrap()),
     retired_generation_grace: Duration::from_secs(1),
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
@@ -207,6 +206,27 @@ async fn a_flush_cut_announces_the_live_rows_and_a_fresh_residence_opens_from_it
     let reader = cell.reader(DATABASE, &log).await;
     assert_eq!(reader.head().cut().basis, last.basis);
     assert!(reader.state().root.as_ref().is_some_and(|root| root.at == announced));
+}
+
+#[tokio::test]
+async fn a_scratch_residence_leases_the_root_it_installed_until_it_is_dropped() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "first")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let leased = || async { cell.storage.ledger(DATABASE).await.unwrap().leased_roots(Timestamp(0)).await.unwrap() };
+
+    let reader = cell.reader(DATABASE, &log).await;
+    let root = reader.state().root.as_ref().map(|root| (root.announce.through.0, root.announce.root)).unwrap();
+    assert!(leased().await.iter().any(|leased| (leased.inc, leased.through, leased.digest) == (DATABASE, root.0, root.1)),
+        "the drill's root is leased");
+    drop(reader);
+    for _ in 0..100 {
+        if leased().await.is_empty() { return; }
+        tokio::task::yield_now().await;
+    }
+    panic!("dropping the scratch residence ends its lease");
 }
 
 #[tokio::test]
