@@ -75,7 +75,7 @@ impl TableMeta {
     }
 }
 
-/// The table registry and per-table statistics, restored from the catalog's schema page.
+/// The table registry and per-table statistics, restored from the catalog's schema and stats pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,

@@ -1,11 +1,13 @@
 //! The paged Merkle catalog (3-storage-engine §2.7). A top page holds the fold image, the value-free fold metadata, the
-//! reference of the schema page and, per table oid, the `TableCat` scalars and the reference of its table page; a table
-//! page lists its leaf pages by IID partition prefix; a leaf page holds that prefix's `live` and `life` entries. Every
-//! reference carries its page's digest, so `σ_cat` is the top page's digest.
+//! references of the schema and stats pages and, per table oid, the `TableCat` scalars and the reference of its table
+//! page; a table page lists its leaf pages by IID partition prefix; a leaf page holds that prefix's `live` and `life`
+//! entries. Every reference carries its page's digest, so `σ_cat` is the top page's digest.
 //!
 //! Names are values (a schemaless document's keys become column names), so the top, table and leaf pages hold none:
-//! table, column and index names, the statistics keyed by them, table definitions, attached databases and pin names live
-//! only in the schema page, a catalog page sealed like any other.
+//! table, column and index names, column types, table definitions, attached databases and pin names live only in the
+//! schema page, a catalog page sealed like any other.
+//! Statistics derived from values live only in the stats page, sealed the same way: each table's row count and its
+//! per-column HLL sketches. They change with every flush and the schema page seldom does, so each is renamed alone.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
 //! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the incarnation's names and top pages `TOP_PAGE_SEQ`'s, keyed
@@ -27,7 +29,7 @@ use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::prot
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
-    Anomaly, Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
+    Anomaly, Iid, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
     kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
@@ -38,7 +40,7 @@ use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 3;
+const PAGE_FORMAT: u32 = 4;
 
 /// The most page bytes one announce re-seals under its generation.
 pub const RESEAL_BYTES: usize = if cfg!(test) { 256 } else { 8 << 20 };
@@ -104,7 +106,8 @@ impl CatalogDelta {
             TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
         };
         let schema = top.schema.map(WireRef::into_ref);
-        let root_children = tables.iter().chain(&meta_pages).chain(&schema).copied().map(PageRef::edge).collect();
+        let stats = top.stats.map(WireRef::into_ref);
+        let root_children = tables.iter().chain(&meta_pages).chain(&schema).chain(&stats).copied().map(PageRef::edge).collect();
         edges.insert(root.name, root_children);
         for page in meta_pages {
             if delta_page::<MetaPage>(&pages, page)?.is_some() {
@@ -112,6 +115,9 @@ impl CatalogDelta {
             }
         }
         if let Some(page) = schema && delta_page::<SchemaPage>(&pages, page)?.is_some() {
+            edges.insert(page.name, Vec::new());
+        }
+        if let Some(page) = stats && delta_page::<StatsPage>(&pages, page)?.is_some() {
             edges.insert(page.name, Vec::new());
         }
         for table in tables {
@@ -224,6 +230,15 @@ struct MetaImage {
     sealed: BTreeSet<(Digest, u64)>,
 }
 
+/// The encoded stats page and the page it is stored as, `None` while no table has counted anything.
+#[derive(Clone, Debug, Default)]
+struct StatsImage {
+    bytes: Bytes,
+    page: Option<PageRef>,
+    /// The generations `page` may be sealed under.
+    sealed: BTreeSet<(Digest, u64)>,
+}
+
 /// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
 #[derive(Clone, Debug, Default)]
 struct SchemaImage {
@@ -304,6 +319,7 @@ pub struct BoundedCatalog {
     fold_meta: MetaImage,
     schema: Arc<TableCatalog>,
     schema_page: SchemaImage,
+    stats_page: StatsImage,
     tables: OrdMap<TableRef, TableSlot>,
     cache: Arc<PageCache>,
     /// `next_page` when the last announce sealed the image: pages named from here on are its next announce's.
@@ -358,7 +374,8 @@ impl BoundedCatalog {
     pub fn empty(incarnation: Incarnation, schema: TableCatalog, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore(Arc::clone(store)), incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(),
-            fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(), tables: OrdMap::new(), cache,
+            fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(),
+            stats_page: StatsImage::default(), tables: OrdMap::new(), cache,
             announced: 0, rewrites: Arc::default() }
     }
 
@@ -378,11 +395,34 @@ impl BoundedCatalog {
             }
             None => (Bytes::new(), SchemaPage::default()),
         };
+        let stats_ref = top.stats.map(WireRef::into_ref);
+        let (stats_bytes, counted) = match stats_ref {
+            Some(reference) => {
+                let bytes = fetch(store, reference).await?;
+                let page: StatsPage = decode(&bytes)?;
+                (bytes, page)
+            }
+            None => (Bytes::new(), StatsPage::default()),
+        };
+        let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
+        for table in counted.tables {
+            if let Some(repeated) = counts.insert(table.oid, table) {
+                return Err(corrupt(format!("The stats page counts table oid {} twice", repeated.oid)));
+            }
+        }
         let mut entries = Vec::with_capacity(page.tables.len());
         let mut stats = BTreeMap::new();
         for wire in page.tables {
-            if let Some(meta) = wire.stats { stats.insert(wire.table.clone(), meta); }
+            if let Some(types) = wire.types {
+                let StatsTable { row_count, hlls, .. } = counts.remove(&wire.oid).unwrap_or_default();
+                stats.insert(wire.table.clone(), TableMeta {
+                    column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls,
+                });
+            }
             entries.push(TableEntry { oid: wire.oid, table: wire.table, slug: TableSlug::recorded(wire.slug)? });
+        }
+        if !counts.is_empty() {
+            return Err(corrupt("The stats page counts a table the schema page records no column types for"));
         }
         let by_oid: BTreeMap<u32, TableRef> = entries.iter().map(|entry| (entry.oid, entry.table.clone())).collect();
         if by_oid.len() != entries.len() {
@@ -401,6 +441,7 @@ impl BoundedCatalog {
         let schema_page = SchemaImage {
             bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names), sealed: top.schema_sealed.into_iter().collect(),
         };
+        let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref, sealed: top.stats_sealed.into_iter().collect() };
         let meta_sealed: BTreeSet<_> = top.fold_meta_sealed.into_iter().collect();
         let fold_meta = match top.fold_meta {
             TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new(), sealed: meta_sealed },
@@ -415,10 +456,12 @@ impl BoundedCatalog {
             }
         };
         Ok(Self { store: PageStore(Arc::clone(store)), incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
-            fold_meta, schema: Arc::new(schema), schema_page, tables, cache, announced: top.next_page, rewrites: Arc::default() })
+            fold_meta, schema: Arc::new(schema), schema_page, stats_page, tables, cache, announced: top.next_page,
+            rewrites: Arc::default() })
     }
 
-    /// The object key of every page `root` reaches: the top page, its fold-metadata pages, and each table page with its
+    /// The object key of every page `root` reaches: the top page, its fold-metadata, schema and stats pages, and each
+    /// table page with its
     /// leaf pages. Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when
     /// resident, so the walk holds one table page's references at a time.
     pub fn reachable_pages(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>)
@@ -464,6 +507,11 @@ impl BoundedCatalog {
         {
             next.schema_page.sealed.insert(entry);
         }
+        if let Some(page) = self.stats_page.page
+            && page.name.incarnation == incarnation && page.name.seq & !LEAF_PAGE_SEQ >= announced
+        {
+            next.stats_page.sealed.insert(entry);
+        }
         let other = next.page_generations().iter().any(|sealed| *sealed != entry);
         next.fold.resealing = match self.fold.resealing {
             Some(resealing) if (resealing.domain, resealing.generation) == entry => Some(resealing),
@@ -494,10 +542,10 @@ impl BoundedCatalog {
     /// The generations some page of the image may be sealed under.
     fn page_generations(&self) -> BTreeSet<(Digest, u64)> {
         self.tables.values().flat_map(|slot| slot.sealed.iter().copied()).chain(self.fold_meta.sealed.iter().copied())
-            .chain(self.schema_page.sealed.iter().copied()).collect()
+            .chain(self.schema_page.sealed.iter().copied()).chain(self.stats_page.sealed.iter().copied()).collect()
     }
 
-    /// Re-seals up to [`RESEAL_BYTES`] of the pages not yet sealed under `entry`. The fold metadata and the schema page are
+    /// Re-seals up to [`RESEAL_BYTES`] of the pages not yet sealed under `entry`. The fold metadata, schema and stats pages are
     /// already in memory and move whole; a table's leaves come from its resident body when it has one and from the store
     /// otherwise, one page at a time, and its table page is renamed with them.
     async fn reseal(&mut self, resealing: Resealing, entry: (Digest, u64)) -> Result<()> {
@@ -513,6 +561,10 @@ impl BoundedCatalog {
         if self.schema_page.sealed.iter().any(|sealed| *sealed != entry) {
             if let Some(page) = self.schema_page.page { self.schema_page.page = Some(self.rename(page.digest)); }
             self.schema_page.sealed = [entry].into();
+        }
+        if self.stats_page.sealed.iter().any(|sealed| *sealed != entry) {
+            if let Some(page) = self.stats_page.page { self.stats_page.page = Some(self.rename(page.digest)); }
+            self.stats_page.sealed = [entry].into();
         }
         let mut order: Vec<((Digest, u64), TableRef)> = self.tables.iter()
             .filter_map(|(table, slot)| slot.sealed.iter().filter(|sealed| **sealed != entry).min().map(|oldest| (*oldest, table.clone())))
@@ -627,6 +679,7 @@ impl BoundedCatalog {
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self {
         let mut next = Self { schema, ..self.clone() };
         next.rename_schema();
+        next.rename_stats();
         next
     }
     /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
@@ -877,6 +930,9 @@ impl BoundedCatalog {
         if let Some(page) = self.schema_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.schema_page.bytes.clone()));
         }
+        if let Some(page) = self.stats_page.page.filter(|page| fresh(page)) {
+            pages.push((page.name, self.stats_page.bytes.clone()));
+        }
         let (top, digest) = self.top_page()?;
         pages.push((root_name(self.incarnation, through), top));
         Ok(CatalogDelta { pages, top: digest })
@@ -892,6 +948,8 @@ impl BoundedCatalog {
                 else { TopMeta::Paged(self.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
             schema: self.schema_page.page.map(WireRef::of),
             schema_sealed: self.schema_page.sealed.iter().copied().collect(),
+            stats: self.stats_page.page.map(WireRef::of),
+            stats_sealed: self.stats_page.sealed.iter().copied().collect(),
             tables: self.tables.iter().map(|(table, slot)| Ok(TopTable {
                 oid: self.schema.entry(table).map(|entry| entry.oid)
                     .ok_or_else(|| Anomaly::fault("rtdb.catalog/unregistered-table", format!("The catalog table {table} has no oid")))?,
@@ -966,7 +1024,9 @@ impl BoundedCatalog {
         let page = SchemaPage {
             tables: self.schema.entries().map(|entry| SchemaTable {
                 oid: entry.oid, table: entry.table.clone(), slug: entry.slug.as_str().to_owned(),
-                stats: self.schema.metadata(&entry.table).cloned(),
+                types: self.schema.metadata(&entry.table).map(|meta| ColumnTypes {
+                    column_types: meta.column_types.clone(), declared_columns: meta.declared_columns.clone(),
+                }),
             }).collect(),
             names: self.schema_page.names.as_ref().clone(),
         };
@@ -977,6 +1037,23 @@ impl BoundedCatalog {
         self.schema_page.sealed = BTreeSet::new();
         self.schema_page.bytes = bytes;
         true
+    }
+
+    /// Names a new stats page when the statistics' encoding changed. A table that has counted nothing is left out, and
+    /// install reads it back as counting nothing, so a seeded schema needs no stats page.
+    fn rename_stats(&mut self) {
+        let page = StatsPage {
+            tables: self.schema.entries().filter_map(|entry| {
+                let meta = self.schema.metadata(&entry.table).filter(|meta| meta.row_count != 0 || !meta.hlls.is_empty())?;
+                Some(StatsTable { oid: entry.oid, row_count: meta.row_count, hlls: meta.hlls.clone() })
+            }).collect(),
+        };
+        let bytes = if page.tables.is_empty() { Bytes::new() }
+            else { encode(&page).expect("catalog pages are plain data and always encode") };
+        if bytes == self.stats_page.bytes { return; }
+        self.stats_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
+        self.stats_page.sealed = BTreeSet::new();
+        self.stats_page.bytes = bytes;
     }
 
     fn ensure_table(&mut self, table: &TableRef) {
@@ -1044,6 +1121,7 @@ impl ReachWalk {
                     self.ready.extend(pages.into_iter().map(WireRef::into_ref));
                 }
                 self.ready.extend(top.schema.map(WireRef::into_ref));
+                self.ready.extend(top.stats.map(WireRef::into_ref));
                 self.ready.push(PageRef { name: root.name, digest: root.digest });
                 self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
                 continue;
@@ -1173,11 +1251,13 @@ struct TopPage {
     fold_meta: TopMeta,
     schema: Option<WireRef>,
     schema_sealed: Vec<(Digest, u64)>,
+    stats: Option<WireRef>,
+    stats_sealed: Vec<(Digest, u64)>,
     tables: Vec<TopTable>,
     fold_meta_sealed: Vec<(Digest, u64)>,
 }
 
-/// The catalog's one name-bearing page: each table's oid with its name, slug and statistics, and the fold metadata's
+/// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the fold metadata's
 /// name-bearing part.
 /// Definitions, constraint literals included, are not entity data, so no erasure rewrites it.
 #[derive(Default, Serialize, Deserialize)]
@@ -1191,7 +1271,28 @@ struct SchemaTable {
     oid: u32,
     table: TableRef,
     slug: String,
-    stats: Option<TableMeta>,
+    /// `None` for a table the catalog holds no statistics for, which the stats page then does not count.
+    types: Option<ColumnTypes>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ColumnTypes {
+    column_types: StructFields<LogicalType>,
+    declared_columns: StructFields<LogicalType>,
+}
+
+/// The catalog's statistics page: by table oid, the row count and each column's HLL sketch, keyed by column name.
+/// A sketch's registers are a function of the column's hashed values, so it is held nowhere but this sealed page.
+#[derive(Default, Serialize, Deserialize)]
+struct StatsPage {
+    tables: Vec<StatsTable>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct StatsTable {
+    oid: u32,
+    row_count: i64,
+    hlls: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2024,24 +2125,63 @@ mod tests {
         assert_eq!(installed.top_digest(), catalog.top_digest());
     }
 
+    fn sketched(row_count: i64, hashes: &[i32]) -> TableMeta {
+        let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
+        let mut sketch = rtdb_format::hll::Hll::default();
+        for hash in hashes { sketch.insert_hash(*hash); }
+        TableMeta {
+            column_types: [("name".to_owned(), utf8.clone())].into_iter().collect(),
+            declared_columns: [("name".to_owned(), utf8)].into_iter().collect(),
+            row_count, hlls: BTreeMap::from([("name".to_owned(), sketch.into_bytes())]),
+        }
+    }
+
     #[tokio::test]
-    async fn column_types_and_statistics_planning_reads_are_restored_from_the_schema_page() {
+    async fn column_types_row_counts_and_sketches_planning_reads_are_restored_from_the_schema_and_stats_pages() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
-        let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
-        let stats = TableMeta {
-            column_types: [("name".to_owned(), utf8.clone())].into_iter().collect(),
-            declared_columns: [("name".to_owned(), utf8.clone())].into_iter().collect(),
-            row_count: 3, ..TableMeta::default()
-        };
+        let stats = sketched(3, &[0x7eed_5eed]);
         let schema = TableCatalog::default().fold(&BTreeMap::from([(table(), stats.clone())])).unwrap();
         let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&catalog, &empty, &store).await;
 
         let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.table_catalog().metadata(&table()), Some(&stats));
+        let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
         assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
         assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
+        assert_eq!(installed.top_digest(), catalog.top_digest());
+    }
+
+    #[test]
+    fn no_catalog_page_but_the_stats_page_holds_a_sketch() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let stats = sketched(3, &[0x7eed_5eed, -0x1234_5678]);
+        let sketch = &stats.hlls["name"];
+        let schema = TableCatalog::default().fold(&BTreeMap::from([(table(), stats.clone())])).unwrap();
+        let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let delta = catalog.write_delta(&empty, Pos(2)).unwrap();
+        let stats_page = catalog.stats_page.page.expect("a table with statistics names the stats page");
+        let holds_sketch = |bytes: &[u8]| bytes.windows(sketch.len()).any(|window| window == sketch.as_slice());
+        for (name, bytes) in &delta.pages {
+            assert_eq!(holds_sketch(bytes.as_ref()), *name == stats_page.name, "only the stats page holds the sketch, page {name:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let first = TableCatalog::default().fold(&BTreeMap::from([(table(), sketched(3, &[1]))])).unwrap();
+        let catalog = empty.with_table_catalog(Arc::new(first.clone()));
+        let second = first.fold(&BTreeMap::from([(table(), sketched(2, &[2]))])).unwrap();
+        let next = catalog.with_table_catalog(Arc::new(second));
+        assert_eq!(next.schema_page.page, catalog.schema_page.page, "the column types are unchanged");
+        assert_ne!(next.stats_page.page, catalog.stats_page.page);
+        let delta = next.write_delta(&catalog, Pos(0)).unwrap();
+        let written: Vec<_> = delta.pages.iter().map(|(name, _)| *name).collect();
+        assert_eq!(written, [next.stats_page.page.unwrap().name, root_name(incarnation(), Pos(0))]);
     }
 
     #[test]

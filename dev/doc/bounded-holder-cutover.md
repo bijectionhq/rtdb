@@ -103,8 +103,9 @@ TableCat := { live: Name ⇀ LiveFile,   -- LiveFile = the published proto File 
 * `publish.rs`: the bounded fold of `Publication`, `Removed`, batch touches and ERASE per 3-storage-engine §2.8, with `decide` returning `Applied | AlreadyApplied | InputNotLive | TailMismatch | ErasedSincePlan(e) | InvalidErasureWitness | OutputNotFresh | RemovedLive(name)`.
   The `applied` list and the `erased` list are deleted.
 * `pages.rs`: the paged Merkle catalog.
-  The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, `t_through`), the reference of the schema page, the roots of `rtdb$batches` and `rtdb$receipts`, and per table oid the `TableCat` scalars plus the digest of its leaf subtree.
-  The schema page is the catalog's one name-bearing page: each table's oid, name, slug and statistics, and the name-bearing part of `FoldMeta`.
+  The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, `t_through`), the references of the schema and stats pages, the roots of `rtdb$batches` and `rtdb$receipts`, and per table oid the `TableCat` scalars plus the digest of its leaf subtree.
+  The schema page holds each table's oid, name, slug and column types, and the name-bearing part of `FoldMeta`.
+  The stats page holds each table's row count and per-column HLL sketches, and no other catalog page holds a sketch.
   Leaf pages hold `live`/`life` entries paged by `(table, IID partition prefix)`.
   Every page has a fresh name; edges carry digests; `σ_cat` is the top page's digest.
   A flush or `Publish` rewrites only pages on the paths of changed keys.

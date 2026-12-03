@@ -170,7 +170,7 @@ invariant RetainedRootsAreComplete {
 }
 
 deferred reachable_pages
-    -- The pages a root reaches: its top page, then its schema page and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
+    -- The pages a root reaches: its top page, then its schema and stats pages and every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
     -- See: index/src/catalog/pages.rs (BoundedCatalog::reachable_pages)
 
 deferred live_descriptor_objects

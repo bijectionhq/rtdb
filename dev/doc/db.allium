@@ -3116,12 +3116,15 @@ value CatalogRoot {
     -- A root is the state at its `through`, where its fold metadata and its rows are both exact: its image folds every transaction and control record at or below it, and every row at or below it is in a file it names.
     -- A data root's `through` is its cut's `FlushCut` record, and its image is the catalog with that cut's publications and the fold metadata at the `FlushCut`; a catalog-only root's is the record before its Announce, with the head's fold metadata.
     -- A root is identified by its `through` and its digest together, in the root registry, leases and fork pins alike.
-    -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta's value-free part, a reference to the schema page, and per table oid its scalars and one reference to its table page.
+    -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta's value-free part, references to the schema and stats pages, and per table oid its scalars and one reference to its table page.
     -- Names are values, since a schemaless document's keys become column names, so the top, table, leaf and meta pages hold positions, times, counts, digests and IID prefixes, and no name.
-    -- The schema page is the one page that holds names: each table's oid with its name, slug and statistics (column types, declared columns, row count and sketches), and FoldMeta's name-bearing part.
-    -- It is a catalog page, stored and sealed like any other, and a root without tables or names has none.
+    -- The schema page holds names: each table's oid with its name, slug, column types and declared columns, and FoldMeta's name-bearing part.
+    -- The stats page holds the statistics derived from values: per table oid its row count and its per-column HLL sketches, keyed by column name.
+    -- No other catalog page holds a sketch.
+    -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.
+    -- Statistics change with every flush and column types seldom do, so a flush renames the stats page alone.
     -- A table takes its oid when the catalog first folds an event that names it, from the schema's allocator, so holder and replay allocate alike.
-    -- Installing a root reads the schema page, so planning resolves table names, column types and definitions through it.
+    -- Installing a root reads the schema and stats pages, so planning resolves table names, column types, definitions, row counts and sketches through them.
     -- Definitions and their constraint literals are not entity data, so no erasure rewrites the schema page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
     -- Every page reference carries the referenced page's digest, so installing a root authenticates every page it loads.
