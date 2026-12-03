@@ -237,21 +237,51 @@ impl Storage for FakeStorage {
 // -------------------------------------------------------------------------------------------------
 // Logs
 
+/// What a [`Hooked`] log does to each head it reads back.
+type Forge = Arc<dyn Fn(Head) -> Head + Send + Sync>;
+
 /// A log that runs a hook before its next seal: to interleave another node's act, or to observe what was durable
-/// when the CAS was issued.
+/// when the CAS was issued. It can also alter every head it reads back, as a writer of the register could, whose CAS
+/// never inspects the value it installs.
 struct Hooked {
     inner: Arc<dyn Log>,
     before_seal: Mutex<Option<Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>>>,
+    forge: Mutex<Option<Forge>>,
 }
 
 impl Hooked {
-    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self { inner, before_seal: Mutex::new(None) }) }
+    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self { inner, before_seal: Mutex::new(None), forge: Mutex::new(None) }) }
 
     fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
+
+    fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.forge.lock() = Some(Arc::new(forge)); }
+}
+
+/// A `Cold` or `End` whose certificate's first reply no longer verifies under its member's key.
+fn forged_signature(mut head: Head) -> Head {
+    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
+        sealed.certificate.replies[0].signature.0[0] ^= 1;
+    }
+    head
+}
+
+/// A `Cold` or `End` whose certificate keeps one reply: a minority, which only a declared loss may record.
+fn forged_minority(mut head: Head) -> Head {
+    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
+        sealed.certificate.replies.truncate(1);
+    }
+    head
 }
 
 impl Log for Hooked {
-    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.head(db) }
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        let forge = self.forge.lock().clone();
+        Box::pin(async move {
+            let mut read = self.inner.head(db).await?;
+            if let Some(forge) = forge { read.head = forge(read.head); }
+            Ok(read)
+        })
+    }
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
     fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
         -> BoxFuture<'_, LogResult<Versioned>>
@@ -500,6 +530,105 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     assert_eq!(y.lifecycle.wake(db, false).await.expect("wake in B"), Outcome::Writing { db });
 }
 
+/// Pool `A` ended with a successor in `B`, read back by `B` through a register that `forge` alters: the setup of the
+/// forged-`End` tests. Answers the database, `B`'s node, a node of `A` reading through the forgery, and both logs.
+async fn moved_out_and_forged(forge: fn(Head) -> Head) -> (Registers, Control, Db, Node, Node, Node, Arc<dyn Log>) {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let (a, b) = (pool("a"), pool("b"));
+    let (log_a, log_b) = (MemoryLog::default(), MemoryLog::default());
+    let x = node(&registers, &storage, vec![
+        (a.clone(), Arc::new(log_a.as_writer(key(1))) as Arc<dyn Log>), (b.clone(), Arc::new(log_b.as_writer(key(1))) as Arc<dyn Log>),
+    ], "x", key(1));
+    let forged_a = Hooked::new(Arc::new(log_a.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![
+        (b.clone(), Arc::new(log_b.as_writer(key(2))) as Arc<dyn Log>), (a.clone(), Arc::clone(&forged_a) as Arc<dyn Log>),
+    ], "y", key(2));
+    let forged_a3 = Hooked::new(Arc::new(log_a.as_writer(key(3))));
+    let w = node(&registers, &storage, vec![(a.clone(), Arc::clone(&forged_a3) as Arc<dyn Log>)], "w", key(3));
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &a, Tier::Standard).await.expect("route");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.move_out("n", &b).await.expect("move out"), Outcome::Elsewhere { pool: b.clone() });
+    let Head::End { sealed: Some(_), .. } = head(&x.log, db).await.head else { panic!("A's End carries no certificate to forge") };
+    forged_a.forge(forge);
+    forged_a3.forge(forge);
+    let log_a: Arc<dyn Log> = Arc::new(log_a.as_writer(key(4)));
+    (registers, control, db, x, y, w, log_a)
+}
+
+/// A moved `End` whose certificate is forged is refused `rtdb/fence-certificate` by every reader of `A`'s head before
+/// it acts: `B` adopts nothing and binds nothing, the route stays in `A`, and a node of `A` neither follows the
+/// successor nor seals.
+#[tokio::test]
+async fn a_moved_end_with_a_forged_certificate_is_refused_before_anything_is_adopted_or_routed() {
+    let (registers, control, db, x, y, w, log_a) = moved_out_and_forged(forged_signature).await;
+    let (a, b) = (pool("a"), pool("b"));
+    let ended = head(&log_a, db).await;
+
+    let refused = control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/fence-certificate");
+    assert!(matches!(y.log.head(db_id(db)).await, Err(LogError::NotFound)), "B adopted nothing");
+    assert!(registers.name(&b, "n").await.expect("name").is_none(), "B bound nothing");
+    assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(a.clone()), "the route stays in A");
+    assert_eq!(y.lifecycle.adopt_moved("n", &a, db).await.unwrap_err().code, "rtdb/fence-certificate");
+
+    // A node of A reading the forged End refuses to follow its successor, to move it again, or to drop it.
+    assert_eq!(w.lifecycle.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(w.lifecycle.move_db_out(db, &b).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(w.lifecycle.end(db).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(head(&log_a, db).await, ended, "A's head is as the move left it");
+}
+
+/// A certificate cut to one reply is what a declared loss records, so `verify_recorded` alone admits it on an `End`
+/// whose segment held nothing. On an `End` that declares no loss it is a forgery, and the adopt refuses it.
+#[tokio::test]
+async fn a_moved_end_on_a_minority_certificate_that_declares_no_loss_is_refused() {
+    let (registers, control, db, x, y, _, log_a) = moved_out_and_forged(forged_minority).await;
+    let forged = forged_minority(head(&log_a, db).await.head);
+    assert_eq!(forged.verify_recorded(), Ok(()), "an empty segment's minority certificate passes as a loss");
+    assert!(matches!(forged, Head::End { lost: false, .. }));
+    assert_eq!(control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert!(matches!(y.log.head(db_id(db)).await, Err(LogError::NotFound)), "B adopted nothing");
+    assert!(registers.name(&pool("b"), "n").await.expect("name").is_none());
+}
+
+/// A parked head whose certificate is forged is refused before the wake's CAS, and a timer that reads it leaves its
+/// marker to fire again.
+#[tokio::test]
+async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its_cas() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let forged = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&forged) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let parked = head(&x.log, db).await;
+    assert!(matches!(parked.head, Head::Cold { sealed: Some(_), .. }), "a park from Hot records its certificate");
+    forged.forge(forged_signature);
+
+    assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(head(&x.log, db).await, parked, "no CAS");
+    assert!(y.lifecycle.writing().is_empty());
+
+    // An erasure timer read through the forgery acts on nothing, and stays.
+    let marker = DueMarker::of_db(p.clone(), now_ms(), DueKind::Erasure, db);
+    registers.arm(&marker, "y").await.expect("arm");
+    let runner = Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new("y"), log: Arc::clone(&y.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    assert_eq!(runner.fire(&marker, now_ms()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1, "the marker fires again");
+    assert_eq!(head(&x.log, db).await, parked);
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 5: a stale ring gives a redirect
 
@@ -589,6 +718,9 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    // The lost head carries the minority's certificate, which every reader accepts for a declared loss: it answers
+    // Gone (the name binds the successor), not Elsewhere in its own pool.
+    assert_eq!(o.lifecycle.wake(db, false).await.expect("the lost head reads back"), Outcome::Gone);
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
     // The abandoned first successor is still refused, and its fork timer ends it.
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, "rtdb.multi/loss-undeclared");
