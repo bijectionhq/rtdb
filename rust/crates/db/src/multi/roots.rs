@@ -202,6 +202,27 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
     Ok(Some(root))
 }
 
+/// Every database's newest root object, found by listing: the current root of each awake database, which collection
+/// walks whatever its registry holds.
+pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, RootRef)>> {
+    let mut databases = std::collections::BTreeSet::new();
+    for object in store.list(Some(&ObjectKey::new("db")?)).await? {
+        let mut parts = object.key.as_str().split('/');
+        if let (Some("db"), Some(db), Some("roots")) = (parts.next(), parts.next(), parts.next())
+            && let Ok(db) = Uuid::try_parse(db)
+        {
+            databases.insert(db);
+        }
+    }
+    let mut roots = Vec::new();
+    for db in databases {
+        if let Some(root) = newest_root(store, db).await? {
+            roots.push((db, root));
+        }
+    }
+    Ok(roots)
+}
+
 impl super::MultiDatabase {
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {

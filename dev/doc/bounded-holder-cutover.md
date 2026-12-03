@@ -452,3 +452,8 @@ A pass removes the tag of an object a root reaches, and deletes an unreachable o
 The candidate ledger and its grace are gone, and an untagged unreachable object goes in the pass that finds it.
 `collection_grace` remains for tombstone walks, disposal pacing and notice cadence, which wait on readers restarting on a missing file (T3).
 An object written and superseded between two passes while its tenure lives keeps its tag until the tenure ends.
+
+### 11.8 Collection walks root objects (SPEC r4 §6.1)
+
+Each pass lists `db/<db>/roots/` and walks every database's newest root object beside its registered roots, and an unrooted publication settles against the newer of the two.
+Registries stay for what root objects do not carry: retained roots for as-of reads and restores, fork pins and tombstones.

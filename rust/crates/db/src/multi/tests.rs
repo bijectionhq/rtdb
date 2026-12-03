@@ -3795,4 +3795,19 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "the edge alone kept the root's files");
 }
 
+#[tokio::test]
+async fn collection_walks_each_databases_newest_root_object_whatever_its_registry_holds() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "rooted")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some());
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
+    let walk = cell.storage.walk().await.unwrap();
+    assert!(pages.iter().any(|page| walk.reaches(&page.key)), "the root object alone reaches the current root's pages");
+}
+
 mod seated;

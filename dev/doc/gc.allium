@@ -130,6 +130,8 @@ rule CollectionPass {
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4), but a copy an erase condemned, which from its destroy time goes whatever the eraser and its descendants still name.
     -- A pass computes what it would delete before it walks the roots registered since, and a fork opens its edge before it reads its root, so a root a fork reads after that computation is current after it and reaches nothing the pass found unreachable.
     -- The pass walks every database's registered roots, so it covers each descendant, through ended databases too, without following edges.
+    -- It also walks each database's newest root object, `db/<db>/roots/<through>` found by listing, so an awake database's current root is reached whatever its registry holds.
+    -- Registries still carry the retained roots, fork pins and tombstones that the root objects do not.
     when: CollectionPass(now)
 
     let retained = RootRegistration.all.flatMap(r => r.roots)

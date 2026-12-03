@@ -594,6 +594,9 @@ impl DomainStorage {
                 roots.extend(edge.pinned().map(|(at, digest)| root_ref(parent, *at, *digest)));
             }
         }
+        for (db, root) in crate::multi::roots::current_roots(self.store.as_ref()).await? {
+            roots.push(root_ref(db, root.announce.through.0, root.announce.root));
+        }
         Ok(roots)
     }
 
@@ -625,9 +628,13 @@ impl DomainStorage {
     /// The objects a database's log names beyond every root of it the pass walks, settling the entries one reaches.
     async fn unrooted(&self) -> Result<BTreeSet<ObjectKey>> {
         let store = self.store.as_ref();
-        let newest: BTreeMap<Uuid, u64> = self.walked_roots().await?.into_iter()
+        let mut newest: BTreeMap<Uuid, u64> = self.walked_roots().await?.into_iter()
             .filter_map(|(inc, roots)| roots.iter().map(|(through, _, _)| *through).max().map(|through| (inc, through)))
             .collect();
+        for (db, root) in crate::multi::roots::current_roots(store).await? {
+            let through = newest.entry(db).or_insert(root.announce.through.0);
+            *through = (*through).max(root.announce.through.0);
+        }
         let mut kept = BTreeSet::new();
         for (database, entries) in super::unrooted::all(store).await? {
             let through = newest.get(&database).copied();
