@@ -449,7 +449,7 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     cell.at(10 + 60_000_000);
     let first = cell.storage.walk().await.unwrap();
 
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), [(registered.through.0, registered.root)]).await.unwrap();
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), [(registered.through.0, registered.root, registered.keys.clone())]).await.unwrap();
     cell.storage.collect().await.unwrap();
     first.finish().await.unwrap();
 
@@ -505,9 +505,12 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    let receipt = writer.rotate_keys().await.unwrap();
     let keys = writer.stream.keys.clone();
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    assert!(cell.storage.collect().await.unwrap().named_generations.contains(&keys.name(1)),
+        "collection reports the generation a registered root names");
+    let receipt = writer.rotate_keys().await.unwrap();
     cell.at(receipt.unreadable_by.0 + 2_000_000);
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the re-announced root still names it");
 

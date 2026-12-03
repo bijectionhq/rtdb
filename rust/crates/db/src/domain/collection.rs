@@ -16,7 +16,7 @@ use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
-use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Result, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
 use uuid::Uuid;
 
 use super::{
@@ -31,12 +31,17 @@ const PAGES: &str = "catalog";
 const CANDIDATES: &str = "collection/candidates";
 
 /// What one collection pass did.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Collected {
     pub reachable: usize,
     pub deleted: usize,
     pub pending: usize,
+    /// The key generations some registered root names; a generation absent here is needed by no registered root.
+    pub named_generations: BTreeSet<KeyName>,
 }
+
+/// A registered root: the position it covers, its top digest and the key generations its announcement names.
+pub(crate) type RegisteredRoot = (u64, [u8; 32], Vec<KeyName>);
 
 fn registry(inc: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", inc.simple()))
@@ -44,12 +49,18 @@ fn registry(inc: Uuid) -> Versioned {
 
 /// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first.
 pub(crate) async fn register_roots(
-    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = (u64, [u8; 32])>,
+    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
 ) -> Result<()> {
     let mut bytes = epoch.0.to_be_bytes().to_vec();
-    for (through, digest) in roots {
+    for (through, digest, keys) in roots {
         bytes.extend_from_slice(&through.to_be_bytes());
         bytes.extend_from_slice(&digest);
+        let count = u16::try_from(keys.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "A root names too many keys"))?;
+        bytes.extend_from_slice(&count.to_be_bytes());
+        for key in keys {
+            bytes.extend_from_slice(&key.domain.0);
+            bytes.extend_from_slice(&key.generation.to_be_bytes());
+        }
     }
     let bytes = Bytes::from(bytes);
     let registry = registry(inc);
@@ -70,16 +81,25 @@ pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Resu
     registry(inc).remove(store).await
 }
 
-fn decode_roots(bytes: &[u8]) -> Result<(u64, Vec<(u64, [u8; 32])>)> {
+fn decode_roots(bytes: &[u8]) -> Result<(u64, Vec<RegisteredRoot>)> {
     let malformed = || Anomaly::fault("rtdb/root-registry", "A root registry is malformed");
-    let (epoch, roots) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-    if roots.len() % 40 != 0 {
-        return Err(malformed());
+    let (epoch, mut rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+    let mut roots = Vec::new();
+    while !rest.is_empty() {
+        let (through, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
+        let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
+        let (count, mut tail) = tail.split_first_chunk::<2>().ok_or_else(malformed)?;
+        let mut keys = Vec::new();
+        for _ in 0..u16::from_be_bytes(*count) {
+            let (domain, after) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
+            let (generation, after) = after.split_first_chunk::<8>().ok_or_else(malformed)?;
+            keys.push(KeyName { domain: Incarnation(*domain), generation: u64::from_be_bytes(*generation) });
+            tail = after;
+        }
+        roots.push((u64::from_be_bytes(*through), *digest, keys));
+        rest = tail;
     }
-    Ok((u64::from_be_bytes(*epoch), roots.chunks_exact(40).map(|chunk| {
-        let (through, digest) = chunk.split_at(8);
-        (u64::from_be_bytes(through.try_into().expect("8 bytes")), digest.try_into().expect("32 bytes"))
-    }).collect()))
+    Ok((u64::from_be_bytes(*epoch), roots))
 }
 
 fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
@@ -116,10 +136,15 @@ impl DomainStorage {
     /// One collection pass: an object no registered or pinned root reaches is deleted once it has stayed
     /// unreachable for `collection_grace`.
     pub async fn collect(&self) -> Result<Collected> {
-        self.walk().await?.finish().await
+        let mut collected = self.walk().await?.finish().await?;
+        collected.named_generations = self.registered().await?.into_iter()
+            .flat_map(|(_, roots)| roots.into_iter().flat_map(|(_, _, keys)| keys))
+            .collect();
+        Ok(collected)
     }
 
-    async fn roots(&self) -> Result<Vec<ObjectRef>> {
+    /// Every incarnation's registered roots.
+    async fn registered(&self) -> Result<Vec<(Uuid, Vec<RegisteredRoot>)>> {
         let store = self.store.as_ref();
         let mut incs = BTreeSet::new();
         for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
@@ -130,11 +155,20 @@ impl DomainStorage {
                 incs.insert(inc);
             }
         }
-        let mut roots = Vec::new();
+        let mut registered = Vec::new();
         for inc in incs {
             if let Some(bytes) = registry(inc).read(store).await?.bytes {
-                roots.extend(decode_roots(&bytes)?.1.into_iter().map(|(through, digest)| root_ref(inc, through, digest)));
+                registered.push((inc, decode_roots(&bytes)?.1));
             }
+        }
+        Ok(registered)
+    }
+
+    async fn roots(&self) -> Result<Vec<ObjectRef>> {
+        let store = self.store.as_ref();
+        let mut roots = Vec::new();
+        for (inc, registered) in self.registered().await? {
+            roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
         }
         let now = (self.options.clock)();
         let ledgers = format!("data/{}/ledger", self.domain.as_str());

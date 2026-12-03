@@ -146,7 +146,7 @@ impl MultiDatabase {
         let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
         let chain = self.chain_at_head().await?;
         let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain).await?;
-        self.register_roots(tenure, Some((announce.through.0, announce.root))).await?;
+        self.register_roots(tenure, Some(&announce)).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
 

@@ -62,15 +62,17 @@ impl MultiDatabase {
 
     /// Registers every retained root with the domain's collector, and `extra` with them: a cut registers its root
     /// before appending its `Announce`, so no collection pass sees the root's objects unregistered.
-    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<(u64, Digest)>) -> Result<()> {
+    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&rtdb_format::journal::Announce>) -> Result<()> {
         let state = self.state();
+        let registered = |announce: &rtdb_format::journal::Announce| (announce.through.0, announce.root, announce.keys.clone());
         let retained = state.records.iter().filter_map(|record| match record {
-            Record::Announce(announce) => Some((announce.through.0, announce.root)),
+            Record::Announce(announce) => Some(registered(announce)),
             _ => None,
         });
         let recovery = state.announces.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|announced| (announced.announce.through.0, announced.announce.root));
+            .map(|announced| registered(&announced.announce));
+        let extra = extra.map(registered);
         let roots: std::collections::BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
         crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots).await
     }
