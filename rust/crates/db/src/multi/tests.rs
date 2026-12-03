@@ -1145,7 +1145,6 @@ async fn a_fork_of_the_root_a_restore_publishes_opens_at_the_restored_state() {
 }
 
 #[tokio::test]
-async fn keep_undone_forks_the_head_before_the_restore() {#[tokio::test]
 async fn keep_undone_forks_the_head_before_the_restore() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
