@@ -467,7 +467,7 @@ mod tests {
     fn admission_exact_claim_requests_ledger_install_before_serving() {
         use super::super::writer_session::KafkaWriter;
         use rtdb_tenure::{
-            port::{Epoch, Guard, Plan},
+            port::{Epoch, Plan},
             session::Effect,
         };
 
@@ -479,16 +479,10 @@ mod tests {
             },
         );
         let writer = KafkaWriter::<()>::follower(fold.anchor(), None);
-        let (writer, effects) = writer.plan(Plan::Claim {
-            guard: Guard::None,
-            expect: None,
-        });
+        let (writer, effects) = writer.plan(Plan::Claim);
         assert_eq!(
             effects,
-            [Effect::Claim {
-                epoch: Epoch(1),
-                guard: Guard::None
-            }]
+            [Effect::Claim { epoch: Epoch(1) }]
         );
         let nonce = [2; 16];
         let claim = record(&fold, 0, 0, ChainedBody::Claim(nonce));
@@ -523,7 +517,7 @@ mod tests {
             sealing::cipher::Cipher,
         };
         use rtdb_tenure::{
-            port::{Epoch, Guard, Plan},
+            port::{Epoch, Plan},
             session::Effect,
         };
         use std::sync::Arc;
@@ -532,16 +526,10 @@ mod tests {
         let pending_install = || {
             let fold = start();
             let writer = KafkaWriter::<()>::follower(fold.anchor(), None);
-            let (writer, effects) = writer.plan(Plan::Claim {
-                guard: Guard::None,
-                expect: None,
-            });
+            let (writer, effects) = writer.plan(Plan::Claim);
             assert_eq!(
                 effects,
-                [Effect::Claim {
-                    epoch: requested,
-                    guard: Guard::None
-                }]
+                [Effect::Claim { epoch: requested }]
             );
             let cursor = fold.history().cursor();
             let nonce = [2; 16];
