@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLogKeys, KeyHomeLineageSecrets, MultiDatabase};
+use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase};
 use rtdb_directory::{ConditionalStore, Db, Expect, FileStore, Pool, Put, Registers};
 use rtdb_identity::{FakeAuthority, NodeIdentity, Scope, Standing, Subject, SystemClock};
 use rtdb_logkeeper::log::logkeeper::{self, Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
@@ -138,9 +138,11 @@ impl Cell {
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
         config.fresh_deadline = Duration::from_secs(3);
-        let tier = LogTier::new(port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), self.keepers.members(), cell, LIMITS, config, self.keepers.identities())
+        let (home, kms) = self.key_home().await?;
+        let segment_keys = Arc::new(keyhome::SegmentKeys::new(home, kms));
+        let tier = LogTier::new(port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), self.keepers.members(), cell, LIMITS, config,
+            self.keepers.identities(), segment_keys)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
-        tier.set_identity(logkeeper::node_signer(&identity).map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?);
         let logs = Arc::new(TierLogs(tier));
 
         // `bucket` is never opened: this harness opens the domain's objects itself, over the cell's object store.
@@ -191,19 +193,10 @@ impl Cell {
         let domain = rtdb_crypt::StorageDomain::new(DOMAIN)?;
         let store: Arc<dyn rtdb_storage::ObjectStore> = self.objects.clone();
         let keys = rtdb_crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
-        let key_home = |error: keyhome::Error| Anomaly::fault("rtdb.e2e/key-home", error.to_string());
-        let root = &self.key_files.0;
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
-        let home = Arc::new(keyhome::KeyHome::open(
-            DOMAIN,
-            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
-            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
-        ).await.map_err(key_home)?);
+        let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
-        let epochs = Arc::new(keyhome::KeyHomeEpochKeys::new(home, kms));
-        let db_log_keys = Arc::new(KeyHomeLogKeys::new(epochs, DOMAIN.to_owned(), POOL.to_owned(), Arc::clone(&clock)));
         let options = DomainOptions {
             drift_micros: 1_000,
             limits: rtdb_index::catalog::pressure::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
@@ -219,13 +212,25 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
-            db_log_keys,
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
         Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options)?, keyrings))
+    }
+
+    /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
+    async fn key_home(&self) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
+        let key_home = |error: keyhome::Error| Anomaly::fault("rtdb.e2e/key-home", error.to_string());
+        let root = &self.key_files.0;
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
+        let home = Arc::new(keyhome::KeyHome::open(
+            DOMAIN,
+            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
+            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+        ).await.map_err(key_home)?);
+        Ok((home, kms))
     }
 }
 

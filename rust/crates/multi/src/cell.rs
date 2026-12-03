@@ -44,9 +44,10 @@ use rtdb_db::ParentRoots;
 use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
 use rtdb_logkeeper::log::{
+    SegmentKeys,
     BoxFuture, CellId, DbId, IdentityVerifier, Log, LogLimits, Member, PoolId,
     logkeeper::{
-        self, Condition, HINT_RESERVED, HintDiscovery, KeeperHint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore,
+        self, Condition, HintDiscovery, KeeperHint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore,
         Tag, Transport, TransportPort, hint_prefix, keeper_set,
     },
 };
@@ -99,13 +100,16 @@ const HINT_PAGE: usize = 1_000;
 impl LogkeeperLogs {
     /// The node's log tier, placing segments on the keepers its cell's hints advertise. `limits.quiet_ms` must be the
     /// keepers' own `q`. It reads the hints once before it returns, and [`LogkeeperLogs::run_keepers`] keeps them fresh.
-    pub async fn connect(identity: &NodeIdentity, registers: &Registers, limits: LogLimits) -> Result<Arc<Self>> {
+    /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
+    pub async fn connect(
+        identity: &NodeIdentity, registers: &Registers, limits: LogLimits, segment_keys: Arc<dyn SegmentKeys>,
+    ) -> Result<Arc<Self>> {
         let discovery = Arc::new(HintDiscovery::default());
         let transport = logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, logkeeper::ca_verifier(identity.trust()))?;
+        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, logkeeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -149,6 +153,7 @@ impl LogkeeperLogs {
         members: Vec<Member>,
         limits: LogLimits,
         verifier: Arc<dyn IdentityVerifier>,
+        segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
@@ -159,7 +164,6 @@ impl LogkeeperLogs {
         let cell_name = identity.scope().cell.to_string();
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
-        // The floors this node attests are signed by its own cell-CA identity.
         let tier = LogTier::new(
             port,
             Arc::new(HeadRegisters(Arc::clone(registers.store()))),
@@ -168,9 +172,9 @@ impl LogkeeperLogs {
             limits,
             LogConfig::new(Duration::from_millis(limits.quiet_ms)),
             verifier,
+            segment_keys,
         )
         .map_err(tier_error)?;
-        tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
         Ok(Arc::new(Self {
             tier,
             parent_roots: Arc::new(ParentRoots::cached()),
@@ -181,11 +185,9 @@ impl LogkeeperLogs {
         }))
     }
 
-    /// SPEC P6: installs a renewed certificate into the keepers' transport, and into the identity floors are signed
-    /// with, for `Renewal::on_renew`.
+    /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
     pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
         logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
-        self.tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
         Ok(())
     }
 }
@@ -213,7 +215,7 @@ pub async fn keeper_hints(store: &dyn ConditionalStore, cell: &str) -> Result<Ve
         let full = keys.len() >= HINT_PAGE;
         for key in &keys {
             let zone = key.strip_prefix(&prefix).and_then(|rest| rest.split('/').next());
-            if zone.is_none_or(|zone| HINT_RESERVED.contains(&zone)) { continue; }
+            if zone.is_none() { continue; }
             if let Some((bytes, _)) = store.get(key).await?
                 && let Some(hint) = KeeperHint::decode(&bytes)
             {

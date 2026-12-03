@@ -63,7 +63,7 @@ rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-storage.workspace = true
-keyhome.workspace = true
+keyhome = { workspace = true, features = ["logkeeper"] }
 object_store = { workspace = true, features = ["aws"], optional = true }
 rtdb-kafka = { workspace = true, optional = true }
 rtdb-s3 = { workspace = true, optional = true }

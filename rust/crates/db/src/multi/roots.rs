@@ -5,13 +5,16 @@
 //! A root carries the position its image is exact at and the last masking position at or below it, from which the next
 //! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
 //! child has a root of its own.
-//! A root carries no log chain digest and no basis: a `Cold` head's `chain` and `RootBasis` are Logkeeper's, the one copy
-//! of what the root is exact over, and a reader checks the root bytes against them by digest and position.
+//! Every root names its `RootBasis` (IDEAL §0.2): a flush root the `Committed` checkpoint its writer took at its
+//! `through`, an empty database's birth root `Empty`, a fork child's `Fork` over its parent's checkpoint and cap, and a
+//! catalog-only re-root the `Reroot` over the checkpoint it folds onto. A checkpoint names its root by digest, so the
+//! basis is kept beside the root bytes in the root object rather than inside them ([`RootObject`]), and the history's
+//! chain digest at the root's `through` is the basis's.
 //! A birth root, an empty database's or a fork child's `ForkRoot`, is its root object at key position zero, written
 //! before its head exists: a failover's genesis walk names a root by digest alone, so the bytes of every root a head
 //! ever held have to be found by listing.
-//! A fork child's log continues its parent's from the Logkeeper root its head's `RootBasis::Fork` names, at that root's
-//! `through`; the parent root it inherits may be newer, and the child's own records follow that one.
+//! A fork child's log starts a fresh chain at its cap, the position of the parent publication it inherits, so the
+//! child's positions are its parent's up to the cap and its own after it.
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -20,15 +23,22 @@ use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_stream_log::{Lsn, log::{Digest32, Next}};
+use rtdb_stream_log::{
+    Lsn,
+    log::{Checkpoint, DurablePoint, Digest32, EMPTY_CHAIN, Next, RootBasis, chain_fold_leaves, fork_child, root_digest},
+};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
-/// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut;
-/// format 2 no birth history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead;
-/// format 5 a fork root with neither the parent root's digest nor the last masking position at the cut; format 6 a fork
-/// root whose log continued from the root it inherits.
-const FORMAT: u8 = 7;
+/// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
+/// history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead; format 5 a fork root
+/// with neither the parent root's digest nor the last masking position at the cut; format 6 a fork root whose log
+/// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
+/// after, which its `RootBasis::Fork` now names alone.
+const FORMAT: u8 = 8;
+
+/// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
+const OBJECT_FORMAT: u8 = 1;
 
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
@@ -54,11 +64,8 @@ pub enum ForkCut {
 }
 
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
-/// its `cut`.
-/// The child's log continues the parent's after `log_through`, from the parent root object whose
-/// [`root_digest`](rtdb_stream_log::log::root_digest) is `parent_root`: the root the child head's `RootBasis::Fork`
-/// names as its `prev`, whose last masking position is `last_masking`. That is a root Logkeeper's basis checked, at or
-/// below `at`: a parked parent's root is both, an awake parent's flush root is not one Logkeeper can name yet.
+/// its `cut`. The child's `RootBasis::Fork` names the checkpoint of the parent root object holding that publication and
+/// caps it at `at`, the one copy of the cap; the child's log starts a fresh chain there.
 /// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
 /// creator chose; the parent's does not carry over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,18 +73,14 @@ pub struct ForkRoot {
     pub parent: Uuid,
     pub at: u64,
     pub root: Digest,
-    pub parent_root: Digest32,
-    pub log_through: Lsn,
-    pub last_masking: Lsn,
     pub cut: ForkCut,
     pub depth: u32,
     pub window: Duration,
 }
 
 impl ForkRoot {
-    /// The parent system time the child reads its inherited root as of.
-    // TODO(lk-fork-cap): read the cap from the head's `RootBasis::Fork` once Logkeeper carries it there.
-    pub fn cap(&self) -> Option<Timestamp> {
+    /// The parent system time the child reads its inherited root as of, within the cap its basis names.
+    pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {
             ForkCut::AsOf(cap) => Some(cap),
             ForkCut::Head | ForkCut::DeclaredLoss => None,
@@ -94,10 +97,67 @@ pub enum ColdRoot {
     Fork(ForkRoot),
 }
 
-/// The value of a `Cold` head, and what `seal(Cold { root, through, last_masking })` installs.
+/// A root object as the store holds it: the root bytes a head names, digested by its checkpoint, and the basis that
+/// makes them checkable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootObject {
+    pub root: Bytes,
+    pub basis: RootBasis,
+}
+
+impl RootObject {
+    pub fn encode(&self) -> Result<Bytes> {
+        let length = u32::try_from(self.root.len()).map_err(|_| malformed("a root exceeds the object range"))?;
+        let mut bytes = BytesMut::with_capacity(5 + self.root.len());
+        bytes.put_u8(OBJECT_FORMAT);
+        bytes.put_u32(length);
+        bytes.put_slice(&self.root);
+        let mut basis = Vec::new();
+        self.basis.put(&mut basis);
+        bytes.put_slice(&basis);
+        Ok(bytes.freeze())
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut rest = bytes;
+        match take_u8(&mut rest)? {
+            OBJECT_FORMAT => {}
+            format => return Err(Anomaly::unsupported("rtdb/root-format", format!("Root object format {format} is not known to this node"))),
+        }
+        if rest.remaining() < 4 {
+            return Err(malformed("a root object is truncated"));
+        }
+        let length = rest.get_u32() as usize;
+        if rest.remaining() < length {
+            return Err(malformed("a root object is truncated"));
+        }
+        let root = Bytes::copy_from_slice(&rest[..length]);
+        let basis = RootBasis::decode(&rest[length..]).ok_or_else(|| malformed("a root object's basis does not decode"))?;
+        Ok(Self { root, basis })
+    }
+
+    /// The root this object holds, decoded, with its basis.
+    pub fn image(&self) -> Result<ColdImage> {
+        ColdImage::of(&ColdRoot::decode(&self.root)?, self.basis.clone())
+    }
+}
+
+/// The history's chain digest at the `through` of a root on `basis`.
+pub fn basis_chain(basis: &RootBasis) -> Digest32 {
+    match basis {
+        RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => EMPTY_CHAIN,
+        RootBasis::Checkpoint(checkpoint) | RootBasis::Lost { durable: DurablePoint::Checkpoint(checkpoint), .. } => checkpoint.chain,
+        RootBasis::Fork { parent, cap } | RootBasis::Lost { durable: DurablePoint::Fork { parent, cap }, .. } => fork_child(parent, *cap).1,
+        RootBasis::Reroot { prev, leaves } => chain_fold_leaves(prev.chain, leaves),
+    }
+}
+
+/// The value of a `Cold` head, and what `seal(Cold { root, through, last_masking })` installs: the root bytes, the
+/// basis they are exact over, and the position and last masking position there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdImage {
     pub root: Bytes,
+    pub basis: RootBasis,
     pub through: Lsn,
     pub last_masking: Lsn,
 }
@@ -107,24 +167,56 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)? })
+        Self::of(&ColdRoot::Empty { window: birth_window(window)? }, RootBasis::Empty)
     }
 
-    pub fn of(root: &ColdRoot) -> Result<Self> {
-        Ok(Self { root: root.encode()?, through: root.through(), last_masking: root.last_masking() })
+    /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
+    pub fn of(root: &ColdRoot, basis: RootBasis) -> Result<Self> {
+        let (through, last_masking) = match (root, &basis) {
+            (ColdRoot::Root(root), _) => (root.through, root.last_masking),
+            (ColdRoot::Empty { .. }, RootBasis::Empty) => (Lsn(0), Lsn(0)),
+            (ColdRoot::Fork(_), RootBasis::Fork { parent, cap }) => {
+                let (through, _, last_masking) = fork_child(parent, *cap);
+                (through, last_masking)
+            }
+            _ => return Err(malformed("a birth root is not on its birth basis")),
+        };
+        if let (ColdRoot::Root(root), RootBasis::Checkpoint(checkpoint)) = (root, &basis)
+            && checkpoint.through != root.through
+        {
+            return Err(malformed("a root's checkpoint is not at its through"));
+        }
+        Ok(Self { root: root.encode()?, basis, through, last_masking })
+    }
+
+    /// The image a `Cold` head records.
+    pub fn of_head(root: Bytes, basis: RootBasis, through: Lsn, last_masking: Lsn) -> Self {
+        Self { root, basis, through, last_masking }
     }
 
     /// The root a `Cold` head names. The register keeps the larger of a seal's `last_masking` and what recovery found,
     /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
         let root = ColdRoot::decode(&self.root)?;
-        if root.through() != self.through {
-            return Err(malformed("the head's through is not its root's"));
-        }
-        if self.last_masking < root.last_masking() {
-            return Err(malformed("the head's last masking is below its root's"));
+        if let ColdRoot::Root(own) = &root {
+            if own.through != self.through {
+                return Err(malformed("the head's through is not its root's"));
+            }
+            if self.last_masking < own.last_masking {
+                return Err(malformed("the head's last masking is below its root's"));
+            }
         }
         Ok(root)
+    }
+
+    /// The history's chain digest at `through`.
+    pub fn chain(&self) -> Digest32 {
+        basis_chain(&self.basis)
+    }
+
+    /// This image as a root object.
+    pub fn object(&self) -> RootObject {
+        RootObject { root: self.root.clone(), basis: self.basis.clone() }
     }
 
     /// The seal that parks the head on this root at `chain`, the log's chain digest at `through`, folding `leaves`, the
@@ -133,6 +225,16 @@ impl ColdImage {
     /// `chain` as the parked root's with them folded on.
     pub fn next(&self, chain: Digest32, leaves: Vec<Digest32>) -> Next {
         Next::Cold { root: self.root.clone(), through: self.through, chain, leaves, last_masking: self.last_masking }
+    }
+
+    /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
+    pub fn of_cold_head(head: &rtdb_stream_log::log::Head) -> Option<Self> {
+        match head {
+            rtdb_stream_log::log::Head::Cold { root, through, basis, last_masking, .. } => {
+                Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
+            }
+            _ => None,
+        }
     }
 
     /// How many forks deep the database this root belongs to is.
@@ -148,24 +250,6 @@ impl ColdImage {
 }
 
 impl ColdRoot {
-    /// The position the database's own log continues after: a fork child's continues from its parent's root.
-    pub fn through(&self) -> Lsn {
-        match self {
-            Self::Empty { .. } => Lsn(0),
-            Self::Fork(fork) => fork.log_through,
-            Self::Root(root) => root.through,
-        }
-    }
-
-    /// The history's last masking position at `through`.
-    pub fn last_masking(&self) -> Lsn {
-        match self {
-            Self::Empty { .. } => Lsn(0),
-            Self::Fork(fork) => fork.last_masking,
-            Self::Root(root) => root.last_masking,
-        }
-    }
-
     /// The position the root's object is named for: zero for a birth root, which its creator writes before it knows
     /// anything else of the database.
     fn object_position(&self) -> Lsn {
@@ -209,9 +293,6 @@ impl ColdRoot {
                 bytes.put_slice(fork.parent.as_bytes());
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
-                bytes.put_slice(&fork.parent_root);
-                bytes.put_u64(fork.log_through.0);
-                bytes.put_u64(fork.last_masking.0);
                 bytes.put_u32(fork.depth);
                 bytes.put_u64(window_micros(fork.window)?);
                 match fork.cut {
@@ -235,7 +316,7 @@ impl ColdRoot {
             EMPTY if bytes.remaining() == 8 => Ok(Self::Empty { window: decoded_window(bytes.get_u64())? }),
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 32 + 8 + 8 + 4 + 8 + 1 {
+                if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
@@ -243,13 +324,6 @@ impl ColdRoot {
                 let at = bytes.get_u64();
                 let mut root = [0; 32];
                 bytes.copy_to_slice(&mut root);
-                let mut parent_root = [0; 32];
-                bytes.copy_to_slice(&mut parent_root);
-                let log_through = Lsn(bytes.get_u64());
-                let last_masking = Lsn(bytes.get_u64());
-                if last_masking > log_through || log_through.0 > at {
-                    return Err(malformed("a fork root's log continues past the root it inherits"));
-                }
                 let depth = bytes.get_u32();
                 let window = decoded_window(bytes.get_u64())?;
                 let cut = match (take_u8(&mut bytes)?, bytes.remaining()) {
@@ -258,7 +332,7 @@ impl ColdRoot {
                     (2, 0) => ForkCut::DeclaredLoss,
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, parent_root, log_through, last_masking, cut, depth, window }))
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -266,6 +340,12 @@ impl ColdRoot {
 }
 
 impl RootRef {
+    /// The seal that parks the head on this root, as [`ColdImage::next`] seals it; the log gives the root its basis.
+    pub fn next(&self, chain: Digest32, leaves: Vec<Digest32>) -> Result<Next> {
+        let root = ColdRoot::Root(self.clone()).encode()?;
+        Ok(Next::Cold { root, through: self.through, chain, leaves, last_masking: self.last_masking })
+    }
+
     fn encode(&self) -> Result<Vec<u8>> {
         let root_publish = Record::RootPublish(self.root_publish.clone()).encode()?;
         let mut bytes = Vec::with_capacity(53 + root_publish.len());
@@ -302,43 +382,52 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
 }
 
-/// A root object read back from the store at `through`: durably written, whatever its `RootPublish` has done since.
-/// Only [`durable_root`] builds one, and a trim is certified only over one whose `RootPublish` has committed.
-pub(crate) struct DurableRoot {
-    through: Lsn,
-    root_publish: RootPublish,
-}
-
-impl DurableRoot {
-    pub(crate) fn through(&self) -> Lsn { self.through }
-    pub(crate) fn root_publish(&self) -> &RootPublish { &self.root_publish }
-}
-
-/// Reads back `db`'s root object at `through`. Refuses one that is missing, a birth root, or named for another position.
-pub(crate) async fn durable_root(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<DurableRoot> {
-    let ColdRoot::Root(root) = ColdRoot::decode(&store.get(&root_key(db, through)?).await?)? else {
-        return Err(malformed("a trim's root is not a root the database cut"));
-    };
-    if root.through != through {
-        return Err(malformed("a root object is named for another position"));
+/// Writes `root` as `db`'s root object at its `through`, on `checkpoint`, the `Committed` checkpoint its writer took
+/// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
+/// object and its checkpoint. It is tagged for the writing tenure `epoch` first: once its root is registered as
+/// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that tenure
+/// has ended. A repeat with the same bytes is a completed retry.
+pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<()> {
+    let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
+    let RootBasis::Checkpoint(checkpoint) = &image.basis else { unreachable!("built on a checkpoint") };
+    if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
+        return Err(malformed("a root's checkpoint names other root bytes"));
     }
-    Ok(DurableRoot { through, root_publish: root.root_publish })
+    put_object(store, db, epoch, &image).await
 }
 
-/// Writes `root` as `db`'s root object at its `through`, before the `RootPublish` that names it, so a published root
-/// always has its object. It is tagged for the writing tenure `epoch` first: once its root is registered as published,
-/// collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that tenure has ended.
-/// A repeat with the same bytes is a completed retry.
-pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root: &RootRef) -> Result<()> {
-    let key = root_key(db, root.through)?;
+/// Writes the root object of a `Cold` head a seal installed, on the basis the log gave it: a park's `Sealed`
+/// checkpoint, or a cold re-root's `Reroot`. It goes after the seal, which is what gives it its basis; a wake writes it
+/// again when it is missing ([`super::MultiDatabase::open_writer`]), so a crash between the two leaves nothing a
+/// failover walks to without its object.
+pub(crate) async fn put_cold(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
+    if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }, ColdRoot::Root(_))) {
+        return Err(malformed("a parked root object is not a root on a Checkpoint or Reroot basis"));
+    }
+    put_object(store, db, epoch, image).await
+}
+
+/// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park or re-root whose seal
+/// landed and whose object did not.
+pub(crate) async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
+    match store.get(&root_key(db, image.through)?).await {
+        Ok(_) => Ok(()),
+        Err(rtdb_storage::Error::MissingObject(_)) => put_cold(store, db, epoch, image).await,
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn put_object(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
+    let key = root_key(db, image.through)?;
     crate::domain::tags::tag(store, db, epoch, &key).await?;
-    store.put(&key, ColdRoot::Root(root.clone()).encode()?).await?;
+    store.put(&key, image.object().encode()?).await?;
     Ok(())
 }
 
-/// Writes a database's birth root, a fork child's `ForkRoot` or an empty database's root, as its root object at key
-/// position zero, before its `Cold` head is created: the head will name the root by digest alone once the database wakes, and
-/// a failover that walks back to it finds the bytes, and the window they carry, here.
+/// Writes a database's birth root, a fork child's `ForkRoot` on its `Fork` basis or an empty database's root on
+/// `Empty`, as its root object at key position zero, before its `Cold` head is created: the head will name the root by
+/// digest alone once the database wakes, and a failover that walks back to it finds the bytes, and the window they
+/// carry, here.
 /// Its birth record goes first: it outlives this object, and is what places it in a fork family.
 /// Like every root object it carries no tenure tag; collection retires it once the child has a root at or below its
 /// read floor, and the child's disposal sweeps it otherwise.
@@ -359,21 +448,31 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
         };
         crate::domain::record_child(store, fork.parent, child, birth).await?;
     }
-    store.put(&root_key(child, Lsn(0))?, cold.root.clone()).await?;
+    store.put(&root_key(child, Lsn(0))?, cold.object().encode()?).await?;
     Ok(())
 }
 
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
-pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
+pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
         return Ok(None);
     };
-    let root = ColdRoot::decode(&store.get(&newest).await?)?;
-    if root_key(db, root.object_position())? != newest {
+    let image = RootObject::decode(&store.get(&newest).await?)?.image()?;
+    if root_key(db, image.decode()?.object_position())? != newest {
         return Err(malformed("a root object is named for another position"));
     }
-    Ok(Some(root))
+    Ok(Some(image))
+}
+
+/// The root object of `db` at `through`, with its basis.
+pub async fn object_at(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
+    RootObject::decode(&store.get(&root_key(db, through)?).await?)?.image()
+}
+
+/// The newest root object of `db`, decoded: a root it cut, or the birth root it was created with.
+pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
+    newest_object(store, db).await?.map(|image| image.decode()).transpose()
 }
 
 /// The newest root `db` cut itself, found by one listing; `None` before its first.
@@ -384,17 +483,40 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
     })
 }
 
-/// Every root object of `db`, oldest first, decoded.
-pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
+/// The newest checkpoint `db`'s root objects carry in `segment`, the coverage a drop of an older segment or the handover
+/// checkpoint a seal from `segment` names; `None` when no root was flushed in it.
+pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: rtdb_stream_log::log::SegmentId) -> Result<Option<Checkpoint>> {
+    let mut objects = root_images(store, db).await?;
+    objects.reverse();
+    Ok(objects.into_iter().find_map(|(_, image)| match image.basis {
+        RootBasis::Checkpoint(checkpoint) if checkpoint.genesis().id() == segment => Some(*checkpoint),
+        _ => None,
+    }))
+}
+
+/// The newest checkpoint any of `db`'s root objects carries: a drop's coverage.
+pub async fn newest_checkpoint(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Checkpoint>> {
+    let mut objects = root_images(store, db).await?;
+    objects.reverse();
+    Ok(objects.into_iter().find_map(|(_, image)| image.basis.checkpoint().cloned()))
+}
+
+/// Every root object of `db`, oldest first, with its basis.
+pub(crate) async fn root_images(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdImage)>> {
     let mut keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
         .map(|object| object.key).collect();
     keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut objects = Vec::with_capacity(keys.len());
     for key in keys {
-        let root = ColdRoot::decode(&store.get(&key).await?)?;
-        objects.push((key, root));
+        let image = RootObject::decode(&store.get(&key).await?)?.image()?;
+        objects.push((key, image));
     }
     Ok(objects)
+}
+
+/// Every root object of `db`, oldest first, decoded.
+pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
+    root_images(store, db).await?.into_iter().map(|(key, image)| Ok((key, image.decode()?))).collect()
 }
 
 /// The root objects of one database, `objects` oldest first, that nothing still needs:

@@ -1,6 +1,7 @@
 //! The database's log: the segments of its log a writer's seat names (SPEC r4 §2).
 //! Authority over the log is the segment the writer's own head CAS installed; a seal fences the segment's appends and
-//! trims, so nothing here checks it again.
+//! drops, so nothing here checks it again.
+//! Records go to the log as plaintext: the log client seals each under its segment's key (IDEAL §0.1).
 
 use std::sync::Arc;
 
@@ -17,7 +18,6 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
-pub mod epoch_keys;
 mod record_frame;
 pub(crate) mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
@@ -30,7 +30,6 @@ pub(crate) fn retained_charge(payload_len: usize) -> u64 {
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
     pub(crate) id: StreamId,
-    pub(crate) keys: Arc<dyn epoch_keys::LogKeys>,
     tail: Arc<TailPoll>,
     /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
@@ -67,14 +66,6 @@ impl StreamHead {
     }
 }
 
-/// A trim through one committed `RootPublish` that keeps a newer committed `RootPublish` as the replay root, whose root
-/// object is durably written and covers the trim: every trimmed position is in a root that a committed `RootPublish`
-/// names, which a keeper's `Feed::History { floor }` relies on.
-pub(crate) struct CertifiedPublish {
-    stream_id: StreamId,
-    through: Lsn,
-}
-
 /// One log long poll shared by every waiter of a stream: the first waiter
 /// polls, the others wait for what it finds, and one of them takes over when
 /// it ends without news.
@@ -109,8 +100,8 @@ pub(crate) struct Entry {
 }
 
 impl Stream {
-    pub(crate) fn new(database: Uuid, id: StreamId, keys: Arc<dyn epoch_keys::LogKeys>) -> Self {
-        Self { database, id, keys, tail: Arc::default(), seat: None }
+    pub(crate) fn new(database: Uuid, id: StreamId) -> Self {
+        Self { database, id, tail: Arc::default(), seat: None }
     }
 
     /// This stream with its appends going to `seat`'s segment.
@@ -120,12 +111,7 @@ impl Stream {
 
     pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
-    /// The oldest epoch the seated writer's segment still holds an untrimmed record of (Q20); `None` without a seat.
-    pub(crate) fn oldest_epoch_held(&self) -> Option<u32> {
-        self.seat.as_ref().and_then(|seat| seat.log.oldest_epoch_held(seat.segment.id))
-    }
-
-    /// The seat a page, an append or a trim goes through: a residence with none reads only what storage holds.
+    /// The seat a page, an append or a drop goes through: a residence with none reads only what storage holds.
     fn seated_on(&self) -> DbLogResult<&Seat> {
         self.seat.as_ref().ok_or(DbLogError::Unavailable)
     }
@@ -196,8 +182,8 @@ impl Stream {
 
     async fn page(&self, from: Lsn, limit: usize) -> DbLogResult<Page> {
         let seat = self.seated_on()?;
-        // The writer is the only trimmer and a trim refuses a read below it, so the oldest segment's base is the floor a
-        // page reports.
+        // Only the writer drops a segment, and only under a checkpoint through its end, so the oldest segment it names is
+        // the floor a page reports.
         let floor = seat.tail.first().unwrap_or(&seat.segment).genesis.base;
         let segments: Vec<_> = std::iter::once(&seat.segment).chain(seat.tail.iter().rev()).collect();
         for (newer, segment) in segments.iter().enumerate() {
@@ -206,20 +192,22 @@ impl Stream {
             }
             let page = match seat.log.read(segment, from, limit).await {
                 Ok(page) => page,
-                // A trim drops a tail segment it passes whole.
+                // Dropped under a checkpoint through its end.
                 Err(rtdb_stream_log::log::LogError::NotFound) if newer > 0 => {
-                    return Err(DbLogError::Trimmed { floor: segments[newer - 1].genesis.base });
+                    return Err(DbLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
-                // Gone with a forgotten epoch key, so below a root: a reader falls back to it as below a trim.
+                // Its segment key went with a drop, so it is below a checkpoint's root: a reader falls back to that root.
                 Err(rtdb_stream_log::log::LogError::Punctured) => {
-                    return Err(DbLogError::Trimmed { floor: Lsn(from.0.saturating_add(1)) });
+                    return Err(DbLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
                 }
+                // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
+                Err(rtdb_stream_log::log::LogError::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
                 Err(error) => return Err(log_error(error, seat.epoch)),
             };
             let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
             return Ok(Page { floor, head: page.committed, ended: false, records });
         }
-        Err(DbLogError::Trimmed { floor })
+        Err(DbLogError::Trimmed { base: floor })
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
@@ -262,45 +250,18 @@ impl Stream {
         }
     }
 
-    /// Certifies a trim through the `RootPublish` at `through` that keeps the newer `RootPublish` at `root` retained, where
-    /// the committed `RootPublish` at `root` names `durable`, read back from the store, and `durable` covers `through`.
-    pub(crate) async fn certify_publish(&self, through: Lsn, root: Lsn, minimum_head: Lsn, durable: &crate::multi::roots::DurableRoot)
-        -> Result<CertifiedPublish>
-    {
-        let invalid = || Anomaly::fault("rtdb/publish-trim-proof", "The trim does not name two committed publications");
-        if through >= root || root > minimum_head || through > durable.through() {
-            return Err(invalid());
-        }
-        for at in [through, root] {
-            let page = self.page(at, 1).await.map_err(db_log_error)?;
-            if page.head < minimum_head {
-                return Err(db_log_error(DbLogError::Unavailable));
-            }
-            let [(read, bytes)] = page.records.as_slice() else { return Err(invalid()); };
-            let Record::RootPublish(root_publish) = self.decode(at, bytes).await?.record else { return Err(invalid()) };
-            if *read != at || page.floor > at || (at == root && root_publish != *durable.root_publish()) {
-                return Err(invalid());
-            }
-        }
-        Ok(CertifiedPublish { stream_id: self.id, through })
-    }
-
-    /// Discards records through the certified position, under the tenure at `epoch`.
-    pub(crate) async fn trim(&self, epoch: Epoch, certified: CertifiedPublish) -> DbLogResult<()> {
-        if certified.stream_id != self.id {
-            return Err(DbLogError::Corrupted);
-        }
+    /// Drops each fenced tail segment whose every record `coverage` covers, oldest first, under the tenure at `epoch`.
+    /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
+    pub(crate) async fn drop_covered(&self, epoch: Epoch, coverage: &rtdb_stream_log::log::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
-        seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch))?;
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
         for (segment, next) in seat.tail.iter().zip(bases) {
-            if next.0.saturating_sub(1) <= certified.through.0 {
-                match seat.log.drop_segment(segment).await {
-                    // The head's predecessor chain still reaches it, and so every newer tail segment: a later seal
-                    // onto a root lets them go.
-                    Err(rtdb_stream_log::log::LogError::Needed { .. }) => break,
-                    dropped => dropped.map_err(|error| log_error(error, epoch))?,
-                }
+            if next.0.saturating_sub(1) > coverage.through.0 {
+                break;
+            }
+            match seat.log.drop_segment(segment, coverage).await {
+                Err(rtdb_stream_log::log::LogError::Needed { .. }) => break,
+                dropped => dropped.map_err(|error| log_error(error, epoch))?,
             }
         }
         Ok(())
@@ -312,14 +273,12 @@ impl Stream {
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
         let record = pack_record(&entry.record)?;
         entry.witnessed = self.seat.as_ref().map(|seat| seat.witnessed.unfolded(lsn)).unwrap_or_default();
-        let plaintext = encode_entry(entry.epoch.0, &entry.witnessed, &record);
-        let bytes = epoch_keys::seal(self.keys.as_ref(), self.database, lsn.0, &plaintext).await?.into();
+        let bytes = encode_entry(entry.epoch.0, &entry.witnessed, &record).into();
         Ok(DbLogRecord { bytes, masking: masking(&entry.record, settled)? })
     }
 
-    pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
-        let plaintext = epoch_keys::open(self.keys.as_ref(), self.database, lsn.0, bytes).await?;
-        let (epoch, witnessed, record) = decode_entry(&plaintext)?;
+    pub(crate) async fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
+        let (epoch, witnessed, record) = decode_entry(bytes)?;
         Ok(Entry { epoch: Epoch(epoch), record: unpack_record(record)?, witnessed })
     }
 
@@ -386,7 +345,7 @@ impl Stream {
 
 /// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`, and an
 /// expired one, which accepted nothing, reads the same, since its writer self-seals either way.
-fn log_error(error: rtdb_stream_log::log::LogError, epoch: Epoch) -> DbLogError {
+pub(crate) fn log_error(error: rtdb_stream_log::log::LogError, epoch: Epoch) -> DbLogError {
     use rtdb_stream_log::log::LogError;
     match error {
         LogError::Fenced | LogError::Expired => DbLogError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_log::Tenure::Writer },
@@ -394,9 +353,9 @@ fn log_error(error: rtdb_stream_log::log::LogError, epoch: Epoch) -> DbLogError 
         LogError::NotWriter | LogError::NotInScope => DbLogError::Unauthorized,
         LogError::Ended => DbLogError::Ended { size: Lsn(0) },
         LogError::NotFound => DbLogError::NotFound,
-        LogError::Trimmed { floor } => DbLogError::Trimmed { floor },
-        // A read maps it in `page`, which knows the position; no other call meets it.
+        // A read maps them in `page`, which knows the position; no other call meets them.
         LogError::Punctured => DbLogError::Unavailable,
+        LogError::Trimmed { base } => DbLogError::Trimmed { base },
         LogError::TooLarge { max } => DbLogError::TooLarge { max },
         LogError::Full => DbLogError::Full,
         LogError::Corrupted => DbLogError::Corrupted,
@@ -412,7 +371,6 @@ fn log_error(error: rtdb_stream_log::log::LogError, epoch: Epoch) -> DbLogError 
         | LogError::InvalidBasis
         | LogError::ForkParent
         | LogError::RootUnavailable
-        | LogError::ChainTooLong { .. }
         | LogError::NotLost
         | LogError::Exists
         | LogError::NotFenced
@@ -630,7 +588,7 @@ pub(crate) fn db_log_error(error: DbLogError) -> Anomaly {
         }
         DbLogError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         DbLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
-        DbLogError::Trimmed { .. } => (AnomalyCategory::NotFound, "rtdb/cursor-expired"),
+        DbLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_index::read::HISTORY_WINDOW),
         DbLogError::TooLarge { .. } => {
             (AnomalyCategory::Incorrect, "rtdb/log-record-too-large")
         }

@@ -16,7 +16,7 @@ use super::{
     due::Due,
     flush::{CutUpload, Trigger},
     no_writer,
-    roots::{ColdImage, ColdRoot, RootRef, put_root},
+    roots::{ColdImage, RootRef, put_cold},
     seat::{Seating, log_anomaly},
 };
 
@@ -27,7 +27,8 @@ const SEAL_ATTEMPTS: usize = 3;
 /// `chain` the log's chain digest there, which the fence certificate binds, and the timers the parked database owes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdParked {
-    pub cold: ColdImage,
+    /// The root the head parks on; its object is written once the seal gives it a basis.
+    pub root: RootRef,
     pub chain: Digest32,
     pub due: Vec<Due>,
 }
@@ -49,8 +50,8 @@ impl MultiDatabase {
                 seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
             self.tenure = None;
             self.withdraw_writer();
-            let cold = self.root_at(tenure, end).await?;
-            Ok(ColdParked { due: self.due(cold.through != opened).await?, cold, chain })
+            let root = self.root_at(tenure, end).await?;
+            Ok(ColdParked { due: self.due(root.through != opened).await?, root, chain })
         }.await;
         self.parking = false;
         parked
@@ -78,17 +79,20 @@ impl MultiDatabase {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
         let tenure = Tenure { epoch: rtdb_stream_log::Epoch(writer.version.0) };
-        let (mut cold, mut chain) = (parked.cold, parked.chain);
+        let (mut root, mut chain) = (parked.root, parked.chain);
         for _ in 0..SEAL_ATTEMPTS {
-            match seat.log.seal(writer.db, writer.version, cold.next(chain, Vec::new())).await {
+            match seat.log.seal(writer.db, writer.version, root.next(chain, Vec::new())?).await {
                 Ok(head) => {
                     self.seat = Seating::Unseated;
+                    let image = ColdImage::of_cold_head(&head.head)
+                        .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
+                    put_cold(self.store.as_ref(), self.options.database, tenure.epoch.0, &image).await?;
                     return Ok(head);
                 }
                 Err(LogError::TailBeyondRoot { .. }) => {
                     let (end, recovered) = fenced_end(seat.log.as_ref(), &seat.segment,
                         seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
-                    (cold, chain) = (self.root_at(tenure, end).await?, recovered);
+                    (root, chain) = (self.root_at(tenure, end).await?, recovered);
                 }
                 Err(error) => return Err(log_anomaly(error)),
             }
@@ -99,7 +103,7 @@ impl MultiDatabase {
 
     /// Folds the log up to `end` and cuts a root exact there, with no record appended: the segment is fenced. Rows the
     /// fold leaves live are written as files and published into the catalog first.
-    async fn root_at(&mut self, tenure: Tenure, end: Lsn) -> Result<ColdImage> {
+    async fn root_at(&mut self, tenure: Tenure, end: Lsn) -> Result<RootRef> {
         self.catch_up(end).await?;
         let state = self.state();
         if state.head != end {
@@ -120,12 +124,12 @@ impl MultiDatabase {
         self.cut_root(tenure, end, chain, last_masking).await
     }
 
-    /// Cuts a root of the head exact at `end`, with nothing appended, writes its root object and returns the `Cold`
-    /// image naming it. `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
+    /// seal that installs it gives it a basis ([`super::roots::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
         &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
-    ) -> Result<ColdImage> {
+    ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.state().transactions.head().without_pending_sketches();
@@ -147,9 +151,7 @@ impl MultiDatabase {
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(tenure, Some(&root_publish)).await?;
-        let root = RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() };
-        put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await?;
-        ColdImage::of(&ColdRoot::Root(root))
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
 
     /// Writes the live rows at or below the newest completed batch as files and folds their publications into the head
@@ -194,7 +196,7 @@ impl MultiDatabase {
 /// signed could drop a record.
 pub(super) fn fenced_end(log: &dyn Log, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum of signed replies");
-    match certificate.check(segment, log.verifier()) {
+    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, log.verifier()) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }

@@ -125,7 +125,7 @@ impl FreshProbe {
                 Ok(FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking })
             }
             Fresh::Settled(head) => {
-                checked_head(&head.head, self.0.log.verifier())?;
+                checked_head(self.0.log.as_ref(), self.0.db, &head.head)?;
                 match head.head {
                     Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
                     Head::End { .. } => Err(Anomaly::gone("The database has ended")),

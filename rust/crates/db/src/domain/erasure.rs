@@ -912,7 +912,8 @@ impl DomainStorage {
             sealing.put(&patch, Bytes::from(bytes)).await?;
             keys.publish().await?;
             for (old, entry, reached) in replaced {
-                let successor = Successor { patch: patch.as_str().to_owned(), page: entry, scope: *issuer.as_bytes(), tenure };
+                let successor = Successor { patch: patch.as_str().to_owned(), page: entry, scope: *issuer.as_bytes(), segment: tenure };
+                // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered tenure stands in for it.
                 for edit in replaced_erasures(&old, &successor, &reached, &outside)? {
                     outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
                     outcome.sparse += usize::from(matches!(edit.puncture, Puncture::Pages(_)));

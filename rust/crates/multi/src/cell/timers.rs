@@ -21,12 +21,11 @@
 //! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
 use rtdb_directory::{Db, DueKind, DueMarker, MemberKey, Millis, Pool, Registers, SegmentSubject, SubjectMember};
-use rtdb_logkeeper::log::{Head, KeeperId, Log, LogError, Member, RootBasis, SegmentGenesis, SegmentId, WriterKey};
+use rtdb_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -178,21 +177,6 @@ impl Requests for LocalRequests {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
 }
 
-/// The name prefix a re-armed pin expiry marker carries the pin's expiry under, in ms since the Unix epoch.
-const PIN_EXPIRES: &str = "pin-expires:";
-
-/// How many times an `awake` timer re-arms itself for a floor signature the keepers answered `Unavailable`.
-pub const SEAL_FLOOR_RETRIES: u32 = 3;
-
-/// The name prefix a floor signature's retry marker carries its count under.
-const SEAL_FLOOR_TRY: &str = "seal-floor:";
-
-static SEAL_FLOOR_FAILURES: AtomicU64 = AtomicU64::new(0);
-
-/// How many floor signatures an `awake` timer attempted and the log refused, since the process started. Published as
-/// [`crate::metrics::SEAL_FLOOR_FAILURES`].
-pub fn seal_floor_failures() -> u64 { SEAL_FLOOR_FAILURES.load(Ordering::Relaxed) }
-
 /// One pool node's timer runner.
 pub struct Runner {
     pub registers: Registers,
@@ -255,7 +239,7 @@ impl Runner {
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
             Ok(head) => {
-                checked(self.log.as_ref(), &head.head)?;
+                checked(self.log.as_ref(), db_id(db), &head.head)?;
                 Ok(Some(head.head))
             }
             Err(LogError::NotFound) => Ok(None),
@@ -282,11 +266,8 @@ impl Runner {
                         _ => {}
                     },
                     // Ended: nothing is awake to cover; a drop's `End` gets its disposal backstop. Parked or never
-                    // created: nothing to do. A parked or ended head's sealed floor is signed first, best effort.
-                    head => {
-                        self.sign_floor(marker, db, head.as_ref(), now).await;
-                        self.backstop_disposal(db, head.as_ref()).await?;
-                    }
+                    // created: nothing to do.
+                    head => self.backstop_disposal(db, head.as_ref()).await?,
                 }
             }
             DueKind::Unbound | DueKind::Fork => {
@@ -348,74 +329,16 @@ impl Runner {
         self.registers.clear(marker).await
     }
 
-    /// A pin expiry of `db`: from a fresh keeper witness of the segment its parked head sealed, a collection pass once
-    /// the witness's `lo` is past the expiry, and otherwise one marker re-armed for when it should be.
-    ///
-    /// The witness is a fence round on that already fenced segment: the keepers re-sign its recovered end, each with
-    /// its own clock (`SignedFenced::at_ms`), and nothing is written to the head. A `Hot` head's writer folds witnessed
-    /// time and drops the pin itself; an ended head's disposal timer owns what is left. A parked head with no sealed
-    /// segment (born empty, or a declared loss's minority) has nothing to witness, and no write since that could have
-    /// pinned it: the marker settles.
-    async fn fire_pin_expiry(&self, marker: &DueMarker, db: Db, now: Millis) -> Result<()> {
-        let (segment, members) = match self.head(db).await? {
-            head @ Some(Head::End { .. }) => return self.backstop_disposal(db, head.as_ref()).await,
-            Some(Head::Cold { basis: RootBasis::Segment { segment, members, .. }, .. }) => (segment, members),
-            _ => return Ok(()),
-        };
-        // A re-armed marker carries the pin's expiry in its name; the first one is due at it.
-        let expires = match self.registers.marker_name(marker).await? {
-            Some(name) => name.strip_prefix(PIN_EXPIRES).and_then(|at| at.parse::<Millis>().ok()).unwrap_or(marker.at),
-            None => marker.at,
-        };
-        let sealed = match self.log.genesis(segment, &members).await {
-            Ok(sealed) => sealed,
-            // Dropped: no keeper holds the segment to witness by. A later fold of the database drops the pin.
-            Err(LogError::NotFound) => return Ok(()),
-            Err(error) => return Err(log_error(error)),
-        };
-        let certificate = self.log.fence(&sealed).await.map_err(log_error)?;
-        let times = certificate.replies.iter().map(|reply| Millis::try_from(reply.at_ms).unwrap_or(Millis::MAX));
-        let (Some(lo), Some(hi)) = (times.clone().min(), times.max()) else { return Ok(()) };
-        if lo > expires {
-            // TODO(storage): pass the witness (`WitnessedInterval { lo, hi }`) to the collection helper, whose pin
-            // filter drops a pin expired by it; `collect` alone keeps the pinned root until then.
-            return self.requests.collect(db).await;
-        }
-        // Not yet: one marker for when the slowest witnessing clock should be past the expiry.
-        let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(expires - lo).saturating_add(1), DueKind::PinExpiry, db);
-        tracing::debug!(target: "rtdb_multi::timers", %db, expires, lo, hi, at = later.at, "A pin is not yet expired by witnessed time");
-        self.registers.arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
-    }
-
-    /// Signs the floor of the segment a parked or ended head's basis sealed (`Log::seal_floor`), so keepers may forget
-    /// the days a writer held there if it died between its parking CAS and signing its own floor. Best effort: it never
-    /// fails or blocks the timer. An error is logged and counted ([`seal_floor_failures`]); `Unavailable` re-arms this
-    /// `awake` timer for its next window (create-only, so once per window), at most [`SEAL_FLOOR_RETRIES`] times, the
-    /// count carried in the marker's name. Production handles sign with the node's identity (`set_identity` at connect).
-    async fn sign_floor(&self, marker: &DueMarker, db: Db, head: Option<&Head>, now: Millis) {
-        let sealed = match head {
-            Some(Head::Cold { .. }) => true,
-            Some(Head::End { root: Some(_), basis, .. }) => matches!(basis, RootBasis::Segment { .. } | RootBasis::Lost { .. }),
-            _ => false,
-        };
-        if !sealed { return; }
-        let error = match self.log.seal_floor(db_id(db)).await {
-            Ok(()) => return,
-            Err(error) => error,
-        };
-        SEAL_FLOOR_FAILURES.fetch_add(1, Ordering::Relaxed);
-        let tries = match self.registers.marker_name(marker).await {
-            Ok(name) => name.as_deref().and_then(|name| name.strip_prefix(SEAL_FLOOR_TRY)).and_then(|tries| tries.parse::<u32>().ok()).unwrap_or(0),
-            Err(_) => SEAL_FLOOR_RETRIES,
-        };
-        let retry = error == LogError::Unavailable && tries < SEAL_FLOOR_RETRIES;
-        tracing::warn!(target: "rtdb_multi::timers", %db, error = ?error, tries, retry, metric = "seal_floor_failures",
-            "A parked or ended head's floor was not signed; the keepers keep its days a while longer");
-        if !retry { return; }
-        let later = awake_marker(&self.pool, db, now, self.awake);
-        let name = format!("{SEAL_FLOOR_TRY}{}", tries + 1);
-        if let Err(error) = self.registers.arm_named(&later, self.me.node.as_str(), Some(&name)).await {
-            tracing::warn!(target: "rtdb_multi::timers", %db, code = %error.code, "A floor signature's retry was not armed");
+    /// A pin expiry of `db`: a collection pass for a parked head, whose collector judges the pin against keeper time;
+    /// an ended head's disposal timer owns what is left, and a `Hot` head's writer drops the pin itself.
+    async fn fire_pin_expiry(&self, _marker: &DueMarker, db: Db, _now: Millis) -> Result<()> {
+        match self.head(db).await? {
+            head @ Some(Head::End { .. }) => self.backstop_disposal(db, head.as_ref()).await,
+            // TODO(lk04-s0): judge the expiry on `LogApi::witness` (Logkeeper 06678a90) and re-arm until its `lo` passes
+            // it. Storage's collection judges each pin against the folded witness and its own, so a pass now retires
+            // late, never early.
+            Some(Head::Cold { .. }) => self.requests.collect(db).await,
+            _ => Ok(()),
         }
     }
 

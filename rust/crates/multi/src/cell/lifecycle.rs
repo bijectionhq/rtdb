@@ -17,13 +17,12 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_db::ParentRoot;
-use rtdb_logkeeper::log::{
+use rtdb_logkeeper::log::{DbId, 
     CellId, DbRef, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey, db_ref,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Storage, Writer};
+use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
@@ -161,7 +160,7 @@ impl CellLifecycle {
     async fn head(&self, db: Db) -> Result<Option<Versioned>> {
         match self.own.head(db_id(db)).await {
             Ok(head) => {
-                checked(self.own.as_ref(), &head.head)?;
+                checked(self.own.as_ref(), db_id(db), &head.head)?;
                 Ok(Some(head))
             }
             Err(LogError::NotFound) => Ok(None),
@@ -277,7 +276,7 @@ impl CellLifecycle {
         let _turn = turn.lock().await;
         match self.head(db).await? {
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
-                match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await {
+                match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await {
                     // Ended here: an abandoned create or fork is disposed of like any dropped database.
                     Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
                     Err(LogError::Ended | LogError::Moved { .. }) => {}
@@ -362,7 +361,7 @@ impl CellLifecycle {
         }
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
-        Ok(self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me }).await)
+        Ok(self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me, checkpoint: None }).await)
     }
 
     /// After winning: install the writer, then re-arm every obligation the fold holds (the crash cover for an
@@ -587,7 +586,7 @@ impl CellLifecycle {
             Some(Versioned { version, head: Head::Hot { writer, .. } }) => {
                 if writer != self.options.me { return Ok(Outcome::Redirect { writer }); }
                 if let Some(held) = self.writer(db) { held.stop().await?; }
-                let sealed = self.own.seal(db_id(db), version, Next::End { root: None, successor: None, lost: false, evidence: None }).await;
+                let sealed = self.own.seal(db_id(db), version, Next::End { root: None, successor: None, lost: false, evidence: None, durable: None }).await;
                 self.release(db).await;
                 ended(sealed)?;
             }
@@ -598,7 +597,7 @@ impl CellLifecycle {
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
-                ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await)?;
+                ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None, durable: None }).await)?;
             }
         }
         // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
@@ -643,10 +642,10 @@ impl CellLifecycle {
                 let Head::Cold { root, .. } = parked.head else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None }).await)?;
+                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None, durable: None }).await)?;
             }
             Head::Cold { root, .. } => {
-                ended(self.own.seal(db_id(db), current.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None }).await)?;
+                ended(self.own.seal(db_id(db), current.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None, durable: None }).await)?;
             }
         }
         Ok(Outcome::Elsewhere { pool: to.clone() })
@@ -661,7 +660,7 @@ impl CellLifecycle {
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
         let from_log = self.logs.of(from)?;
         let old = from_log.head(db_id(db)).await.map_err(log_error)?;
-        checked(from_log.as_ref(), &old.head)?;
+        checked(from_log.as_ref(), db_id(db), &old.head)?;
         let Head::End { end, root: Some(root), chain, basis, successor: Some((pool, successor)), lost: false, last_masking } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
         };
@@ -729,7 +728,7 @@ impl CellLifecycle {
         // Steps 2 to 4: the edge before the root, the root reaching the cut. The child's basis names the parent's parked
         // root, or the root an awake parent's head continues, whose writer keeps writing while it flushes the root the
         // child inherits.
-        let (parent_root, point) = {
+        let point = {
             let turn = self.turn(parent_db);
             let _turn = turn.lock().await;
             let Some(current) = self.head(parent_db).await? else { return Err(unknown(parent)) };
@@ -739,20 +738,13 @@ impl CellLifecycle {
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    let Some(awake) = self.head(parent_db).await? else { return Err(unknown(parent)) };
-                    let parent_root = ParentRoot::continued(self.db_ref(parent_db)?, self.own.as_ref(), &awake.head).await?;
-                    let point = writer.fork_root(db, from, window, parent_root.clone()).await?;
-                    (parent_root, point)
+                    writer.fork_root(db, from, window).await?
                 }
-                cold @ Head::Cold { .. } => {
-                    let parent_root = ParentRoot::parked(self.db_ref(parent_db)?, &cold)?;
-                    let point = self.storage.cold_fork_root(parent_db, parent_root.clone(), db, from, window).await?;
-                    (parent_root, point)
-                }
+                Head::Cold { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, &parent_root, point.fork_root).await;
+        let settled = self.settle_child(child, db, point).await;
         match self.storage.close_fork_edge(parent_db, db).await {
             Ok(()) => self.clear(&edge).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
@@ -762,10 +754,10 @@ impl CellLifecycle {
         Ok(Outcome::Created { db })
     }
 
-    /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the `RootBasis::Fork` naming `parent_root`, its
-    /// name, and the adopt's head re-check.
-    async fn settle_child(&self, child: &str, db: Db, parent_root: &ParentRoot, fork_root: bytes::Bytes) -> Result<()> {
-        let created = parent_root.adopt_child(self.own.as_ref(), db_id(db), fork_root).await.map_err(log_error)?;
+    /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
+    /// the adopt's head re-check.
+    async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
+        let created = rtdb_db::adopt_child(self.own.as_ref(), db_id(db), point.fork_root, point.basis).await.map_err(log_error)?;
         self.bind(child, db).await?;
         if self.head(db).await?.is_none_or(|head| head.version != created.version) {
             self.unbind(child, db).await?;
@@ -967,28 +959,42 @@ impl CellLifecycle {
         if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
             return Err(not_lost(name, db));
         }
+        // The lost database's newest checkpoint is what survives it (Logkeeper's ruling 5). One never flushed has none:
+        // its loss lands on its birth basis and ends it, with no successor to continue it.
+        // TODO(lk04-s0): decide what a never-flushed database's name answers once its loss ended it.
+        let evidence = rtdb_logkeeper::log::LossEvidence {
+            keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
+            statement: bytes::Bytes::from(evidence.statement.clone()),
+        };
+        let Some(durable) = self.storage.durable(db).await? else {
+            let lost = Next::End { root: None, successor: None, lost: true, evidence: Some(evidence), durable: None };
+            return match self.own.seal(db_id(db), current.version, lost).await {
+                Ok(_) => {
+                    self.release(db).await;
+                    Ok(Outcome::Gone)
+                }
+                Err(LogError::NotLost) => Err(not_lost(name, db)),
+                Err(error) => Err(log_error(error)),
+            };
+        };
         let successor = Db(uuid::Uuid::new_v4());
         let timer = self.timer(DueKind::Fork, successor, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
         let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
         self.arm(&edge, Some(&db.to_string())).await?;
         // Step 2.
-        // TODO(lk-loss-basis): adopt `D′` on a `Lost` basis naming the durable root it inherits, once Logkeeper has one.
-        let continued = ParentRoot::continued(self.db_ref(db)?, self.own.as_ref(), &Head::hot(genesis.clone())).await?;
-        let point = self.storage.loss_successor_root(db, continued.clone(), successor).await?;
-        continued.adopt_child(self.own.as_ref(), db_id(successor), point.fork_root).await.map_err(log_error)?;
+        let point = self.storage.loss_successor_root(db, durable.checkpoint.clone(), successor).await?;
+        rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, point.basis).await.map_err(log_error)?;
         // Step 3: the fence timer, then the decision.
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let lost = Next::End {
-            root: None,
+            root: Some(durable.root),
             successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
             lost: true,
-            evidence: Some(rtdb_logkeeper::log::LossEvidence {
-                keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
-                statement: bytes::Bytes::from(evidence.statement.clone()),
-            }),
+            evidence: Some(evidence),
+            durable: Some(durable.checkpoint),
         };
         match self.own.seal(db_id(db), current.version, lost).await {
             Ok(_) => {}
@@ -1087,8 +1093,8 @@ pub(crate) fn fence_refused() -> Anomaly {
 
 /// [`rtdb_db::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
 /// storage, checks it the same way.
-pub(crate) fn checked(log: &dyn Log, head: &Head) -> Result<()> {
-    rtdb_db::checked_head(head, log.verifier())
+pub(crate) fn checked(log: &dyn Log, db: DbId, head: &Head) -> Result<()> {
+    rtdb_db::checked_head(log, db, head)
 }
 
 pub(crate) fn log_error(error: LogError) -> Anomaly {
@@ -1100,7 +1106,7 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
     }
     let category = match &error {
         LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
-        | LogError::Needed { .. } | LogError::NotLost | LogError::ChainTooLong { .. } => AnomalyCategory::Conflict,
+        | LogError::Needed { .. } | LogError::NotLost => AnomalyCategory::Conflict,
         LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
         LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } | LogError::Punctured => AnomalyCategory::NotFound,
         LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {

@@ -261,8 +261,7 @@ mod tests {
         let issuance = Issuance::new("111122223333", "cell-a");
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
             let uris = issuance.subject(&caller(role)).unwrap().uris();
-            let roles: Vec<&String> = uris.iter().filter(|uri| uri.starts_with("urn:logkeeper:role:")).collect();
-            assert_eq!(roles, vec![crate::KEEPER_ROLE_URI], "{role}");
+            assert!(uris.iter().all(|uri| !uri.starts_with("urn:logkeeper:role:")), "{role}");
         }
     }
 

@@ -1,7 +1,7 @@
 //! The writer's flush cut (bounded-writer-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
-//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and trims the log through the previous `RootPublish`.
+//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -29,9 +29,6 @@ use crate::db_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
-
-/// How long keepers seal records under one at-rest key (SPEC r4 §2.9): a writer trims at least this often.
-pub const EPOCH: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The catalog page codec an `RootPublish` names.
 const CATALOG_CODEC: u64 = 1;
@@ -229,34 +226,31 @@ impl MultiDatabase {
         self.refresh().await?;
         let tenure = self.authority()?;
         let flushed = self.flush_as(tenure, Trigger::Policy).await?;
-        self.trim_for_epoch(tenure).await?;
+        self.cover_rolled(tenure).await?;
         Ok(flushed)
     }
 
-    /// Once an epoch (SPEC r4 §2.9, §9 Q20), the writer flushes what is live and cuts two roots, trimming through the
-    /// first: the log then holds only records appended this epoch, so an idle awake database never pins an old epoch's
-    /// key on its keepers. A parked database holds nothing on keepers and needs no trim.
-    /// It runs at the earlier of [`EPOCH`] since the last and the log's oldest held epoch falling before today, so the
-    /// writer has trimmed a day before keepers may forget its key and never needs a forgotten day back.
-    async fn trim_for_epoch(&mut self, tenure: Tenure) -> Result<()> {
-        let now = (self.clock)();
-        let micros = i64::try_from(EPOCH.as_micros()).unwrap_or(i64::MAX);
-        let cadence = self.writer.as_ref().is_some_and(|writer| now.0.saturating_sub(writer.trimmed_at.0) >= micros);
-        let aged = self.stream.oldest_epoch_held().is_some_and(|day| day < rtdb_stream_log::log::day_of(now.0));
-        let due = self.writer.is_some() && (cadence || aged);
-        if !due || !self.settled_for_flush(tenure)? {
+    /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
+    /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
+    /// past a roll. A parked database holds no segment open and needs none.
+    async fn cover_rolled(&mut self, tenure: Tenure) -> Result<()> {
+        let Some(seat) = self.stream.seat() else { return Ok(()) };
+        if seat.tail.is_empty() {
             return Ok(());
         }
-        while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-        for _ in 0..2 {
+        let end = Lsn(seat.tail.get(1).unwrap_or(&seat.segment).genesis.base.0.saturating_sub(1));
+        let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
+            .is_some_and(|checkpoint| checkpoint.through >= end);
+        if !covered {
+            if !self.settled_for_flush(tenure)? {
+                return Ok(());
+            }
+            while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
             self.publish_current_root(tenure).await?;
-            self.trim_to_previous_root(tenure).await?;
+            self.register_roots(tenure, None).await?;
         }
-        self.register_roots(tenure, None).await?;
-        if let Some(writer) = self.writer.as_mut() {
-            writer.trimmed_at = now;
-        }
-        // An awake writer is never parked, so this is what retires its root objects, at most an epoch late.
+        self.drop_covered_segments(tenure).await?;
+        // An awake writer is never parked, so this is what retires its root objects, at most a roll late.
         self.collect_or_warn().await;
         Ok(())
     }
@@ -325,7 +319,7 @@ impl MultiDatabase {
             self.append_group(tenure, uploaded.publications).await?;
         }
         let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
-        self.trim_to_previous_root(tenure).await?;
+        self.drop_covered_segments(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(root_published))
     }
@@ -495,11 +489,17 @@ impl MultiDatabase {
 
     /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
     /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
+    /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
+    /// its basis: one checkpoint per root.
     async fn put_root_object(&self, tenure: Tenure, root_publish: RootPublish, depth: u32) -> Result<()> {
         let through = self.state().coordinates.lsn(root_publish.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
-        super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await
+        let digest = rtdb_stream_log::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
+        let seat = self.stream.seat().ok_or_else(no_writer)?;
+        let checkpoint = seat.log.checkpoint(&seat.segment, through, digest, last_masking)
+            .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error, tenure.epoch)))?;
+        super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root, checkpoint).await
     }
 
     async fn publish_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
@@ -591,7 +591,7 @@ impl MultiDatabase {
         let (_, newest) = self.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
         let (through, root) = (newest.root_publish.through, newest.root);
-        self.trim_to_previous_root(tenure).await?;
+        self.drop_covered_segments(tenure).await?;
         self.register_roots(tenure, None).await?;
         let publish_at = Pos(self.state().coordinates.position(at)?);
         Ok(Parked { through, root, publish_at, obligations: self.obligations().await? })
@@ -615,7 +615,7 @@ impl MultiDatabase {
             return Ok(None);
         }
         let at = self.publish_current_root(tenure).await?;
-        self.trim_to_previous_root(tenure).await?;
+        self.drop_covered_segments(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))
     }
@@ -638,26 +638,24 @@ impl MultiDatabase {
     }
 
     /// A cut freezes the applied head, so no decided write may be waiting to apply, and no timed write may straddle the cut.
-    fn settled_for_flush(&self, tenure: Tenure) -> Result<bool> {
+    pub(super) fn settled_for_flush(&self, tenure: Tenure) -> Result<bool> {
         let state = self.state();
         let writer = self.writer.as_ref().filter(|writer| writer.tenure.epoch == tenure.epoch).ok_or_else(no_writer)?;
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
             && state.transactions.recover_pending().is_none())
     }
 
-    /// Trims the log through the previous `RootPublish`, unless a hold or a Store watch retains it, keeping the newest's
-    /// record so that a replica opens from it. Log retention alone: collection protects only the newest root's files
-    /// (IDEAL §1).
-    pub(super) async fn trim_to_previous_root(&mut self, tenure: Tenure) -> Result<()> {
-        let Some((Some(previous), newest)) = self.state().root_publishes.clone() else { return Ok(()) };
-        let covered = self.state().coordinates.lsn(newest.root_publish.through.0)?;
-        if previous.at > covered || previous.at < self.state().log_floor || self.trim_refusal(previous.at)?.is_some() {
+    /// Drops each rolled segment the newest root's checkpoint covers, unless a hold or a Store watch retains its records.
+    /// Log retention alone: collection protects only the newest root's files (IDEAL §1).
+    pub(super) async fn drop_covered_segments(&mut self, tenure: Tenure) -> Result<()> {
+        let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
+            return Ok(());
+        };
+        if self.trim_refusal(coverage.through)?.is_some() {
             return Ok(());
         }
-        let durable = super::roots::durable_root(self.store.as_ref(), self.options.database, covered).await?;
-        let certified = self.stream.certify_publish(previous.at, newest.at, self.state().head, &durable).await?;
         self.require_authority(tenure)?;
-        self.stream.trim(tenure.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
+        self.stream.drop_covered(tenure.epoch, &coverage).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await
     }
 }

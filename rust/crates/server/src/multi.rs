@@ -7,7 +7,7 @@ pub use storage::domain_storage;
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLogKeys, KeyHomeLineageSecrets};
+    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, ObjectKey, disk_cache::DiskCache,
@@ -47,9 +47,6 @@ mod storage {
         let keyrings = crate::resources::domain_keyrings(settings).await?;
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
-        let db_log_keys = Arc::new(KeyHomeLogKeys::new(
-            crate::resources::domain_epoch_keys(settings).await?, domain.as_str().to_owned(), scope.pool.to_string(), Arc::clone(&clock),
-        ));
         let options = DomainOptions {
             drift_micros: CLOCK_DRIFT_MICROS,
             limits: LIMITS,
@@ -64,7 +61,6 @@ mod storage {
             read_cache: cache.cloned(),
             plaintext_cache: plaintext_cache(settings, memory)?,
             lineage_secrets,
-            db_log_keys,
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,

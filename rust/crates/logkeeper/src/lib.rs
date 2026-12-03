@@ -8,7 +8,16 @@ use std::io;
 
 use signed_logkeeper::stream::transport;
 
-pub use journal_contract::{BoxFuture, CellId, JournalId as LogId, KeyDigest, Lsn, NodeId, PoolId, Record, StreamId};
+pub use logkeeper_contract::{BoxFuture, CellId, KeyDigest, Lsn, NodeId, PoolId, Record};
+
+/// A database's log stream, as RTDB numbers it from the database's incarnation: Logkeeper addresses a log by its
+/// `DbRef` alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StreamId(pub u128);
+
+/// An application log a timed Store append is checked against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogId(pub u128);
 
 /// A writer's tenure over a database's history: the head version its own seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

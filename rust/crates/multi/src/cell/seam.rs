@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
-use rtdb_db::ParentRoot;
-use rtdb_logkeeper::log::{Head, HeadVersion, Log, Lsn, Versioned};
+use rtdb_logkeeper::log::{Checkpoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
@@ -31,8 +30,18 @@ pub struct Owed {
 /// the child's root over the newest parent root that reaches the cut, read as of the cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkPoint {
-    /// The child's head root: `ForkRoot{parent, root, parent_root, cap, depth, window}`, encoded by storage.
+    /// The child's head root: `ForkRoot{parent, at, root, cut, depth, window}`, encoded by storage.
     pub fork_root: Bytes,
+    /// What the child's head is adopted on (`rtdb_db::adopt_child`): `RootBasis::Fork { parent, cap }`, where `parent`
+    /// is the checkpoint of the parent root object the child inherits and `cap` its `through` (IDEAL §0.2).
+    pub basis: RootBasis,
+}
+
+/// What survives a database whatever its keepers lose: its newest checkpoint and the root bytes it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Durable {
+    pub checkpoint: Checkpoint,
+    pub root: Bytes,
 }
 
 /// Where a fork cuts its parent: at the head, as of a system time (the admin API), or through a commit position (the
@@ -133,10 +142,11 @@ pub trait Writer: Send + Sync {
     fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// The fork edge to `child`, then the root it inherits cut `from`: the newest retained root when it reaches the cut,
     /// else one flushed through the head, with the parent writing throughout (storage's `fork_root`), and the child's
-    /// root over it, written as the child's root object before the lifecycle adopts its head on `parent`'s
-    /// `RootBasis::Fork`. `parent` is the Logkeeper root the parent's head continues. Storage refuses `rtdb/fork-depth`
-    /// past its limit of 8. The child is born keeping `window` resolved over the parent's.
-    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, parent: ParentRoot) -> Fut<'_, ForkPoint>;
+    /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
+    /// which names the checkpoint the inherited root's object carries. Storage refuses `rtdb/fork-depth` past its
+    /// limit of 8, and `rtdb/fork-unchecked` when the inherited root is a cold re-root's. The child is born keeping
+    /// `window` resolved over the parent's.
+    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a logged record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
@@ -183,14 +193,18 @@ pub trait Storage: Send + Sync {
     /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
     /// Answers the restore's marker, as [`Writer::restore_to`] does.
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
-    /// A parked parent's fork: the edge, then `ForkRoot` over the parked root `from`, read as of `at`, written as the
-    /// child's root object before the lifecycle adopts its head. Storage refuses `rtdb/fork-depth` past its limit of 8.
-    /// The child is born keeping `window` resolved over the parent's.
-    fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
-    /// A declared-loss successor's root: `ForkRoot{parent, root, cap: none}` inheriting the lost database's newest
-    /// durable root, whole, over `from`, the Logkeeper root its awake head continues, which the successor's basis names.
+    /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
+    /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
+    /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is
+    /// born keeping `window` resolved over the parent's.
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    /// The newest checkpoint `db`'s root objects carry, with the root bytes it names, if `db` ever flushed one: a
+    /// declared loss's durable point, and the coverage a drop of `db`'s segments through it needs (IDEAL §0.1, §0.2).
+    fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;
+    /// A declared-loss successor's root: `ForkRoot{parent, root, cut: DeclaredLoss}` inheriting, whole, the lost
+    /// database's root object `durable` names ([`Storage::durable_checkpoint`]), on `Fork { durable, cap }`.
     /// Marked as a loss successor so [`Storage::may_serve`] holds it until the parent's lost `End` names it.
-    fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint>;
+    fn loss_successor_root(&self, lost: Db, durable: Checkpoint, successor: Db) -> Fut<'_, ForkPoint>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.

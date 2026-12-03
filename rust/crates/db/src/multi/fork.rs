@@ -4,11 +4,12 @@
 //! repeats it, so the child never needs the parent's log to have kept `Fork`.
 //! The parent folds each `Fork` into a pin and registers the pinned root with the domain's collector, until a
 //! `ForkReleased` drops it once the child has a registered root of its own or has been disposed.
-//! A child's log continues its parent's history: its head is adopted on Logkeeper's `RootBasis::Fork`, naming a root of
-//! the parent's that Logkeeper's basis checked ([`ParentRoot`]), and continues after that root's `through`.
+//! A child's head is adopted on Logkeeper's `RootBasis::Fork { parent, cap }` (IDEAL §0.2), where `parent` is the
+//! checkpoint of the parent root object the child inherits and `cap` its `through` ([`ForkBasis`]).
+//! The child's log starts a fresh chain there, seeded by `fork_chain(parent, cap)`, and reads nothing of the parent's
+//! segments; the child's log positions are its fold's positions from the cap on.
 //! The child inherits the newest root of its parent's that reaches its cut, read as of the cut: a parked parent's root
-//! is that root itself, while an awake parent's is a flush root at or above it, and the child's own records follow the
-//! inherited root ([`rtdb_index::fold_meta::FoldMeta::log_offset`]).
+//! is that root itself, while an awake parent's is a flush root at or above it.
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -16,107 +17,52 @@ use bytes::Bytes;
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, LineageDbId};
-use rtdb_store::ObjectStore;
-use rtdb_stream_log::log::{
-    DbId, DbRef, ForkFrom as LogForkFrom, Head, HeadVersion, Log, LogResult, Predecessor, RootBasis, RootPrev, Versioned, continues,
-    root_digest,
-};
+use rtdb_stream_log::log::{Checkpoint, DbId, HeadVersion, Log, LogResult, RootBasis, Versioned, fork_child, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, Tenure, flush::Trigger};
-use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, root_key};
-use super::seat::{fence_certificate, log_anomaly};
+use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
 use crate::domain::RegisteredPin;
 
-/// A root of a fork's parent that Logkeeper's basis checked, at or below the root the child inherits: the `prev` a child
-/// head's `RootBasis::Fork` names, with no leaves, and the parent's last masking position there.
-/// The child's log continues the parent's after it, and reads nothing of the parent's segments.
+/// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
+/// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParentRoot {
-    pub parent: DbRef,
-    pub prev: RootPrev,
-    pub last_masking: Lsn,
+pub struct ForkBasis {
+    pub point: ForkPoint,
+    pub parent: Checkpoint,
 }
 
-impl ParentRoot {
-    /// The root of `parent`'s `Cold` head, which its reader checked. Refuses `rtdb/fork-not-parked` for any other head.
-    pub fn parked(parent: DbRef, head: &Head) -> Result<Self> {
-        let Head::Cold { root, through, chain, basis, last_masking } = head else {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/fork-not-parked", "A fork is cut from its parent's parked root"));
-        };
-        let prev = RootPrev { root: root_digest(root), through: *through, chain: *chain, basis: basis.clone(), leaves: Vec::new() };
-        Ok(Self { parent, prev, last_masking: *last_masking })
-    }
-
-    /// The newest root `parent`'s awake `head` continues: the one the oldest segment of its chain was woken from, found
-    /// by walking genesis predecessors as [`super::Won::failover`] does, each step checked against what its
-    /// predecessor's writer signed. An awake parent's fork and a declared loss's successor name it, and inherit a
-    /// flush root above it.
-    /// Refuses `rtdb/fork-unrooted` when the walk reaches the empty birth root, and [`super::FENCE_CERTIFICATE`] when
-    /// the root's basis does not admit its `through` and chain.
-    // TODO(lk-fork-durable): name the inherited flush root itself, by the batch seal covering it, once Logkeeper's basis
-    // can carry one.
-    pub async fn continued(parent: DbRef, log: &dyn Log, head: &Head) -> Result<Self> {
-        let Some(mut segment) = head.segment() else {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/fork-not-awake", "Only an awake head continues a root"));
-        };
-        loop {
-            match &segment.genesis.predecessor {
-                Predecessor::Root { digest, through, chain, basis } => {
-                    basis.check(*through, chain, log.verifier()).map_err(|_| fence_certificate())?;
-                    let prev = RootPrev { root: *digest, through: *through, chain: *chain, basis: basis.clone(), leaves: Vec::new() };
-                    return Ok(Self { parent, prev, last_masking: segment.genesis.masking_base });
-                }
-                Predecessor::Empty => return Err(unrooted()),
-                Predecessor::Segment { .. } => {
-                    let older = log.predecessor(&segment).await.map_err(log_anomaly)?
-                        .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
-                    if !continues(&older, &segment.genesis.predecessor, log.verifier()) {
-                        return Err(Anomaly::fault("rtdb/predecessor-unsigned",
-                            "A segment's recorded predecessor end is not what that predecessor's writer signed"));
-                    }
-                    segment = older;
-                }
-            }
-        }
-    }
-
-    /// The basis a child cut at this root is adopted on.
+impl ForkBasis {
+    /// The basis the child's head is adopted on.
     pub fn basis(&self) -> RootBasis {
-        RootBasis::Fork {
-            parent: self.parent.clone(),
-            from: LogForkFrom::Root(Box::new(self.prev.clone())),
-            cap: self.prev.through,
-        }
+        RootBasis::Fork { parent: Box::new(self.parent.clone()), cap: self.parent.through }
     }
 
-    /// Creates `child`'s head on `root`, its `ForkRoot` over this parent root: `Cold` at `prev`'s `through` and chain,
-    /// on [`Self::basis`], at version one, since the child is a new database id.
-    pub async fn adopt_child(&self, log: &dyn Log, child: DbId, root: Bytes) -> LogResult<Versioned> {
-        log.adopt(child, root, self.prev.through, self.prev.chain, self.basis(), self.last_masking, HeadVersion(0)).await
+    /// The `Cold` head a fork child is born with: `Cold { ForkRoot(root, cut, depth, window) }` on [`Self::basis`]
+    /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
+    /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
+    /// [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
+    /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before [`adopt_child`]
+    /// creates the head.
+    pub fn cold(&self, window: Duration) -> Result<ColdImage> {
+        let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
+        self.child_root(cut, super::roots::birth_window(window)?)
     }
 
-    pub(crate) fn parent_db(&self) -> Uuid {
-        Uuid::from_u128(self.parent.db.0)
+    fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
+        let parent = Uuid::from_u128(self.parent.db.db.0);
+        let point = &self.point;
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window }), self.basis())
     }
+}
 
-    /// Reads the parent's root object this names and remembers it for Logkeeper's `RootFetch` ([`super::ParentRoots`]).
-    async fn remember(&self, database: &MultiDatabase) -> Result<Bytes> {
-        let bytes = self.object(database.store.as_ref()).await?;
-        database.options.domain_storage.parent_roots().remember_root(self.parent.clone(), &self.prev, bytes.clone());
-        Ok(bytes)
-    }
-
-    /// The parent's root object this names, read at its `through` and checked against the digest `prev` names.
-    /// Refuses `rtdb/root-mismatch` for other bytes.
-    pub(crate) async fn object(&self, store: &dyn ObjectStore) -> Result<Bytes> {
-        let bytes = store.get(&root_key(self.parent_db(), self.prev.through)?).await?;
-        if root_digest(&bytes) != self.prev.root {
-            return Err(Anomaly::fault("rtdb/root-mismatch", "The parent's root object is not the root its basis names"));
-        }
-        Ok(bytes)
-    }
+/// Creates `child`'s head, `Cold` with root bytes `root` on `basis`, a fork's ([`ForkBasis::basis`]) or a declared-loss
+/// successor's: at the cap, on the chain `fork_chain` seeds there, at version one, since the child is a new database id.
+pub async fn adopt_child(log: &dyn Log, child: DbId, root: Bytes, basis: RootBasis) -> LogResult<Versioned> {
+    let RootBasis::Fork { parent, cap } = &basis else { return Err(rtdb_stream_log::log::LogError::InvalidBasis) };
+    let (through, chain, last_masking) = fork_child(parent, *cap);
+    log.adopt(child, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
 }
 
 /// Closes the edge from `parent` to `child` once the child's own pin or its abort has settled the fork, from `parent`'s
@@ -281,29 +227,6 @@ impl MultiDatabase {
     }
 }
 
-impl ForkPoint {
-    /// The `Cold` head a fork child whose basis names `parent` is born with: `Cold { ForkRoot(root, cap, depth, window) }`
-    /// at `parent`'s `through`, inheriting this point's root, which is at or above it (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved
-    /// from the parent's [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero
-    /// window or one past [`rtdb_index::fold_meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before
-    /// [`ParentRoot::adopt_child`] creates the head.
-    pub fn cold(&self, parent: &ParentRoot, window: Duration) -> Result<ColdImage> {
-        let cut = self.cap.map_or(ForkCut::Head, ForkCut::AsOf);
-        self.child_root(parent, cut, super::roots::birth_window(window)?)
-    }
-
-    fn child_root(&self, parent: &ParentRoot, cut: ForkCut, window: Duration) -> Result<ColdImage> {
-        if self.at < parent.prev.through.0 {
-            return Err(Anomaly::fault("rtdb/fork-cut-mismatch", "A fork inherits a root below the one its basis names"));
-        }
-        ColdImage::of(&ColdRoot::Fork(ForkRoot {
-            parent: parent.parent_db(), at: self.at, root: self.root, parent_root: parent.prev.root,
-            log_through: parent.prev.through, last_masking: parent.last_masking, cut, depth: self.depth, window,
-        }))
-    }
-}
-
 /// Where a fork cuts its parent's history: at its head, as of a system time, or through a committed position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkFrom {
@@ -319,14 +242,13 @@ impl MultiDatabase {
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// ([`close_fork_edge`]). A repeat keeps the edge and adds the root it reads.
-    /// `parent` is the Logkeeper root this database's head continues ([`ParentRoot::continued`]), which the child's
-    /// basis names and the inherited root is at or above; it is read and remembered for Logkeeper's `RootFetch`.
-    /// Refuses as [`MultiDatabase::cold_fork_point`] does.
-    pub async fn fork_root(&mut self, parent: &ParentRoot, child: &str, from: ForkFrom) -> Result<ForkPoint> {
+    /// The child's basis names the checkpoint the chosen root's object carries ([`ForkBasis`]).
+    /// Refuses as [`MultiDatabase::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
+    /// a cold re-root's, which no checkpoint names.
+    pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkBasis> {
         Box::pin(async move {
             self.refresh().await?;
             self.authority()?;
-            self.forks_itself(parent)?;
             let depth = child_depth(&self.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
             let newest = self.newest_retained_publish(None).map(|(_, through, root)| (through, root));
@@ -343,54 +265,71 @@ impl MultiDatabase {
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
             crate::domain::root_edge(self.store.as_ref(), self.options.database, child, at, root).await?;
-            parent.remember(self).await?;
+            let parent = self.root_checkpoint(self.state().coordinates.lsn(at)?).await?;
             let window = self.state().transactions.head().meta.readable_window();
-            Ok(ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window })
+            Ok(ForkBasis { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
         }).await
+    }
+
+    /// The checkpoint this database's root object at `through` carries: the one its flush took there.
+    async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
+        let image = super::roots::object_at(self.store.as_ref(), self.options.database, through).await?;
+        match image.basis {
+            RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
+            RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
+            _ => Err(Anomaly::new(AnomalyCategory::Conflict, FORK_UNCHECKPOINTED,
+                "The root a fork inherits is a cold re-root's, which no checkpoint names; wake the database and fork again")),
+        }
     }
 
     /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a residence with no
-    /// writer, inheriting `parent`, this database's parked root. The edge goes into this database's lineage manifest
-    /// first, naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at
-    /// or below its head, so nothing is flushed.
+    /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
+    /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
+    /// below its head, so nothing is flushed.
     /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before
-    /// [`ParentRoot::adopt_child`] creates the child's head.
-    /// `window` is the child's from its first cut, refused as [`ForkPoint::cold`] refuses it before the edge opens.
-    pub async fn fork_cold(&mut self, parent: &ParentRoot, child: &str, from: ForkFrom, window: Duration) -> Result<ColdImage> {
+    /// [`adopt_child`] creates the child's head.
+    /// `window` is the child's from its first cut, refused as [`ForkBasis::cold`] refuses it before the edge opens.
+    pub async fn fork_cold(&mut self, child: &str, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
         let window = super::roots::birth_window(window)?;
-        self.cold_fork_point(parent, child, from).await?.cold(parent, window)
+        let basis = self.cold_fork_point(child, from).await?;
+        Ok((basis.cold(window)?, basis.basis()))
     }
 
-    /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits `newest`, the lost
-    /// database's newest durable root, whole, and its basis names `parent`, the Logkeeper root the lost head continues
-    /// ([`ParentRoot::continued`]), at or below it.
-    // TODO(lk-loss-basis): name `newest` in the successor's basis, as Logkeeper's `Lost` basis with a durable root will.
-    pub async fn fork_lost(&mut self, parent: &ParentRoot, newest: &ColdImage, child: Uuid) -> Result<ColdImage> {
+    /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits, whole, the lost
+    /// database's root object that `durable`, the lost database's newest checkpoint, names, and its basis is
+    /// `Fork { durable, cap: durable.through }`.
+    pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
-            self.forks_itself(parent)?;
-            let ColdRoot::Root(root) = newest.decode()? else { return Err(unrooted()) };
+            if Uuid::from_u128(durable.db.db.0) != self.options.database {
+                return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
+            }
+            let image = super::roots::object_at(self.store.as_ref(), self.options.database, durable.through).await?;
+            if root_digest(&image.root) != durable.root {
+                return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
+            }
+            let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let point = self.fork_over(root, &child.to_string(), ForkFrom::Head).await?;
-            parent.remember(self).await?;
+            let basis = ForkBasis { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = point.child_root(parent, ForkCut::DeclaredLoss, point.window)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss, point.window)?;
             super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
-            Ok(cold)
+            Ok((cold, basis.basis()))
         }).await
     }
 
-    /// [`MultiDatabase::fork_cold`] up to the child's root: the edge and the point, whose `window` is this database's,
-    /// for a creator that resolves the child's window over it and then calls [`ForkPoint::cold`].
-    /// The parent's root object is read, checked against the digest `parent` names, and remembered for Logkeeper's
-    /// `RootFetch` ([`super::ParentRoots`]).
-    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, `rtdb/history-window` for a cut below its
-    /// [`MultiDatabase::restorable_range`], and `rtdb/fork-depth` when the child would be deeper than eight forks.
-    pub async fn cold_fork_point(&mut self, parent: &ParentRoot, child: &str, from: ForkFrom) -> Result<ForkPoint> {
+    /// [`MultiDatabase::fork_cold`] up to the child's root: the edge and the point over this parked database's newest
+    /// root, whose `window` is this database's, for a creator that resolves the child's window over it and then calls
+    /// [`ForkBasis::cold`].
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
+    /// cold re-root's, `rtdb/history-window` for a cut below its [`MultiDatabase::restorable_range`], and
+    /// `rtdb/fork-depth` when the child would be deeper than eight forks.
+    pub async fn cold_fork_point(&mut self, child: &str, from: ForkFrom) -> Result<ForkBasis> {
         Box::pin(async move {
-            self.forks_itself(parent)?;
-            let bytes = parent.remember(self).await?;
-            let image = ColdImage { root: bytes, through: parent.prev.through, last_masking: parent.last_masking };
+            let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            self.fork_over(root, child, from).await
+            let parent = self.root_checkpoint(root.through).await?;
+            let point = self.fork_over(root, child, from).await?;
+            Ok(ForkBasis { point, parent })
         }).await
     }
 
@@ -406,13 +345,6 @@ impl MultiDatabase {
         let cap = self.fork_cap(from).await?;
         let window = self.state().transactions.head().meta.readable_window();
         Ok(ForkPoint { at: point.0, root: point.1, cap, depth, window })
-    }
-
-    fn forks_itself(&self, parent: &ParentRoot) -> Result<()> {
-        if parent.parent_db() != self.options.database {
-            return Err(Anomaly::fault("rtdb/fork-parent", "A fork is cut from another database's root"));
-        }
-        Ok(())
     }
 
     /// The system time a fork cut `from` reads its inherited root as of: none at or past the head. Refuses
@@ -468,6 +400,10 @@ pub struct RestorableRange {
 pub(crate) fn basis_retired() -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-retired", "No retained root covers the requested position")
 }
+
+/// The code of a fork whose inherited root is a cold re-root's: its basis names no checkpoint of that root, so a child
+/// cannot be born on it.
+pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 
 fn unrooted() -> Anomaly {
     Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own")

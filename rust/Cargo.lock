@@ -3176,30 +3176,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "journal-contract"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=5645e66cc1181f735c4dd5a41b9376409ceb66b0#5645e66cc1181f735c4dd5a41b9376409ceb66b0"
-dependencies = [
- "bytes",
- "ring",
- "serde",
- "sha2 0.10.9",
- "zeroize",
-]
-
-[[package]]
-name = "journal-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=5645e66cc1181f735c4dd5a41b9376409ceb66b0#5645e66cc1181f735c4dd5a41b9376409ceb66b0"
-dependencies = [
- "bytes",
- "journal-contract",
- "ring",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3229,13 +3205,13 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=5645e66cc1181f735c4dd5a41b9376409ceb66b0#5645e66cc1181f735c4dd5a41b9376409ceb66b0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=06678a901957e2f762e3f56547fe21ac05350863#06678a901957e2f762e3f56547fe21ac05350863"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
  "futures",
- "journal-contract",
  "libc",
+ "logkeeper-contract",
  "object_store",
  "parking_lot",
  "ring",
@@ -3394,7 +3370,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=5645e66cc1181f735c4dd5a41b9376409ceb66b0#5645e66cc1181f735c4dd5a41b9376409ceb66b0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=06678a901957e2f762e3f56547fe21ac05350863#06678a901957e2f762e3f56547fe21ac05350863"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3402,9 +3378,9 @@ dependencies = [
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract",
- "journal-history",
  "libc",
+ "logkeeper-contract",
+ "logkeeper-history",
  "parking_lot",
  "prost",
  "ring",
@@ -3418,6 +3394,31 @@ dependencies = [
  "uuid",
  "x509-parser",
  "zeroize",
+]
+
+[[package]]
+name = "logkeeper-contract"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=06678a901957e2f762e3f56547fe21ac05350863#06678a901957e2f762e3f56547fe21ac05350863"
+dependencies = [
+ "bytes",
+ "parking_lot",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
+ "zeroize",
+]
+
+[[package]]
+name = "logkeeper-history"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=06678a901957e2f762e3f56547fe21ac05350863#06678a901957e2f762e3f56547fe21ac05350863"
+dependencies = [
+ "bytes",
+ "logkeeper-contract",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5474,9 +5475,9 @@ name = "rtdb-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "journal-contract",
- "journal-history",
  "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-history",
  "rtdb-identity",
  "serde_json",
  "tokio",

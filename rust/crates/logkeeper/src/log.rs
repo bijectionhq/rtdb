@@ -1,57 +1,41 @@
-//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `82749f98`).
+//! The log and its head register (IDEAL §0, §2), as Logkeeper's §0 contract names them (`next::log`, `d23ae830`).
 //!
 //! A database is a chain of segments; `head/<pool>/<hh>/<db>` says which segment, if any, is being written.
 //! [`Log::seal`] is the one handover act: it fences the current segment, prepares `next` and compares-and-sets the head.
 //! A writer appends only to the segment of a `Hot` head it installed itself, and only after observing that CAS.
 //!
+//! Every statement that history up to a position is durable in a root is one [`Checkpoint`] (§0.2), and every root
+//! names its [`RootBasis`]. Every segment's payloads are sealed under its own key `K_S` by the log client (§0.1): RTDB
+//! hands the log plaintext records and never holds a log key.
+//!
 //! RTDB's handle is bound to one cell and pool, so a database is addressed by its [`DbId`] alone; the adapter to
 //! Logkeeper's `LogApi` ([`logkeeper`]) supplies the `DbRef` around it.
-//!
-//! Segment geneses, their ids and the values that name segments are Logkeeper's own types, re-exported: a segment id is
-//! the digest of Logkeeper's canonical genesis bytes, so the id RTDB holds is the id keepers hold.
 
 use bytes::Bytes;
 
-pub use journal_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
-pub use journal_contract::next::log::{
-    Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, ForkFrom, IdentitySignature, IdentitySigner,
-    IdentityVerifier, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS, Member, Predecessor, QUORUM, RootBasis, RootPrev,
-    SegmentGenesis, SegmentId, SegmentRef, SignedFenced, Signer, TimeWitness, chain_base, chain_fold, chain_fold_leaves,
-    chain_link, chain_step, identity, leaf_digest, root_digest, verify_signature,
-};
-pub use journal_history::{FetchedRoot, RootFetch};
-pub use signed_logkeeper::stream::log::{
-    epoch::{EpochKey, EpochKeyError, EpochKeys, EpochScope},
-    keeper::seal_verifies,
+pub use logkeeper_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
+pub use logkeeper_contract::next::log::{
+    Checkpoint, CheckpointError, CheckpointEvidence, D_SEG, DurablePoint, FetchedRoot, Key32, L_KEY, LogApi,
+    MAX_SEGMENT_RECORDS, NoRoots, Predecessor, RootBasis, RootFetch, SegmentGenesis, SegmentHeader, SegmentKey,
+    SegmentKeyError, SegmentKeys, SegmentRef, SignKind, check_drop, ciphertext_leaf, drop_admitted, fork_chain, kek_path,
+    LOG_FORMAT, MemorySegmentKeys, open_record_payload, roll_due, root_digest, seal_record_payload, segment_key_path,
+    Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, IdentitySignature, IdentitySigner,
+    IdentityVerifier, KeeperId, LossEvidence, MEMBERS, Member, QUORUM, SegmentId, Signature, SignedFenced, Signer,
+    TimeWitness, chain_base, chain_fold, chain_fold_leaves, chain_link, chain_step, identity, leaf_digest,
+    verify_signature,
 };
 
 /// Where `db` lives in `pool` of `cell`, as Logkeeper names it.
 pub fn db_ref(cell: CellId, pool: PoolId, db: DbId) -> DbRef {
-    DbRef { cell, pool, db: journal_contract::next::log::DbId(db.0.as_u128()) }
+    DbRef { cell, pool, db: logkeeper_contract::next::log::DbId(db.0.as_u128()) }
 }
 
-/// Whether `predecessor`, as a successor's genesis names it, is what `older`'s writer signed at its end and what a
-/// quorum of its keepers held when it was fenced: the chain digest and the seal of the batch ending there, or the empty
-/// chain at `base − 1` when it appended nothing, and a fence certificate whose max `accepted` is that end with that
-/// chain, each reply under a keeper identity `verifier` admits. This is the check Logkeeper's new writer runs on its
-/// own predecessor (phase 2 step 0), for a reader walking further back.
-pub fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn IdentityVerifier) -> bool {
-    let Predecessor::Segment { id, base, end, chain, seal, fence, .. } = predecessor else { return false };
-    *id == older.id
-        && *base == older.genesis.base
-        && fence.admits(older, *end, chain, false, verifier).is_ok()
-        && match seal {
-            None => *end == older.genesis.floor() && *chain == chain_base(older.id),
-            Some(seal) => seal.last == *end && seal.chain == *chain && seal_verifies(&older.genesis, older.id, seal),
-        }
-}
-
-/// Microseconds in an epoch: keepers seal records at rest under one key per day.
-pub const DAY_MICROS: i64 = 86_400_000_000;
-
-/// The epoch of a wall-clock instant in microseconds since the Unix epoch.
-pub fn day_of(micros: i64) -> u32 {
-    u32::try_from(micros.max(0) / DAY_MICROS).unwrap_or(u32::MAX)
+/// The `Hot` head a fork child or a created database wakes to continues a root whose basis is `basis`, at `through`
+/// with `chain`, exactly as [`RootBasis::check`] admits it: the chain a fork child starts at its genesis, seeded by its
+/// parent checkpoint and cap (§0.2, Logkeeper's ruling 1), and the last masking position it inherits, the lower of the
+/// parent checkpoint's and the cap (ruling 2).
+pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> (Lsn, Digest32, Lsn) {
+    (cap, fork_chain(parent, cap), Lsn(parent.last_masking.0.min(cap.0)))
 }
 
 /// A database: one history, born `Cold` and ended by `End`.
@@ -89,16 +73,15 @@ pub enum Head {
     Hot { segment: SegmentId, writer: WriterKey, genesis: SegmentGenesis },
     /// Parked: no keeper holds anything for the database. Its image is the opaque `root`, exact at `through`, and
     /// `last_masking` is the history's at `through`. `chain` is the history's chain digest at `through`, and `basis`
-    /// what makes both checkable ([`Head::check_basis`]): the segment a park from `Hot` fenced with its quorum
-    /// certificate, the previous root and the leaves a cold re-root folded, or `Empty` after a create or a fork.
-    /// RTDB's root bytes carry neither: Logkeeper's value is the one copy.
+    /// what makes both checkable ([`Head::check_basis`]): the `Sealed` checkpoint a park from `Hot` fenced, the previous
+    /// checkpoint and the leaves a cold re-root folded, `Empty` after a create, or `Fork` after a fork.
     Cold { root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn },
     /// Terminal. `end` is the recorded end of the history; `root`, when present, is the image exact at `end`, from which
     /// a pool move's successor pool rebuilds its own head. `successor` names the database that continues the history (a
     /// pool move or a declared loss); `lost` marks a declared loss, a CAS without a quorum fence. `last_masking` is the
     /// history's at `end`, from which a pool move's successor adopts its own. `chain` is the history's chain digest at
-    /// `end`, and `basis` the fenced segment with its certificate (a minority one, with the loss evidence, exactly when
-    /// `lost`), or the parked root's.
+    /// `end`, and `basis` the fenced segment's `Sealed` checkpoint, the parked root's, or, exactly when `lost`, the
+    /// declared loss's durable point with its evidence.
     End {
         end: Lsn,
         root: Option<Bytes>,
@@ -128,25 +111,36 @@ impl Head {
     /// segment's `base − 1` when hot.
     pub fn recorded(&self) -> Lsn {
         match self {
-            Head::Hot { genesis, .. } => genesis.floor(),
+            Head::Hot { genesis, .. } => genesis.predecessor_end(),
             Head::Cold { through, .. } => *through,
             Head::End { end, .. } => *end,
         }
     }
 
-    /// Logkeeper's `Head::check_basis`: a `Cold` or `End` value's basis admits the position and chain it records
-    /// ([`RootBasis::check`], under `verifier`), and an `End` is `lost` exactly when its basis is a declared loss's
+    /// Logkeeper's `Head::check_basis` for `db`: a `Cold` or `End` value's basis admits the position, chain, last
+    /// masking position and root it records ([`RootBasis::check`], under `verifier`, each checkpoint's evidence checked
+    /// and, with `fetch`, its root fetched), and an `End` is `lost` exactly when its basis is a declared loss's
     /// (`UnprovenLoss` otherwise). `Hot` passes: keepers and walkers check its genesis.
-    pub fn check_basis(&self, verifier: &dyn IdentityVerifier) -> LogResult<()> {
+    pub fn check_basis(&self, db: &DbRef, verifier: &dyn IdentityVerifier, fetch: Option<&dyn RootFetch>) -> LogResult<()> {
         match self {
             Head::Hot { .. } => Ok(()),
-            Head::Cold { through, chain, basis, .. } => basis.check(*through, chain, verifier).map_err(logkeeper::error),
-            Head::End { end, chain, basis, lost, .. } => {
+            Head::Cold { root, through, chain, basis, last_masking } => {
+                basis.check(db, *through, chain, *last_masking, Some(root), verifier, fetch).map_err(logkeeper::error)
+            }
+            Head::End { end, root, chain, basis, lost, last_masking, .. } => {
                 if *lost != basis.is_lost() {
                     return Err(LogError::UnprovenLoss);
                 }
-                basis.check(*end, chain, verifier).map_err(logkeeper::error)
+                basis.check(db, *end, chain, *last_masking, root.as_deref(), verifier, fetch).map_err(logkeeper::error)
             }
+        }
+    }
+
+    /// The checkpoint a `Cold` or `End` head's basis carries, if any.
+    pub fn checkpoint(&self) -> Option<&Checkpoint> {
+        match self {
+            Head::Cold { basis, .. } | Head::End { basis, .. } => basis.checkpoint(),
+            Head::Hot { .. } => None,
         }
     }
 }
@@ -162,21 +156,31 @@ pub struct Versioned {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Next {
     /// A new segment with `base = E + 1`. `writer` must be the sealer's own key (`NotWriter` otherwise): a planned move
-    /// has the old writer fence its segment, after which the new writer seals at once.
-    Hot { writer: WriterKey },
+    /// has the old writer fence its segment, after which the new writer seals at once. `checkpoint` is the handover
+    /// checkpoint (Logkeeper's ruling 3): the predecessor segment's newest checkpoint, or `None` when it had no flush;
+    /// it must be of this database at or below the recovered `E` (`InvalidBasis`).
+    Hot { writer: WriterKey, checkpoint: Option<Checkpoint> },
     /// Park, or re-root a parked database. From `Hot`, `through` must equal the recovered end exactly
     /// (`TailBeyondRoot` or `RootBeyondTail`), `chain` the recovered chain at `E` (`ChainMismatch`) and `leaves` be
-    /// empty (`InvalidBasis`). From `Cold{R}`, it must pass `R.through` (`StaleRoot`): a catalog-only root folds
-    /// `n ≥ 1` records no segment holds, whose leaf digests ([`leaf_digest`]) are `leaves`, so `through = R.through +
-    /// n` (`InvalidBasis`) and `chain = chain_fold_leaves(R.chain, leaves)` (`ChainMismatch`). `last_masking` is the
-    /// history's at `through`; the register keeps the larger of it and what recovery found.
+    /// empty (`InvalidBasis`); the basis is the fence's `Sealed` checkpoint. From `Cold{R}`, it must pass `R.through`
+    /// (`StaleRoot`): a catalog-only root folds `n ≥ 1` records no segment holds, whose leaf digests ([`leaf_digest`])
+    /// are `leaves`, so `through = R.through + n` (`InvalidBasis`) and `chain = chain_fold_leaves(R.chain, leaves)`
+    /// (`ChainMismatch`); the basis is `Reroot` over `R`'s checkpoint, refused (`InvalidBasis`) when `R`'s basis has
+    /// none (`Empty`, `Fork`). `last_masking` is the history's at `through`.
     Cold { root: Bytes, through: Lsn, chain: Digest32, leaves: Vec<Digest32>, last_masking: Lsn },
     /// Terminal, with `end = E`. `root`, when given, must be exact at `E`; from `Cold{R}` an absent root records `R`.
-    /// `lost` needs `evidence`, and evidence needs `lost` (`UnprovenLoss`); a loss is declared of a `Hot` head only
-    /// (`UnprovenLoss` from `Cold`). The seal still tries the quorum fence first: when that reaches a quorum, nothing
-    /// was lost and it records the recovered end with `lost: false`. Only when it reaches a minority, and the evidence
-    /// names at least two distinct members of the segment, does it record `end = base − 1` and CAS without one.
-    End { root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool, evidence: Option<LossEvidence> },
+    /// `lost` needs `evidence`, and evidence needs `lost` (`UnprovenLoss`). The seal still tries the quorum fence first:
+    /// when that reaches a quorum, nothing was lost (`NotLost`). A declared loss is never refused for want of a
+    /// checkpoint (ruling 5): its durable point is `durable`, the newest checkpoint, with `root` that checkpoint's root
+    /// bytes, or, with `durable` `None`, the birth basis (`Empty` for a created database, `Fork` for a fork child), and
+    /// `end` is that point's `through`.
+    End {
+        root: Option<Bytes>,
+        successor: Option<(PoolId, DbId)>,
+        lost: bool,
+        evidence: Option<LossEvidence>,
+        durable: Option<Checkpoint>,
+    },
 }
 
 /// A quorum's answer about one segment (IDEAL §2.1).
@@ -222,6 +226,9 @@ pub struct Page {
     pub committed: Lsn,
     /// The segment is sealed and `committed` is its recorded end.
     pub sealed: bool,
+    /// The log's ciphertext chain digest through the page's last record: the log client seals each record under `K_S`
+    /// with a fresh nonce, so no reader can derive it from plaintext.
+    pub chain: Digest32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -261,7 +268,6 @@ pub enum LogError {
     InvalidBasis,
     ForkParent,
     RootUnavailable,
-    ChainTooLong { links: u32, max: u32 },
     /// `End{lost}` without evidence, evidence without `lost`, evidence that does not cover a lost quorum, or a loss
     /// declared of a head that is not `Hot`.
     UnprovenLoss,
@@ -270,21 +276,21 @@ pub enum LogError {
     NotLost,
     /// Cold re-root: the new root must move past `through`.
     StaleRoot { through: Lsn },
-    /// Below the segment's trim floor: `floor` is the first position a read still returns.
-    Trimmed { floor: Lsn },
     /// `drop_segment` of a segment that is not fenced.
     NotFenced,
-    /// `drop_segment` of a segment the database still needs: the head names it, its predecessor chain reaches it before
-    /// a root, or the newest root's `through` is below the segment's end.
+    /// `drop_segment` of a segment the database still needs: the head names it, or the coverage checkpoint's `through`
+    /// is below the segment's end, which is `through` ([`drop_admitted`]).
     Needed { through: Lsn },
     /// The members dropped the segment: a keeper expired it, with nothing appended, or never held it. For its writer it
     /// is a fence with nothing at risk (`needs_reseal` turns true): self-seal onto a fresh segment.
     Expired,
     TooLarge { max: usize },
-    /// The records asked for were sealed at rest under an epoch key since forgotten, at every member that answered:
-    /// their bytes are gone from the keepers. A writer trims past a day before its key is forgotten, so they are in a
-    /// root; read them there, as below a trim floor.
+    /// The segment's key `K_S` was deleted: the segment was dropped under a checkpoint whose `through` covers it, so
+    /// its records are in that checkpoint's root; read them there.
     Punctured,
+    /// A read below the segment's retained `base`: a trim under a covering checkpoint took what lies below, which is in
+    /// that checkpoint's root.
+    Trimmed { base: Lsn },
     /// Retryable throttling (SlowDown, 503, 429, 409): queue and retry.
     Busy,
     /// No quorum answered, or an outcome is unknown: a mutation may have taken effect.
@@ -294,63 +300,72 @@ pub enum LogError {
 
 pub type LogResult<T> = std::result::Result<T, LogError>;
 
-/// The log layer RTDB codes against, mirroring Logkeeper's `Log`; the adapter implementing it passes straight through.
+/// The log layer RTDB codes against, mirroring Logkeeper's `IdealLogApi`; the adapter implementing it passes straight
+/// through.
 pub trait Log: Send + Sync {
     /// The cell's limits this handle writes under; `None` when the node was given none.
     fn limits(&self) -> Option<LogLimits>;
+    /// Where `db` lives, as the `DbRef` this handle's `{cell, pool}` names it.
+    fn db_ref(&self, db: DbId) -> DbRef;
     /// A linearizable read of the head register. `NotFound` if never created.
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Creates the head as `Cold { root, through: 0, chain: EMPTY_CHAIN, basis: Empty, last_masking: 0 }` at version 1,
     /// create-only: a database is born parked.
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Creates the head as `Cold { root, through, chain, basis, last_masking }` at version `after + 1`, create-only: a
-    /// pool move's successor rebuilt from the old pool's `End{root, end, chain, basis}`, `after` that `End`'s version so
-    /// the database's versions run on; or, with `RootBasis::Empty` at zero and `after` `HeadVersion(0)`, a new history.
-    /// `basis` must admit `through` and `chain` (`InvalidFence`, `InvalidBasis`, `UnprovenLoss`). `Exists` when a head
-    /// is there, which a repair forward treats as done.
+    /// fork child on `RootBasis::Fork` ([`fork_child`]), a declared-loss successor on the lost database's checkpoint, or
+    /// a pool move's successor rebuilt from the old pool's `End`, `after` that `End`'s version so the database's
+    /// versions run on. `basis` must admit `through`, `chain`, `last_masking` and `root` ([`RootBasis::check`], each
+    /// checkpoint's root fetched through the [`RootFetch`] set by [`Log::set_root_fetch`]). `Exists` when a head is
+    /// there, which a repair forward treats as done.
     #[allow(clippy::too_many_arguments)]
     fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>;
     /// The verifier of keepers' CA-bound identities this handle checks fence certificates with: every reader of a head
-    /// it returns checks the head's basis under it ([`Head::check_basis`]).
+    /// it returns checks the head's basis under it ([`Log::check_head`]).
     fn verifier(&self) -> &dyn IdentityVerifier;
+    /// Sets the hook [`Checkpoint::verify`] fetches roots through: installed once, at log connect.
+    fn set_root_fetch(&self, roots: std::sync::Arc<dyn RootFetch>);
+    /// Checks a head of `db` as read ([`Head::check_basis`]), each checkpoint's evidence under [`Log::verifier`]. The
+    /// head carries its own root bytes, which the basis names by digest, so nothing is fetched.
+    fn check_head(&self, db: DbId, head: &Head) -> LogResult<()> {
+        head.check_basis(&self.db_ref(db), self.verifier(), None)
+    }
     /// Fence the current segment and recover its end, prepare `next`, then CAS the head from `expected`.
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// The writer's self-seal: if the head names a segment of this key, seal it onto fresh members with this key as
-    /// writer. `NotWriter` otherwise.
-    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// Whether the writer must self-seal `segment`: a member fenced or expired it, or was lost.
+    /// The writer's self-seal: if the head names a segment of this key, seal it onto fresh members, a fresh `K_S` and a
+    /// fresh writer key, carrying `checkpoint`, the old segment's newest checkpoint or `None` when it had no flush
+    /// (ruling 3). `NotWriter` otherwise. Hygiene, never a second reader rule.
+    fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Whether the writer must self-seal `segment`: a member fenced or expired it, or was lost, or the segment's age
+    /// reached `D_seg` ([`roll_due`]), or it nears the record count its AEAD allows under one key.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
-    /// The oldest epoch, a day since the Unix epoch by the keepers' clocks ([`day_of`]), of a record this writer
-    /// appended to `segment` and has not trimmed (Q20). Keepers cannot forget that day's key while a record of it is
-    /// held, so a writer whose answer is before today flushes and trims. `None` when nothing untrimmed was appended
-    /// there, or this process does not write `segment`.
-    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32>;
-    /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
+    /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced. The log
+    /// client seals each payload under the segment's `K_S` before it leaves the process.
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>>;
     /// One fresh-read query.
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>>;
-    /// The fresh-read loop (SPEC r4 §4.1): re-read the head, query its segment, re-read on `fenced`, re-query until one
-    /// query from an all-unfenced quorum shows `commit ≥ target`.
+    /// The fresh-read loop under the one reader rule (§0.3 rule 1): re-read the head, query its segment, and answer only
+    /// from a response received after the read began, from a quorum that is all unfenced and shows `commit ≥ target`.
     fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>>;
-    /// A segment's genesis as its members hold it, checked against its id: for walking older predecessors.
-    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>>;
-    /// The segment `segment` continues, or `None` after a root.
+    /// The segment `segment` continues, or `None` after a root or checkpoint.
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>>;
-    /// Committed records from `from`, at most `max`. `Trimmed` below the segment's floor.
+    /// A segment's genesis as its members hold it, checked against its id: what a segment timer fences by.
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>>;
+    /// Committed records from `from`, at most `max`, opened under the segment's `K_S`. `Punctured` once it was dropped.
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>>;
     /// Fence at a quorum, recover the end and re-replicate it to a quorum, answering the quorum's signed fence replies:
     /// the recovered end and its chain are their [`FenceCertificate::end`]. A minority refuses (`Unavailable`).
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>>;
-    /// Writer only: keepers may forget records at or below `through`, a root's `through`. `last_masking` survives.
-    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>>;
-    /// Any in-scope node: attests the floor of the segment a parked or ended head's basis sealed, for a writer that died
-    /// between its parking CAS and its own trim, signed with this node's identity. Idempotent; `Ok` with nothing to
-    /// attest.
-    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>>;
-    /// Hygiene: the members drop a sealed segment to a tombstone. Refused, with nothing dropped, unless the segment is
-    /// fenced (`NotFenced`) and the database no longer needs it (`Needed`).
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>>;
+    /// Writer only: a `Committed` checkpoint ([`Checkpoint::committed`]) at `through`, a committed batch end of
+    /// `segment`, for the root object digesting to `root` ([`root_digest`]) with `last_masking` the history's there.
+    /// `NotWriter` unless this handle writes `segment`, `NotFound` if `through` is no batch end it holds, `Unavailable`
+    /// while uncommitted.
+    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint>;
+    /// Deletes the segment's `K_S`, then asks the members to drop its bytes. Refused, with nothing dropped, unless the
+    /// segment is fenced (`NotFenced`), the head does not name it, and `coverage` is a checkpoint of the database whose
+    /// `through` reaches the segment's end (`Needed`, [`check_drop`]).
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>>;
 
     /// A change feed's next step from `from` (SPEC r4 §8.1): walks the head's segment chain back to the segment that
     /// holds `from`. A position below the chain, behind a root, or trimmed is answered [`Feed::History`].
@@ -360,7 +375,7 @@ pub trait Log: Send + Sync {
                 Head::Hot { genesis, .. } => SegmentRef::new(genesis),
                 Head::Cold { through, .. } | Head::End { end: through, .. } => {
                     return Ok(if from <= through {
-                        Feed::History { floor: through }
+                        Feed::History { through }
                     } else {
                         Feed::Records { records: Vec::new(), committed: through }
                     });
@@ -369,14 +384,15 @@ pub trait Log: Send + Sync {
             while from < segment.genesis.base {
                 match self.predecessor(&segment).await? {
                     Some(older) => segment = older,
-                    None => return Ok(Feed::History { floor: segment.genesis.floor() }),
+                    None => return Ok(Feed::History { through: segment.genesis.predecessor_end() }),
                 }
             }
             match self.read(&segment, from, max).await {
                 Ok(page) => Ok(Feed::Records { records: page.records, committed: page.committed }),
-                Err(LogError::Trimmed { floor }) => Ok(Feed::History { floor: Lsn(floor.0.saturating_sub(1)) }),
-                // A punctured read names no floor; `from` is at or below a root, which the history resumes past.
-                Err(LogError::Punctured) => Ok(Feed::History { floor: from }),
+                // A dropped segment's records are in the checkpoint that covered its drop, through its end at least.
+                Err(LogError::Punctured) => Ok(Feed::History { through: from }),
+                // The keepers retain the segment from `base` only: what lies below is in the root a trim was covered by.
+                Err(LogError::Trimmed { base }) => Ok(Feed::History { through: Lsn(base.0.saturating_sub(1)) }),
                 Err(error) => Err(error),
             }
         })
@@ -389,13 +405,11 @@ pub enum Feed {
     /// Committed records from the requested position, in order, with the highest position known committed when they
     /// were read.
     Records { records: Vec<(Lsn, Record)>, committed: Lsn },
-    /// No keeper holds the requested position, which is at or below `floor`: read `(from, floor]` from the write-batch
-    /// history, then resume the feed at `floor + 1`.
-    History { floor: Lsn },
+    /// No keeper holds the requested position, which is at or below `through`: read `(from, through]` from the
+    /// write-batch history, then resume the feed at `through + 1`.
+    History { through: Lsn },
 }
 
 pub mod logkeeper;
 #[cfg(any(test, feature = "testing"))]
 pub mod memory;
-#[cfg(any(test, feature = "testing"))]
-pub mod recording;

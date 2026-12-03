@@ -68,8 +68,6 @@ pub struct DomainOptions {
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
-    /// The keepers' epoch keys every database of the domain seals its log records under.
-    pub db_log_keys: Arc<dyn crate::LogKeys>,
     /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
     /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
@@ -216,7 +214,7 @@ impl DomainStorage {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
-        let stream = Stream::new(db_id, options.stream, Arc::clone(&self.options.db_log_keys));
+        let stream = Stream::new(db_id, options.stream);
         MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 
@@ -255,7 +253,7 @@ impl DomainStorage {
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
     pub async fn newest_root(&self, db: Uuid) -> Result<Option<crate::ColdImage>> {
-        crate::multi::roots::newest_cold(self.store.as_ref(), db).await?.map(|root| crate::ColdImage::of(&root)).transpose()
+        crate::multi::roots::newest_object(self.store.as_ref(), db).await
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].

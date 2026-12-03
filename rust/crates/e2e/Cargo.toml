@@ -10,7 +10,7 @@ description = "RTDB Multi on Logkeeper, end to end in one process"
 [dependencies]
 bytes.workspace = true
 chrono.workspace = true
-keyhome.workspace = true
+keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-columnar.workspace = true
 rtdb-crypt.workspace = true
 rtdb-db.workspace = true

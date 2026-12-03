@@ -186,11 +186,12 @@ pub(crate) async fn domain_keyrings(
     Ok(Arc::new(rtdb_storage::sealing::keyrings::UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(home, kms)))))
 }
 
-/// The keepers' epoch keys the domain's databases seal their log records under, in the domain's key home.
 #[cfg(feature = "multi")]
-pub(crate) async fn domain_epoch_keys(settings: &crate::config::DomainStorageSettings) -> Result<Arc<keyhome::KeyHomeEpochKeys>> {
+/// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in the
+/// domain's key home (IDEAL §0.1).
+pub async fn domain_segment_keys(settings: &crate::config::DomainStorageSettings) -> Result<Arc<keyhome::SegmentKeys>> {
     let (home, kms) = domain_key_home(settings).await?;
-    Ok(Arc::new(keyhome::KeyHomeEpochKeys::new(home, kms)))
+    Ok(Arc::new(keyhome::SegmentKeys::new(home, kms)))
 }
 
 #[cfg(feature = "multi")]

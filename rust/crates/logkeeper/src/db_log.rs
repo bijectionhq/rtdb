@@ -22,8 +22,8 @@ pub enum DbLogError {
     /// A newer epoch writes the history.
     Fenced { current: Epoch, tenure: Tenure },
     Conflict { head: Lsn },
-    /// Below the history's floor: the first readable position is `floor`.
-    Trimmed { floor: Lsn },
+    /// Below what the log retains: the first readable position is `base`.
+    Trimmed { base: Lsn },
     TooLarge { max: usize },
     Full,
     /// Definite: nothing was accepted.

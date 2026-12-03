@@ -20,22 +20,19 @@ use uuid::Uuid;
 use crate::db_log::{Entry, Stream, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
-/// Maps log positions to application positions, `offset` apart: a fork child's log continues its parent's from the
-/// Logkeeper root its basis names, while its own records follow the parent root it inherits, which may be newer
-/// ([`FoldMeta::log_offset`]).
+/// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
+/// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
+// TODO(s0-coordinates): inline `position`/`lsn` at their call sites and delete this type.
 #[derive(Clone, Copy)]
-pub(crate) struct LogCoordinates {
-    pub(crate) offset: u64,
-}
+pub(crate) struct LogCoordinates;
 
 impl LogCoordinates {
     pub(crate) fn position(self, lsn: Lsn) -> Result<u64> {
-        self.offset.checked_add(lsn.0).ok_or_else(|| invalid("The log position overflows the basis"))
+        Ok(lsn.0)
     }
 
     pub(crate) fn lsn(self, position: u64) -> Result<Lsn> {
-        position.checked_sub(self.offset).map(Lsn)
-            .ok_or_else(|| invalid("The basis precedes the log suffix"))
+        Ok(Lsn(position))
     }
 }
 
@@ -259,7 +256,7 @@ impl Committed {
     fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<RootPublished>) -> Self {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
-        let coordinates = LogCoordinates { offset: head.meta.log_offset() };
+        let coordinates = LogCoordinates;
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
@@ -314,16 +311,12 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap() };
+                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
                 let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
-                let offset = fork.at.checked_sub(fork.log_through.0)
-                    .ok_or_else(|| invalid("A fork root's log continues past the root it inherits"))?;
-                let mut meta = FoldMeta::clone(&head.meta).with_log_offset(offset);
                 if fork.cut == crate::ForkCut::DeclaredLoss {
-                    meta = meta.succeeding_loss();
+                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
                 }
-                head.meta = Arc::new(meta);
-                let mut state = Self::over(head, catalogs, next(cold.through())?, None);
+                let mut state = Self::over(head, catalogs, next(Lsn(fork.at))?, None);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
@@ -390,7 +383,7 @@ impl Committed {
         loop {
             let page = match stream.read(from).await {
                 Ok(page) => page,
-                Err(error @ DbLogError::Trimmed { floor }) => {
+                Err(error @ DbLogError::Trimmed { base: floor }) => {
                     match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
                         replay_order::TrimProgress::RetainPrefix => {
                             verify = None;
@@ -467,7 +460,7 @@ impl Committed {
         while decoded.last().map_or(from <= end, |last| last.at < end) {
             let page = match stream.read(from).await {
                 Ok(page) => page,
-                Err(DbLogError::Trimmed { floor: trimmed }) if decoded.is_empty() => {
+                Err(DbLogError::Trimmed { base: trimmed }) if decoded.is_empty() => {
                     from = trimmed;
                     continue;
                 }
@@ -508,12 +501,12 @@ impl Committed {
             }),
             _ => None,
         });
-        // A fork child with no root of its own opens from the parent root its first record pins: its own records follow
-        // that root's position, however far along its parent's log its own log starts.
+        // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
+        // after that root's position.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
-            Some((first, Record::Forked { parent, at, root, cap })) if first == floor => at.checked_add(1)
-                .and_then(|position| position.checked_sub(first.0))
-                .map(|offset| (*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }, offset)),
+            Some((first, Record::Forked { parent, at, root, cap })) if first == floor && at.checked_add(1) == Some(first.0) => {
+                Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
+            }
             _ => None,
         };
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
@@ -526,12 +519,8 @@ impl Committed {
         let head = match (&root, forked) {
             (Some(root), _) => crate::head::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin, offset))) => {
-                let mut head = crate::head::open_fork(stream.database, parent, pin, catalogs).await
-                    .map_err(|error| ReplayError::failed(error, None))?;
-                head.meta = Arc::new(FoldMeta::clone(&head.meta).with_log_offset(offset));
-                head
-            }
+            (None, Some((parent, pin))) => crate::head::open_fork(stream.database, parent, pin, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?,
             (None, None) => crate::head::empty(stream.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);

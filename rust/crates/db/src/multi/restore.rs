@@ -117,12 +117,12 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head(db).await.map_err(log_anomaly)?;
-            checked_head(&head.head, log.verifier())?;
-            let Head::Cold { root, through, chain: log_chain, last_masking, .. } = head.head.clone() else {
+            checked_head(log, db, &head.head)?;
+            let Head::Cold { root, through, chain: log_chain, basis: parked_basis, last_masking } = head.head.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
-            let ColdRoot::Root(parked) = (ColdImage { root, through, last_masking }).decode()? else {
+            let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
             let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;
@@ -157,10 +157,13 @@ impl MultiDatabase {
             let plaintext = record.encode()?;
             let chain = rtdb_fold::digest::chain_link(parked.root_publish.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
-            let log_chain = chain_step(&log_chain, &folded);
+            let restored_chain = chain_step(&log_chain, &folded);
             let tenure = super::Tenure { epoch: rtdb_stream_log::Epoch(head.version.0) };
-            let cold = self.cut_root(tenure, at, chain, at).await?;
-            let sealed = log.seal(db, head.version, cold.next(log_chain, vec![leaf_digest(&folded)])).await.map_err(log_anomaly)?;
+            let root = self.cut_root(tenure, at, chain, at).await?;
+            let sealed = log.seal(db, head.version, root.next(restored_chain, vec![leaf_digest(&folded)])?).await.map_err(log_anomaly)?;
+            let image = ColdImage::of_cold_head(&sealed.head)
+                .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A cold restore's seal installed no Cold head"))?;
+            super::roots::put_cold(self.store.as_ref(), self.options.database, tenure.epoch.0, &image).await?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }

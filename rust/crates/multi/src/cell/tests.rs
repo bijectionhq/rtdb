@@ -231,7 +231,7 @@ impl Storage for FakeStorage {
                 Err(LogError::NotFound) => return Ok(false),
                 Err(error) => return Err(super::lifecycle::log_error(error)),
             };
-            super::lifecycle::checked(heads.as_ref(), &head)?;
+            super::lifecycle::checked(heads.as_ref(), db_id(parent), &head)?;
             Ok(matches!(head, Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(db)))
         })
     }
@@ -1778,7 +1778,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, WriterKey) {
     let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
+    let logs = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities(), Arc::new(rtdb_logkeeper::log::MemorySegmentKeys::new())).unwrap();
     (logs, WriterKey(me))
 }
 
@@ -1845,7 +1845,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
-    let refused = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers(), keepers.members(), LIMITS, keepers.identities()).err().unwrap();
+    let refused = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers(), keepers.members(), LIMITS, keepers.identities(), Arc::new(rtdb_logkeeper::log::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
 
@@ -1853,7 +1853,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let logs = super::LogkeeperLogs::connect(&identity, &registers(), LIMITS).await.unwrap();
+    let logs = super::LogkeeperLogs::connect(&identity, &registers(), LIMITS, Arc::new(rtdb_logkeeper::log::MemorySegmentKeys::new())).await.unwrap();
     assert_eq!(logs.of(&pool("pool")).unwrap().limits(), Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();

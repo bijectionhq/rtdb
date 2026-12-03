@@ -64,7 +64,7 @@ class ExtractionCommands:
 
 class ReleaseSelectionTests(unittest.TestCase):
     def test_logkeeper_revision_requires_every_package_at_the_same_commit(self):
-        names = ("journal-contract", "journal-history", "logkeeper")
+        names = ("logkeeper-contract", "logkeeper-history", "logkeeper")
         revision = "a" * 40
         url = "git+https://github.com/bijectionhq/logkeeper.git"
 

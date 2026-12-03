@@ -232,7 +232,7 @@ contract DomainCollection {
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
         -- A fork child's revocation of an inherited group refuses the group's rows in the child at once and taints the child's files, whose rewrite writes the group's versions as deletes; the ancestor's key and rows are untouched.
         -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
-        -- There are no key generations: units are sealed under publication keyrings, log records under the keepers' epoch keys, and custody values under custody group keys, and none of them is rotated or condemned by a grant.
+        -- There are no key generations: units are sealed under publication keyrings, log records under per-segment keys the log client holds, and custody values under custody group keys, and none of them is rotated or condemned by a grant.
         -- So a custody read proof, scoped or not, and the response admission it backs, name no key generation: they are bound by their contributors' custody groups and occurrences and by their read cut, and a proof joins another only on the same projected cut.
 
     @invariant MissingKeyNeedsAnExplanation
@@ -974,7 +974,7 @@ rule DisposeNativeApplication {
 
 -- `head/<pool>/<db>` is the only authority over who writes: `Hot{segment, writer}`, `Cold{root, through}` or `End`.
 -- The tenure rules above (TakeWriter, MoveWriter, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
--- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterTrimsOncePerEpoch.
+-- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterCoversRolledSegments.
 
 -- A node reaches heads and segments through one log tier, LogkeeperLogs, opened at startup from its certificate, its registers store, the cell's keepers and the cell's limits.
 -- Heads are registers in the node's own registers store, beside the directory's, written create-only or by compare-and-set.
@@ -1086,6 +1086,9 @@ rule ParkOnHead {
 
 rule ForkOnHead {
     -- The edge in the parent's lineage manifest is the only hold on the root the fork reads: the parent's log takes no hold for it.
+    -- The child's head is adopted on `RootBasis::Fork { parent, cap }`: `parent` is the checkpoint the inherited root's object carries, and `cap` its `through`.
+    -- The child's log starts a fresh chain at the cap, seeded by `fork_chain(parent, cap)`, with `last_masking = min(parent.last_masking, cap)`; an as-of cut stays a read filter on the inherited fold.
+    -- A cold re-root's root carries no checkpoint of its own bytes, so a fork that would inherit one is refused `rtdb/fork-unchecked` until the database wakes and flushes.
     when: ForkRequested(parent, child, cut)
 
     ensures:

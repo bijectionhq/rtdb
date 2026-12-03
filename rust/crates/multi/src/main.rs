@@ -139,7 +139,10 @@ async fn node(arguments: &Arguments) -> Result<()> {
         max_record_bytes: arguments.required_number("max-record-bytes")?,
         db_log: db_log(arguments.required("log")?)?,
     };
-    let logs = LogkeeperLogs::connect(&identity, &registers, limits).await?;
+    let configuration = configuration(arguments)?;
+    let settings = configuration.domain_storage.as_ref()
+        .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
+    let logs = LogkeeperLogs::connect(&identity, &registers, limits, rtdb_server::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
@@ -147,7 +150,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
         let logs = Arc::clone(&logs);
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
-    let configuration = configuration(arguments)?;
     // The adapter's lifecycle verbs on the node's Flight listener, relayed to the control process under the caller.
     let configuration = match arguments.optional("control") {
         Some(control) => {

@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, ParentRoot, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
@@ -416,7 +416,7 @@ impl Agent {
             Err(LogError::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
-        checked(self.log.as_ref(), &head)?;
+        checked(self.log.as_ref(), DbId(parent), &head)?;
         Ok(match head {
             Head::End { successor: Some((_, successor)), lost: true, .. } => Some(successor.0),
             _ => None,
@@ -439,7 +439,7 @@ impl Agent {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
         // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
-        checked(log.as_ref(), &previous)?;
+        checked(log.as_ref(), DbId(db.0), &previous)?;
         // The woken segment continues the parked end and chain the certificate admits: Logkeeper's seal from `Cold`
         // names it as `Predecessor::Root{through, chain}`. Storage checks the root object's own chain against it.
         if let Head::Cold { through, chain, .. } = &previous
@@ -449,8 +449,10 @@ impl Agent {
             return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
         }
         let won = match previous {
-            Head::Cold { root, through, last_masking, .. } => Won {
-                log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through, last_masking }, tail: Vec::new(),
+            cold @ Head::Cold { .. } => Won {
+                log, db: DbId(db.0), version: won.version, segment,
+                root: ColdImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
+                tail: Vec::new(),
             },
             // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the
             // fenced segments above it are the tail.
@@ -715,27 +717,33 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(LineageDbId(parent.0)).await?;
-            let point = database.cold_fork_point(&from, &child.to_string(), fork_from(at)).await?;
-            let cold = point.cold(&from, window.of(point.window))?;
+            let basis = database.cold_fork_point(&child.to_string(), fork_from(at)).await?;
+            let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
-            Ok(ForkPoint { fork_root: cold.root })
+            Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }
 
-    fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
+    fn durable(&self, db: Db) -> Fut<'_, Option<crate::cell::seam::Durable>> {
         Box::pin(async move {
-            let agent = self.agent()?;
-            let newest = agent.residences.newest_root(LineageDbId(lost.0)).await?.ok_or_else(|| {
-                Anomaly::unsupported("rtdb/fork-unrooted", format!("{lost} has no root to continue from"))
-            })?;
-            let mut database = agent.residences.scratch(LineageDbId(lost.0)).await?;
-            let cold = database.fork_lost(&from, &newest, successor.0).await?;
-            Ok(ForkPoint { fork_root: cold.root })
+            let buffers = self.agent()?.residences.storage().buffers();
+            let store = buffers.object_store();
+            let Some(checkpoint) = rtdb_db::newest_checkpoint(store.as_ref(), db.0).await? else { return Ok(None) };
+            let root = rtdb_db::object_at(store.as_ref(), db.0, checkpoint.through).await?.root;
+            Ok(Some(crate::cell::seam::Durable { checkpoint, root }))
+        })
+    }
+
+    fn loss_successor_root(&self, lost: Db, durable: rtdb_logkeeper::log::Checkpoint, successor: Db) -> Fut<'_, ForkPoint> {
+        Box::pin(async move {
+            let mut database = self.agent()?.residences.scratch(LineageDbId(lost.0)).await?;
+            let (cold, basis) = database.fork_lost(&durable, successor.0).await?;
+            Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
 
@@ -833,17 +841,17 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, parent: ParentRoot) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            let point = database.fork_root(&parent, &child.to_string(), fork_from(at)).await?;
+            let basis = database.fork_root(&child.to_string(), fork_from(at)).await?;
             drop(database);
-            let cold = point.cold(&parent, window.of(point.window))?;
+            let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
-            Ok(ForkPoint { fork_root: cold.root })
+            Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
         })
     }
 
@@ -902,7 +910,7 @@ fn handed_off(serving: &MultiServing) -> bool {
 /// while the head still names `me` (the successor has not claimed yet).
 pub(crate) async fn handed_off_writer(log: &dyn Log, db: Db, me: WriterKey) -> Result<Option<WriterKey>> {
     let current = log.head(DbId(db.0)).await.map_err(log_error)?;
-    checked(log, &current.head)?;
+    checked(log, DbId(db.0), &current.head)?;
     Ok(match current.head {
         Head::Hot { writer, .. } if writer != me => Some(writer),
         _ => None,

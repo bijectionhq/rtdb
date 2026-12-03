@@ -235,8 +235,8 @@
 -- A timed original retains its source position for recovery, and read-back of Settle or Refuse installs that source position and the final receipt.
 -- Multi obtains the applied receipt and effect group from the same transaction application.
 -- Settlement publishes the pending transaction's effects at its receipt position, and refusal contributes no effects.
--- Multi log entries are sealed under the keepers' daily epoch key of the pool that appends them, narrowed to the database, and authenticate the database and assigned log position.
--- A sealed entry names the pool and the day of its epoch key, so a reader in any pool opens it, and once the keepers forget that day's key the entry opens nowhere (`rtdb/log-epoch-forgotten`).
+-- Multi log entries go to the log as plaintext: the log client seals each under its segment's data key `K_S`, wrapped under the pool's KEK, and RTDB holds no log key (IDEAL §0.1).
+-- A segment's key goes with its drop, so a read below a dropped segment falls back to the root its coverage checkpoint names.
 -- The commissioned scope is checked before the entire framed record is decoded.
 -- A writer recovering a timed original orders Refuse before it resumes the source after that position.
 -- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
@@ -3335,9 +3335,9 @@ rule WriterFlushCut {
     -- The writer uploads one L0 file per table with frozen rows off the writer, without holding the database, while later groups go on committing.
     -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an RootPublish names it.
     -- Once the upload completes, the writer appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
-    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the log through its previous root and registers its newest root.
-    -- A trim reaches at most the `through` of a root whose object it read back from the store and whose RootPublish it read back committed, so every trimmed position is in a durable, published root, as a keeper's `Feed::History { floor }` assumes; a root written whose RootPublish never committed holds nothing back and lets nothing go.
-    -- Every trim, the epoch trim's included, goes through that certificate; it is the only way to name a trim's position.
+    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, drops each rolled segment its newest root's checkpoint covers and registers its newest root.
+    -- Before the RootPublish, the writer takes the log's `Committed` checkpoint of the root's bytes at its `through`, which must be a batch end of its own segment, and writes it into the root object as the root's basis: one checkpoint per root (IDEAL §0.2).
+    -- A segment drop names that checkpoint as its coverage, and the log refuses it unless the checkpoint verifies against the root object and reaches the segment's end, so every dropped position is in a durable root.
     -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
     -- In the gap after each RootPublish, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
     -- A cap rewrite is a publication that replaces one capped file under a new trie key.
@@ -3553,18 +3553,17 @@ rule FreshRead {
     ensures: Answered(at: query(database.head.segment).target)
 }
 
-rule WriterTrimsOncePerEpoch {
-    -- Keepers seal records under a daily epoch key, deleted once no keeper holds a record of that epoch.
-    -- Once an epoch, the writer's periodic flush also cuts two roots and trims through the first, so its log holds only records appended this epoch.
-    -- It runs at the earlier of a day since its last trim and the log's oldest held epoch (`Log::oldest_epoch_held`) falling before the writer's today, so a day's records are trimmed before keepers may forget that day's key and the writer never needs a forgotten day.
-    -- A read that meets a forgotten day's records (`Punctured`) falls back to the roots, as below a trim floor.
+rule WriterCoversRolledSegments {
+    -- The log rolls a writer's segment every `D_SEG` or `MAX_SEGMENT_RECORDS` records, whichever comes first (`Log::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
+    -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
+    -- A hold or a Store watch keeps the segments it needs, as it kept trims back before.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
-    -- See: db/src/multi/flush.rs (trim_for_epoch)
-    when: EpochElapsed(database)
+    -- See: db/src/multi/flush.rs (cover_rolled, drop_covered_segments)
+    when: SegmentRolled(database)
 
     requires: database.writer_alive
 
-    ensures: database.log_holds_only_current_epoch
+    ensures: database.rolled_segments_covered
 }
 
 deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs

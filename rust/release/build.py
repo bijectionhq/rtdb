@@ -116,7 +116,7 @@ def native_executables(variant):
 def locked_logkeeper_revision(lockfile):
     packages = tomllib.loads(lockfile.read_text())["package"]
     revisions = set()
-    for name in ("journal-contract", "journal-history", "logkeeper"):
+    for name in ("logkeeper-contract", "logkeeper-history", "logkeeper"):
         sources = [package.get("source", "") for package in packages if package["name"] == name]
         if len(sources) != 1:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")

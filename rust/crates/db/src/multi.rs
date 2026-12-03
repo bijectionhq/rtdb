@@ -324,8 +324,6 @@ struct Writer {
     acknowledged: Lsn,
     recovering: bool,
     flush_pressure: bool,
-    /// When this writer last trimmed its log to records of the current epoch, by this node's clock: liveness only.
-    trimmed_at: Timestamp,
 }
 
 impl Writer {
@@ -536,7 +534,6 @@ impl MultiDatabase {
             acknowledged: self.state().head,
             recovering: false,
             flush_pressure: false,
-            trimmed_at: (self.clock)(),
         });
         Ok(())
     }

@@ -1,15 +1,15 @@
-//! A parent database's root objects, served to Logkeeper's proof verifier as its `RootFetch`.
+//! Root objects, served to Logkeeper's `Checkpoint::verify` as its `RootFetch` (IDEAL §0.2), and installed on the log at
+//! connect ([`rtdb_stream_log::log::Log::set_root_fetch`]).
 //!
-//! Logkeeper's verifier calls `fetch_root` synchronously, from inside a proof check.
-//! Roots are immutable, so what a fork child names is cached under its parent and digest: the cache is filled with the
-//! parent root a fork is cut at when the fork is created, and with the one a fork child's basis names when it opens.
+//! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check.
+//! Roots are immutable, so each is cached under its database and digest: the cache is filled with the root object a fork
+//! inherits when the fork is created, and with the one a fork child's basis names when it opens.
 //! A root the cache misses is looked for at the parent's current head, by a read on the runtime bounded by `bound`;
 //! a parent that has moved past that root, or a read that does not finish in time, fetches nothing.
 //! That read blocks the calling thread while a task on the runtime answers it, so a verifier that may miss calls
 //! `fetch_root` from `spawn_blocking` on a multi-thread runtime, or from a thread outside any runtime: on a
 //! current-thread runtime the task could not run until the caller gave its thread back, and the miss fetches nothing.
 
-use bytes::Bytes;
 
 use std::{
     collections::HashMap,
@@ -17,9 +17,9 @@ use std::{
     time::Duration,
 };
 
-use rtdb_stream_log::log::{
-    DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, RootPrev, root_digest,
-};
+use rtdb_stream_log::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
+
+use super::roots::ColdImage;
 use tokio::runtime::RuntimeFlavor;
 use uuid::Uuid;
 
@@ -48,22 +48,20 @@ impl ParentRoots {
         Self { cached: Mutex::new(HashMap::new()), read: Some(Read { runtime, logs, bound }) }
     }
 
-    /// Remembers `head`'s root as `parent`'s when `head` is `Cold` and its basis admits its `through` and chain.
+    /// Remembers `head`'s root as `db`'s when `head` is `Cold` and its basis admits its `through` and chain.
     /// Called with the head a fork is created from and the head a database opens on.
-    pub fn remember(&self, parent: DbRef, head: &Head, verifier: &dyn IdentityVerifier) {
-        let Some((digest, root)) = fetched(&parent, head, verifier) else { return };
-        self.insert(parent, digest, root);
+    pub fn remember(&self, db: DbRef, head: &Head, verifier: &dyn IdentityVerifier) {
+        let Some((digest, root)) = fetched(&db, head, verifier) else { return };
+        self.insert(db, digest, root);
     }
 
-    /// Remembers `bytes` as the root of `parent` that `prev` names, when they are the bytes it names by digest.
-    /// `prev` comes from a basis its caller's reader checked: the parent root a fork is cut at, or the one a fork
-    /// child's head names.
-    pub fn remember_root(&self, parent: DbRef, prev: &RootPrev, bytes: Bytes) {
-        if root_digest(&bytes) != prev.root {
-            return;
-        }
-        let root = FetchedRoot { bytes, db: parent.clone(), through: prev.through, chain: prev.chain, basis: prev.basis.clone() };
-        self.insert(parent, prev.root, root);
+    /// Remembers `db`'s root object `image`, read from the store: the root a fork inherits, or the one a fork child's
+    /// basis names. Its chain is the one its basis derives ([`super::roots::basis_chain`]).
+    pub fn remember_object(&self, db: DbRef, image: &ColdImage) {
+        let root = FetchedRoot {
+            bytes: image.root.clone(), db: db.clone(), through: image.through, chain: image.chain(), basis: image.basis.clone(),
+        };
+        self.insert(db, root_digest(&image.root), root);
     }
 
     fn insert(&self, parent: DbRef, digest: Digest32, root: FetchedRoot) {
@@ -104,19 +102,19 @@ impl RootFetch for ParentRoots {
 
 fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<(Digest32, FetchedRoot)> {
     let Head::Cold { root, through, chain, basis, .. } = head else { return None };
-    head.check_basis(verifier).ok()?;
+    head.check_basis(parent, verifier, None).ok()?;
     Some((root_digest(root), FetchedRoot { bytes: root.clone(), db: parent.clone(), through: *through, chain: *chain, basis: basis.clone() }))
 }
 
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_stream_log::log::{CellId, PoolId, RootBasis, WriterKey, db_ref, memory::MemoryLog};
+    use rtdb_stream_log::log::{RootBasis, WriterKey, memory::{MemoryLog, scoped}};
 
     use super::*;
 
     fn parent() -> DbRef {
-        db_ref(CellId::new("cell").unwrap(), PoolId::new("pool").unwrap(), DbId(Uuid::from_u128(7)))
+        scoped(DbId(Uuid::from_u128(7)))
     }
 
     #[tokio::test]
@@ -159,16 +157,12 @@ mod tests {
     }
 
     #[test]
-    fn a_remembered_root_is_fetched_only_when_its_bytes_are_the_ones_its_basis_names() {
+    fn a_remembered_root_object_is_fetched_with_the_chain_its_basis_derives() {
         let roots = ParentRoots::cached();
-        let prev = RootPrev {
-            root: root_digest(b"root"), through: rtdb_stream_log::Lsn(4), chain: [2; 32], basis: RootBasis::Empty, leaves: Vec::new(),
-        };
-        roots.remember_root(parent(), &prev, Bytes::from_static(b"other"));
-        assert!(roots.fetch_root(&parent(), &prev.root).is_none());
+        let image = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+        roots.remember_object(parent(), &image);
 
-        roots.remember_root(parent(), &prev, Bytes::from_static(b"root"));
-        let fetched = roots.fetch_root(&parent(), &prev.root).unwrap();
-        assert_eq!((fetched.through, fetched.chain), (prev.through, prev.chain));
+        let fetched = roots.fetch_root(&parent(), &root_digest(&image.root)).unwrap();
+        assert_eq!((fetched.through, fetched.chain, fetched.basis), (image.through, image.chain(), RootBasis::Empty));
     }
 }

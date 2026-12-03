@@ -3,9 +3,8 @@
 //! The names travel as URI SANs, exactly one of each: `urn:logkeeper:node:<uuid>`, `urn:logkeeper:cell:<cell>` and
 //! `urn:logkeeper:pool:<pool>`. Authorization is the receiver's: keepers check the writer key and the segment's
 //! `{cell, pool}` scope, IAM confines storage and the registers, and a node acts only for its own pool.
-//!
-//! Every certificate also carries `urn:logkeeper:role:node`, the same on every certificate, because Logkeeper's keepers
-//! refuse a certificate without a role URI. It distinguishes nothing, and [`Subject::from_uris`] refuses any other role.
+//! A role URI (`urn:logkeeper:role:…`), which older certificates carried, names nothing and [`Subject::from_uris`]
+//! ignores it.
 
 use std::{fmt, time::SystemTime};
 
@@ -17,9 +16,6 @@ const NODE: &str = "urn:logkeeper:node:";
 const CELL: &str = "urn:logkeeper:cell:";
 const POOL: &str = "urn:logkeeper:pool:";
 const ROLE: &str = "urn:logkeeper:role:";
-
-/// The one role URI every certificate carries, for Logkeeper's keepers only.
-pub const KEEPER_ROLE_URI: &str = "urn:logkeeper:role:node";
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
@@ -106,18 +102,17 @@ pub struct Subject {
 }
 
 impl Subject {
-    pub fn uris(&self) -> [String; 4] {
+    pub fn uris(&self) -> [String; 3] {
         [
             format!("{NODE}{}", self.node.0.hyphenated()),
             format!("{CELL}{}", self.scope.cell),
             format!("{POOL}{}", self.scope.pool),
-            KEEPER_ROLE_URI.to_owned(),
         ]
     }
 
-    /// Exactly one node, cell and pool URI, at most the one keeper role URI, and no other `urn:logkeeper:` URI.
+    /// Exactly one node, cell and pool URI, any role URIs, ignored, and no other `urn:logkeeper:` URI.
     pub fn from_uris<'a>(uris: impl IntoIterator<Item = &'a str>) -> Result<Self> {
-        let (mut node, mut cell, mut pool, mut role) = (None, None, None, None);
+        let (mut node, mut cell, mut pool) = (None, None, None);
         for uri in uris {
             let Some(_) = uri.strip_prefix(PREFIX) else {
                 continue;
@@ -133,10 +128,7 @@ impl Subject {
             } else if let Some(value) = uri.strip_prefix(POOL) {
                 pool.replace(value.to_owned()).is_some()
             } else if uri.starts_with(ROLE) {
-                if uri != KEEPER_ROLE_URI {
-                    return Err(invalid("A certificate names who is speaking, never a role"));
-                }
-                role.replace(()).is_some()
+                continue;
             } else {
                 return Err(invalid("The certificate carries an unknown Logkeeper URI"));
             };
@@ -190,22 +182,18 @@ mod tests {
     fn a_certificate_names_node_cell_and_pool_only() {
         let subject = subject("pool-a");
         let uris = subject.uris();
-        assert_eq!(uris.iter().filter(|uri| uri.starts_with(ROLE)).collect::<Vec<_>>(), vec![KEEPER_ROLE_URI]);
+        assert!(uris.iter().all(|uri| !uri.starts_with(ROLE)));
         assert_eq!(Subject::from_uris(uris.iter().map(String::as_str)).unwrap(), subject);
-        // The keeper role URI is optional: without it the same subject parses.
-        assert_eq!(Subject::from_uris(uris[..3].iter().map(String::as_str)).unwrap(), subject);
     }
 
     #[test]
-    fn no_certificate_has_a_role() {
-        for role in ["worker", "ingress", "control", "steward", "keeper"] {
+    fn a_role_uri_names_nothing_and_is_ignored() {
+        for role in ["node", "worker", "ingress", "control", "steward", "keeper"] {
             let mut uris = subject("pool-a").uris().to_vec();
-            uris[3] = format!("{ROLE}{role}");
-            assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err(), "{role}");
+            uris.push(format!("{ROLE}{role}"));
+            uris.push(format!("{ROLE}{role}"));
+            assert_eq!(Subject::from_uris(uris.iter().map(String::as_str)).unwrap(), subject("pool-a"), "{role}");
         }
-        let mut uris = subject("pool-a").uris().to_vec();
-        uris.push(KEEPER_ROLE_URI.to_owned());
-        assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err(), "a repeated role URI");
     }
 
     #[test]

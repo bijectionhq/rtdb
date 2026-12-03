@@ -6,10 +6,10 @@
 //! tracks every hold that has no `Unhold`; expiry is judged at the trim, because a
 //! hold record carries no clock sample.
 //!
-//! The writer may call `trim(epoch, T)` only when all of these hold:
+//! The writer drops log segments through `T` (`drop_covered`) only when all of these hold:
 //! - T0: it is still the writer under the tenure it was opened with (`require_authority`);
-//! - T1: `T` is a read-back `RootPublish` and a newer read-back `RootPublish` stays retained, naming a root object read back
-//!   from the store whose `through` reaches `T` (`certify_publish`);
+//! - T1: `T` is the `through` of the newest root object's `Checkpoint`, which every dropped segment's end is at or
+//!   below (IDEAL §0.1);
 //! - T2: no active hold has `from <= T` (`Holds::blocks`);
 //! - T3: Store watch history is preserved through `T` (`preserves_store_watch_history`).
 //!

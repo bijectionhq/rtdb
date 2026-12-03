@@ -1,13 +1,13 @@
-//! RTDB's [`Log`] over Logkeeper's r4 log, through the `LogApi` of `next::log` that `signed_logkeeper::stream::log::Log`
-//! implements.
+//! RTDB's [`Log`] over Logkeeper's §0 log, through the `LogApi` of `next::log`.
 //!
 //! The adapter passes every call straight through.
 //! It adds only what RTDB's addressing leaves out: the `DbRef` around a [`DbId`], from the `{cell, pool}` the handle
 //! is bound to.
-//! Segment geneses, ids, members and loss evidence are Logkeeper's own types (see [`super`]), so nothing is re-encoded.
+//! Segment geneses, ids, members, checkpoints and root bases are Logkeeper's own types (see [`super`]), so nothing is
+//! re-encoded.
 //!
-//! Logkeeper's `Log` keeps the writer state of every segment its own seal installed, so a process holds one handle per
-//! pool for its life: [`LogTier::log`] hands out that one handle.
+//! Logkeeper's log client keeps the writer state of every segment its own seal installed, so a process holds one handle
+//! per pool for its life: [`LogTier::log`] hands out that one handle.
 
 use std::{
     collections::HashMap,
@@ -16,12 +16,12 @@ use std::{
 };
 
 use bytes::Bytes;
-use journal_contract::next::log::{self as contract, LogApi};
+use logkeeper_contract::next::log as contract;
 use signed_logkeeper::stream::{log as lk, transport};
 
 pub use lk::{
     KeeperSet, LogConfig,
-    hints::{HintState, KeeperHint, RESERVED as HINT_RESERVED, hint_prefix, keeper_set},
+    hints::{HintState, KeeperHint, hint_prefix, keeper_set},
     net::TransportPort,
     port::KeeperPort,
     register::{Condition, RegisterError, RegisterStore, Tag},
@@ -31,9 +31,9 @@ pub use signed_logkeeper::stream::kwire::Transport;
 pub use lk::memory::MemoryKeepers;
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentitySigner, IdentityVerifier, Log,
-    LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, RootBasis, RootFetch, SegmentId, SegmentRef,
-    Versioned, WriterKey,
+    Appended, BoxFuture, CellId, Checkpoint, DbId, DbRef, Digest32, FenceCertificate, Fresh, Head, HeadVersion,
+    LogApi, IdentityVerifier, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId,
+    Query, Record, RootBasis, RootFetch, SegmentId, SegmentKeys, SegmentRef, Versioned, WriterKey,
 };
 
 /// Where the node's keeper transport finds each keeper: the address its self-advertised hint names
@@ -52,7 +52,7 @@ impl HintDiscovery {
 }
 
 impl transport::Discovery for HintDiscovery {
-    fn locate(&self, keeper: journal_history::KeeperId) -> journal_contract::BoxFuture<'_, io::Result<String>> {
+    fn locate(&self, keeper: logkeeper_history::KeeperId) -> logkeeper_contract::BoxFuture<'_, io::Result<String>> {
         let found = self.addresses.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&keeper.0).cloned();
         Box::pin(async move {
             found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("keeper {:032x} advertises no hint", keeper.0)))
@@ -65,12 +65,6 @@ impl transport::Discovery for HintDiscovery {
 /// naming the replying keeper, valid when the keeper signed it.
 pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
     Arc::new(transport::CaIdentityVerifier::new(trust.root_store()))
-}
-
-/// The node's cell-CA identity as the signer of the floors its logs attest ([`LogTier::set_identity`]): the identity
-/// its peer TLS and keeper transport present, as it stands now.
-pub fn node_signer(identity: &rtdb_identity::NodeIdentity) -> io::Result<Arc<dyn IdentitySigner>> {
-    Ok(Arc::new(crate::transport_identity(identity)?))
 }
 
 /// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
@@ -96,14 +90,16 @@ pub struct LogTier {
     limits: LogLimits,
     config: LogConfig,
     verifier: Arc<dyn IdentityVerifier>,
-    /// The node identity every pool's log signs floors with ([`LogTier::set_identity`]).
-    identity: Mutex<Option<Arc<dyn IdentitySigner>>>,
+    /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
+    segment_keys: Arc<dyn SegmentKeys>,
     pools: Mutex<HashMap<PoolId, Arc<LogkeeperLog>>>,
 }
 
 impl LogTier {
     /// Segments through `port` on `keepers`, heads in `registers`, written under `limits`, fence certificates checked
-    /// under `verifier` ([`ca_verifier`] in production). `config.quiet` is `limits.quiet_ms`, the keepers' own `q`.
+    /// under `verifier` ([`ca_verifier`] in production), segment keys in `segment_keys`. `config.quiet` is
+    /// `limits.quiet_ms`, the keepers' own `q`.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         port: Arc<dyn KeeperPort>,
         registers: Arc<dyn RegisterStore>,
@@ -112,81 +108,74 @@ impl LogTier {
         limits: LogLimits,
         config: LogConfig,
         verifier: Arc<dyn IdentityVerifier>,
+        segment_keys: Arc<dyn SegmentKeys>,
     ) -> io::Result<Self> {
         let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
         if config.quiet.as_millis() != u128::from(limits.quiet_ms) || limits.quiet_ms == 0 {
             return Err(invalid(format!("the writer silence {:?} is not the cell's q of {} ms", config.quiet, limits.quiet_ms)));
         }
         config.validate().map_err(invalid)?;
-        Ok(Self { port, registers, keepers: Mutex::new(KeeperSet::new(keepers)), cell, limits, config, verifier, identity: Mutex::default(), pools: Mutex::default() })
+        Ok(Self { port, registers, keepers: Mutex::new(KeeperSet::new(keepers)), cell, limits, config, verifier, segment_keys, pools: Mutex::default() })
     }
 
-    /// Signs the floors every pool's log attests ([`Log::seal_floor`]) with `identity`, the node's cell-CA identity:
-    /// for the handles already open and every one opened later. A renewal sets it again.
-    pub fn set_identity(&self, identity: Arc<dyn IdentitySigner>) {
-        let pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for log in pools.values() {
-            log.writer.set_identity(Arc::clone(&identity));
-        }
-        *self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(identity);
-    }
-
-    /// Places every pool's new segments on `keepers`, the handles already open and every one opened later. Segments
-    /// already placed keep their members.
+    /// Places every pool's new segments on `keepers`, for the handles opened from now on. Segments already placed keep
+    /// their members.
     pub fn set_keepers(&self, keepers: KeeperSet) {
-        let pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for log in pools.values() {
-            log.writer.set_keepers(keepers.clone());
-        }
         *self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = keepers;
     }
 
-    /// This process's handle on `pool`'s heads and segments: the same handle for the process's life.
+    /// This process's handle on `pool`'s heads and segments: the same handle for the process's life, over Logkeeper's
+    /// log client on this tier's keepers, registers and segment keys.
     pub fn log(&self, pool: &PoolId) -> io::Result<Arc<LogkeeperLog>> {
-        let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(log) = pools.get(pool) {
+        if let Some(log) = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(pool) {
             return Ok(Arc::clone(log));
         }
-        let writer = Arc::new(lk::Log::new(
-            Arc::clone(&self.port),
-            Arc::clone(&self.registers),
-            self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
-            self.cell.clone(),
-            pool.clone(),
-            self.config.clone(),
-            Arc::clone(&self.verifier),
-        )
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?);
-        if let Some(identity) = self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
-            writer.set_identity(identity);
-        }
-        let log = Arc::new(LogkeeperLog {
-            log: Arc::clone(&writer) as Arc<dyn LogApi>, writer, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits,
-        });
-        pools.insert(pool.clone(), Arc::clone(&log));
-        Ok(log)
+        let keepers = self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let client = lk::Log::new(
+            Arc::clone(&self.port), Arc::clone(&self.registers), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+            pool.clone(), self.config.clone(), Arc::clone(&self.verifier),
+        ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        Ok(self.install(pool, Arc::new(client)))
+    }
+
+    /// Installs `api` as this process's handle on `pool`, unless one is installed: [`LogTier::log`]'s, or a test's.
+    pub fn install(&self, pool: &PoolId, api: Arc<dyn LogApi>) -> Arc<LogkeeperLog> {
+        let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Arc::clone(pools.entry(pool.clone()).or_insert_with(|| Arc::new(LogkeeperLog::new(
+            api, Arc::clone(&self.verifier), self.cell.clone(), pool.clone(), self.limits,
+        ))))
     }
 }
 
-/// RTDB's [`Log`] for one `{cell, pool}`, over Logkeeper's.
+/// RTDB's [`Log`] for one `{cell, pool}`, over Logkeeper's `LogApi`.
 pub struct LogkeeperLog {
     log: Arc<dyn LogApi>,
-    /// The same handle as `log`, for what Logkeeper's `Log` answers beyond its `LogApi`: the writer's oldest epoch.
-    writer: Arc<lk::Log>,
+    verifier: Arc<dyn IdentityVerifier>,
     cell: CellId,
     pool: PoolId,
     limits: LogLimits,
 }
 
 impl LogkeeperLog {
-    /// Installs the synchronous fetcher this pool's handle uses to resolve an immutable parent root when adopting
-    /// a fork or sealing a cold fork head. A missing fetcher or root returns [`LogError::RootUnavailable`].
-    pub fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) {
-        self.log.set_root_fetch(roots);
+    pub fn new(log: Arc<dyn LogApi>, verifier: Arc<dyn IdentityVerifier>, cell: CellId, pool: PoolId, limits: LogLimits) -> Self {
+        Self { log, verifier, cell, pool, limits }
     }
 
     fn db(&self, db: DbId) -> contract::DbRef {
         contract::DbRef { cell: self.cell.clone(), pool: self.pool.clone(), db: contract::DbId(db.0.as_u128()) }
+    }
+
+    /// Logkeeper's refusal as RTDB's. `Moved` carries the head as it stands, which Logkeeper's r4 error names in its
+    /// pre-§0 types, so it is read again here.
+    async fn refused(&self, db: DbId, refusal: contract::LogError) -> LogError {
+        match refusal {
+            contract::LogError::Moved { .. } => match self.log.head(&self.db(db)).await {
+                Ok(Some(current)) => LogError::Moved { current: Box::new(versioned(current)) },
+                Ok(None) => LogError::NotFound,
+                Err(refusal) => error(refusal),
+            },
+            refusal => error(refusal),
+        }
     }
 }
 
@@ -197,9 +186,7 @@ fn db_id(db: contract::DbId) -> DbId {
 fn head(head: contract::Head) -> Head {
     match head {
         contract::Head::Hot { segment, writer, genesis } => Head::Hot { segment, writer: WriterKey(writer), genesis },
-        contract::Head::Cold { root, through, chain, basis, last_masking } => {
-            Head::Cold { root, through, chain, basis, last_masking }
-        }
+        contract::Head::Cold { root, through, chain, basis, last_masking } => Head::Cold { root, through, chain, basis, last_masking },
         contract::Head::End { end, root, chain, basis, successor, lost, last_masking } => Head::End {
             end, root, chain, basis, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
         },
@@ -212,16 +199,14 @@ fn versioned(value: contract::Versioned<contract::Head>) -> Versioned {
 
 fn next(next: Next) -> contract::Next {
     match next {
-        Next::Hot { writer } => contract::Next::Hot { writer: writer.0, checkpoint: None },
-        Next::Cold { root, through, chain, leaves, last_masking } => {
-            contract::Next::Cold { root, through, chain, leaves, last_masking }
-        }
-        Next::End { root, successor, lost, evidence } => contract::Next::End {
+        Next::Hot { writer, checkpoint } => contract::Next::Hot { writer: writer.0, checkpoint },
+        Next::Cold { root, through, chain, leaves, last_masking } => contract::Next::Cold { root, through, chain, leaves, last_masking },
+        Next::End { root, successor, lost, evidence, durable } => contract::Next::End {
             root,
             successor: successor.map(|(pool, db)| (pool, contract::DbId(db.0.as_u128()))),
             lost,
             evidence,
-            durable: None,
+            durable,
         },
     }
 }
@@ -232,20 +217,20 @@ fn query(query: contract::Query) -> Query {
 }
 
 fn page(page: contract::Page) -> Page {
-    let contract::Page { records, committed, sealed } = page;
-    Page { records, committed, sealed }
+    let contract::Page { records, committed, sealed, chain } = page;
+    Page { records, committed, sealed, chain }
 }
 
 fn fresh(fresh: contract::Fresh) -> Fresh {
     match fresh {
-        contract::Fresh::Hot { head, segment, query: answered } => {
-            Fresh::Hot { head: versioned(head), segment, query: query(answered) }
-        }
+        contract::Fresh::Hot { head, segment, query: answered } => Fresh::Hot { head: versioned(head), segment, query: query(answered) },
         contract::Fresh::Settled(head) => Fresh::Settled(versioned(head)),
     }
 }
 
-/// Logkeeper's refusal as RTDB's.
+/// Logkeeper's refusal as RTDB's. A `Moved` names a head in Logkeeper's pre-§0 types, which RTDB does not read: the
+/// adapter reads the head again instead ([`LogkeeperLog::refused`]), and here it is `Unavailable`. A trimmed read is a
+/// dropped segment's under §0: `Punctured`.
 pub(crate) fn error(error: contract::LogError) -> LogError {
     use contract::LogError as E;
     match error {
@@ -258,14 +243,15 @@ pub(crate) fn error(error: contract::LogError) -> LogError {
         E::NotFound => LogError::NotFound,
         E::Exists => LogError::Exists,
         E::FormatUnsupported => LogError::FormatUnsupported,
-        E::Moved { current } => LogError::Moved { current: Box::new(versioned(*current)) },
+        E::Moved { .. } => LogError::Unavailable,
         E::Ended => LogError::Ended,
         E::TailBeyondRoot { end } => LogError::TailBeyondRoot { end },
         E::RootBeyondTail { end } => LogError::RootBeyondTail { end },
         E::UnprovenLoss => LogError::UnprovenLoss,
         E::NotLost => LogError::NotLost,
         E::StaleRoot { through } => LogError::StaleRoot { through },
-        E::Trimmed { floor } => LogError::Trimmed { floor: Lsn(floor.0.saturating_add(1)) },
+        E::Trimmed { base } => LogError::Trimmed { base },
+        E::Punctured => LogError::Punctured,
         E::NotFenced => LogError::NotFenced,
         E::Needed { through } => LogError::Needed { through },
         E::Expired => LogError::Expired,
@@ -275,8 +261,6 @@ pub(crate) fn error(error: contract::LogError) -> LogError {
         E::InvalidBasis => LogError::InvalidBasis,
         E::ForkParent => LogError::ForkParent,
         E::RootUnavailable => LogError::RootUnavailable,
-        E::ChainTooLong { links, max } => LogError::ChainTooLong { links, max },
-        E::Punctured => LogError::Punctured,
         E::Busy => LogError::Busy,
         E::Unavailable => LogError::Unavailable,
         E::Corrupted => LogError::Corrupted,
@@ -286,6 +270,10 @@ pub(crate) fn error(error: contract::LogError) -> LogError {
 impl Log for LogkeeperLog {
     fn limits(&self) -> Option<LogLimits> {
         Some(self.limits)
+    }
+
+    fn db_ref(&self, db: DbId) -> DbRef {
+        self.db(db)
     }
 
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -314,29 +302,33 @@ impl Log for LogkeeperLog {
     }
 
     fn verifier(&self) -> &dyn IdentityVerifier {
-        self.writer.verifier()
+        self.verifier.as_ref()
+    }
+
+    fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) {
+        self.log.set_root_fetch(roots);
     }
 
     fn seal(&self, db: DbId, expected: HeadVersion, sealed: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         Box::pin(async move {
-            self.log
-                .seal(&self.db(db), contract::HeadVersion(expected.0), next(sealed))
-                .await
-                .map(versioned)
-                .map_err(error)
+            match self.log.seal(&self.db(db), contract::HeadVersion(expected.0), next(sealed)).await {
+                Ok(value) => Ok(versioned(value)),
+                Err(refusal) => Err(self.refused(db, refusal).await),
+            }
         })
     }
 
-    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
-        Box::pin(async move { self.log.reseal(&self.db(db)).await.map(versioned).map_err(error) })
+    fn reseal(&self, db: DbId, checkpoint: Option<Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> {
+        Box::pin(async move {
+            match self.log.reseal(&self.db(db), checkpoint).await {
+                Ok(value) => Ok(versioned(value)),
+                Err(refusal) => Err(self.refused(db, refusal).await),
+            }
+        })
     }
 
     fn needs_reseal(&self, segment: SegmentId) -> bool {
         self.log.needs_reseal(segment)
-    }
-
-    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> {
-        self.writer.oldest_epoch_held(segment)
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
@@ -367,16 +359,12 @@ impl Log for LogkeeperLog {
         Box::pin(async move { self.log.fence(segment).await.map_err(error) })
     }
 
-    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> {
-        Box::pin(async move { self.log.trim(segment, through).await.map_err(error) })
+    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<Checkpoint> {
+        self.log.checkpoint(segment, through, root, last_masking).map_err(error)
     }
 
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> {
-        Box::pin(async move { self.log.drop_segment(segment).await.map_err(error) })
-    }
-
-    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> {
-        Box::pin(async move { self.log.seal_floor(&self.db(db)).await.map_err(error) })
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a Checkpoint) -> BoxFuture<'a, LogResult<()>> {
+        Box::pin(async move { self.log.drop_segment(segment, coverage).await.map_err(error) })
     }
 }
 
