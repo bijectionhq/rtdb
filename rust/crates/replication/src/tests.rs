@@ -627,7 +627,7 @@ async fn queued_attach_readback(fixture: &mut Fixture, operation: &DbOp, positio
     let resolve = Arc::clone(&fixture.driver.resolve);
     let effects = Arc::clone(&fixture.driver.effects);
     let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();
-    let verdict = super::check_db_op(effects.as_ref(), resolver, operation);
+    let verdict = super::check_db_op(effects.as_ref(), resolver, fixture.driver.fold.meta(), operation);
     let reservation = fixture.driver.leader.as_ref().unwrap().appender.reserve().unwrap();
     let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();
     let staged = resolver.resolve_db_op(snapshot, reservation.pos(), position, Timestamp(100), operation.clone(), verdict, &resolve).await.unwrap();
@@ -699,6 +699,22 @@ async fn own_transaction_can_apply_before_the_provider_returns_its_append_receip
     assert!(matches!(receipt.try_recv().unwrap().unwrap(), Applied::Transaction(result) if result.tx_key() == key));
     assert_eq!(fixture.handle.progress().current().tx_key, Some(key));
     release.notify_one();
+    fixture.driver.demote().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_committed_attach_enters_the_fold_metadata_that_checks_later_operations() {
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
+    let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
+    let (_, _receipt, record) = queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
+    finish.send(Ok(())).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();
+    assert_eq!(fixture.driver.fold.meta().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+
+    let unknown = DbOp::DetachDatabase(proto::DetachDatabase { db_name: Some("other".into()) });
+    let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();
+    let verdict = super::check_db_op(fixture.driver.effects.as_ref(), resolver, fixture.driver.fold.meta(), &unknown);
+    assert_eq!(verdict.unwrap_err().code, "xtdb/no-such-db", "the effects accept every operation, so the fold refused it");
     fixture.driver.demote().await.unwrap();
 }
 

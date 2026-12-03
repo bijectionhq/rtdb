@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}};
+use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}, log::proto::resolved_tx::DbOp};
 use rtdb_index::{
     Cut, PartitionState,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
@@ -61,6 +61,13 @@ impl CatalogFold {
     }
 
     pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.head.catalog }
+    pub(super) fn meta(&self) -> &FoldMeta { &self.head.meta }
+
+    /// Applies a committed database operation's effect to the metadata the next cut freezes.
+    pub(super) fn apply_db_op(&mut self, operation: &DbOp) -> Result<()> {
+        self.head.meta = Arc::new(self.head.meta.apply(super::db_op::fold_effect(operation)?)?);
+        Ok(())
+    }
     pub(super) fn announced(&self) -> Option<&Announced> { self.announced.as_ref() }
 
     pub(super) fn header(&self) -> Header {

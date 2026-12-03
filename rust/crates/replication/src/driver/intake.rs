@@ -355,7 +355,7 @@ impl ReplicationDriver {
                     ));
                 }
                 let operation = DbOp::AttachDatabase(message);
-                let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, &operation);
+                let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, self.fold.meta(), &operation);
                 let reservation = leader.appender.reserve()?;
                 let at = reservation.pos();
                 Some((
@@ -381,7 +381,7 @@ impl ReplicationDriver {
                     ));
                 }
                 let operation = DbOp::DetachDatabase(message);
-                let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, &operation);
+                let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, self.fold.meta(), &operation);
                 let reservation = leader.appender.reserve()?;
                 let at = reservation.pos();
                 Some((
@@ -440,7 +440,7 @@ impl ReplicationDriver {
         let request = match request {
             Ok(request)
                 if request.transaction.uses_erasure()
-                    && !self.effects.secondary_databases()?.is_empty() =>
+                    && self.fold.meta().attached_databases().next().is_some() =>
             {
                 Err(Anomaly::unsupported("rtdb/erasure-secondary-databases", "Native erasure is unsupported while secondary databases are attached"))
             }

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
+use rtdb_format::{database::proto::DatabaseConfig, envelope::chained::{self, ChainedBody, ChainedReplicaFrame}};
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
     catalog::{BoundedCatalog, PageCache, root_name},
@@ -45,6 +45,13 @@ struct PreparedReplay {
 }
 
 impl RecoveredPartition {
+    /// The secondary databases attached as of the installed root; the driver applies the replayed tail's operations
+    /// through `DatabaseEffects` as it reads them.
+    pub fn attached_databases(&self) -> Result<std::collections::BTreeMap<String, DatabaseConfig>> {
+        Ok(self.partition.value().head()?.meta.attached_databases()
+            .map(|(name, config)| (name.to_owned(), config.clone())).collect())
+    }
+
     pub(crate) fn take_replay_tail(
         &mut self,
         logs: &Arc<PartitionLogs>,

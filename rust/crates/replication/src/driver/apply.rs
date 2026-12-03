@@ -139,7 +139,10 @@ impl ReplicationDriver {
                             }
                             if head.result().committed() {
                                 self.observe_erasure(record.metadata.position, head.writes())?;
-                                if let Some(operation) = head.db_op() { self.effects.apply_db_op(operation).await?; }
+                                if let Some(operation) = head.db_op() {
+                                    self.fold.apply_db_op(operation)?;
+                                    self.effects.apply_db_op(operation).await?;
+                                }
                             }
                             let result = Arc::new(head.result().clone());
                             self.record_applied(record.metadata.position)?;
@@ -190,6 +193,7 @@ impl ReplicationDriver {
                         .await?;
                         if result.committed() {
                             self.observe_erasure(record.metadata.position, &writes)?;
+                            if let Some(operation) = &message.db_op { self.fold.apply_db_op(operation)?; }
                         }
                         if !leading && message.committed.unwrap_or(false) {
                             if let Some(operation) = &message.db_op {
