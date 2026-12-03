@@ -1046,10 +1046,13 @@ mod tests {
         assert_eq!(second_edges.len(), 1);
     }
 
-    #[test]
-    fn the_sealed_summary_holds_one_entry_per_generation_however_many_files() {
+    #[tokio::test]
+    async fn publish_counts_sealed_objects_per_generation_and_retire_drains_them_after_reopen() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let mut catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(
+            incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)),
+        );
+        let mut catalog = empty.clone();
         let sealed = |seq: u64, generation: u64| {
             let mut file = l0(seq);
             file.data.as_mut().unwrap().sealed =
@@ -1060,11 +1063,17 @@ mod tests {
             let publication = Publication { table: table(), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
                 outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None };
             let record = rtdb_format::PublishRecord::new(&publication, vec![sealed(seq, 1 + seq / 101)]).unwrap();
-            catalog = catalog.step(Pos(seq), &CatalogEvent::Publish(record)).unwrap();
+            catalog = catalog.step(Pos(seq + 1), &CatalogEvent::Publish(record)).unwrap();
         }
-        assert_eq!(catalog.fold().sealed, BTreeMap::from([((incarnation().0, 1), 100), ((incarnation().0, 2), 100)]));
-        let retired = catalog.step(Pos(201), &CatalogEvent::RetireTable { table: table() }).unwrap();
-        assert!(retired.fold().sealed.is_empty(), "a generation leaves the summary with its last live file");
+        let expected = BTreeMap::from([((incarnation().0, 1), 100), ((incarnation().0, 2), 100)]);
+        assert_eq!(catalog.fold().sealed, expected);
+
+        let root = written(&catalog, &empty, &store).await;
+        let reopened = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
+        assert_eq!(reopened.fold().sealed, expected);
+        assert!(!reopened.is_resident(&table()));
+        let retired = reopened.step_loaded(Pos(202), &CatalogEvent::RetireTable { table: table() }).await.unwrap().unwrap();
+        assert!(retired.fold().sealed.is_empty());
     }
 
     #[tokio::test]
