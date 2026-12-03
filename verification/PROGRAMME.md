@@ -442,12 +442,14 @@ An arming failure is logged and leaves the next reclaim pass or control-plane re
 The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Holder wiring](../rust/crates/multi/src/application/residence.rs) · [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
-The pinned Logkeeper adapter reports the journal head as that position, so the reader uses the confirmed path whenever the journal is ahead of the mirror.
-The prospective fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.
+The fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.
 It classifies a timed settlement using the effects it settles, and a missing effect classification faults the append.
-Logkeeper main implements the §5a masking watermark and authenticated fork caps.
-RTDB still needs the coordinated pin and the successor-writer and capped-fork tests. [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
-The G5 gate still needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+RTDB pins the Logkeeper implementation of the §5a masking watermark and authenticated fork caps.
+The adapter passes each record's masking bit to Logkeeper, reads the keeper watermark from the quorum view and includes a capped fork's bound in its genesis.
+The pin re-enables the successor-writer mirror tests and still needs a clean native run with the capped-fork cases. [RTDB pin](https://github.com/bijectionhq/rtdb/commit/af67238d745691559fa1a2d3b2edd27d735d8210) · [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
+The mirror probe carries the head and mask watermark but drops the same observation's terminal flag.
+A same-position `End` needs to refuse through both the mirror and confirmed paths.
+The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
