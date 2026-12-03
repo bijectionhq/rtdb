@@ -124,6 +124,18 @@ impl KeyBucket for FileKeyBucket {
         let written = self.write(path, &bytes, condition.as_ref());
         Box::pin(async move { written })
     }
+
+    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> {
+        let deleted = self.file(path).and_then(|file| {
+            let _write = self.writes.lock();
+            match std::fs::remove_file(&file) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(io_error("deleting a key object", error)),
+            }
+        });
+        Box::pin(async move { deleted })
+    }
 }
 
 /// Passive: a KMS whose one key is a local file. Development only; see the module documentation.

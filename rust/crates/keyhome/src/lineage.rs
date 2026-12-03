@@ -25,6 +25,10 @@ impl LineageId {
 
     fn path(self) -> String { format!("lineage/{}", self.hex()) }
 
+    /// The create-only marker a destruction writes before deleting the key, so that no create recreates a destroyed
+    /// lineage's key. It sits under the key's path, where IAM denies every delete, and is never deleted.
+    fn destroyed(self) -> String { format!("lineage/{}/destroyed", self.hex()) }
+
     fn context(self) -> Vec<u8> { [&b"rtdb/keyhome/lineage/v1/"[..], &self.0].concat() }
 }
 
@@ -46,14 +50,25 @@ impl LineageSecrets {
 
     pub(crate) fn home(&self) -> &Arc<KeyHome> { &self.home }
 
-    /// Creates `lineage`'s key, or keeps the one a concurrent creator stored first; refuses [`Error::Punctured`] for a
-    /// lineage that was deleted.
+    /// Creates `lineage`'s key, or keeps the one a concurrent creator stored first; refuses [`Error::Destroyed`] for a
+    /// lineage that was destroyed, checking the marker both before and after its write so that a destruction racing it
+    /// is reported rather than undone.
     pub async fn create(&self, lineage: LineageId) -> Result<()> {
         if self.home.read(&lineage.path()).await?.is_some() { return Ok(()); }
+        self.require_live(lineage).await?;
         let key = Key32::random()?;
         let wrapped = self.kms.wrap(&lineage.context(), &key).await?;
         match self.home.write(&lineage.path(), None, &wrapped).await {
-            Ok(()) | Err(Error::Conflict) => Ok(()),
+            Ok(()) | Err(Error::Conflict) => {}
+            Err(error) => return Err(error),
+        }
+        self.require_live(lineage).await
+    }
+
+    async fn require_live(&self, lineage: LineageId) -> Result<()> {
+        match self.home.read(&lineage.destroyed()).await {
+            Ok(None) => Ok(()),
+            Ok(Some(_)) | Err(Error::Punctured) => Err(Error::Destroyed),
             Err(error) => Err(error),
         }
     }
@@ -69,8 +84,10 @@ impl LineageSecrets {
             return Ok(key);
         }
         let started = self.clock.now();
-        let stored = self.home.read(&lineage.path()).await?
-            .ok_or_else(|| Error::Invalid(format!("lineage {} has no key", lineage.hex())))?;
+        let Some(stored) = self.home.read(&lineage.path()).await? else {
+            self.require_live(lineage).await?;
+            return Err(Error::Invalid(format!("lineage {} has no key", lineage.hex())));
+        };
         let key = self.kms.unwrap(&lineage.context(), &stored.payload).await?;
         *held = Some(Leased { value: key.clone(), until: started + L_KEY });
         Ok(key)
@@ -82,13 +99,19 @@ impl LineageSecrets {
         Ok(crate::page::expand(b"rtdb/keyhome/lineage-secret/v1", self.key(lineage).await?.as_bytes(), &[&lineage.0[..]]))
     }
 
-    /// Deletes `lineage`'s key from the key home, once nothing of the family remains, leaving a tombstone: the lineage
-    /// is never created again.
+    /// Destroys `lineage`'s key once nothing of the family remains, which crypto-erases every keyring and keyed iid of
+    /// the family. It writes the create-only `destroyed` marker first, so the lineage is never created again, then
+    /// deletes the key from both buckets by a plain delete: an overwrite would need If-Match on the key, which would
+    /// let the disposing role replace a live family's key. A repeat is a completed retry.
     pub async fn delete(&self, lineage: LineageId) -> Result<()> {
         let slot = self.slot(lineage);
         let mut held = slot.lock().await;
         *held = None;
-        self.home.tombstone(&lineage.path()).await
+        match self.home.write(&lineage.destroyed(), None, b"").await {
+            Ok(()) | Err(Error::Conflict) => {}
+            Err(error) => return Err(error),
+        }
+        self.home.delete(&lineage.path()).await
     }
 }
 
@@ -132,15 +155,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_deleted_lineage_refuses_create_and_its_key() {
-        let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
-        let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
+    async fn a_destroyed_lineage_is_deleted_from_both_buckets_and_is_never_created_again() {
+        let (a, b) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let home = Arc::new(KeyHome::open("d", a.clone(), b.clone()).await.unwrap());
         let keys = LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
         let lineage = LineageId([3; 16]);
         keys.create(lineage).await.unwrap();
         keys.delete(lineage).await.unwrap();
-        assert!(matches!(keys.create(lineage).await, Err(Error::Punctured)));
-        assert!(matches!(keys.key(lineage).await, Err(Error::Punctured)));
-        assert!(matches!(keys.lineage_secret(lineage).await, Err(Error::Punctured)));
+        keys.delete(lineage).await.unwrap();
+        let key = format!("keys/d/lineage/{}", lineage.hex());
+        for bucket in [&a, &b] {
+            assert!(!bucket.paths().contains(&key), "a plain delete leaves no copy in {}", bucket.name());
+            assert!(bucket.paths().contains(&format!("{key}/destroyed")), "the marker stays in {}", bucket.name());
+        }
+        assert!(matches!(keys.create(lineage).await, Err(Error::Destroyed)));
+        assert!(matches!(keys.key(lineage).await, Err(Error::Destroyed)));
+        assert!(matches!(keys.lineage_secret(lineage).await, Err(Error::Destroyed)));
+        assert!(!a.paths().contains(&key), "a refused create writes no key");
     }
 }

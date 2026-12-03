@@ -128,6 +128,8 @@ entity BirthRecord {
     -- Following birth records from a database to the one that names itself finds the founder, whose lineage keys every fork of the family shares.
     -- A disposed database's record goes with its lineage manifest, once its last fork child's disposal has finished, so a descendant's walk to the founder never meets a gap.
     -- There is no backfill: a database born before birth records existed has none, and refuses an operation that needs its family's keys.
+    -- The founder's record goes last; with it the family is over, and its lineage key is destroyed: a create-only `lineage/<l>/destroyed` marker is written, never deleted, then `lineage/<l>` is deleted from both key-home buckets by a plain delete, never overwritten, so every keyring and keyed iid of the family is underivable.
+    -- A destroyed lineage refuses `rtdb/lineage-destroyed` and is never created again.
     -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), db/src/domain/collection.rs (forget_ended)
     database: Bytes
     parent: Bytes

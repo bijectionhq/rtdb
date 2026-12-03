@@ -36,6 +36,11 @@ pub trait KeyBucket: Send + Sync {
 
     /// Writes `bytes` at `path`, refusing [`Error::Conflict`] where `condition` does not hold.
     fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<Precondition>) -> BoxFuture<'a, Result<Tag>>;
+
+    /// Deletes the object at `path`, unconditionally; a missing object is deleted already.
+    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Err(Error::Unsupported(format!("{} deletes no key object, not {path}", self.name()))) })
+    }
 }
 
 /// An in-memory bucket, for tests and single-process tools.
@@ -85,5 +90,10 @@ impl KeyBucket for MemoryKeyBucket {
             }
         };
         Box::pin(async move { written })
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> {
+        self.state.lock().0.remove(path);
+        Box::pin(async { Ok(()) })
     }
 }

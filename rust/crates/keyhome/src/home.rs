@@ -157,6 +157,14 @@ impl KeyHome {
         Err(Error::Busy(format!("the secondary key-home bucket kept changing under {path}")))
     }
 
+    /// Destroys `relative` in both buckets by a plain delete, primary first; a missing object is destroyed already.
+    /// Unlike a tombstone it leaves nothing that keeps the name from being created again, so its caller guards that.
+    pub(crate) async fn delete(&self, relative: &str) -> Result<()> {
+        let path = self.path(relative);
+        self.primary.delete(&path).await?;
+        self.secondary.delete(&path).await
+    }
+
     /// Retires `relative` in both buckets: its key material is overwritten, and no later write or create succeeds.
     /// Retiring a retired object succeeds.
     pub(crate) async fn tombstone(&self, relative: &str) -> Result<()> {

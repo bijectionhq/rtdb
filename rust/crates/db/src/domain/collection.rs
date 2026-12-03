@@ -756,7 +756,8 @@ impl DomainStorage {
             if !lineage.children.is_empty() { return Ok(()); }
             super::lineage::remove(store, ended).await?;
             super::lineage_secrets::forget_birth(store, ended).await?;
-            let Some(parent) = lineage.parent else { return Ok(()) };
+            // The founder goes last, once every member below it has gone with its birth record: its family is over.
+            let Some(parent) = lineage.parent else { return self.families.destroy(ended).await };
             super::lineage::forget_child(store, parent, ended).await?;
             if !super::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
                 || !store.list(Some(&ObjectKey::new(format!("db/{parent}"))?)).await?.is_empty()

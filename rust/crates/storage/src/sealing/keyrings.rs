@@ -23,7 +23,7 @@ use crate::{Error, ObjectKey, Result};
 pub(crate) fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
     match error {
-        keyhome::Error::Punctured => Error::UnitErased { key },
+        keyhome::Error::Punctured | keyhome::Error::Destroyed => Error::UnitErased { key },
         keyhome::Error::Unavailable(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
         keyhome::Error::Conflict => Error::Remote { key, message: "the key home changed under a write".into() },
         keyhome::Error::Corrupt(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },

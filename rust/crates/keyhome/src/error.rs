@@ -19,6 +19,8 @@ pub enum Error {
     Punctured,
     /// A caller asked for something the format cannot hold.
     Invalid(String),
+    /// The lineage's key was destroyed with its last fork family member, and is never created again.
+    Destroyed,
 }
 
 impl fmt::Display for Error {
@@ -32,6 +34,7 @@ impl fmt::Display for Error {
             Self::Unsupported(message) => write!(f, "unsupported: {message}"),
             Self::Punctured => write!(f, "the page key was punctured"),
             Self::Invalid(message) => write!(f, "invalid: {message}"),
+            Self::Destroyed => write!(f, "the lineage was destroyed"),
         }
     }
 }

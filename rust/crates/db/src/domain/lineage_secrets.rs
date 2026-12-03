@@ -94,6 +94,13 @@ impl KeyHomeLineageSecrets {
 }
 
 impl KeyHomeLineageSecrets {
+    /// Destroys the lineage key of the fork family `founder` founded, once its last member is disposed and every birth
+    /// record of the family is gone: every keyring and keyed iid of the family becomes underivable.
+    pub(crate) async fn destroy(&self, founder: Uuid) -> Result<()> {
+        self.0.founders.lock().expect("no founder lookup panics").retain(|_, known| *known != founder);
+        self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+    }
+
     /// Records `database` as the founder of its own fork family, for a database born with no birth root: the native
     /// node's, which never forks into another database's family. A repeat is a completed retry, and a database already
     /// born into another family refuses.
@@ -187,6 +194,8 @@ impl Families {
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Punctured => Anomaly::incorrect("rtdb/lineage-deleted", format!("The fork family of {founder} was deleted")),
+        keyhome::Error::Destroyed => Anomaly::new(AnomalyCategory::NotFound, "rtdb/lineage-destroyed",
+            format!("The fork family of {founder} was destroyed with its last member")),
         keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::new(AnomalyCategory::Unavailable,
             "rtdb/key-home", format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
         error => Anomaly::fault("rtdb/key-home", format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),

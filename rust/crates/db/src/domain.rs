@@ -168,6 +168,9 @@ impl DomainStorage {
     /// The secrets each database's lineage keys derive from.
     pub(crate) fn lineage_secrets(&self) -> &dyn rtdb_types::LineageSecrets { &*self.options.lineage_secrets }
 
+    #[cfg(test)]
+    pub(crate) fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
+
     async fn open(&self, inc: Uuid) -> Result<MultiDatabase> {
         let options = MultiOptions {
             database: inc,

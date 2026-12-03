@@ -2168,6 +2168,33 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
 }
 
 #[tokio::test]
+async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_created_again() {
+    use rtdb_types::{LineageSecret as _, LineageSecrets as _};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.writer(CHILD, 1).await.park().await.unwrap();
+    drop(parent);
+    let secret = || cell.storage.families().of(*CHILD.as_bytes());
+    secret().lineage_secret().await.expect("a live family has its secret");
+
+    cell.storage.dispose(DATABASE).await.unwrap();
+    cell.storage.collect_disposed(DATABASE).await.unwrap();
+    secret().lineage_secret().await.expect("the child still lives, so the family's secret stays");
+    cell.storage.dispose(CHILD).await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+
+    cell.storage.families().found(DATABASE).await.unwrap();
+    let refused = cell.storage.families().of(*DATABASE.as_bytes()).lineage_secret().await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/lineage-destroyed", "a destroyed lineage is never created again");
+}
+
+#[tokio::test]
 async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
