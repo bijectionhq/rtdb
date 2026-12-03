@@ -18,7 +18,7 @@ use rtdb_storage::ObjectStore;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TxId,
-    kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
+    kernel::{Announce, KeyName, ObjectRef, Pos},
 };
 
 use super::{Tenure, MultiDatabase, no_writer};
@@ -104,17 +104,16 @@ impl CutUpload {
         if let Some(gate) = &self.gate {
             gate.acquire().await.map_err(|_| Anomaly::fault("rtdb/flush", "The test's upload gate closed"))?.forget();
         }
-        let mut publications = Vec::new();
-        if !self.frozen.is_empty() {
+        let publications = if self.frozen.is_empty() {
+            Vec::new()
+        } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
-            for mut wire in flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory).await? {
-                let outputs = std::mem::take(&mut wire.outputs);
-                let mut publication = Publication::try_from(wire)?;
-                publication.outputs = outputs.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?;
-                publications.push(Record::publish(&publication, outputs)?);
-            }
-        }
+            flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory).await?
+                .into_iter()
+                .map(Record::Publish)
+                .collect()
+        };
         Ok(UploadedCut { at: self.at, publications })
     }
 }
