@@ -179,8 +179,9 @@ The production read path still needs to join those checks to the current scoped 
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
 Multi exposes `set_history_window` and `restore_points` as writer acts and wakes a parked database to serve either request.
-The current admin route accepts a positive history window of up to 35 days.
-Enforcing the free tier's one-day limit still requires trusted tier information at the control and writer checks. [History administration](../dev/doc/control-plane-cutover.md#draft-4-phase-3-the-control-plane-on-the-head-register)
+The route records a tier, and the control and node checks cap positive windows at one day for Free and 35 days for Standard.
+A downgrade rewrites the route before narrowing the folded window.
+The release gate needs a durable retry across a crash between those steps and a widening request that reaches the writer after its tier changes. [History administration](../dev/doc/control-plane-cutover.md#draft-4-phase-3-the-control-plane-on-the-head-register)
 
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
@@ -267,7 +268,8 @@ The configured transport and keeper head-register compare-and-swap still need na
 An exclusive before-cutoff decision needs evidence bound to its own append or original committed authorization.
 An earlier append's upper endpoint bounds that earlier append.
 The recovery gate needs a replacement quorum with an upper endpoint below the previous lower endpoint, a refused carrying append and a crash between the original and its terminal.
-It also needs a format fence or compatible decoding for an existing journal entry with the previous witness layout. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs) · [Journal envelope](../rust/crates/db/src/journal.rs)
+The current format floor declares the earlier witness and receipt layouts unreadable.
+The cutover gate still needs a prior-format root with a nonempty witness and a committed retry receipt, and a typed format refusal before a new effect can be ordered. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs) · [Journal envelope](../rust/crates/db/src/journal.rs) · [Format floor](../rust/crates/format/src/format_floor.rs)
 
 **Start from:** `replication/src/{admission,admission_step,driver,appender}.rs`, `tx/src/{resolver,system_time}.rs`; Verus areas `replica_admission`, `system_time`.
 
@@ -477,14 +479,18 @@ Local eviction invalidates plaintext insertions that were prepared before evicti
 The physical inventory still needs timed evidence for remote eviction of resident entries and process-key-readable spill while the node is idle. [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
+The scan omits versions covered by an erasure at the admitted cut.
+The custody opener omits a group revoked in that fold and reports `rtdb/unit-unreadable` when a group remains live but its key is gone.
+Flight preserves the fault code. [Custody opener](https://github.com/bijectionhq/rtdb/commit/da786a7aaf7cf9e40a3f6ce4e8973511f1382112) · [Flight mapping](https://github.com/bijectionhq/rtdb/commit/f313c82063b506e7c1081e37cd9f5d42a7fd28a0)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
 G11.2 requires a newly admitted read with `cut < erase ≤ seen` to refuse when it touches the erased scope.
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erased-view control](rtdb/RTDB/Erase/Controls.lean)
 The rewrite gathers ancestor erases through each inherited fork cut and leaves tainted files pending when the mask lacks evidence for the table's latest erase. [Ancestor notice source](../rust/crates/db/src/multi/notices.rs) · [Erase mask](../rust/crates/maintenance/src/erase_mask.rs)
 An applied descendant notice retains the original erasure deadline.
-The current notice handler submits an entity-wide ERASE in each descendant.
-DEC-E11 requires an inherited event bound to preserve the descendant's later writes to the same entity.
+The current notice groups subjects by catalog OID and carries each subject's lineage-keyed IID.
+The descendant stages an IID erase, with an ordinary entity erase when it finds a tallied row by that IID.
+DEC-E11 requires the inherited event bound on both paths to preserve the descendant's later writes to the same entity.
 An unreadable notice stops advancement of that ancestor's notice cursor.
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
