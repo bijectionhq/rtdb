@@ -20,7 +20,35 @@ use crate::domain::RegisteredPin;
 /// How long a retained root outlives the call that retained it, unless a `Fork` pins it first.
 const RETAIN_MICROS: i64 = 15 * 60 * 1_000_000;
 
+/// Where a fork starts its child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkFrom {
+    /// The newest retained root at or below a position, or the head's after a flush.
+    Root(Option<u64>),
+    /// The head's root after a flush, read as of a parent system time.
+    AsOf(Timestamp),
+}
+
 impl MultiDatabase {
+    /// The root a fork of `child` starts from, read only once the edge from this database to `child` is in its lineage
+    /// manifest (IDEAL §7 steps 1 and 2): a collection pass either lists the edge or computed its deletions before the
+    /// root was read. A repeat keeps the edge.
+    pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkPoint> {
+        Box::pin(async move {
+            self.authority()?;
+            crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0).await?;
+            match from {
+                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None }),
+                ForkFrom::AsOf(time) => self.fork_point(time).await,
+            }
+        }).await
+    }
+
+    /// Closes the edge [`MultiDatabase::fork_root`] opened for `child`, once its pin or its abort has settled the fork.
+    pub async fn close_fork_edge(&self, child: &str) -> Result<()> {
+        crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await
+    }
+
     /// The newest announced root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. A hold keeps its `Announce` from trim, and so its objects from collection, for
     /// `RETAIN_MICROS`; the fork that follows pins it for good.
@@ -125,7 +153,11 @@ impl MultiDatabase {
                 return Err(basis_retired());
             }
             let (at, root) = self.retained_root(None).await?;
-            let through = self.state().transactions.head().meta.head().system_time;
+            let head = self.state().transactions.head();
+            if head.cut().basis.position() > at {
+                return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
+            }
+            let through = head.meta.head().system_time;
             Ok(ForkPoint { at, root, cap: (time < through).then_some(time) })
         }).await
     }

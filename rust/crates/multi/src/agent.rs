@@ -794,22 +794,24 @@ impl Held {
 }
 
 impl Holding for Held {
-    fn retained_root(&self, at: Option<u64>) -> Fut<'_, (u64, Digest)> {
+    fn fork_root(&self, child: &str, from: rtdb_db::ForkFrom) -> Fut<'_, (u64, Digest, Option<i64>)> {
+        let child = child.to_owned();
         Box::pin(async move {
             let serving = self.agent()?.serving(self.inc, self.epoch)?;
             let database = serving.database();
             let mut database = database.lock().await;
-            database.retained_root(at).await
+            let point = database.fork_root(&child, from).await?;
+            Ok((point.at, point.root, point.cap.map(|cap| cap.0)))
         })
     }
 
-    fn fork_point(&self, as_of: i64) -> Fut<'_, (u64, Digest, Option<i64>)> {
+    fn close_fork_edge(&self, child: &str) -> Fut<'_, ()> {
+        let child = child.to_owned();
         Box::pin(async move {
             let serving = self.agent()?.serving(self.inc, self.epoch)?;
             let database = serving.database();
-            let mut database = database.lock().await;
-            let point = database.fork_point(rtdb_types::Timestamp(as_of)).await?;
-            Ok((point.at, point.root, point.cap.map(|cap| cap.0)))
+            let database = database.lock().await;
+            database.close_fork_edge(&child).await
         })
     }
 

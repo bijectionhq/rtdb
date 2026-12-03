@@ -404,3 +404,11 @@ The catalog refuses every publication planned before its table's latest erase, o
 The check is shape-agnostic, so ordinary compactions, horizon rewrites, cap rewrites and re-seals all go through it; a re-seal takes only untainted files and plans at its root's `through`, so it never needs the witness.
 Derived publications now take the same check: they cannot carry a witness, so one adding files over tainted data is refused, and the artefact and search lanes treat that refusal as an outcome and plan again over the erasure rewrite's output.
 Per table is enough: an erase names entities of particular tables, and a publication only rewrites one table's files.
+
+### 11.2 Fork order (§7) and the collection race (§5, T4)
+
+A fork opens its edge in the parent's lineage manifest, `lineage/<parent>` in the domain store, by compare-and-swap, and only then reads its root: `MultiDatabase::fork_root(child, ForkFrom)` does both, so the order cannot be broken from outside.
+The holding port's `retained_root` and `fork_point` gave way to `fork_root` and `close_fork_edge`.
+The root is cut through the parent's head, after a flush, so its system time reaches the fork's cap; `fork_point` refuses `rtdb/fork-root-behind` otherwise.
+The lifecycle closes the edge once the child binds or aborts, and on a refused root; a disposal sweeps the manifest.
+Collection still walks every database's registered roots, a superset of the walk through edges §5 describes, so T4 holds with edges listed after the deletions are computed; a collector that walks only a database's family through its edges, for L9, is a later step.

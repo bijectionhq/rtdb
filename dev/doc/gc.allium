@@ -70,6 +70,14 @@ entity ForkPin {
     root: RootRef
 }
 
+entity ForkEdge {
+    -- An edge from a parent to a fork child's name in the parent's lineage manifest, opened by compare-and-swap before the fork reads the root the child starts from.
+    -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
+    -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root)
+    parent: Bytes
+    child: String
+}
+
 entity CandidateLedger {
     -- When each unreachable object was first seen unreachable, shared by every collector of the domain.
     -- Merged by compare-and-swap, and a first-seen time only ever moves earlier.
@@ -98,6 +106,9 @@ rule CollectionPass {
     -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tombstones and the grace notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered, pinned or walked tombstoned root, or a lease.
     -- Such a file is left to the grace, and the databases that reach it are reported whenever they change.
     -- Before each such deletion the pass walks every root registered or leased since its walk, and only the pass that records the deletion counts it.
+    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4).
+    -- A pass computes what it would delete before it walks the roots registered since, and a fork opens its edge before it reads its root, so a root a fork reads after that computation is current after it and reaches nothing the pass found unreachable.
+    -- The pass walks every database's registered roots, so it covers each descendant, through ended databases too, without following edges.
     when: CollectionPass(now)
 
     let retained = RootRegistration.all.flatMap(r => r.roots)

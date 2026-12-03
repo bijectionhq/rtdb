@@ -487,7 +487,7 @@ impl DomainStorage {
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let prefixes = [
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
-            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()),
+            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), super::lineage::manifest_prefix(inc),
         ];
         // Unit keys leave through `collect`'s marks, as unreachable published files do.
         let (mut deleted, mut kept) = (0, false);

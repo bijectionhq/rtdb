@@ -8,6 +8,7 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
+use rtdb_db::ForkFrom;
 use rtdb_lineage::{Digest, Inc};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
@@ -29,15 +30,14 @@ pub enum Activation {
 /// is under the holding's own tenure, so a fenced holder's act is refused by
 /// the keepers.
 pub trait Holding: Send + Sync {
-    /// The newest retained root at or below `at`, or the head's after a
-    /// flush when `None`: its position and top-page digest (SPEC §5.7 fork
-    /// step 2). The root is held for 15 minutes; with none retained the call
-    /// refuses `rtdb/basis-retired` before any effect (SPEC §5.9 step 0).
-    fn retained_root(&self, at: Option<u64>) -> Fut<'_, (u64, Digest)>;
-    /// The root a fork at the parent system time `as_of`, in microseconds, starts from: the head's after a flush,
-    /// held as `retained_root(None)` holds it, with the cap the child reads it as of when `as_of` is below its head.
-    /// Refuses `rtdb/basis-retired` below the database's history floor.
-    fn fork_point(&self, as_of: i64) -> Fut<'_, (u64, Digest, Option<i64>)>;
+    /// Opens the fork edge to `child` in this database's lineage manifest,
+    /// then reads the root the fork starts from (IDEAL §7 steps 1 and 2): its
+    /// position, top-page digest and, for a fork as of a time below the head,
+    /// the cap in microseconds. The root is held for 15 minutes; with none
+    /// retained the call refuses `rtdb/basis-retired`.
+    fn fork_root(&self, child: &str, from: ForkFrom) -> Fut<'_, (u64, Digest, Option<i64>)>;
+    /// Closes the fork edge to `child` once its pin or its abort settled it.
+    fn close_fork_edge(&self, child: &str) -> Fut<'_, ()>;
     /// Pins the root announced at exactly `at` for `child`: registers the
     /// pin in the parent's root registry and appends `Fork{child, at, root}`
     /// (SPEC §5.7 step 3). Returns the pin; a repeat for the child returns its
@@ -61,7 +61,7 @@ pub trait Holding: Send + Sync {
     fn restore_points(&self) -> Fut<'_, RestorePoints>;
     /// The system time, in microseconds, of the newest retained root at or
     /// below the position `cut`: what `Request::Restore{cut}` restores to.
-    /// Refuses `rtdb/basis-retired` as `retained_root` does.
+    /// Refuses `rtdb/basis-retired` as `fork_root` does.
     fn cut_time(&self, cut: u64) -> Fut<'_, i64>;
     /// SPEC §5.9, in place: restores the same incarnation, on the same
     /// journal with the same keys, as of its system time `as_of_micros`,

@@ -3594,3 +3594,45 @@ fn a_committed_head_agrees_with_the_journal_until_a_masking_record_passes_it() {
     let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
     assert_eq!(regressed.code, "rtdb/journal-regressed");
 }
+
+#[tokio::test]
+async fn a_fork_opens_its_edge_before_it_reads_a_root_through_its_cut_and_its_settlement_closes_the_edge() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+
+    let point = parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap();
+    assert_eq!(point.cap, Some(cut));
+    assert!(point.at >= parent.head().cut().basis.position(), "the root is cut through the head, past the fork's cut");
+    let edges = crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(edges.contains_key("copy"), "the edge is in the parent's lineage manifest");
+    assert_eq!(parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
+
+    parent.close_fork_edge("copy").await.unwrap();
+    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the pass")).await.unwrap();
+    parent.flush().await.unwrap();
+    let pass = cell.storage.walk().await.unwrap();
+    parent.transact(&put(2, 2, "after the pass computed its deletions")).await.unwrap();
+    let point = parent.fork_root("copy", crate::ForkFrom::Root(None)).await.unwrap();
+    cell.at(10 + 60_000_005);
+    pass.finish().await.unwrap();
+    cell.storage.collect().await.unwrap();
+
+    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap(), (point.at, point.root));
+    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
+    let mut child = cell.reader(CHILD, &child_log).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the file written before the pass is still there");
+    assert!(child.tx_status(&[2; 16]).await.is_ok(), "and so is the one the fork's root added after it");
+}

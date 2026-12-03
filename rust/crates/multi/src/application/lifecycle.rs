@@ -16,8 +16,8 @@
 //! caller sends the same request there; the recorded intent resumes.
 //!
 //! A fork child starts from a parent root pinned by content. The parent's
-//! holder finds the root with `retained_root` or `fork_point`, the intent
-//! records it as a [`Basis`] `{parent, at, root}`, and only then does a driver
+//! holder opens the fork edge and then finds the root with `fork_root`, the
+//! intent records it as a [`Basis`] `{parent, at, root}`, and only then does a driver
 //! call the parent's `fork(child, at)`. `fork` is idempotent per child and
 //! returns its pin, so any driver redoes it and checks the pin against the
 //! record before the child's genesis or binding.
@@ -314,19 +314,29 @@ impl Lifecycle {
         // SPEC §8 limit 18, before any intent: the parent's own item carries
         // its depth, so no walk is needed.
         self.within_fork_depth(parent, &parent_item.value)?;
-        // Steps 1 and 2 before the intent: a basis-retired refusal or a holder
-        // elsewhere leaves nothing to undo. `retained_root` stays although
-        // `fork` pins: `fork` pins only a root announced exactly at its `at`,
-        // which `retained_root` makes at the head (flushing) or finds at or
-        // below `at`, and holds until the intent's `fork` runs (`BASIS_HOLD`).
+        // Steps 1 and 2 before the intent, the edge and then the root: a
+        // refusal closes the edge, and a holder elsewhere leaves nothing to
+        // undo. The root stays held although `fork` pins: `fork` pins only a
+        // root announced exactly at its `at`, which the holder makes at the
+        // head (flushing) or finds at or below `at`, and holds until the
+        // intent's `fork` runs (`BASIS_HOLD`).
         let holding = match self.holders.activate(parent_inc.into()).await? {
             Activation::Held(holding) => holding,
             Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
             Activation::Gone => return Err(unknown(parent)),
         };
-        let (at, root, cap) = match point {
-            ForkAt::Root(at) => holding.retained_root(at).await.map(|(at, root)| (at, root, None))?,
-            ForkAt::AsOf(as_of) => holding.fork_point(as_of).await?,
+        let from = match point {
+            ForkAt::Root(at) => rtdb_db::ForkFrom::Root(at),
+            ForkAt::AsOf(as_of) => rtdb_db::ForkFrom::AsOf(rtdb_types::Timestamp(as_of)),
+        };
+        let (at, root, cap) = match holding.fork_root(child, from).await {
+            Ok(point) => point,
+            Err(error) => {
+                if let Err(closing) = holding.close_fork_edge(child).await {
+                    tracing::warn!(target: "rtdb_multi::lifecycle", child, code = %closing.code, "A refused fork's edge stays open");
+                }
+                return Err(error);
+            }
         };
         drop(holding);
         // The basis is in the child's genesis and so in its id: the intent
@@ -645,7 +655,12 @@ impl Lifecycle {
                 Step::Finish(finish) => {
                     let observed = observed.ok_or_else(|| unknown(name))?;
                     // On a conflict another driver moved the name: re-read and re-plan.
-                    self.finish(name, &observed, finish).await?;
+                    if self.finish(name, &observed, finish).await?
+                        && matches!(finish, Finish::Bind | Finish::Abort)
+                        && let Some(basis) = creating_basis(Some(&observed))
+                    {
+                        self.close_edge(basis.parent, name).await;
+                    }
                 }
                 Step::End { inc } => {
                     // R5: the precondition is the consistent read just made.
@@ -727,6 +742,19 @@ impl Lifecycle {
         let detach = DueItem { obligation: Obligation::Detach { pool: self.pool.clone() }, due_at: now_ms() + millis(self.timing.detach) };
         self.table.arm(&DueKey::new(self.domain.clone(), child, DueKind::Detach), detach).await?;
         Ok(true)
+    }
+
+    /// Closes the parent's fork edge to `child` once the fork is settled; a parent held elsewhere or gone keeps it,
+    /// and its disposal sweeps it.
+    async fn close_edge(&self, parent: Incarnation, child: &str) {
+        let closed = match self.holders.activate(parent.into()).await {
+            Ok(Activation::Held(holding)) => holding.close_fork_edge(child).await,
+            Ok(Activation::Redirect(_) | Activation::Gone) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = closed {
+            tracing::warn!(target: "rtdb_multi::lifecycle", child, code = %error.code, "A settled fork's edge stays open");
+        }
     }
 
     /// Pins a fork child's recorded basis through the parent's holder.
