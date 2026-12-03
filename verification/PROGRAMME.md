@@ -379,10 +379,13 @@ That walk waits for unreachable keys to clear the collection grace. [Disposal co
 The Multi agent clears the due item on `Gone`.
 The G12 completion path still needs to join the exact key inventory, surviving fork roots and confirmed key settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
-For record erasure on a live Multi incarnation, the current deadline destroys a retired generation after the recorded deadline and collection grace even when a root still names it.
-The engine reports the incarnations whose registered or pinned roots still name that generation.
+For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the holder's newest notice.
+At the retirement deadline plus ledger grace, the holder can force destruction and report the incarnations whose roots still name the generation or whose notices are still pending.
 Unit opens can use a cached generation key until its 30-second lease expires. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs)
-The inherited erasure set and the joined proof of deadline refusal, successful rewrite and preserved answers for unaffected data remain open. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
+The current notice handler submits an entity-wide ERASE in each descendant.
+DEC-E11 requires an inherited event bound to preserve the descendant's later writes to the same entity.
+An unreadable notice stops advancement of that ancestor's notice cursor.
+The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
