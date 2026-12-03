@@ -296,7 +296,7 @@ verification/lean/GroupPublication.lean	-	lean	retire	r-w9-retire-docs	RTDB kern
 verification/lean/History.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Recency (with W5)	design	active
 verification/lean/HostedTrieRelease.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	design	active
 verification/lean/IidByteOrder.lean	-	lean	port	r-w1-core	RTDB.Core.Values	design	retired
-verification/lean/JvmTriePendingLogs.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
+verification/lean/JvmTriePendingLogs.lean	-	lean	retire	r-w9-retire-docs	E27 and OD-20; archived JVM laws 59e70e3f53; native layout laws 568f84e532	design	retired
 verification/lean/LeafRuns.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/LimitOpen.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/LiveRowAddress.lean	-	lean	keep	r-w5-compaction	RTDB.Query / representation	inferred	active

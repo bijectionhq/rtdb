@@ -306,14 +306,11 @@ These targets refer to the separate published search specification and its imple
 
 ## 18. Compatibility, upgrade, and rollback
 
-Sources include the [migration and rollback contract](xtdb-rust-rewrite.md#9-production-cutover-and-rollback), [parity inventory](rtdb-crates-and-test-parity.md#what-complete-test-parity-means), and [release matrix](../../rust/release/README.adoc).
+The native rollout uses its own versioned storage and wire contracts.
+Supported codec and recovery paths preserve the admitted history they certify.
+The earlier JVM cross-engine obligations are recorded in the [compatibility decision](../../verification/kernel/00-guarantees.md#8-owner-decisions).
 
-- **COMPAT01 · Observational parity.** Supported Rust and JVM executions agree at the same admitted history and basis on typed rows, advertised schema, errors, and transaction effects.
-- **COMPAT02 · Cross-version recovery.** Each supported writer-reader combination reopens the other's checkpoint and retained tail under the version matrix.
-- **COMPAT03 · Exclusive handoff.** Upgrade or rollback preserves acknowledged history and authority across the documented cutover boundary.
-- **COMPAT04 · Mixed-version outputs.** Any two versions allowed to complete the same pending immutable job obey its shared key, format, and byte-identity contract.
-- **COMPAT05 · Release configuration.** A qualified configuration maps to the intended adapter and feature behavior for its released artifact and rejects unsupported combinations with their declared outcomes.
-- **COMPAT06 · Evidence provenance.** A parity or release result can be traced to its exact source revision, artifact, topology, case selection, and observed outcome.
+- **COMPAT02 · Cross-version recovery.** Each supported native writer-reader combination reopens the checkpoint and retained tail declared in the version matrix.
 
 ## Where to start
 

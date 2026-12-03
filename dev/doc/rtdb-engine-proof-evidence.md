@@ -461,7 +461,11 @@ Lean 4.35.0 audited six theorems and rejected mutations that reuse the parent's 
 The production mapping assumes Kotlin's array copy allocates a fresh array, bulk copying touches only its destination, published arrays stay read-only, and each trie reads stable IIDs at its captured row indices.
 JVM regressions cover sibling single inserts, sibling batches below the threshold, and a sibling range insert reaching the compaction threshold.
 Run these cases with `./gradlew :xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
-Whole-trie JVM refinement across splits and the native ownership and publication proof remain open. [Immutable trie contract](../../allium/memory-hash-trie.allium) · [Lean proof](../../verification/lean/JvmTriePendingLogs.lean) · [JVM regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+The historical proof and all array-level invariants are preserved at `59e70e3f53`.
+The JVM regression retains the independent sibling, batch and range cases.
+In the native kernel, the row-history and retained-address laws cover the corresponding observations under their append and ownership premises.
+Whole-trie JVM refinement across splits and native publication refinement remain open.
+[Immutable trie contract](../../allium/memory-hash-trie.allium) · [Native trie laws](../../verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean) · [Retained addresses](../../verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean) · [JVM regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
 
 ### Protobuf trie paths and ordered IID candidates
 

@@ -169,10 +169,10 @@ lean-ignore-unexpanded-windows
 lean-installed-journal-guards-baseline
 lean-installed-journal-guards-drop-append-references
 lean-installed-journal-guards-ignore-reader-serial
-lean-jvm-trie-pending-logs-baseline
-lean-jvm-trie-pending-logs-copy-only-one-new-row
-lean-jvm-trie-pending-logs-discard-parent-prefix
-lean-jvm-trie-pending-logs-overwrite-shared-buffer
+# Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-baseline
+# Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-copy-only-one-new-row
+# Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-discard-parent-prefix
+# Retired under E27, source at 59e70e3f53: lean-jvm-trie-pending-logs-overwrite-shared-buffer
 lean-leaf-runs-baseline
 lean-leaf-runs-omit-pending-on-overflow
 lean-leaf-runs-rank
