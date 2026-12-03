@@ -239,8 +239,8 @@ impl Runner {
     }
 
     /// The head of the database a marker is about; `None` when it has none. Checked ([`checked`]) before the marker
-    /// settles on it: an `End` whose certificate is forged would otherwise clear a sweep or `awake` marker unrun. A refusal
-    /// leaves the marker to fire again.
+    /// settles on it: an `End` whose certificate is forged would otherwise clear a sweep or `awake` marker unrun, or have
+    /// a `dispose` marker dispose its database. A refusal leaves the marker to fire again.
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
             Ok(head) => {
@@ -290,6 +290,8 @@ impl Runner {
             }
             DueKind::Dispose => {
                 let db = subject()?;
+                // Disposal cannot be undone, so an End whose certificate is forged disposes nothing.
+                self.head(db).await?;
                 if let Some(at) = self.requests.dispose(db).await? {
                     self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.as_str()).await?;
                 }

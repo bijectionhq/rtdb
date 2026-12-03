@@ -158,6 +158,8 @@ struct FakeStorage {
     closed_edges: Mutex<Vec<(Db, Db)>>,
     /// Each database whose root objects a `collect` timer retired.
     collected: Mutex<Vec<Db>>,
+    /// Each database a `dispose` timer disposed.
+    disposed: Mutex<Vec<Db>>,
 }
 
 const LOSS: &str = "loss:";
@@ -225,7 +227,10 @@ impl Storage for FakeStorage {
         ok(())
     }
 
-    fn dispose(&self, _db: Db) -> Fut<'_, Option<Millis>> { ok(None) }
+    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {
+        self.disposed.lock().push(db);
+        ok(None)
+    }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         self.collected.lock().push(db);
@@ -627,6 +632,41 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(runner.fire(&marker, now_ms()).await.unwrap_err().code, "rtdb/fence-certificate");
     assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "the marker fires again");
     assert_eq!(head(&x.log, db).await, parked);
+}
+
+/// A `dispose` marker read through an `End` on a certificate short of a quorum disposes nothing and stays; read
+/// through the `End` the drop sealed, it disposes the database.
+#[tokio::test]
+async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothing() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let forged = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&forged) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.end(db).await.expect("end"), Outcome::Done);
+    let ended = head(&x.log, db).await;
+    assert!(matches!(ended.head, Head::End { sealed: Some(_), lost: false, .. }), "an end from Hot records its certificate");
+    forged.forge(forged_minority);
+    let runner = |node: &Node, me: &str| Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new(me), log: Arc::clone(&node.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    let armed = markers(&registers, &p, db, DueKind::Dispose).await;
+    assert_eq!(armed.len(), 1, "the drop armed its dispose timer");
+
+    assert_eq!(runner(&y, "y").fire(&armed[0], now_ms()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert!(storage.disposed.lock().is_empty(), "nothing was disposed");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the marker fires again");
+    assert_eq!(head(&x.log, db).await, ended);
+
+    runner(&x, "x").fire(&armed[0], now_ms()).await.expect("dispose");
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
 }
 
 // -------------------------------------------------------------------------------------------------
