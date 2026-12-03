@@ -379,7 +379,7 @@ That walk waits for unreachable keys to clear the collection grace. [Disposal co
 The Multi agent clears the due item on `Gone`.
 The G12 completion path still needs to join the exact key inventory, surviving fork roots and confirmed key settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
-For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the holder's newest notice.
+For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the newest notice sealed under that generation.
 At the retirement deadline plus ledger grace, the holder can force destruction and report the incarnations whose roots still name the generation or whose notices are still pending.
 Unit opens can use a cached generation key until its 30-second lease expires. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs)
 The current notice handler submits an entity-wide ERASE in each descendant.
