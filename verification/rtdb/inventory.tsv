@@ -196,9 +196,9 @@ rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storage	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
-rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
 rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-rust/crates/multi/src/member_probe.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
@@ -1269,11 +1269,11 @@ verification/verus/guarded_append_sample/area.json	-	verus	merge	r-w6-tenure	wri
 verification/verus/guarded_append_sample/area.json	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/guarded_append_sample/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/guarded_append_sample/proof.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/README.md	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/area.json	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/area.json	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/proof.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/proof.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/README.md	-	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
+verification/verus/holder_handoff/area.json	-	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
+verification/verus/holder_handoff/area.json	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
+verification/verus/holder_handoff/proof.rs	-	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
+verification/verus/holder_handoff/proof.rs	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
 verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
@@ -1436,12 +1436,12 @@ verification/verus/maintenance_class/laws.rs	-	verus	rewrite	r-w2-fold	checkpoin
 verification/verus/maintenance_class/laws.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/proof.rs	-	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/proof.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
-verification/verus/member_probe/area.json	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/member_probe/area.json	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/member_probe/laws.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/member_probe/laws.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/member_probe/proof.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-verification/verus/member_probe/proof.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/area.json	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/member_probe/area.json	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/member_probe/laws.rs	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/member_probe/laws.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/member_probe/proof.rs	-	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
+verification/verus/member_probe/proof.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
