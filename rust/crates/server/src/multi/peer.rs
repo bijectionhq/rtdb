@@ -14,7 +14,7 @@ use rtdb_node::{
 use rtdb_tx::transact::{CanonicalRequest, Receipt, Transact, workload};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp,
-    rtdb_v1::{Basis, LabelScope, ManagedCheckpointReservation, ManagedCheckpointTarget, NativeCheckpointCustody, PinnedCheckpointIdentity},
+    rtdb_v1::LabelScope,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,7 +27,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CLOCK_DRIFT_MICROS, MultiRuntime, managed_transfer::reservation_conflict};
+use super::{CLOCK_DRIFT_MICROS, MultiRuntime};
 
 pub(super) const PORT: u16 = 3001;
 const MAX_FRAME_BYTES: usize = MAX_PEER_MESSAGE_BYTES + 128;
@@ -85,23 +85,6 @@ enum Admission {
     CustodyResponse,
     Workload { profile: [u8; 32], request: Box<workload::Request> },
     Catalog,
-    Export {
-        pin: Uuid,
-        basis: Basis,
-        until: Option<Timestamp>,
-    },
-    Restore {
-        request: [u8; 32],
-    },
-    ManagedPin {
-        destination: String,
-        target: ManagedCheckpointTarget,
-        pin: Uuid,
-        basis: Basis,
-    },
-    ManagedInstall { reservation: ManagedCheckpointReservation },
-    ManagedRelease { destination: String, reservation: ManagedCheckpointReservation },
-    NativeCopy { destination: String, reservation: ManagedCheckpointReservation },
     Retire,
 }
 
@@ -146,11 +129,6 @@ impl From<PeerError> for Anomaly {
 enum Answer {
     Receipt(Receipt),
     Workload(Box<workload::Reply>),
-    Ticket(Vec<u8>),
-    Installed(Basis),
-    ManagedPinned(PinnedCheckpointIdentity),
-    ManagedReleased,
-    NativeCopyClaimed(NativeCheckpointCustody),
     Retired {
         terminal: u64,
         generation: u64,
@@ -267,13 +245,7 @@ impl Peer {
     ) -> std::result::Result<Answer, PeerError> {
         if matches!(
             &frame.admission,
-            Admission::Export { .. }
-                | Admission::Restore { .. }
-                | Admission::ManagedPin { .. }
-                | Admission::ManagedInstall { .. }
-                | Admission::ManagedRelease { .. }
-                | Admission::NativeCopy { .. }
-                | Admission::Retire
+            Admission::Retire
         ) {
             runtime.require_local_lifecycle().map_err(PeerError::Other)?;
         }
@@ -317,52 +289,6 @@ impl Peer {
                         .await
                         .map_err(PeerError::Other)?,
                 ));
-            }
-            Admission::Export { pin, basis, until } if frame.request.is_none() => {
-                let writer = runtime.ready_driver(name, incarnation).await.map_err(PeerError::Other)?;
-                let ticket = writer
-                    .export_checkpoint(pin, basis, until, &CancellationToken::new())
-                    .await
-                    .map_err(PeerError::Other)?;
-                return Ok(Answer::Ticket(ticket));
-            }
-            Admission::Restore { request } if frame.request.is_none() => {
-                let basis = runtime
-                    .install_peer_transfer(name, incarnation, request)
-                    .await
-                    .map_err(PeerError::Other)?;
-                return Ok(Answer::Installed(basis));
-            }
-            Admission::ManagedPin { destination, target, pin, basis } => {
-                if frame.request.is_some() || basis.incarnation() != frame.incarnation {
-                    return Err(PeerError::Other(reservation_conflict()));
-                }
-                let identity = runtime
-                    .pin_peer_managed_transfer(name, incarnation, &destination, target, pin, basis)
-                    .await
-                    .map_err(PeerError::Other)?;
-                return Ok(Answer::ManagedPinned(identity));
-            }
-            Admission::ManagedInstall { reservation } => {
-                if frame.request.is_some() || reservation.target.incarnation != frame.incarnation {
-                    return Err(PeerError::Other(reservation_conflict()));
-                }
-                let basis = runtime.install_peer_managed_transfer(name, reservation).await.map_err(PeerError::Other)?;
-                return Ok(Answer::Installed(basis));
-            }
-            Admission::ManagedRelease { destination, reservation } => {
-                if frame.request.is_some() || reservation.source.basis.incarnation() != frame.incarnation {
-                    return Err(PeerError::Other(reservation_conflict()));
-                }
-                runtime.release_peer_managed_transfer(name, &destination, reservation).await.map_err(PeerError::Other)?;
-                return Ok(Answer::ManagedReleased);
-            }
-            Admission::NativeCopy { destination, reservation } => {
-                if frame.request.is_some() || reservation.source.basis.incarnation() != frame.incarnation {
-                    return Err(PeerError::Other(reservation_conflict()));
-                }
-                let custody = runtime.claim_peer_native_copy(name, &destination, reservation).await.map_err(PeerError::Other)?;
-                return Ok(Answer::NativeCopyClaimed(custody));
             }
             Admission::Retire if frame.request.is_none() => {
                 let writer = runtime.ready_driver(name, incarnation).await.map_err(PeerError::Other)?;
@@ -431,103 +357,6 @@ impl Peer {
             Admission::Catalog,
         )
         .await
-    }
-
-    pub(super) async fn forward_export(
-        &self,
-        name: &str,
-        incarnation: Uuid,
-        pin: Uuid,
-        basis: Basis,
-        until: Option<Timestamp>,
-    ) -> Result<Option<Vec<u8>>> {
-        match self
-            .forward(
-                name.to_owned(),
-                *incarnation.as_bytes(),
-                None,
-                Admission::Export { pin, basis, until },
-            )
-            .await?
-        {
-            Some(Answer::Ticket(ticket)) => Ok(Some(ticket)),
-            None => Ok(None),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(super) async fn forward_restore(
-        &self,
-        name: &str,
-        incarnation: Uuid,
-        request: [u8; 32],
-    ) -> Result<Option<Basis>> {
-        match self
-            .forward(
-                name.to_owned(),
-                *incarnation.as_bytes(),
-                None,
-                Admission::Restore { request },
-            )
-            .await?
-        {
-            Some(Answer::Installed(basis)) if basis.incarnation() == *incarnation.as_bytes() => {
-                Ok(Some(basis))
-            }
-            None => Ok(None),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(super) async fn forward_managed_pin(
-        &self, source: &str, destination: &str, target: ManagedCheckpointTarget, pin: Uuid, basis: Basis,
-    ) -> Result<Option<PinnedCheckpointIdentity>> {
-        match self.forward(source.to_owned(), basis.incarnation(), None, Admission::ManagedPin {
-            destination: destination.to_owned(), target, pin, basis,
-        }).await? {
-            Some(Answer::ManagedPinned(identity)) if identity.basis == basis
-                && identity.pin == *pin.as_bytes() && identity.until.is_none() => Ok(Some(identity)),
-            None => Ok(None),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(super) async fn forward_managed_install(
-        &self, name: &str, reservation: ManagedCheckpointReservation,
-    ) -> Result<Option<Basis>> {
-        match self.forward(name.to_owned(), reservation.target.incarnation, None,
-            Admission::ManagedInstall { reservation }).await?
-        {
-            Some(Answer::Installed(basis)) if basis == Basis::new(
-                reservation.target.incarnation, reservation.source.basis.position(),
-            ) => Ok(Some(basis)),
-            None => Ok(None),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(super) async fn forward_managed_release(
-        &self, source: &str, destination: &str, reservation: ManagedCheckpointReservation,
-    ) -> Result<bool> {
-        match self.forward(source.to_owned(), reservation.source.basis.incarnation(), None,
-            Admission::ManagedRelease { destination: destination.to_owned(), reservation }).await?
-        {
-            Some(Answer::ManagedReleased) => Ok(true),
-            None => Ok(false),
-            _ => Err(unavailable()),
-        }
-    }
-
-    pub(super) async fn forward_native_copy(
-        &self, source: &str, destination: &str, reservation: ManagedCheckpointReservation,
-    ) -> Result<Option<NativeCheckpointCustody>> {
-        match self.forward(source.to_owned(), reservation.source.basis.incarnation(), None,
-            Admission::NativeCopy { destination: destination.to_owned(), reservation }).await?
-        {
-            Some(Answer::NativeCopyClaimed(custody)) if custody.reservation == reservation => Ok(Some(custody)),
-            None => Ok(None),
-            _ => Err(unavailable()),
-        }
     }
 
     pub(super) async fn forward_retirement(
