@@ -197,6 +197,15 @@ fn shared_child_survives_until_the_last_root_releases() {
     assert_eq!(grants.len(), 1);
     assert_eq!(state.pending_grants().collect::<Vec<_>>(), grants);
     assert_eq!(
+        state
+            .allocations()
+            .find(|&(name, _)| name == &child)
+            .unwrap()
+            .1
+            .status,
+        AllocationStatus::Granted
+    );
+    assert_eq!(
         retain_session(&state, &history, SESSION, RootId(3), hold_object(&child)),
         Err(Refusal::Retired(child.clone()))
     );
@@ -435,6 +444,62 @@ fn clipping_follows_rotation_and_requires_clean_fork_retargeting() {
 }
 
 #[test]
+fn session_miss_follows_replacement_coverage_and_recorded_retirement() {
+    let history = History::default();
+    let state = boot(&history, 10);
+    let original = RootId(1);
+    let replacement = RootId(2);
+    let state = retain_session(
+        &state,
+        &history,
+        SESSION,
+        original,
+        Target {
+            cuts: Some(Cuts::suffix(4)),
+            ..Target::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        classify_session(&state, SESSION, 11),
+        ReadOutcome::Refusal(Reason::Floor)
+    );
+    let other = retain_session(&state, &history, PRODUCER, RootId(3), point(7)).unwrap();
+    let replaced = retain_session(&other, &history, SESSION, replacement, point(6)).unwrap();
+    let replaced = release(&replaced, original, Reason::Released).unwrap();
+    assert_eq!(
+        classify(&replaced, original, 6),
+        ReadOutcome::Refusal(Reason::Released)
+    );
+    assert_eq!(classify_session(&replaced, SESSION, 6), ReadOutcome::Fault);
+    assert_eq!(
+        classify_session(&replaced, SESSION, 7),
+        ReadOutcome::Refusal(Reason::Floor)
+    );
+    assert_eq!(
+        classify_session(&replaced, DATABASE, 6),
+        ReadOutcome::Refusal(Reason::Released)
+    );
+
+    let released = release(&replaced, replacement, Reason::Released).unwrap();
+    assert_eq!(
+        classify_session(&released, SESSION, 6),
+        ReadOutcome::Refusal(Reason::Released)
+    );
+
+    let ended = end(&replaced, Owner::Session(SESSION), Reason::SessionExpired).unwrap();
+    assert_eq!(
+        classify_session(&ended, SESSION, 6),
+        ReadOutcome::Refusal(Reason::SessionExpired)
+    );
+    let clipped = clip(ended.require_installed(EPOCH).unwrap(), 7, 5).unwrap();
+    assert_eq!(
+        classify_session(&clipped, SESSION, 6),
+        ReadOutcome::Refusal(Reason::Erased(5))
+    );
+}
+
+#[test]
 fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
     use std::{cell::Cell, rc::Rc};
 
@@ -462,6 +527,9 @@ fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
     assert_eq!(roots.finish_io(active), Ok(None));
     let first = roots.begin_io(id).unwrap();
     let last = roots.begin_io(id).unwrap();
+    assert_eq!(id.session(), SESSION);
+    assert_eq!(first.local_id(), id);
+    assert_eq!(last.local_id().sequence(), id.sequence());
     assert_eq!(roots.drop_local(id), Dropped::Draining);
     assert!(roots.cache(id).is_none());
     assert!(!dropped.get());
@@ -488,6 +556,7 @@ fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
     let drained = roots.finish_io(last).unwrap().unwrap();
     assert_eq!(drained, id);
     assert_eq!(roots.drop_local(drained), Dropped::Dropped);
+    assert!(id.sequence() < roots.admit(10, 5).unwrap().sequence());
     assert!(dropped.get());
 }
 

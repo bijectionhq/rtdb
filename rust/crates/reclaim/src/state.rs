@@ -89,6 +89,11 @@ impl State {
         self.clips.last_key_value().map_or(0, |(&floor, _)| floor)
     }
 
+    /// Every allocation, including granted and settled names that cannot be reused.
+    pub fn allocations(&self) -> impl Iterator<Item = (&Name, &AllocationRecord)> {
+        self.allocations.iter()
+    }
+
     pub fn roots(&self) -> impl Iterator<Item = (RootId, &Root)> {
         self.roots
             .iter()

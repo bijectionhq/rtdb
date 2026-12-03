@@ -11,6 +11,18 @@ pub struct LocalId {
     sequence: u64,
 }
 
+impl LocalId {
+    /// The process session that admitted this slot.
+    pub fn session(self) -> Incarnation {
+        self.session
+    }
+
+    /// The slot's sequence within the session's root table.
+    pub fn sequence(self) -> u64 {
+        self.sequence
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootError {
     NeedsExact,
@@ -30,6 +42,13 @@ pub enum Dropped {
 #[derive(Debug)]
 pub struct IoPermit {
     local: LocalId,
+}
+
+impl IoPermit {
+    /// The slot whose I/O remains active until this permit is finished.
+    pub fn local_id(&self) -> LocalId {
+        self.local
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

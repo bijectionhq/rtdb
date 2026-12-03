@@ -15,7 +15,7 @@ mod process;
 mod state;
 mod step;
 
-pub use classify::{ReadOutcome, classify};
+pub use classify::{ReadOutcome, classify, classify_session};
 pub use edges::{CutLife, Edge, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
 pub use grant::{
     Grant, Settled, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,
