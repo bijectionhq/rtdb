@@ -85,7 +85,7 @@ A flush cut:
 2. for each table with `lastWrite > flushed`, writes L0 trie files (the code moved out of `BlockStore::produce_with_search`) and the `rtdb$batches` rows of the tail;
 3. appends one `Publish{inputs = [], tail = Some((flushed, hi)), outputs}` per table, in table order;
 4. writes the changed catalog pages and appends one `Announce{through = hi, root = top page digest, fold = σ_cat, t_through, ..}`;
-5. on read-back of each applied `Publish`, absorbs the live index at `hi`;
+5. once every table with live rows at or below `hi` has folded its `Publish`, absorbs the live index at `hi` (absorbing at the first table's `Publish` would hide the other tables' rows until theirs folds);
 6. trims the log through the previous `Announce` (K = 2 recovery roots).
 
 Policy triggers a cut when live bytes reach `FlushPolicy::bytes` (default `U / 2`), when the oldest live batch is older than `max_age`, and on park or fork.
@@ -95,7 +95,8 @@ Policy triggers a cut when live bytes reach `FlushPolicy::bytes` (default `U / 2
 ### 2.4 Bounded catalog (`rust/crates/index/src/catalog/{publish,pages}.rs`)
 
 ```text
-TableCat := { live: Name ⇀ FileMeta, life: Name ⇀ (Pos, Option<Pos>), flushed: Pos,
+TableCat := { live: Name ⇀ LiveFile,   -- LiveFile = the published proto File descriptor; FileMeta is derived from it
+              life: Name ⇀ (Pos, Option<Pos>), flushed: Pos,
               last_write: Pos, last_erase: Option<Pos>, floor: Pos, retired: Option<Pos> }
 ```
 
@@ -202,7 +203,7 @@ The replay tail is at most `U` bytes (TB-1), so open time and memory do not depe
 ### 2.10 Journal records (`rust/crates/format/src/journal.rs`)
 
 `Record::Checkpoint` and `Record::RankedCatalog` are deleted.
-`Record::Publish(kernel::Publication)`, `Record::Announce(kernel::Announce)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
+`Record::Publish(PublishRecord)` (the `proto::Publication` with full `File` descriptors, built by `Record::publish(&kernel::Publication, Vec<publication::File>)` and read back with `PublishRecord::into_parts() -> (kernel::Publication, Vec<FileMeta>)`; `ChainedBody::Publication` carries the same record), `Record::Announce(kernel::Announce)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
 Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the catalog root replaces them.
 
 ## 3. Shared types
