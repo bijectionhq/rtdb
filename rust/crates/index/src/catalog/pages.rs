@@ -974,7 +974,7 @@ impl BoundedCatalog {
         let outputs: Vec<ObjectName> = record.publication().outputs.iter().map(|output| output.name).collect();
         let slug = &self.schema.entry(table)
             .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "A published table has no registry entry"))?.slug;
-        let mut sketches = BTreeMap::new();
+        let mut sketches = BTreeMap::<String, Vec<u8>>::new();
         for descriptor in &record.wire().outputs {
             let trie = crate::CatalogTrie::published(descriptor)?;
             let key = trie.metadata_key(slug)?;
@@ -2618,7 +2618,7 @@ mod tests {
         sealing.puncture(&key);
         let confirms = |bytes: &[u8]| {
             let digest = sha256(&guess);
-            bytes.windows(digest.len()).any(|window| window == digest) || bytes.windows(guess.len()).any(|window| window == guess.as_slice())
+            bytes.windows(digest.len()).any(|window| window == digest) || bytes.windows(guess.len()).any(|window| window == &guess[..])
         };
         for object in sealing.inner.list(None).await.unwrap() {
             if object.key == key { continue; }
