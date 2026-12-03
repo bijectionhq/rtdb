@@ -124,7 +124,7 @@ fn historical_exception_info_retains_original_wire_through_error_clones() {
 
 #[test]
 fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_charges() {
-    use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, Timestamp, TransactionKey, TxId};
+    use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, TransactionKey, TxId};
     for message in [None, Some(String::new()), Some("failed".into())] {
         let memory = MemoryBudget::new(1 << 20);
         let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
@@ -134,7 +134,7 @@ fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_char
         assert_eq!(outcome.error().unwrap().message, message);
         let wire = outcome.encoded_error().unwrap().unwrap();
         let encoded = rtdb_format::log::proto::ResolvedTx { tx_id: Some(1), system_time_micros: Some(2), committed: Some(false), error: Some(wire.as_slice().to_vec().into()), ..Default::default() };
-        let ReplayedTransaction { writes: staged, result: decoded, .. } = decode_replica(&encoded, None, BlockIndex(0), &memory).unwrap();
+        let ReplayedTransaction { writes: staged, result: decoded, .. } = decode_replica(&encoded, None, &memory).unwrap();
         assert_eq!(decoded, outcome);
         let clone = decoded.clone();
         drop(decoded); drop(outcome); drop(staged); drop(wire);

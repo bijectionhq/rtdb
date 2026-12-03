@@ -23,6 +23,7 @@ use crate::promotion::{replica_read_is_empty, should_start_claim};
 use crate::{FlushPolicy, PartitionLogs, ProgressMonitor, RecoveredPartition, ReplicaMetadata, ReplicaRecord, TermFence, Verdict};
 use crate::open::Announced;
 use crate::admission::AdmittedReplica;
+use crate::sequencer::Reservation;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
 use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, ReplicaFrameAttestation, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
@@ -411,6 +412,8 @@ async fn pending_claim(claim: &mut Option<Claim>) -> Result<crate::ReplicaMetada
     match claim { Some(claim) => claim.future.as_mut().await, None => futures::future::pending().await }
 }
 struct Resolution {
+    /// The position the batch was resolved at: its transaction id.
+    reservation: Reservation,
     future: BoxFuture<'static, (TxResolver, Result<Arc<ResolvedTx>>)>,
     completion: Completion,
     direct_admission: Option<PlacedReservation>,
@@ -510,8 +513,12 @@ impl LeaderState {
         })
     }
     fn enqueue(&mut self, body: WriteBody, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let reservation = self.appender.reserve()?;
+        self.enqueue_at(reservation, body, completion, memory)
+    }
+    fn enqueue_at(&mut self, reservation: Reservation, body: WriteBody, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let write = PendingWrite::new(body, completion, memory)?;
-        self.appender.enqueue(Arc::clone(&write))?;
+        reservation.fill(Arc::clone(&write), None)?;
         self.pending.push_back(write);
         Ok(())
     }
@@ -1041,10 +1048,12 @@ impl ReplicationDriver {
                 }
                 let durable = self.partition.snapshot();
                 let mut resolver = leader.resolver.take().ok_or_else(|| invalid("External resolution has no idle resolver"))?;
+                let reservation = leader.appender.reserve()?;
+                let at = reservation.pos();
                 let context = Arc::clone(&self.resolve);
                 let clock = Arc::clone(&self.clock);
-                leader.resolution = Some(Resolution { completion: Completion(Some(completion)), direct_admission: None, interactive: None, future: Box::pin(async move {
-                    let result = resolver.resolve_external(durable, clock(), system_time, token, writer.as_mut(), &context).await;
+                leader.resolution = Some(Resolution { reservation, completion: Completion(Some(completion)), direct_admission: None, interactive: None, future: Box::pin(async move {
+                    let result = resolver.resolve_external(durable, at, clock(), system_time, token, writer.as_mut(), &context).await;
                     (resolver, result)
                 }) });
                 Ok(())

@@ -291,7 +291,7 @@ async fn completing_a_snapshot_does_not_offer_an_empty_transaction_to_the_custom
     for (transaction, completed) in [(page, false), (marker, true)] {
         let token = crate::ResumeToken::new(lsn, completed).encode();
         let mut writer = crate::indexer::ImportWriter { transaction, indexer: Some(indexer.clone()), memory: Arc::clone(&memory) };
-        let resolved = resolver.resolve_external(partition.snapshot(), Timestamp(1_600_000_000_000_000), None, Some(token.clone()), &mut writer, &context).await.unwrap();
+        let resolved = resolver.resolve_external(partition.snapshot(), resolver.next_position().unwrap(), Timestamp(1_600_000_000_000_000), None, Some(token.clone()), &mut writer, &context).await.unwrap();
         let record = resolved.to_replica_body(&memory).unwrap();
         let ReplicaBody::ResolvedTx(record) = record.body() else { unreachable!() };
         assert_eq!(record.external_source_token.as_deref(), Some(token.as_slice()));
@@ -314,7 +314,7 @@ async fn pg_source_arrow_wal_keeps_replica_table_bytes_and_event_ordinals() {
     for transaction in [actual, legacy] {
         let mut resolver = rtdb_tx::TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
         let mut writer = crate::indexer::ImportWriter { transaction, indexer: None, memory: Arc::clone(&memory) };
-        let resolved = resolver.resolve_external(partition.snapshot(), Timestamp(1_600_000_000_000_000), None, Some(vec![1, 2, 3]), &mut writer, &context).await.unwrap();
+        let resolved = resolver.resolve_external(partition.snapshot(), resolver.next_position().unwrap(), Timestamp(1_600_000_000_000_000), None, Some(vec![1, 2, 3]), &mut writer, &context).await.unwrap();
         replicas.push(resolved.to_replica_body(&memory).unwrap());
     }
     let [actual, expected] = replicas.as_slice() else { unreachable!() };

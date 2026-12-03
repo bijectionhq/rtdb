@@ -276,7 +276,7 @@ impl ReplicationDriver {
                 t_through: hi.system_time,
             };
             let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
-            appender.append_durable(write).await.map(|_| ())
+            appender.append_durable(appender.reserve()?, write).await.map(|_| ())
         })));
         Ok(())
     }

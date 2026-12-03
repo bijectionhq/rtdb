@@ -106,10 +106,15 @@ impl ReplicationDriver {
         } else {
             Some(self.logs.source_replay(progress.source_position).await?)
         };
+        // The term sequences the log from its tip: the claim, and any fenced record a deposed writer appended after it.
+        let tip = crate::open::kernel_position(self.logs.latest_replica_position()?, &self.logs)?;
+        let next = tip.0.checked_add(1).map(rtdb_types::kernel::Pos)
+            .ok_or_else(|| invalid("The replica log has no position left"))?;
         let (appender, pump) = ReplicaAppender::new(
             Arc::clone(&self.logs),
             Arc::clone(&self.resolve.memory),
             term,
+            next,
             self.config.assertion_interval,
             cancellation.clone(),
             Arc::clone(&self.clock),
@@ -137,7 +142,7 @@ impl ReplicationDriver {
         }
         let job = pump
             .with_heartbeat(self.config.idle_heartbeat && !self.logs.has_exclusive_local_writers())
-            .run(None);
+            .run();
         self.leader = Some(LeaderState {
             term,
             resolver: Some(resolver),

@@ -13,7 +13,7 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_types::{ROOT_ROW_CARRIERS, RootRowCarrier, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix};
 use tokio_util::sync::CancellationToken;
 
@@ -317,6 +317,11 @@ impl TxResolver {
     }
 
     pub fn resolved_head(&self) -> Option<TransactionKey> { self.resolved_head.as_ref().map(|head| head.key) }
+    /// The position after the resolved head: the next batch's position where nothing else is appended between batches.
+    pub fn next_position(&self) -> Result<Pos> {
+        let next = self.resolved_head().map_or(Ok(0), |head| head.tx_id.0.checked_add(1).ok_or_else(overflow))?;
+        u64::try_from(next).map(Pos).map_err(|_| overflow())
+    }
     fn latest_receipt_time(&self) -> Option<Timestamp> { self.observed_receipt_time().flatten() }
     fn observed_receipt_time(&self) -> Option<Option<Timestamp>> {
         self.resolved_head.as_ref().map_or(Some(None), |head| head.receipt_time)
@@ -377,22 +382,22 @@ impl TxResolver {
     }
 
     /// Stages the skipped transaction outcome after its source payload has been persisted for inspection.
-    pub async fn resolve_skipped(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_skipped(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped");
-        self.resolve_source_abort(durable, position, log_time, attempt, context, reason, false).await
+        self.resolve_source_abort(durable, at, position, log_time, attempt, context, reason, false).await
     }
 
-    pub async fn resolve_placed_fence(&mut self, durable: Snapshot, attempt: PlacedAttempt, log_time: Timestamp, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_placed_fence(&mut self, durable: Snapshot, at: Pos, attempt: PlacedAttempt, log_time: Timestamp, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
             "The receiver closed the original attempt before it could apply");
-        self.resolve_source_abort(durable, attempt.position(), log_time, Some(attempt), context, reason, true).await
+        self.resolve_source_abort(durable, at, attempt.position(), log_time, Some(attempt), context, reason, true).await
     }
 
-    pub async fn resolve_source_abort(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_source_abort(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
         let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_plan::TraceValue::Unsigned(0))]);
         context.check_cancelled()?;
         let base = self.resolving_snapshot(durable)?;
-        let key = TransactionKey { tx_id: TxId(position.0), system_time: self.smooth(log_time)? };
+        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
         let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
         let mut tx = OpenTransaction::new(base, key, &options, context)?;
         let error = crate::RetainedAnomaly::new(reason, &context.memory)?;
@@ -410,28 +415,31 @@ impl TxResolver {
         self.stage_resolved(resolved, receipt_time)
     }
 
-    pub async fn resolve_source(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_for_writer(durable, position, log_time, request, context, None)).await
+    pub async fn resolve_source(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+        rtdb_types::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, context, None)).await
     }
 
-    pub async fn resolve_source_for_writer(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext,
+    pub async fn resolve_source_for_writer(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext,
         writer: Option<WriterPublication<'_>>,
     ) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_with_authority(durable, position, log_time, request, context, writer, None)).await
+        rtdb_types::boxed_with(self, |this| this.resolve_source_with_authority(durable, at, position, log_time, request, context, writer, None)).await
             .map_err(Anomaly::from)
     }
 
-    pub async fn resolve_source_with_authority(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp,
+    /// `at` is the log position reserved for the batch, which is its transaction id; `position` is where its request
+    /// was read from the source log.
+    pub async fn resolve_source_with_authority(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp,
         request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
         classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
-        let (resolved, receipt_time) = self.build_source(durable, position, log_time, request, context, writer, classic_authority).await?;
+        let (resolved, receipt_time) = self.build_source(durable, at, position, log_time, request, context, writer, classic_authority).await?;
         self.stage_resolved(resolved, receipt_time).map_err(SourceFailure::from)
     }
 
     async fn build_source(
         &mut self,
         durable: Snapshot,
+        at: Pos,
         position: SourcePosition,
         log_time: Timestamp,
         mut request: SourceTransaction,
@@ -477,7 +485,7 @@ impl TxResolver {
             Some(prepared) if interactive_basis.is_ok() => Ok(Some(prepared.system_time())),
             Some(_) => Ok(None),
             None if refused_retry => Ok(None),
-            None => self.supplied_time(request.options.system_time, log_time, TxId(position.0))?,
+            None => self.supplied_time(request.options.system_time, log_time, tx_id(at)?)?,
         };
         let system_time = match supplied_time.as_ref().ok().copied().flatten() {
             Some(assigned) => assigned,
@@ -523,7 +531,7 @@ impl TxResolver {
                 .ok_or_else(|| Anomaly::incorrect("rtdb.owned/clock-slot-missed", "The offered transaction clock is unavailable"))
         }).transpose();
         let key = TransactionKey {
-            tx_id: TxId(position.0),
+            tx_id: tx_id(at)?,
             system_time,
         };
         let slot_reading = slot_time.as_ref().ok().copied().flatten();
@@ -787,7 +795,7 @@ impl TxResolver {
     }
 
     pub async fn resolve_local_interactive<T>(
-        &mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
+        &mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
         context: &ResolveContext, authority: Option<&rtdb_index::fold_meta::FoldMeta>, skipped: bool,
         preflight: impl Fn(&ResolvedTx, &Arc<MemoryBudget>) -> Result<T>,
     ) -> Result<(Arc<ResolvedTx>, T, Option<Arc<MemoryBudget>>)> {
@@ -801,7 +809,7 @@ impl TxResolver {
         let candidate = if skipped {
             Err(Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped"))
         } else {
-            self.build_source(durable.clone(), position, log_time, request, context, None, authority).await
+            self.build_source(durable.clone(), at, position, log_time, request, context, None, authority).await
                 .map_err(Anomaly::from).and_then(|(resolved, time)| {
                     let dispatch = preflight(&resolved, &context.memory)?;
                     Ok((resolved, time, dispatch))
@@ -812,7 +820,7 @@ impl TxResolver {
             Err(error) if skipped || error.is(rtdb_types::AnomalyKind::ResourceExhausted) || error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded) => {
                 let mut context = context.clone();
                 context.memory = Arc::clone(&funding);
-                let key = TransactionKey { tx_id: TxId(position.0), system_time: self.smooth(log_time)? };
+                let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
                 let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
                 let mut tx = OpenTransaction::new(durable, key, &options, &context)?;
                 let clock = retention::RetentionClock::observe(previous_receipt, log_time);
@@ -832,6 +840,7 @@ impl TxResolver {
     pub async fn resolve_external(
         &mut self,
         durable: Snapshot,
+        at: Pos,
         now: Timestamp,
         system_time: Option<Timestamp>,
         token: Option<Vec<u8>>,
@@ -840,7 +849,6 @@ impl TxResolver {
     ) -> Result<Arc<ResolvedTx>> {
         context.check_cancelled()?;
         let base = self.resolving_snapshot(durable)?;
-        let id = self.resolved_head().map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)?;
         let request = system_time.map_or(TimeReq::Observed(now.0), |hint| TimeReq::Hint {
             hint: hint.0,
             observed: now.0,
@@ -852,7 +860,7 @@ impl TxResolver {
         )
         .map(Timestamp)
         .map_err(time_refusal)?;
-        let key = TransactionKey { tx_id: TxId(id), system_time };
+        let key = TransactionKey { tx_id: tx_id(at)?, system_time };
         let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
         let mut tx = OpenTransaction::new(base.clone(), key, &options, context)?;
         let (result, metadata) = match writer.write(&mut tx).await? {
@@ -872,9 +880,9 @@ impl TxResolver {
         self.stage_resolved(resolved, clock.time)
     }
 
-    pub async fn resolve_db_op(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_db_op(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
         let base = self.resolving_snapshot(durable)?;
-        let key = TransactionKey { tx_id: TxId(position.0), system_time: self.smooth(log_time)? };
+        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
         let (result, operation) = match verdict {
             Ok(()) => (TransactionResult::Committed { tx_key: key }, Some(operation)),
             Err(error) if error.is_caller_error() => (TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) }, None),
@@ -892,8 +900,8 @@ impl TxResolver {
         self.stage_resolved(resolved, receipt_time)
     }
 
-    pub fn prepared_publication_key(&self, position: SourcePosition, appended: Timestamp) -> Result<TransactionKey> {
-        Ok(TransactionKey { tx_id: TxId(position.0), system_time: self.smooth(appended)? })
+    pub fn prepared_publication_key(&self, at: Pos, appended: Timestamp) -> Result<TransactionKey> {
+        Ok(TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(appended)? })
     }
 
     fn supplied_time(
@@ -5255,6 +5263,9 @@ fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
     ])) })
 }
 
+/// A batch's transaction id is the log position reserved for it.
+pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| overflow()) }
+
 fn overflow() -> Anomaly { Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
 
 /// Only a completed evaluation that cannot show the range unchanged is a stale-range conflict.
@@ -5762,7 +5773,7 @@ mod tests {
         };
 
         let mut resolver = TxResolver::new(None, SourcePosition(0), None, &memory).unwrap();
-        let outcome = resolver.resolve_external(state.snapshot(), Timestamp(100), None, None, &mut writer, &context).await.unwrap();
+        let outcome = resolver.resolve_external(state.snapshot(), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut writer, &context).await.unwrap();
         assert!(outcome.result().committed());
         let tickets = || std::fs::read_dir(directory.path().join(".tmp/catalog-ledger")).map_or(0, |entries| entries
             .filter(|entry| entry.as_ref().is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("reader-"))).count());
@@ -5774,7 +5785,7 @@ mod tests {
         drop(cursor);
 
         let request = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
-        resolver.resolve_source(state.snapshot(), SourcePosition(1), Timestamp(101), request, &context).await
+        resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request, &context).await
             .expect("a catalog older than the latest retirement is resolved without a storage admission");
         assert_eq!(tickets(), 0);
     }
@@ -5799,7 +5810,7 @@ mod tests {
         let mut resolve_sql = async |sql: &str, args: Option<Vec<Value>>| {
             let args = args.map(|args| crate::SqlArguments::from_rows(vec![args], &memory).unwrap());
             let request = SourceTransaction::new(vec![crate::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
-            let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(position), Timestamp(100 + position), request, &resolve).await.unwrap();
+            let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request, &resolve).await.unwrap();
             assert!(resolved.result().committed(), "{sql}: {:?}", resolved.result().error());
             state.apply(resolved.writes()).unwrap();
             resolver.take_head().unwrap();
@@ -6044,24 +6055,24 @@ mod tests {
         };
 
         let before_backfill = resolver.resolve_source(
-            durable.clone(), SourcePosition(2), Timestamp(200), publication(encoding)?, &context,
+            durable.clone(), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(200), publication(encoding)?, &context,
         ).await?;
         assert_eq!(before_backfill.result().error().unwrap().code, "rtdb.owned/spatial-not-ready");
 
         let declaration = SourceTransaction::new(vec![TxOp::OwnedDeclareEncodedSpatialPath {
             relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding,
         }], options.clone(), &memory)?.with_placed_seed(Some(scope.issue()));
-        let staged = resolver.resolve_source(durable.clone(), SourcePosition(3), Timestamp(300), declaration, &context).await?;
+        let staged = resolver.resolve_source(durable.clone(), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(300), declaration, &context).await?;
         assert!(staged.result().committed(), "{:?}", staged.result().error());
 
         let wrong_encoding = resolver.resolve_source(
-            durable.clone(), SourcePosition(4), Timestamp(400),
+            durable.clone(), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(400),
             publication(SpatialGeometryEncoding::TaggedWkb)?, &context,
         ).await?;
         assert_eq!(wrong_encoding.result().error().unwrap().code, "rtdb.owned/spatial-not-ready");
 
         let ordered = resolver.resolve_source(
-            durable.clone(), SourcePosition(5), Timestamp(500), publication(encoding)?, &context,
+            durable.clone(), rtdb_types::kernel::Pos(5), SourcePosition(5), Timestamp(500), publication(encoding)?, &context,
         ).await?;
         assert!(ordered.result().committed(), "{:?}", ordered.result().error());
         let published = context.query_context(resolver.resolving_snapshot(durable)?, Timestamp(500), "UTC", None)?;

@@ -107,6 +107,7 @@ impl ReplicationDriver {
                     })
                     .transpose()?;
                 self.enqueue_resolved_with_preparation(
+                    resolution.reservation,
                     resolved,
                     resolution.completion.0.take(),
                     resolution.direct_admission,
@@ -355,11 +356,15 @@ impl ReplicationDriver {
                 }
                 let operation = DbOp::AttachDatabase(message);
                 let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, &operation);
-                Some(
+                let reservation = leader.appender.reserve()?;
+                let at = reservation.pos();
+                Some((
+                    reservation,
                     leader
                         .resolver_mut()?
                         .resolve_db_op(
                             durable,
+                            at,
                             position,
                             metadata.timestamp,
                             operation,
@@ -367,7 +372,7 @@ impl ReplicationDriver {
                             &self.resolve,
                         )
                         .await?,
-                )
+                ))
             }
             Some(SourceMessage::Protobuf(SourceBody::DetachDatabase(message))) => {
                 if self.config.external_source {
@@ -377,11 +382,15 @@ impl ReplicationDriver {
                 }
                 let operation = DbOp::DetachDatabase(message);
                 let verdict = check_db_op(self.effects.as_ref(), leader.resolver()?, &operation);
-                Some(
+                let reservation = leader.appender.reserve()?;
+                let at = reservation.pos();
+                Some((
+                    reservation,
                     leader
                         .resolver_mut()?
                         .resolve_db_op(
                             durable,
+                            at,
                             position,
                             metadata.timestamp,
                             operation,
@@ -389,7 +398,7 @@ impl ReplicationDriver {
                             &self.resolve,
                         )
                         .await?,
-                )
+                ))
             }
             Some(SourceMessage::Protobuf(SourceBody::ArtefactsAdded(mut message))) => {
                 let store = self.resolve.storage.object_store();
@@ -447,8 +456,8 @@ impl ReplicationDriver {
                 None
             }
         };
-        if let Some(resolved) = resolved {
-            self.enqueue_resolved(resolved, None, None).await?;
+        if let Some((reservation, resolved)) = resolved {
+            self.enqueue_resolved(reservation, resolved, None, None).await?;
         }
         Ok(())
     }
@@ -626,6 +635,8 @@ impl ReplicationDriver {
             .resolver
             .take()
             .ok_or_else(|| invalid("Source resolution has no idle resolver"))?;
+        let reservation = leader.appender.reserve()?;
+        let at = reservation.pos();
         let context = Arc::clone(&self.resolve);
         let clock = Arc::clone(&self.clock);
         let maximum_inline_bytes = self.logs.replica_guarded_append_limit();
@@ -642,6 +653,7 @@ impl ReplicationDriver {
             .then(|| Arc::new(OnceLock::new()));
         let publication = interactive.clone();
         leader.resolution = Some(Resolution {
+            reservation,
             completion: Completion(None),
             direct_admission,
             interactive,
@@ -669,6 +681,7 @@ impl ReplicationDriver {
                         let result = resolver
                             .resolve_local_interactive(
                                 durable,
+                                at,
                                 position,
                                 log_time,
                                 request,
@@ -703,7 +716,7 @@ impl ReplicationDriver {
                     SourceWork::Resolve(mut request, operations) => {
                         let prepared = async {
                             if request.proposal_generation_reading()?.is_some() {
-                                let key = resolver.prepared_publication_key(position, log_time)?;
+                                let key = resolver.prepared_publication_key(at, log_time)?;
                                 request
                                     .prepare_proposal_generation(
                                         || durable.clone(),
@@ -721,6 +734,7 @@ impl ReplicationDriver {
                                 let result = resolver
                                     .resolve_source_with_authority(
                                         durable,
+                                        at,
                                         position,
                                         log_time,
                                         request,
@@ -766,6 +780,7 @@ impl ReplicationDriver {
                                 resolver
                                     .resolve_source_abort(
                                         durable,
+                                        at,
                                         position,
                                         log_time,
                                         placement.as_ref().map(SourcePlacement::attempt),
@@ -786,7 +801,7 @@ impl ReplicationDriver {
                             );
                         };
                         resolver
-                            .resolve_placed_fence(durable, reservation.attempt, log_time, &context)
+                            .resolve_placed_fence(durable, at, reservation.attempt, log_time, &context)
                             .await
                     }
                     SourceWork::Skip(mut message) => {
@@ -814,7 +829,7 @@ impl ReplicationDriver {
                             });
                             context.storage.object_store().put(&key, payload).await?;
                             resolver
-                                .resolve_skipped(durable, position, log_time, attempt, &context)
+                                .resolve_skipped(durable, at, position, log_time, attempt, &context)
                                 .await
                         }
                         .await
@@ -834,16 +849,18 @@ impl ReplicationDriver {
     }
     pub(super) async fn enqueue_resolved(
         &mut self,
+        reservation: Reservation,
         resolved: Arc<ResolvedTx>,
         completion: Option<oneshot::Sender<Result<Applied>>>,
         direct_admission: Option<PlacedReservation>,
     ) -> Result<()> {
-        self.enqueue_resolved_with_preparation(resolved, completion, direct_admission, None)
+        self.enqueue_resolved_with_preparation(reservation, resolved, completion, direct_admission, None)
             .await
     }
 
     async fn enqueue_resolved_with_preparation(
         &mut self,
+        reservation: Reservation,
         resolved: Arc<ResolvedTx>,
         completion: Option<oneshot::Sender<Result<Applied>>>,
         direct_admission: Option<PlacedReservation>,
@@ -892,7 +909,7 @@ impl ReplicationDriver {
                     ));
                 }
                 let write = PendingWrite::prepared_interactive(resolved, publication)?;
-                leader.appender.enqueue(Arc::clone(&write))?;
+                reservation.fill(Arc::clone(&write), None)?;
                 leader.pending.push_back(write);
             } else if let Some(admission) = direct_admission {
                 if resolved.placed_attempt() != Some(admission.attempt)
@@ -909,7 +926,7 @@ impl ReplicationDriver {
                     admission,
                     &self.resolve.memory,
                 )?;
-                leader.appender.enqueue(Arc::clone(&write))?;
+                reservation.fill(Arc::clone(&write), None)?;
                 leader.pending.push_back(write);
                 if self.flush_due() {
                     self.start_flush()?;
@@ -933,10 +950,11 @@ impl ReplicationDriver {
                     terminal,
                     &self.resolve.memory,
                 )?;
-                leader.appender.enqueue(Arc::clone(&write))?;
+                reservation.fill(Arc::clone(&write), None)?;
                 leader.pending.push_back(write);
             } else {
-                leader.enqueue(
+                leader.enqueue_at(
+                    reservation,
                     WriteBody::Resolved(resolved, search_delta),
                     completion.0.take(),
                     &self.resolve.memory,

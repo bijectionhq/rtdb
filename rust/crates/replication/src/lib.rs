@@ -18,6 +18,7 @@ mod recovery_promotion;
 mod replay_progress;
 mod retirement_receipt;
 mod state;
+mod sequencer;
 mod serving;
 
 pub use rtdb_tx::project_held_replica;

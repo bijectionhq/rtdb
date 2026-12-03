@@ -8,7 +8,7 @@ use rtdb_columnar::{EntityIdRef, MemoryBudget, OwnedBatch};
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_index::{IndexBatch, StagedWrite, TableWrite};
-use rtdb_types::{Anomaly, BlockIndex, EventOp, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, EventOp, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 
 use crate::{RetainedAnomaly, TransactionResult};
 
@@ -26,15 +26,15 @@ pub struct ReplayedTransaction {
 }
 
 /// Decodes the complete transaction for atomic application by the caller.
-pub fn decode_replica(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: BlockIndex, memory: &Arc<MemoryBudget>) -> Result<ReplayedTransaction> {
-    decode(message, predecessor, block, memory, false)
+pub fn decode_replica(message: &ResolvedTx, predecessor: Option<TransactionKey>, memory: &Arc<MemoryBudget>) -> Result<ReplayedTransaction> {
+    decode(message, predecessor, memory, false)
 }
 
 /// The held-world writer calls this after authenticating the original journal
 /// frame. Validate all its effects, then keep the original business table
 /// bytes and omit retry state, including the placed lookup witness.
-pub fn project_held_replica(message: &mut ResolvedTx, predecessor: TransactionKey, block: BlockIndex, memory: &Arc<MemoryBudget>) -> Result<()> {
-    decode_replica(message, Some(predecessor), block, memory)?;
+pub fn project_held_replica(message: &mut ResolvedTx, predecessor: TransactionKey, memory: &Arc<MemoryBudget>) -> Result<()> {
+    decode_replica(message, Some(predecessor), memory)?;
     message.table_data.retain(|name, _| !receipt_table(name));
     message.placed_attempt = None;
     message.placed_slot_terminal = None;
@@ -48,20 +48,20 @@ pub fn project_held_replica(message: &mut ResolvedTx, predecessor: TransactionKe
 /// The authenticated held-world manifest attests projection of frames that
 /// passed the full replica decoder. Placement-dependent checks ran before the
 /// receipt witness was removed. This decoder is private to archived replay.
-pub fn decode_held_replica(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: BlockIndex, memory: &Arc<MemoryBudget>) -> Result<ReplayedTransaction> {
+pub fn decode_held_replica(message: &ResolvedTx, predecessor: Option<TransactionKey>, memory: &Arc<MemoryBudget>) -> Result<ReplayedTransaction> {
     if message.placed_attempt.is_some() || message.placed_slot_terminal.is_some() || message.placed_direct_admission.is_some()
         || message.table_data.keys().any(|name| receipt_table(name))
     {
         return Err(invalid("Held business replay contains expiring transaction metadata"));
     }
-    decode(message, predecessor, block, memory, true)
+    decode(message, predecessor, memory, true)
 }
 
 fn receipt_table(name: &str) -> bool {
     name.split_once('/').is_some_and(|(schema, table)| TableRef::new(schema, table).stores_expiring_transaction_metadata())
 }
 
-fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: BlockIndex, memory: &Arc<MemoryBudget>, held: bool) -> Result<ReplayedTransaction> {
+fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, memory: &Arc<MemoryBudget>, held: bool) -> Result<ReplayedTransaction> {
     let source_position = message.src_msg_id.map(SourcePosition)
         .ok_or_else(|| invalid("Resolved transaction does not record its source position"))?;
     let direct = message.checked_direct_placed_admission()?;
@@ -159,7 +159,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
     check_adoption_publication(&tables, key, memory)?;
     let receipt_time = checked_result_clock(&tables, key, direct.as_ref().map(|admission| admission.submitted_at))?;
     if held {
-        return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, source_position, placed_attempt: None });
+        return Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, tables)?, result, source_position, placed_attempt: None });
     }
     let direct_receipt_time = receipt_time.filter(|_| direct.is_some());
     let outcome = placed.map(|attempt| {
@@ -247,7 +247,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, block: Bloc
     } else if matches!(world_effects, Some(value) if !matches!(value, Value::Undefined | Value::Null)) {
         return Err(invalid("Placed world inventory has no owned effects"));
     }
-    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, block, tables)?, result, source_position, placed_attempt: placed })
+    Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, tables)?, result, source_position, placed_attempt: placed })
 }
 
 fn strip_replay_metadata(page: OwnedBatch) -> Result<OwnedBatch> {
@@ -614,7 +614,7 @@ mod tests {
     use rtdb_types::{EntityId, Iid, OwnedRelation};
 
     #[test]
-    fn replica_and_checkpoint_preserve_only_explicit_declarations_as_provenance() -> Result<()> {
+    fn a_replica_preserves_only_explicit_declarations_as_provenance() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
         let state = PartitionState::empty(Default::default())?;
         let table = TableRef::new("public", "orders");
@@ -640,17 +640,13 @@ mod tests {
             ..Default::default()
         };
         frame.table_data.insert(table.schema_and_table(), bytes.into_parts().0);
-        let replayed = decode_replica(&frame, None, staged.block_index(), &memory)?;
+        let replayed = decode_replica(&frame, None, &memory)?;
         let replayed_batch = replayed.writes.tables()[&table].batch().unwrap();
         assert!(!replayed_batch.arrow().schema_ref().metadata().contains_key(DECLARED_COLUMNS));
         state.apply(&replayed.writes)?;
         let snapshot = state.snapshot();
         assert!(snapshot.column_types(&table).contains_key("row_only"));
         assert_eq!(&snapshot.declared_columns(&table), write.declared_columns());
-        let prepared = state.prepare_block()?;
-        let blocks = prepared.table_blocks(&BTreeMap::new(), key.system_time)?;
-        let reopened = rtdb_format::catalog::TableBlock::decode(&blocks[&table].encode())?;
-        assert_eq!(&reopened.declared_columns()?, write.declared_columns());
         Ok(())
     }
 
@@ -738,9 +734,9 @@ mod tests {
             for held in [false, true] {
                 let budget = MemoryBudget::new(decoded_bytes + IndexBatch::header_bytes(1)?);
                 let replayed = if held {
-                    decode_held_replica(&frame, None, BlockIndex(0), &budget)
+                    decode_held_replica(&frame, None, &budget)
                 } else {
-                    decode_replica(&frame, None, BlockIndex(0), &budget)
+                    decode_replica(&frame, None, &budget)
                 };
                 if let Some((code, message)) = expected {
                     let error = replayed.err().expect("Expected replica validation failure");
@@ -784,12 +780,12 @@ mod tests {
             frame.table_data.insert(table.schema_and_table(), bytes.into_bytes());
         }
         let original = frame.table_data[&business.schema_and_table()].clone();
-        assert!(decode_held_replica(&frame, Some(previous), staged.block_index(), &memory).is_err());
+        assert!(decode_held_replica(&frame, Some(previous), &memory).is_err());
 
-        project_held_replica(&mut frame, previous, staged.block_index(), &memory)?;
+        project_held_replica(&mut frame, previous, &memory)?;
         assert_eq!(frame.table_data.len(), 1);
         assert_eq!(frame.table_data[&business.schema_and_table()], original);
-        let replayed = decode_held_replica(&frame, Some(previous), staged.block_index(), &memory)?;
+        let replayed = decode_held_replica(&frame, Some(previous), &memory)?;
         assert_eq!(replayed.result.tx_key(), key);
         assert!(replayed.writes.tables().contains_key(&business));
         assert!(!replayed.writes.tables().contains_key(&receipt));

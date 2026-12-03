@@ -1117,19 +1117,19 @@ mod tests {
             Ok(SourceTransaction::new(ops, options.clone(), &memory)?.with_placed_seed(Some(scope.issue())))
         };
         let mut stale = TxResolver::new(base.tx_basis(), SourcePosition(3), None, &memory)?;
-        let refused = stale.resolve_source(base.clone(), SourcePosition(4), Timestamp(300), request(3)?, &context).await?;
+        let refused = stale.resolve_source(base.clone(), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(300), request(3)?, &context).await?;
         assert_eq!(refused.result().error().map(|error| error.code.as_str()), Some("rtdb.owned/stale-range"));
         assert!(!refused.writes().tables().contains_key(&target.table(owner)));
 
         let mut resolver = TxResolver::new(base.tx_basis(), SourcePosition(3), None, &memory)?;
-        let adopted = resolver.resolve_source(base.clone(), SourcePosition(4), Timestamp(300), request(4)?, &context).await?;
+        let adopted = resolver.resolve_source(base.clone(), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(300), request(4)?, &context).await?;
         assert!(adopted.result().committed(), "{:?}", adopted.result().error());
         let body = adopted.encode_replica_body(&memory, None)?;
         let ReplicaBody::ResolvedTx(wire) = body.body() else { unreachable!() };
         let mut incomplete = wire.clone();
         incomplete.table_data.remove(&target.change_journal(owner)?.schema_and_table());
-        assert!(crate::decode_replica(&incomplete, base.tx_basis(), base.block_index(), &memory).is_err());
-        let reopened = crate::decode_replica(wire, base.tx_basis(), base.block_index(), &memory)?;
+        assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory).is_err());
+        let reopened = crate::decode_replica(wire, base.tx_basis(), &memory)?;
         let table = target.table(owner);
         let data = reopened.writes.tables()[&table].batch().expect("adopted data");
         let journal = reopened.writes.tables()[&target.change_journal(owner)?].batch().expect("adopted journal");
@@ -1173,7 +1173,7 @@ mod tests {
         assert_eq!(receipt.map(|receipt| receipt.position.transaction), Some(TxId(4)));
         let current = state.snapshot();
         let mut retry = TxResolver::new(current.tx_basis(), SourcePosition(4), None, &memory)?;
-        let repeat = retry.resolve_source(current, SourcePosition(5), Timestamp(400), request(4)?, &context).await?;
+        let repeat = retry.resolve_source(current, rtdb_types::kernel::Pos(5), SourcePosition(5), Timestamp(400), request(4)?, &context).await?;
         assert!(!repeat.result().committed());
         assert!(!repeat.writes().tables().contains_key(&table));
         let mut next = OpenTransaction::new(state.snapshot(), key(5, 400), &options, &context)?;

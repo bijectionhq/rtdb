@@ -27,12 +27,12 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
             "INSERT INTO docs RECORDS {_id:4,foo:'records'} RETURNING missing,unknown_function(1),1/0,?",
         ].into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }).collect();
         let source = SourceTransaction::new(operations, SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(0), Timestamp(100), source, &context).await.unwrap();
+        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source, &context).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
         let arguments = SqlArguments::from_rows(vec![vec![Value::Utf8("parameter".into()), Value::I64(4)]], &memory).unwrap();
         let source = SourceTransaction::new(vec![TxOp::Sql { sql: "UPDATE docs SET foo=? WHERE _id=? RETURNING $99,?,1/0".into(), args: Some(arguments) }], SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(1), Timestamp(101), source, &context).await.unwrap();
+        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), source, &context).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
 

@@ -69,6 +69,16 @@ impl ReplicaReceipt {
         let metadata = self.receipt.durable().await?;
         Ok(ReplicaMetadata { position: ReplicaPosition::from_epoch_offset(self.epoch, metadata.offset.0)?, timestamp: metadata.timestamp })
     }
+
+    /// The durable metadata of a record appended at a reserved position, refusing one that landed elsewhere.
+    pub(crate) async fn durable_at(self, reserved: rtdb_types::kernel::Pos) -> Result<ReplicaMetadata> {
+        let epoch = self.epoch;
+        let metadata = self.durable().await?;
+        if rtdb_types::kernel::Pos::from_zero_based_offset(metadata.position.after_offset(epoch)) != Some(reserved) {
+            return Err(Anomaly::fault("rtdb.replication/position-moved", "A replica record landed away from its reserved position"));
+        }
+        Ok(metadata)
+    }
 }
 
 struct EncodedPayload { bytes: Vec<u8>, _reservation: Arc<MemoryReservation> }
