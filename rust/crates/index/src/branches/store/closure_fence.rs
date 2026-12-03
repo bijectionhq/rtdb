@@ -1,7 +1,8 @@
 use ::store::{layout::{Place, ROOT_WORLD, stored}, order::prefix_successor, segment::segment};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH}};
 
-use super::{BranchEffect, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table};
+use super::{BranchEffect, BranchEvent, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table, value_of};
+use sha2::{Digest, Sha256};
 
 mod admission;
 
@@ -33,6 +34,7 @@ const STORE: u8 = 32;
 const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
 const READY_FROM: &[u8] = b"\x00\x04hostowned.closure-ready-from.v1\x00\x01";
 const SURVIVOR_SELECTION: &[u8] = b"\x00\x04hostowned.closure-selection.v1\0\x01";
+pub const SURVIVOR_REPORT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SURVIVOR_SELECTION, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER];
 const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
@@ -231,6 +233,9 @@ impl BranchIndex {
         if pending.peek().is_none() { return Ok(()); }
         // A retained byte cut can predate the current Original's closure.
         let head = self.head();
+        if !admission::admits_raw_basis(served.incarnation() == head.basis.incarnation(), served.position(), head.basis.position()) {
+            return Err(building());
+        }
         let view = self.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
         for range in pending {
             let read = StoreRead { range, after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false };
@@ -238,10 +243,11 @@ impl BranchIndex {
                 return Err(building());
             }
         }
-        if served.incarnation() == head.basis.incarnation() && served < head.basis {
-            for range in ranges.iter().filter_map(|range| partition_points(range, READY_FROM)) {
-                view.require_closed_store_prefix(&range, served)?;
-            }
+        let mut floors: Vec<_> = ranges.iter().filter_map(|range| partition_points(range, READY_FROM)).collect();
+        floors.sort_unstable_by(|left, right| (&left.start, &left.end).cmp(&(&right.start, &right.end)));
+        floors.dedup();
+        for range in &floors {
+            view.require_closed_store_prefix(range, served)?;
         }
         Ok(())
     }
@@ -252,10 +258,31 @@ impl BranchView<'_> {
         let table = store_table();
         let Some(rows) = self.data.tables.get(&table) else { return Ok(()); };
         for (id, _) in rows.events.range(range.ids(None, false)) {
-            let written = self.row(&table, id, self.cut().system_time).and_then(|row| row.written_basis());
-            if !written.is_some_and(|written| admission::covers_closure_floor(
-                written.incarnation() == served.incarnation(), written.position(), served.position(),
-            )) { return Err(building()); }
+            let EntityId::Binary(floor) = id else { return Err(building()); };
+            let partition = floor.strip_prefix(READY_FROM).filter(|bytes| bytes.len() == 16).ok_or_else(building)?;
+            let now = self.cut().system_time;
+            let floor = self.row(&table, id, now).ok_or_else(building)?;
+            let written = floor.written_basis().ok_or_else(building)?;
+            if !admission::covers_closure_floor(written.incarnation() == served.incarnation(), written.position(), served.position()) {
+                return Err(building());
+            }
+            let pointer = receipt_value(floor)?;
+            let suffix: &[u8; 56] = pointer.strip_prefix(SURVIVOR_SELECTION)
+                .and_then(|suffix| suffix.try_into().ok()).ok_or_else(building)?;
+            if suffix[..16] != written.incarnation() || &suffix[40..] != partition {
+                return Err(building());
+            }
+            let key = EntityId::Binary(pointer.to_vec());
+            let selected = self.row(&table, &key, now).ok_or_else(building)?;
+            let receipt = EntityId::Binary([SURVIVOR_REPORT, suffix].concat());
+            let receipt = self.row(&table, &receipt, now).ok_or_else(building)?;
+            let (observed, digest) = receipt_value(selected)?.split_first_chunk::<8>().ok_or_else(building)?;
+            let close = u64::from_be_bytes(suffix[24..32].try_into().expect("Store close version"));
+            let hash: [u8; 32] = Sha256::digest(receipt_value(receipt)?).into();
+            if !admission::authenticates_selected_floor(close, u64::from_be_bytes(*observed), written.position(),
+                selected.written_basis() == Some(written), receipt.written_basis() == Some(written), digest == hash.as_slice()) {
+                return Err(building());
+            }
         }
         Ok(())
     }
@@ -280,4 +307,14 @@ impl BranchView<'_> {
     pub fn require_closure_ready(&self, range: &KeyRange) -> Result<()> {
         self.index.require_store_closure_ready_at(std::slice::from_ref(range), self.cut().basis)
     }
+}
+
+fn receipt_value(event: &BranchEvent) -> Result<&[u8]> {
+    let image = event.image.as_ref().ok_or_else(building)?;
+    if event.valid.lower() != event.cut.system_time || event.valid.upper() != rtdb_types::Timestamp::MAX
+        || image.expires_at.is_some() || image.custody_group.is_some() || image.custody_payload.is_some()
+    {
+        return Err(building());
+    }
+    value_of(event).map_err(|_| building())
 }

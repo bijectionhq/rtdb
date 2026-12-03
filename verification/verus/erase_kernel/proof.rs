@@ -23,6 +23,21 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_raw_floor_uses_the_same_original_and_one_selected_report() {
+    let current = closure_floor::admits_raw_basis(true, 7, 7);
+    let retained = closure_floor::admits_raw_basis(true, 5, 7);
+    let foreign = closure_floor::admits_raw_basis(false, 5, 7);
+    let ahead = closure_floor::admits_raw_basis(true, 8, 7);
+    assert(current && retained && !foreign && !ahead);
+
+    let complete = closure_floor::authenticates_selected_floor(2, 4, 6, true, true, true);
+    let later = closure_floor::authenticates_selected_floor(2, 4, 6, false, true, true);
+    let wrong = closure_floor::authenticates_selected_floor(2, 4, 6, true, true, false);
+    let foreign_report = closure_floor::authenticates_selected_floor(2, 4, 6, true, false, true);
+    let later_observation = closure_floor::authenticates_selected_floor(2, 6, 6, true, true, true);
+    assert(complete && !later && !wrong && !foreign_report && !later_observation);
+}
+
 fn only_retained_records_may_replay_the_old_survivor_format() {
     let new = settlement_admission::admits_selection_format(1, false);
     let replay = settlement_admission::admits_selection_format(0, true);

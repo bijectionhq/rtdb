@@ -899,6 +899,54 @@ mod tests {
     }
 
     #[test]
+    fn raw_store_pages_require_the_selected_report_at_the_exact_floor() -> Result<()> {
+        use super::closure_fence::{SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key};
+        use sha2::{Digest, Sha256};
+
+        let partition = [5; 16];
+        let close = StoreStamp { micros: 10, version: 1 };
+        let ordinal = 1u64 << 63;
+        let floor = closure_ready_from_key(partition);
+        let selected = survivor_selection_key(INCARNATION, close, ordinal, partition);
+        let report = [SURVIVOR_REPORT, &INCARNATION, &close.encode(), &ordinal.to_be_bytes(), &partition].concat();
+        let payload = b"ordered report";
+        let digest: [u8; 32] = Sha256::digest(payload).into();
+        let value = |digest: &[u8]| [2u64.to_be_bytes().as_slice(), digest].concat();
+        let lo = [&[0, 16], partition.as_slice(), &[17]].concat();
+        let hi = [&lo[..], &[0]].concat();
+        let range = [KeyRange { start: lo, end: Some(hi) }];
+
+        let mut index = BranchIndex::new(INCARNATION);
+        for position in 1..=3 { index.advance(cut(position))?; }
+        put(&mut index, cut(3), &floor, &selected)?;
+        put(&mut index, cut(3), &report, payload)?;
+        assert!(index.require_store_closure_ready_at(&range, cut(3).basis).is_err());
+
+        let mut later = index.clone();
+        later.advance(cut(4))?;
+        put(&mut later, cut(4), &selected, &value(&digest))?;
+        assert!(later.require_store_closure_ready_at(&range, cut(4).basis).is_err());
+        let mut wrong = index.clone();
+        put(&mut wrong, cut(3), &selected, &value(&[4; 32]))?;
+        assert!(wrong.require_store_closure_ready_at(&range, cut(3).basis).is_err());
+        let mut other = index.clone();
+        let other_partition = [6; 16];
+        let other_selected = survivor_selection_key(INCARNATION, close, ordinal, other_partition);
+        let other_report = [SURVIVOR_REPORT, &INCARNATION, &close.encode(), &ordinal.to_be_bytes(), &other_partition].concat();
+        put(&mut other, cut(3), &floor, &other_selected)?;
+        put(&mut other, cut(3), &other_selected, &value(&digest))?;
+        put(&mut other, cut(3), &other_report, payload)?;
+        assert!(other.require_store_closure_ready_at(&range, cut(3).basis).is_err());
+
+        put(&mut index, cut(3), &selected, &value(&digest))?;
+        index.require_store_closure_ready_at(&range, cut(3).basis)?;
+        assert!(index.require_store_closure_ready_at(&range, cut(2).basis).is_err());
+        assert!(index.require_store_closure_ready_at(&range, cut(4).basis).is_err());
+        assert!(index.require_store_closure_ready_at(&range, Basis::new([8; 16], 3)).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn replay_checks_the_ordered_tombstone_and_masks_the_previous_put() -> Result<()> {
         let mut index = BranchIndex::new(INCARNATION);
         index.advance(cut(1))?;

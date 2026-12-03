@@ -5,6 +5,9 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::closure_floor::admits_raw_basis": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::closure_floor::authenticates_selected_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::a_raw_floor_uses_the_same_original_and_one_selected_report": "verification/verus/erase_kernel/proof.rs",
     "proof::settlement_admission::admits_selection_format": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
     "proof::only_retained_records_may_replay_the_old_survivor_format": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::admits_readmission_control": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
@@ -85,6 +88,38 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "allow_another_originals_raw_byte_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "find": "    same_original && served <= indexed\n}",
+          "replace": "    served <= indexed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "function": "admits_raw_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_a_raw_floor_with_a_substituted_report": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "find": "    0 < close && close < observed && observed < floor && selected_with_floor && report_with_floor && digest_matches\n}",
+          "replace": "    0 < close && close < observed && observed < floor && selected_with_floor && report_with_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "function": "authenticates_selected_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "allow_a_new_settlement_without_a_receiver_selection": {
       "mutate": [
         {

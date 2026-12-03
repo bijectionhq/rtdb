@@ -588,6 +588,7 @@ Ordering requires the same positive Store generation at the observation and at t
 The report carries the exact predecessor roster seal and joins both sets of signed inventory and disposition commitments when a predecessor census is required.
 RTDB verifies the receipt at ordering, clears that partition's exact pending point and advances its raw-read floor in the same append.
 That append also writes `owned.closure-selection.v1` at the same Original, close position and partition. Its value is the 8-byte big-endian observed Store version followed by SHA-256 of the exact written settlement report bytes. The floor points to this immutable selection. The Kernel can acknowledge an earlier wake after later closes advance the floor.
+Current and retained raw reads validate the floor, selection and report at one Store snapshot. Their writes must share one Original append. The selection binds the exact report bytes and precedes or equals the served byte cut.
 Other partitions retain their own pending records and can settle independently.
 Retirement still uses the separate deadline protocol and its quorum destruction terminal. The serving attestation can be issued before the hold window drains and before physical destruction.
 

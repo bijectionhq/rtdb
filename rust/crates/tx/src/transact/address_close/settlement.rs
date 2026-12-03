@@ -2,7 +2,7 @@ use rtdb_index::branches::{
     BranchIndex, BranchView,
     store::{
         Projection, StoreRead, StoreWrite,
-        closure_fence::{PendingClosure, closure_ready_from_key, survivor_selection_key},
+        closure_fence::{PendingClosure, SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key},
     },
 };
 use rtdb_types::{
@@ -16,8 +16,6 @@ use super::super::{Guard, KeyRange, StoreAppend};
 use super::{EpochPredecessorRoster, OriginalClosureRequest, append_position};
 
 mod admission;
-
-const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 
 /// A report by the fenced Kernel writer. It asserts that the mounted,
 /// signed derivative census admitted the complete rebuilt cohort. RTDB
@@ -46,7 +44,7 @@ struct Presentation {
 }
 
 pub(in crate::transact) fn is_settlement_key(key: &[u8]) -> bool {
-    key.starts_with(SETTLEMENT)
+    key.starts_with(SURVIVOR_REPORT)
 }
 
 pub(in crate::transact) fn has_settlement(append: &StoreAppend) -> bool {
@@ -61,7 +59,7 @@ impl Settlement {
     fn key(&self) -> Vec<u8> {
         let original = self.close.original();
         let (stamp, ordinal) = self.close.position();
-        let mut key = [SETTLEMENT, &original].concat();
+        let mut key = [SURVIVOR_REPORT, &original].concat();
         append_position(&mut key, stamp, ordinal);
         key.extend_from_slice(&self.partition);
         key
