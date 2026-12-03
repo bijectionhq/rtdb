@@ -766,6 +766,8 @@ verification/rtdb/evidence/EG-W3-6.md	r-w2-replication
 verification/rtdb/evidence/W2-bounded-cargo-resolution.md	r-w2-replication
 verification/rtdb/evidence/W2-G1-allium-W2.md	r-w2-replication
 verification/rtdb/evidence/W2-format-floor-landed.md	r-w2-replication
+verification/rtdb/evidence/W2-positional-allium.md	r-w2-replication
+verification/rtdb/evidence/W2-positional-db-control.md	r-w2-replication
 verification/rtdb/evidence/EG-W3-7.md	r-w10-system
 verification/rtdb/evidence/EG-W3-9.md	r-w9-retire-docs
 verification/rtdb/evidence/EG-W4-*	r-w3-reclaim
