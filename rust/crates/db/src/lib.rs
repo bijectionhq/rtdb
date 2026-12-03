@@ -20,7 +20,7 @@ pub use multi::{
 pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkFrom, ForkPoint, RestorableRange};
 pub use multi::roots::{ColdImage, ColdRoot, ForkRoot, RootRef, newest_root};
-pub use multi::{ColdParked, Won, due::{Due, DueKind}};
+pub use multi::{ColdParked, FreshCut, FreshProbe, Won, due::{Due, DueKind}};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;

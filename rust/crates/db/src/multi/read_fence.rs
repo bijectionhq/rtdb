@@ -103,6 +103,9 @@ impl MultiDatabase {
     /// this writer is in flight and its own head cannot run ahead of its
     /// acknowledged prefix.
     pub(super) async fn confirm_linearizable(&mut self) -> Result<Lsn> {
+        if self.writer.is_none() && let Some(probe) = self.fresh.clone() {
+            return self.confirm_fresh(&probe).await;
+        }
         let head = self.stream.head_lin().await.map_err(journal_error)?;
         if head.ended {
             self.tenure = None;

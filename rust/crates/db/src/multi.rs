@@ -43,6 +43,8 @@ mod seat;
 pub use seat::Won;
 mod park;
 pub use park::ColdParked;
+mod fresh;
+pub use fresh::{FreshCut, FreshProbe};
 pub mod due;
 pub(crate) mod hold;
 mod pipeline;
@@ -130,10 +132,14 @@ impl GenerationChecker {
 #[derive(Clone)]
 pub struct ExactQuorumHeadProbe {
     stream: Stream,
+    fresh: Option<FreshProbe>,
 }
 
 impl ExactQuorumHeadProbe {
     pub async fn head(&self) -> Result<QuorumHead> {
+        if let Some(fresh) = &self.fresh {
+            return fresh.quorum_head().await;
+        }
         let head = self.stream.head_lin().await.map_err(journal_error)?;
         Ok(QuorumHead { head: head.head.0, last_masking: head.last_masking.0 })
     }
@@ -180,6 +186,7 @@ pub struct ExactMirrorView {
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
     stream: Stream,
+    fresh: Option<FreshProbe>,
     snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
 }
 
@@ -197,7 +204,7 @@ impl ExactQuorumMirror {
             generation: state.generation,
             root: state.root,
             committed_head: state.committed_head,
-            probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
+            probe: ExactQuorumHeadProbe { stream: self.stream.clone(), fresh: self.fresh.clone() },
         })
     }
 }
@@ -350,6 +357,8 @@ pub struct MultiDatabase {
     tenure: Option<Tenure>,
     /// The head this residence writes under, once `open_writer` installed it.
     seat: Option<seat::WriterSeat>,
+    /// The head register a reader's fresh reads query, once the control plane handed it over.
+    fresh: Option<FreshProbe>,
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
     /// One per residence, so each observation covers the ones before it.
@@ -416,6 +425,7 @@ impl MultiDatabase {
             clock,
             tenure: tenure.map(|epoch| Tenure { epoch }),
             seat: None,
+            fresh: None,
             token_keys,
             tokens,
             decision_clock,
@@ -755,6 +765,7 @@ impl MultiDatabase {
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
             stream: self.stream.clone(),
+            fresh: self.fresh.clone(),
             snapshot: Arc::clone(&self.exact_mirror),
         }
     }
