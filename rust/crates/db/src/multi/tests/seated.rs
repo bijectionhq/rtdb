@@ -126,3 +126,27 @@ async fn park_folds_a_record_a_keeper_accepted_after_its_fence_and_seals_again()
     let woken = wake(&cell, &handle, sealed).await;
     assert_eq!(woken.history_window(), Duration::from_secs(7200));
 }
+
+#[tokio::test]
+async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_state() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the restore point")).await.unwrap();
+    writer.flush().await.unwrap();
+    let c = writer.head().cut().system_time;
+    writer.transact(&put(2, 2, "undone")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+
+    let mut restorer = cell.storage.scratch(DATABASE, None).await.unwrap();
+    let (sealed, restored) = restorer.restore_cold(&handle, db(), c).await.unwrap();
+    assert_eq!(restored.cap, c);
+    let Head::Cold { through, .. } = &sealed.head else { panic!("a cold restore leaves the database parked") };
+    assert_eq!(*through, Lsn(parked.cold.through.0 + 1), "the restore is one folded record past the parked end");
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
+    assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
+}

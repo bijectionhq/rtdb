@@ -11,7 +11,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::MultiDatabase;
+use rtdb_stream_journal::log::{DbId, Head, Log, Versioned};
+
+use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::log_anomaly};
+use crate::{journal::next, replay::Committed};
 
 /// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root announced through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
@@ -36,9 +39,10 @@ impl MultiDatabase {
     /// without its name and two restores keeping one name keep two forks. A retry of a restore that landed reads its
     /// fork from [`MultiDatabase::last_restored`]. The control plane binds the name to it, refusing a name another
     /// database holds, and creates its log from the root, as for any fork.
-    /// It fences itself: it appends under the holder's own tenure, so a holder whose tenure has moved on is refused
-    /// before any effect, and it holds the database for the whole restore, so no write interleaves with it. It needs
-    /// the writer, so the caller seals the tenure after it, not before.
+    /// It is an append under the writer's own turn, with no seal: a writer whose segment is fenced is refused before any
+    /// effect, and it holds the database for the whole restore, so no write interleaves with it. To park the database
+    /// afterwards, the caller runs `restore_to`, then [`MultiDatabase::park_cold`], then [`MultiDatabase::seal_parked`].
+    /// A parked database restores with [`MultiDatabase::restore_cold`] instead.
     /// Refuses `rtdb/basis-retired` outside [`MultiDatabase::restorable_range`], `rtdb/restore-unflushed` (Busy)
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
@@ -93,6 +97,64 @@ impl MultiDatabase {
                 "An earlier restore's kept fork still holds this name"));
         }
         Ok(KeptFork { child: kept_id(self.options.database, &name, at), name })
+    }
+
+    /// Restores a parked database in place to system time `time` with one CAS and nothing woken (SPEC r4 §3.3 restore,
+    /// step 1c): from the `Cold` head's root, folds `Restored { cap: time }` at the position after the root's `through`
+    /// into a catalog-only root exact there, and seals the head to it. Run on a residence with no writer.
+    ///
+    /// A hot database restores with [`MultiDatabase::restore_to`] under its writer instead; this refuses
+    /// `rtdb/restore-awake` (Conflict) on a head that is not `Cold`, and `rtdb/head-moved` when the head moved after it
+    /// was read. A kept fork of the undone head is the control plane's to take first, from the same `Cold` root.
+    /// Refuses `rtdb/basis-retired` outside [`MultiDatabase::restorable_range`]; at or past the head's own time it
+    /// changes nothing and returns the head as it was.
+    pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)> {
+        Box::pin(async move {
+            if self.writer.is_some() {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
+            }
+            let head = log.head(db).await.map_err(log_anomaly)?;
+            let Head::Cold { root, through } = head.head.clone() else {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
+                    "The database is awake; its writer restores it"));
+            };
+            let ColdRoot::Root(parked) = (ColdImage { root, through }).decode()? else {
+                return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
+            };
+            let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;
+            self.install_committed(state);
+            if time < self.restorable_range().await?.from {
+                return Err(super::fork::basis_retired());
+            }
+            let unchanged = Restored { cap: time, at: parked.announce.through.0, root: parked.announce.root, kept: None };
+            let state = self.state();
+            let current = state.transactions.head().clone();
+            if time >= current.meta.head().system_time {
+                return Ok((head, unchanged));
+            }
+            let at = next(through)?;
+            let restore = rtdb_index::fold_meta::Restore {
+                position: crate::head::batch_at(&current, &self.options.buffers, time).await?,
+                cap: time,
+                at: state.coordinates.position(at)?,
+                through: parked.announce.through.0,
+                root: parked.announce.root,
+                kept: None,
+            };
+            let record = Record::Restored {
+                cap: time.0, position: restore.position, at: restore.through, root: restore.root, kept: None,
+            };
+            let restored = current.restored(restore)?;
+            let state = self.committed.as_mut().ok_or_else(super::no_writer)?;
+            state.transactions.rebase(restored)?;
+            state.head = at;
+            // The record lives only folded into the root, so the chain links its plaintext in place of a stored frame.
+            let chain = rtdb_fold::digest::chain_link(parked.announce.chain, rtdb_fold::digest::stored_frame_digest(&record.encode()?));
+            let tenure = super::Tenure { epoch: rtdb_stream_journal::Epoch(head.version.0) };
+            let cold = self.cut_root(tenure, at, chain, at).await?;
+            let sealed = log.seal(db, head.version, cold.next()).await.map_err(log_anomaly)?;
+            Ok((sealed, Restored { cap: time, ..unchanged }))
+        }).await
     }
 
     /// The head's last restore, from its fold.

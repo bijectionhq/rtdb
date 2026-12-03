@@ -131,13 +131,13 @@ impl Log for MemoryLogHandle {
             if let Head::Hot { segment, .. } = &current.head {
                 state.may_fence(*segment, self.key)?;
             }
-            let (end, masking) = match &current.head {
+            let (end, masking, hot) = match &current.head {
                 Head::Hot { segment, .. } => {
                     let segment = state.segments.get_mut(segment).ok_or(LogError::Unknown)?;
                     let end = segment.fence();
-                    (end, segment.last_masking(&segment.records))
+                    (end, segment.last_masking(&segment.records), true)
                 }
-                Head::Cold { through, .. } => (through.0, through.0),
+                Head::Cold { through, .. } => (through.0, through.0, false),
                 Head::End { .. } => return Err(LogError::Ended),
             };
             if current.version != expected {
@@ -153,7 +153,8 @@ impl Log for MemoryLogHandle {
                     Head::Hot { segment, writer }
                 }
                 Next::Cold { root, through } => {
-                    if through.0 != end {
+                    // A cold restore's catalog-only root folds one record past the parked end (SPEC r4 §3.3).
+                    if through.0 != end && (hot || through.0 < end) {
                         return Err(LogError::TailBeyondRoot { end: Lsn(end) });
                     }
                     Head::Cold { root, through }

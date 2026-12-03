@@ -93,7 +93,16 @@ impl MultiDatabase {
         for _ in 0..2 {
             if !self.flush_fenced(through).await? { break; }
         }
+        let chain = self.chain_at(through).await?;
+        let last_masking = self.last_masking().await?.min(end);
+        self.cut_root(tenure, end, chain, last_masking).await
+    }
+
+    /// Cuts a root of the head exact at `end`, with nothing appended, writes its root object and returns the `Cold`
+    /// image naming it. Every row must already be in files.
+    pub(super) async fn cut_root(&mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn) -> Result<ColdImage> {
         let state = self.state();
+        let through = Pos(state.coordinates.position(end)?);
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
@@ -106,10 +115,9 @@ impl MultiDatabase {
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let keys = self.root_keys(&catalog);
-        let chain = self.chain_at(through).await?;
         let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        let root = RootRef { announce, through: end, last_masking: self.last_masking().await?.min(end) };
+        let root = RootRef { announce, through: end, last_masking };
         put_root(self.store.as_ref(), self.options.database, &root).await?;
         ColdImage::of(&ColdRoot::Root(root))
     }
