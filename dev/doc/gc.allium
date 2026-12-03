@@ -197,6 +197,11 @@ contract UnitCacheRevocation {
     @invariant RevokedGeneration
         -- Local generation eviction removes the unit key and its resident or spilled cache entries before completion.
         -- An unwrap or a plaintext cache fill started before revocation cannot reinstall that generation locally.
+
+    @invariant LiveUnwrap
+        -- A unit-key lease starts before the provider unwrap.
+        -- An unwrap that finishes at or after the lease cutoff is discarded and reopened under a fresh lease.
+        -- If the fresh unwrap also finishes at or after its cutoff, the caller gets a retryable provider error.
 }
 
 contract UnitCacheRead {

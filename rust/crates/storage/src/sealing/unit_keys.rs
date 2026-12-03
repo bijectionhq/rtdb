@@ -156,10 +156,11 @@ impl UnitKeys {
 
     /// [`Self::key`], with the end of the lease it is served under.
     pub async fn lease(&self, generation: KeyName) -> crate::Result<(Arc<DataKey>, Instant)> {
+        let mut retried_expiry = false;
         loop {
-            let now = self.now();
-            let opening = {
+            let (opening, until) = {
                 let mut cache = self.cache.lock();
+                let now = self.now();
                 if let Some(cached) = cache
                     .keys
                     .get(&generation)
@@ -169,22 +170,37 @@ impl UnitKeys {
                 }
                 let pending = cache.openings.entry(generation).or_default();
                 pending.count += 1;
-                KeyOpening {
-                    cache: &self.cache,
-                    generation,
-                    identity: Arc::clone(&pending.identity),
-                }
+                (
+                    KeyOpening {
+                        cache: &self.cache,
+                        generation,
+                        identity: Arc::clone(&pending.identity),
+                    },
+                    now + UNIT_KEY_LEASE,
+                )
             };
             let key = self.open(generation).await?;
             let charge = self
                 .memory
-                .reserve(std::mem::size_of::<Cached>() + std::mem::size_of::<DataKey>())
-                .map_err(|anomaly| Error::Task(anomaly.to_string()))?;
+                .reserve(std::mem::size_of::<Cached>() + std::mem::size_of::<DataKey>());
             let mut cache = self.cache.lock();
             if !opening.current(&cache) {
                 continue;
             }
-            cache.keys.retain(|_, cached| cached.until > now);
+            let completed_at = self.now();
+            if completed_at >= until {
+                if retried_expiry {
+                    return Err(Error::Remote {
+                        key: unit_key_object(generation)?.to_string(),
+                        message: "The provider did not open the unit key within its serving lease"
+                            .into(),
+                    });
+                }
+                retried_expiry = true;
+                continue;
+            }
+            let charge = charge.map_err(|anomaly| Error::Task(anomaly.to_string()))?;
+            cache.keys.retain(|_, cached| cached.until > completed_at);
             if cache.keys.len() >= CACHED_KEYS
                 && let Some(oldest) = cache
                     .keys
@@ -194,7 +210,6 @@ impl UnitKeys {
             {
                 cache.keys.remove(&oldest);
             }
-            let until = now + UNIT_KEY_LEASE;
             cache.keys.insert(
                 generation,
                 Cached {
@@ -262,6 +277,16 @@ mod tests {
         opened: Notify,
         resume: Notify,
         successful_opens: AtomicUsize,
+        pause_count: usize,
+    }
+
+    impl PausedUnwrap {
+        fn pausing_first(pause_count: usize) -> Self {
+            Self {
+                pause_count,
+                ..Self::default()
+            }
+        }
     }
 
     #[async_trait::async_trait]
@@ -290,7 +315,7 @@ mod tests {
             context: &[u8],
         ) -> Result<DataKey, KeyFailure> {
             let key = self.inner.unwrap(generation, wrapped, context).await?;
-            if self.successful_opens.fetch_add(1, Ordering::Relaxed) == 0 {
+            if self.successful_opens.fetch_add(1, Ordering::Relaxed) < self.pause_count {
                 self.opened.notify_one();
                 self.resume.notified().await;
             }
@@ -334,7 +359,7 @@ mod tests {
     #[tokio::test]
     async fn a_provider_unwrap_delayed_past_local_revocation_cannot_restore_the_key() {
         let store = Arc::new(MemoryStore::default());
-        let service = Arc::new(PausedUnwrap::default());
+        let service = Arc::new(PausedUnwrap::pausing_first(1));
         let generation = KeyName {
             domain: Incarnation([5; 32]),
             generation: 1,
@@ -371,7 +396,7 @@ mod tests {
     #[tokio::test]
     async fn an_erased_generation_does_not_invalidate_an_unrelated_unwrap() {
         let store = Arc::new(MemoryStore::default());
-        let service = Arc::new(PausedUnwrap::default());
+        let service = Arc::new(PausedUnwrap::pausing_first(1));
         let healthy = KeyName {
             domain: Incarnation([5; 32]),
             generation: 1,
@@ -408,5 +433,82 @@ mod tests {
         assert!(opening.await.unwrap().is_ok());
         assert_eq!(service.successful_opens.load(Ordering::Relaxed), 1);
         assert!(keys.cache.lock().openings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unwrap_at_its_lease_end_observes_remote_destruction_even_at_budget_limit() {
+        let store = Arc::new(MemoryStore::default());
+        let service = Arc::new(PausedUnwrap::pausing_first(1));
+        let generation = KeyName {
+            domain: Incarnation([5; 32]),
+            generation: 1,
+        };
+        service.create(generation).await.unwrap();
+        let started_at = Instant::now();
+        let now = Arc::new(parking_lot::Mutex::new(started_at));
+        let clock = Arc::clone(&now);
+        let keys = Arc::new(
+            UnitKeys::new(store, service.clone(), MemoryBudget::new(0))
+                .with_clock(Arc::new(move || *clock.lock())),
+        );
+        keys.create(generation).await.unwrap();
+
+        let opening = tokio::spawn({
+            let keys = Arc::clone(&keys);
+            async move { keys.lease(generation).await }
+        });
+        service.opened.notified().await;
+        service
+            .destroy(&crate::reclaim::test_grants::condemn(generation))
+            .await
+            .unwrap();
+        *now.lock() = started_at + UNIT_KEY_LEASE;
+        service.resume.notify_one();
+
+        assert!(matches!(
+            opening.await.unwrap(),
+            Err(Error::UnitErased { generation: 1, .. })
+        ));
+        let cache = keys.cache.lock();
+        assert!(cache.keys.is_empty());
+        assert!(cache.openings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn two_expired_unwraps_return_a_retryable_provider_error() {
+        let store = Arc::new(MemoryStore::default());
+        let service = Arc::new(PausedUnwrap::pausing_first(2));
+        let generation = KeyName {
+            domain: Incarnation([5; 32]),
+            generation: 1,
+        };
+        service.create(generation).await.unwrap();
+        let started_at = Instant::now();
+        let now = Arc::new(parking_lot::Mutex::new(started_at));
+        let clock = Arc::clone(&now);
+        let keys = Arc::new(
+            UnitKeys::new(store, service.clone(), MemoryBudget::new(0))
+                .with_clock(Arc::new(move || *clock.lock())),
+        );
+        keys.create(generation).await.unwrap();
+
+        let mut opening = tokio::spawn({
+            let keys = Arc::clone(&keys);
+            async move { keys.lease(generation).await }
+        });
+        for elapsed in [UNIT_KEY_LEASE, UNIT_KEY_LEASE * 2] {
+            tokio::select! {
+                _ = service.opened.notified() => {}
+                _ = &mut opening => panic!("The caller resolved before the provider replied twice"),
+            }
+            *now.lock() = started_at + elapsed;
+            service.resume.notify_one();
+        }
+
+        assert!(matches!(opening.await.unwrap(), Err(Error::Remote { .. })));
+        assert_eq!(service.successful_opens.load(Ordering::Relaxed), 2);
+        let cache = keys.cache.lock();
+        assert!(cache.keys.is_empty());
+        assert!(cache.openings.is_empty());
     }
 }
