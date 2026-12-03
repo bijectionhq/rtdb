@@ -3632,10 +3632,12 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     let (_, at, root) = before[0].clone();
     crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
     let (_, at, root) = before[1].clone();
+    // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.collect().await.unwrap();
+    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
 
     let after = root_objects(&cell, DATABASE).await;
     let superseded = &before[2..before.len() - super::roots::KEPT_NEWEST];
@@ -3655,7 +3657,7 @@ async fn root_objects_inside_the_restorable_range_survive_collection() {
     let before = root_objects(&cell, DATABASE).await;
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.collect().await.unwrap();
+    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
 
     assert_eq!(root_objects(&cell, DATABASE).await, before, "a restore anywhere above the default floor finds its root");
 }
@@ -3669,13 +3671,14 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     parent.transact(&put(1, 1, "under the old root")).await.unwrap();
     parent.flush().await.unwrap();
     let (old, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     for key in 2..=6 {
         announce_root(&mut parent, key).await;
     }
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.collect().await.unwrap();
+    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
 
     assert!(cell.store.get(&old).await.is_ok(), "the child's birth root names it");
     let mut child = cell.reader(CHILD).await;
@@ -3702,4 +3705,56 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
     assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
+}
+
+const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+
+#[tokio::test]
+async fn retiring_one_databases_roots_touches_no_other_database() {
+    let cell = Cell::new();
+    let mut before = std::collections::BTreeMap::new();
+    for db in [DATABASE, OTHER] {
+        cell.create(db).await;
+        let mut writer = cell.writer(db, 1).await;
+        writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+        for key in 1..=5 {
+            announce_root(&mut writer, key).await;
+        }
+        crate::domain::forget_roots(cell.store.as_ref(), db).await.unwrap();
+        before.insert(db, root_objects(&cell, db).await);
+    }
+
+    cell.storage.collect().await.unwrap();
+    assert_eq!(root_objects(&cell, DATABASE).await, before[&DATABASE], "a domain pass retires no root object");
+    assert_eq!(root_objects(&cell, OTHER).await, before[&OTHER]);
+
+    assert!(cell.storage.retire_root_objects_of(DATABASE).await.unwrap() > 0, "the database that cut roots retires its own");
+    assert_eq!(root_objects(&cell, DATABASE).await.len(), super::roots::KEPT_NEWEST);
+    assert_eq!(root_objects(&cell, OTHER).await, before[&OTHER], "no other database's root objects are read or retired");
+}
+
+#[tokio::test]
+async fn a_pin_release_retires_the_root_that_pin_protected() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.set_history_window(Duration::from_micros(1)).await.unwrap();
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    parent.flush().await.unwrap();
+    let (pinned, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(&put(3, 3, "child only")).await.unwrap();
+    child.park().await.unwrap();
+    for key in 2..=5 {
+        announce_root(&mut parent, key).await;
+    }
+    parent.retire_root_objects().await.unwrap();
+    assert!(cell.store.get(&pinned).await.is_ok(), "the child's fork pin keeps the root it was born on");
+
+    parent.reclaim_keys().await.unwrap();
+
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
+    assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }

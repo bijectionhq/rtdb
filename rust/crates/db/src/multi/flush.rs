@@ -161,6 +161,8 @@ impl MultiDatabase {
         if let Some(writer) = self.writer.as_mut() {
             writer.trimmed_at = now;
         }
+        // An awake writer is never parked, so this is what retires its root objects, at most an epoch late.
+        self.retire_root_objects_or_warn().await;
         Ok(())
     }
 

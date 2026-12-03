@@ -542,11 +542,34 @@ A waker that won its CAS but paused past that expiry finds the tombstone, or `No
 No record is at risk, because the segment held none.
 The segment's orphan timers stay on the expired segment, not on its successor; that is the control plane's side.
 
-### 11.13 Root objects are retired (writer seam)
+### 11.13 Root objects are retired, one database at a time (writer seam)
 
 A writer cuts a root object per flush, and until now they stayed until their database's disposal.
-Each collection pass now retires the root objects of every database not disposed, by `rtdb_db::multi::roots::retired`.
+`DomainStorage::retire_root_objects_of(db)` now retires one database's superseded root objects by `rtdb_db::multi::roots::retired`.
 It keeps the two newest, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any announced after the restore floor, and the newest at or below it.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.
+A child's birth `ForkRoot` is found through the parent's pin or edge naming the child, which every fork holds until the child has a root of its own.
 The protections are read again just before the deletions, and a read whose root object has gone restarts on the newest.
-Storage for root objects is bounded by the restorable range plus what pins and edges hold.
+
+No domain-wide pass retires root objects; each run is for the one database an event concerns:
+
+| Event | Runs it for |
+| --- | --- |
+| a `collect` timer, armed at a park that cut a root | the parked database, without waking it (`Requests::retire_roots`) |
+| a writer's epoch trim | its own database, at most an epoch after a floor, hold or pin change |
+| `ForkReleased` | the parent that released the pin |
+| a fork edge closing, by its fork or its `fork_edge` timer | the parent |
+| a fork child's disposal sweeping its birth root | the parent it was born on |
+
+A hold or pin that expires or is released changes the floor only at the next root, which the next epoch trim or park retires from, so nothing needs a backstop sweep.
+An idle database with no event costs nothing, and a run over a database with no more than two root objects is one listing.
+
+`collect()` still does per-pass work proportional to the domain rather than to what changed, since reachability is decided over every root:
+
+* the walk: every registry, every lineage manifest, a listing of `db/` for each database's newest root object, and every walked root's pages and descriptors;
+* `unrooted`, `tags::all` and the `~objects`, `catalog` and `unit-keys` listings;
+* `named_generations`, which reads every registry again;
+* `prune_sessions` over every lease register, until keyring puncture (part 4) removes the sessions;
+* `finish_disposals` and the disposed sweep, over the disposals in flight, which each database's `dispose` timer also drives.
+
+Making those incremental, with deletions driven by what each new root supersedes rather than by a full mark, is a separate design and not part of this change.

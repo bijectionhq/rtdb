@@ -70,7 +70,8 @@ impl MultiDatabase {
                     self.append_control(tenure, Record::Unhold { id }).await?;
                 }
             }
-            crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await
+            crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await?;
+            self.retire_root_objects().await
         }).await
     }
 
@@ -228,6 +229,7 @@ impl MultiDatabase {
         }
         if released {
             self.register_roots(tenure, None).await?;
+            self.retire_root_objects_or_warn().await;
         }
         Ok(())
     }

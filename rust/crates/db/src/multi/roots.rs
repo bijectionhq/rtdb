@@ -8,7 +8,7 @@
 //! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
 //! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::journal::Record;
@@ -346,6 +346,19 @@ pub(crate) async fn current_colds(store: &dyn ObjectStore) -> Result<Vec<(Uuid, 
 }
 
 impl super::MultiDatabase {
+    /// Retires this database's superseded root objects (`DomainStorage::retire_root_objects_of`).
+    pub(super) async fn retire_root_objects(&self) -> Result<()> {
+        crate::domain::retire_root_objects(&self.store, Arc::clone(&self.catalogs.cache), self.options.database).await?;
+        Ok(())
+    }
+
+    /// [`Self::retire_root_objects`] where a failure must not fail the writer: the next epoch trim or park retries it.
+    pub(super) async fn retire_root_objects_or_warn(&self) {
+        if let Err(error) = self.retire_root_objects().await {
+            tracing::warn!(database = %self.options.database, code = %error.code, "Could not retire superseded root objects");
+        }
+    }
+
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
         if let Some(seat) = self.stream.seat() {
@@ -375,8 +388,6 @@ fn malformed(detail: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use rtdb_types::kernel::Pos;
 
     use super::*;

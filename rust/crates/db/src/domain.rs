@@ -34,7 +34,7 @@ pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, unregister_roots};
+pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, retire_root_objects, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;

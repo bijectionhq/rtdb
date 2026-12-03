@@ -98,6 +98,8 @@ struct FakeStorage {
     refuse_close: AtomicBool,
     /// Each fork edge closed, `(parent, child)`.
     closed_edges: Mutex<Vec<(Db, Db)>>,
+    /// Each database whose root objects a `collect` timer retired.
+    retired_roots: Mutex<Vec<Db>>,
 }
 
 const LOSS: &str = "loss:";
@@ -161,6 +163,11 @@ impl Storage for FakeStorage {
     }
 
     fn dispose(&self, _db: Db) -> Fut<'_, Option<Millis>> { ok(None) }
+
+    fn retire_roots(&self, db: Db) -> Fut<'_, ()> {
+        self.retired_roots.lock().push(db);
+        ok(())
+    }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -501,6 +508,35 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     // The abandoned first successor is still refused, and its fork timer ends it.
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, "rtdb.multi/loss-undeclared");
     assert!(!markers(&registers, &p, orphan, DueKind::Fork).await.is_empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+// Root retirement
+
+#[tokio::test]
+async fn a_collect_timer_retires_its_databases_roots_without_waking_it() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    x.lifecycle.park(db).await.expect("park");
+    let parked = head(&x.log, db).await;
+    let at = now_ms();
+    super::timers::arm_owed(&registers, &p, db, &[Owed { kind: DueKind::Collect, at }], "x").await.expect("arm");
+
+    let runner = Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new("x"), log: Arc::clone(&x.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    let armed = markers(&registers, &p, db, DueKind::Collect).await;
+    runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
+
+    assert_eq!(*storage.retired_roots.lock(), vec![db]);
+    assert_eq!(head(&x.log, db).await.version, parked.version, "the database stayed parked");
+    assert!(markers(&registers, &p, db, DueKind::Collect).await.is_empty());
 }
 
 // -------------------------------------------------------------------------------------------------

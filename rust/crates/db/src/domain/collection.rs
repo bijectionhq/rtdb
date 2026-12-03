@@ -32,6 +32,8 @@ use super::{
 mod condemned;
 mod root_objects;
 
+pub(crate) use root_objects::retire_root_objects;
+
 pub(crate) use condemned::{condemn_copies, copies_owed};
 
 const ROOTS: &str = "roots";
@@ -361,7 +363,8 @@ impl DomainStorage {
     /// A disposed incarnation's prefixes go in the pass that finds no fork child still needing one of its pins.
     /// An ancestor's copy an erase condemned goes from that erase's destroy time unless a live database outside the
     /// eraser's family reaches it.
-    /// A database's superseded root objects go once nothing names them and a restore to its floor no longer needs them.
+    /// A database's superseded root objects are not this pass's: the events that change what protects them retire them,
+    /// one database at a time (`retire_root_objects_of`).
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
         self.finish_disposals().await?;
@@ -373,7 +376,7 @@ impl DomainStorage {
             }
         }
         let mut collected = walk.finish().await?;
-        collected.deleted += swept + self.retire_root_objects().await?;
+        collected.deleted += swept;
         collected.named_generations = named_generations(self.store.as_ref()).await?;
         Ok(collected)
     }
@@ -419,7 +422,19 @@ impl DomainStorage {
 
     /// Deletes what lies under the disposed `inc`'s own prefixes and no root of `walk` reaches, re-checking before each
     /// deletion that `inc` is still disposed. Returns how many it deleted and whether nothing is left.
+    /// Once the child's birth `ForkRoot` has gone, the parent it was born on retires the root that birth root named.
     async fn sweep_disposed(&self, inc: Uuid, walk: &Collection<'_>) -> Result<(usize, bool)> {
+        let parent = root_objects::birth_parent(self.store.as_ref(), inc).await?;
+        let swept = self.sweep_disposed_prefixes(inc, walk).await?;
+        if let Some(parent) = parent
+            && root_objects::birth_parent(self.store.as_ref(), inc).await?.is_none()
+        {
+            self.retire_root_objects_of(parent).await?;
+        }
+        Ok(swept)
+    }
+
+    async fn sweep_disposed_prefixes(&self, inc: Uuid, walk: &Collection<'_>) -> Result<(usize, bool)> {
         let store = self.store.as_ref();
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let prefixes = [

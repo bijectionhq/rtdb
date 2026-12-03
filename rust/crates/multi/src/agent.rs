@@ -660,6 +660,13 @@ impl Storage for NodeStorage {
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {
         Box::pin(async move { self.agent()?.dispose_until(Inc(db.0)).await })
     }
+
+    fn retire_roots(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            self.agent()?.residences.storage().retire_root_objects_of(db.0).await?;
+            Ok(())
+        })
+    }
 }
 
 /// One database this node writes, as the cell lifecycle acts on it.

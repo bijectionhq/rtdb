@@ -141,4 +141,7 @@ pub trait Storage: Send + Sync {
     fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+    /// `collect`: retires `db`'s superseded root objects (storage's `DomainStorage::retire_root_objects_of`). Needs no
+    /// writer.
+    fn retire_roots(&self, db: Db) -> Fut<'_, ()>;
 }
