@@ -1071,7 +1071,7 @@ impl TransactState {
             }
             return Self::resolve_store(
                 view, request, append, position, now, claims, fingerprint, canonical_request, timed_store,
-                derive_work_capacity,
+                derive_work_capacity, false,
             );
         }
         let funded = if let Some(input) = funding {
@@ -1249,6 +1249,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
         timed_store: Option<TimedStoreEvidence>,
         derive_work_capacity: u64,
+        replaying: bool,
     ) -> Result<(Resolution, Option<BranchIndex>)> {
         let (guards, writer) = match request.guards.split_last() {
             Some((Guard::StoreWriterGeneration { incarnation, fence, generation, claim }, guards)) =>
@@ -1294,7 +1295,7 @@ impl TransactState {
                 address_close::scan::check_custody_observation(write, original, read_guards)?;
                 None
             } else {
-                Some(address_close::settlement::Settlement::admit(write, original, read_guards)?)
+                Some(address_close::settlement::Settlement::admit(write, original, read_guards, replaying)?)
             }
         } else { None };
         if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
@@ -1875,7 +1876,7 @@ impl TransactState {
             pending: self.pending.is_some(),
         };
         let (decision, _) = Self::resolve_store(view, &request, append, position, tx.admitted_at,
-            &address_close::NoStoreClaims, fingerprint, canonical.clone(), tx.timed_store, MAX_ORDERED_DERIVE_WORK)
+            &address_close::NoStoreClaims, fingerprint, canonical.clone(), tx.timed_store, MAX_ORDERED_DERIVE_WORK, true)
             .map_err(|_| invalid_record())?;
         let Resolution::Append(expected) = decision else { return Err(invalid_record()); };
         let TransactionRecord::Tx(expected) = expected.record() else { return Err(invalid_record()); };

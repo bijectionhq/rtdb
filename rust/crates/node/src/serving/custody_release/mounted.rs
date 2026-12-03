@@ -412,14 +412,16 @@ impl<'mount> MountedResponseRelease<'mount> {
         let attestation = self.while_mounted(async {
             let (index, writer) = release.current_with_writer(authority).await?;
             let observed_at = index.head().basis.position();
+            let Some(store_writer) = index.store_writer_claim_at(observed_at) else { return Ok(None); };
             let Some(native) = close.native_readiness(&index, observed_at, partition)? else { return Ok(None); };
             drop(index);
-            let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(), close, partition, native,
-                local_enrollment, predecessor_enrollment };
+            let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(),
+                store_generation: store_writer.generation, close, partition, native, local_enrollment, predecessor_enrollment };
             if !request.matches_presenter(authority) { return Ok(None); }
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (index, after) = release.current_with_writer(authority).await?;
-            let exact = request.close.native_readiness(&index, observed_at, request.partition)?.as_ref() == Some(&request.native);
+            let exact = index.store_writer_claim_at(index.head().basis.position()) == Some(store_writer)
+                && request.close.native_readiness(&index, observed_at, request.partition)?.as_ref() == Some(&request.native);
             Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;

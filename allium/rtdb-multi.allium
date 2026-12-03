@@ -362,6 +362,7 @@ contract HostedMulti {
         -- A later close enrolls the route again in its own append.
         -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.
         -- Journal acknowledgement publishes scan progress and any exact marker tombstones together.
+        -- Survivor settlement uses the observation cut for its receipt absence guard and requires its active Store generation at both observation and settlement.
 
     @invariant HostedObjectIoPreservesReservedCapacity
         -- Hosted database residences on one node share provider admission.

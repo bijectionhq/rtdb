@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use super::super::{Guard, KeyRange, StoreAppend};
 use super::{EpochPredecessorRoster, OriginalClosureRequest, append_position};
 
+mod admission;
+
 const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 
 /// A report by the fenced Kernel writer. It asserts that the mounted,
@@ -28,6 +30,14 @@ pub(in crate::transact) struct Settlement {
     predecessors: EpochPredecessorRoster,
     inventory_commitment: [u8; 32],
     disposition_commitment: [u8; 32],
+    presenter: Option<Presentation>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Presentation {
+    written: [u8; Basis::WIDTH],
+    store_generation: u64,
 }
 
 pub(in crate::transact) fn is_settlement_key(key: &[u8]) -> bool {
@@ -56,6 +66,7 @@ impl Settlement {
         write: &StoreWrite,
         original: [u8; 16],
         guards: &[Guard],
+        replaying: bool,
     ) -> Result<Self> {
         let bytes = write
             .value
@@ -70,11 +81,25 @@ impl Settlement {
             start: key.clone(),
             end: Some([key.as_slice(), &[0]].concat()),
         };
+        let observed_at = settlement.close.checked_at();
+        let guard_at = if let Some(presenter) = &settlement.presenter {
+            let written = Basis::from_bytes(&presenter.written).map_err(|_| invalid())?;
+            if !admission::admits_presentation(written.incarnation() == original,
+                written.position(), presenter.store_generation, stamp.version, observed_at) {
+                return Err(invalid());
+            }
+            observed_at
+        } else if replaying {
+            stamp.version
+        } else {
+            return Err(invalid());
+        };
         if key != write.key || original != named_original || stamp.version == 0 || ordinal < super::ADDRESS_CLOSE_ORDINAL_BASE
             || write.key_stamp.is_some() || write.value_stamp.is_some()
             || [settlement.native_commitment, settlement.inventory_commitment, settlement.disposition_commitment].contains(&[0; 32])
             || !guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range: watched, since }
-                if watched == &range && since.incarnation() == original && since.position() >= stamp.version))
+                if watched == &range && since.incarnation() == original
+                    && (since.position() == guard_at || (settlement.presenter.is_none() && since.position() > guard_at))))
         {
             return Err(invalid());
         }
@@ -97,6 +122,13 @@ impl Settlement {
         }
         let original = self.close.original();
         let (stamp, ordinal) = self.close.position();
+        if let Some(presenter) = &self.presenter {
+            let observed = index.store_writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
+            let deciding = index.store_writer_claim_at(head.basis.position()).map(|writer| writer.generation);
+            if !admission::retains_observed_writer(presenter.store_generation, observed, deciding) {
+                return Err(unready());
+            }
+        }
         let roster = self
             .close
             .native_readiness(index, self.close.checked_at(), self.partition)?

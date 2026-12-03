@@ -54,6 +54,7 @@ pub struct PredecessorSurvivorCensus {
 pub struct ClosureSurvivorRequest {
     pub authority: CustodyCarrierAuthority,
     pub presenter_written: [u8; Basis::WIDTH],
+    pub store_generation: u64,
     pub close: OriginalClosureRequest,
     pub partition: [u8; 16],
     pub native: OriginalNativeReadiness,
@@ -72,6 +73,9 @@ impl ClosureSurvivorRequest {
         self.authority == authority
             && self.close.original() == authority.incarnation
             && has_retirement_presenter(authority, &self.presenter_written)
+            && u64::from_be_bytes(self.presenter_written[16..].try_into().expect("fixed Basis position"))
+                <= self.native.coverage.observed_at
+            && (1..=self.native.coverage.observed_at).contains(&self.store_generation)
             && self.local_enrollment.is_canonical()
             && !self.native.routes.is_empty()
             && self.native.routes.iter().all(|route| route.partition == self.partition)
@@ -138,6 +142,7 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
     let request = ClosureSurvivorRequest {
         authority,
         presenter_written: Basis::new(original, 1).to_bytes(),
+        store_generation: 1,
         close,
         partition: source.partition,
         native: OriginalNativeReadiness {
@@ -165,6 +170,9 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
     };
     assert!(request.matches_presenter(authority));
     assert!(reply.matches(&request));
+    reply.request.store_generation = 2;
+    assert!(!reply.matches(&request));
+    reply.request = request.clone();
     reply.request.native.coverage.observed_at += 1;
     assert!(!reply.matches(&request));
     reply.request = request.clone();

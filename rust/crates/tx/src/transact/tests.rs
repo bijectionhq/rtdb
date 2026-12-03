@@ -788,14 +788,17 @@ fn closure_scan_retires_only_certified_original_markers_at_the_current_cut() {
     let Some(Decision::Append { record, .. }) = replacement_pipeline.decide_closure_scan(route, writer, Timestamp(50)).unwrap()
         else { panic!("expected scan after replacement"); };
     let TransactionRecord::Tx(replaced) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
-    assert!(replaced.effects.iter().all(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.image.is_none())));
+    let dispatch = rtdb_index::branches::store::closure_fence::SCAN_ROUTES;
+    assert!(replaced.effects.iter().all(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_none() && !matches!(&event.id, EntityId::Binary(key) if key.starts_with(dispatch)))));
 
     let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
     let Some(Decision::Append { position: 4, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
         else { panic!("expected one closure scan"); };
     let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
     let deleted: Vec<_> = scanned.effects.iter().filter_map(|effect| match effect {
-        BranchEffect::Write { event, .. } if event.image.is_none() => Some(event.id.clone()),
+        BranchEffect::Write { event, .. } if event.image.is_none()
+            && !matches!(&event.id, EntityId::Binary(key) if key.starts_with(dispatch)) => Some(event.id.clone()),
         _ => None,
     }).collect();
     assert_eq!(deleted, vec![EntityId::Binary(actual_keys[0].clone())]);
@@ -911,7 +914,8 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
     let deleted = scanned.effects.iter().filter_map(|effect| match effect {
         BranchEffect::Write { event, .. } if event.image.is_none() => match &event.id {
-            EntityId::Binary(key) => Some(key.clone()), _ => None,
+            EntityId::Binary(key) if !key.starts_with(rtdb_index::branches::store::closure_fence::SCAN_ROUTES) => Some(key.clone()),
+            _ => None,
         },
         _ => None,
     }).collect::<BTreeSet<_>>();
@@ -975,7 +979,9 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
         vec![StoreWrite { key: settlement_key.clone(), key_stamp: None, value_stamp: None, value: Some(serde_json::to_vec(&serde_json::json!({
             "close": { "epoch": &observed_close }, "partition": route.partition, "native_commitment": native,
             "predecessors": predecessors, "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
+            "presenter": { "written": basis(1).to_bytes(), "store_generation": generation },
         })).unwrap()) }], Window::default()));
+    assert_eq!(refused(&state, &settlement(15, 7, scoped.commitment, predecessor_roster), 9, 90), "rtdb.store/closure-settlement");
     assert_eq!(refused(&state, &settlement(15, 8, [8; 32], predecessor_roster), 9, 90), "rtdb.store/closure-settlement-unready");
     let omitted = settlement(15, 8, scoped.commitment, EpochPredecessorRoster::empty(INCARNATION));
     assert_eq!(refused(&state, &omitted, 9, 90), "rtdb.store/closure-settlement-unready");
@@ -993,9 +999,17 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let mut neighbor = state.clone();
     let next_close = admit(request(17, close.ops.clone()));
     commit(&mut neighbor, 9, &next_close);
-    commit(&mut neighbor, 10, &settlement(18, 9, scoped.commitment, predecessor_roster));
+    commit(&mut neighbor, 10, &settlement(18, 8, scoped.commitment, predecessor_roster));
     let neighbor_view = neighbor.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(100)).unwrap();
     assert_eq!(neighbor_view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
+
+    let mut successor = state.clone();
+    let fence = StoreWriterFence { epoch: 2, writer: Some([21; 16]) };
+    commit(&mut successor, 9, &Transact::set_store_writer(INCARNATION, StoreWriterFence { writer: None, ..fence }));
+    commit(&mut successor, 10, &Transact::claim_store_writer(INCARNATION, fence, [22; 16]));
+    let mut stale = settlement(19, 8, scoped.commitment, predecessor_roster);
+    *stale.guards.last_mut().unwrap() = Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation: 10, claim: [22; 16] };
+    assert_eq!(refused(&successor, &stale, 11, 110), "rtdb.store/closure-settlement-unready");
     let pending = PendingClosure { partition: route.partition, required: basis(5),
         stamp: StoreStamp { micros: 50, version: 5 }, ordinal: 1 << 63 };
     assert!(neighbor_view.store_value(&pending.bytes().0).unwrap().is_none());
@@ -1138,7 +1152,8 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
         let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp), &partition].concat();
         let close = OriginalClosureRequest::FactFollowup(close.clone());
         let payload = serde_json::to_vec(&serde_json::json!({"close": close, "partition": partition, "native_commitment": native_commitment,
-            "predecessors": no_predecessors, "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
+            "predecessors": no_predecessors, "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32],
+            "presenter": { "written": basis(1).to_bytes(), "store_generation": generation }})).unwrap();
         admit(store_append(key, close.checked_at(), vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default()))
     };
     commit(&mut state, 8, &settle(9, &followup, source.partition, ready.coverage.commitment));

@@ -13,6 +13,10 @@
     "proof::a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::survivor_readiness::confirms_survivor_readiness": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
     "proof::early_survivors_require_the_mounted_writer_and_the_exact_cut": "verification/verus/erase_kernel/proof.rs",
+    "proof::settlement_admission::admits_presentation": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+    "proof::settlement_admission::retains_observed_writer": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+    "proof::a_survivor_settlement_requires_the_writer_at_both_cuts": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_survivor_presenter_must_stand_by_the_observation_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
     "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -71,6 +75,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "settle_under_a_different_store_writer_generation": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+          "find": "    matches!(observed, Some(writer) if writer == generation) && matches!(deciding, Some(writer) if writer == generation)\n}",
+          "replace": "    matches!(observed, Some(writer) if writer == generation)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+          "function": "retains_observed_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_dispatch_with_a_later_close_queued": {
       "mutate": [
         {

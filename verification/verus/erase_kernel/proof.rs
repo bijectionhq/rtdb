@@ -14,6 +14,8 @@ mod production;
 mod closure_floor;
 #[path = "../../../rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs"]
 mod survivor_readiness;
+#[path = "../../../rust/crates/tx/src/transact/address_close/settlement/admission.rs"]
+mod settlement_admission;
 
 use vstd::prelude::*;
 
@@ -25,6 +27,21 @@ fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
     let foreign_cut = survivor_readiness::confirms_survivor_readiness(true, false, true);
     let unsigned = survivor_readiness::confirms_survivor_readiness(true, true, false);
     assert(unchanged && !successor && !foreign_cut && !unsigned);
+}
+
+fn a_survivor_settlement_requires_the_writer_at_both_cuts() {
+    let unchanged = settlement_admission::retains_observed_writer(3, Some(3), Some(3));
+    let stale = settlement_admission::retains_observed_writer(3, Some(3), Some(9));
+    let substituted = settlement_admission::retains_observed_writer(9, Some(3), Some(9));
+    let writerless = settlement_admission::retains_observed_writer(3, Some(3), None);
+    assert(unchanged && !stale && !substituted && !writerless);
+}
+
+fn a_survivor_presenter_must_stand_by_the_observation_cut() {
+    let exact = settlement_admission::admits_presentation(true, 3, 5, 6, 8);
+    let future_writer = settlement_admission::admits_presentation(true, 9, 5, 6, 8);
+    let future_claim = settlement_admission::admits_presentation(true, 3, 9, 6, 8);
+    assert(exact && !future_writer && !future_claim);
 }
 
 fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {
