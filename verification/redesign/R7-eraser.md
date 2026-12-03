@@ -10,6 +10,8 @@ Multi records the subjects and deadline, writes replacement descriptors in seale
 It punctures pages whose copies no database outside the erase scope still uses.
 For puncture reachability, an ended ancestor in the issuer's lineage counts with the issuer's subtree.
 Each live database outside that subtree independently protects pages reachable from its own or its birth root. [Ended-ancestor and outside-root control](https://github.com/bijectionhq/rtdb/commit/7ad7669ceb0bbc60c2ae71c10cce1f5e513c7cb8)
+The erase job, collection pass and audit obtain those members through the bounded lineage manifest walk.
+The release case needs an issuer's descendant and a live sibling with a shared origin, alongside an unrelated family whose objects the pass leaves alone. [Lineage-scoped walks](https://github.com/bijectionhq/rtdb/commit/95cecfee89638d859cad00c171461ffef5e99394)
 An erase job records each replacement upload as pending before it writes the object.
 Collection preserves pending replacements until the job's keyring swap names them, even if a different tenure begins.
 The job records named replacements before clearing their pending tags, and failed jobs keep their pending objects until issuer disposal.
