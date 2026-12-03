@@ -302,7 +302,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The historical Verus area checked the exact journal boundary and retry progress. link:rtdb/evidence/W9-checkpoint-repair-coverage.md[Archived verifier evidence]
   The native replays exercised a mismatched checkpoint, a different journal, a prefix gap and recovery from a later boundary. link:results/2026-11-21.adoc[Historical replay results]
   The maintained recovery laws select eligible announcements from the retained journal and bind the authenticated image to the exact replay suffix. link:rtdb/RTDB/Recovery/Select.lean[Announcement selection] · link:rtdb/RTDB/System/Execution.lean[Recovery installation]
-* `tla/CheckpointTableManifest.tla` checks publication after table writes and acceptance only when the observed bytes match the checkpoint bindings.
+* The composed checkpoint-recovery profile checks publication with all referenced table objects durable.
+  Its controls reject an incomplete published root and accepting table bytes by path alone, and it reaches a replacement open after collection. link:tla/RTDBReclaim-recovery.cfg[Recovery configuration] · link:rtdb/evidence/W5-checkpoint-composed-cases-landed.md[Clean checkpoint cases]
   The checkpoint manifest laws prove registry coverage and preservation of derived dependencies under the stated digest premise. link:rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean[Table binding laws]
   The Rust replays check exact OID coverage and refusal when valid bytes for a different table appear under the expected path.
 * `tla/CheckpointPackEvidence.tla` compares a fresh storage observation with trusting staged bytes or a cached index.
