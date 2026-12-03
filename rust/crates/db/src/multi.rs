@@ -699,7 +699,10 @@ impl MultiDatabase {
         let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
-        self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, &chain, self.options.erase_ledger_bytes).await?;
+        let erasures = self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, &chain, self.options.erase_ledger_bytes).await?;
+        if let Some(writer) = self.writer.as_mut() {
+            writer.pipeline.set_lineage_erasures(erasures);
+        }
         Ok(())
     }
 

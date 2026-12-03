@@ -357,3 +357,17 @@ async fn collection_keeps_a_patch_whose_tenure_ended_before_a_successor_named_it
     }
     assert!(raw.get(&key).await.is_ok(), "a swap still in flight under the ended tenure may yet name the patch");
 }
+
+#[tokio::test]
+async fn the_resolvers_head_reads_under_the_lineage_erasures() {
+    use rtdb_index::catalog::{Limits, UnannouncedBudget};
+    use rtdb_query::{CountRange, ReadKey};
+    let (_cell, _parent, mut child) = erased_in_a_family().await;
+    child.refresh_ledgers().await.unwrap();
+    let head = child.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
+    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
+    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let reads = rtdb_query::prefetch(&head, &child.options.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+        .await.unwrap();
+    assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
+}

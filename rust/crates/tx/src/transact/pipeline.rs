@@ -123,6 +123,9 @@ pub struct TransactPipeline {
     deciding: BTreeMap<TxKey, u64>,
     timed: BTreeMap<u64, Timed>,
     max_in_flight: usize,
+    /// The erases of the database's lineage chain, which every head a decision reads applies, so that a constraint
+    /// or a predecessor never counts a version an erase hides.
+    erasures: Arc<rtdb_index::LineageErasures>,
 }
 
 impl TransactPipeline {
@@ -142,7 +145,13 @@ impl TransactPipeline {
             deciding: BTreeMap::new(),
             timed: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
+            erasures: rtdb_index::LineageErasures::none(),
         })
+    }
+
+    /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
+    pub fn set_lineage_erasures(&mut self, erasures: Arc<rtdb_index::LineageErasures>) {
+        self.erasures = erasures;
     }
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
@@ -195,8 +204,8 @@ impl TransactPipeline {
     /// The head a decision of `request` reads at: a validation answers at the durable head and
     /// never reveals an unacknowledged decision; everything else decides at the speculative head.
     pub fn read_head(&self, request: &Transact) -> Result<HeadState> {
-        if request.validates_only() { return Ok(self.durable.head().clone()); }
-        self.speculative()
+        let head = if request.validates_only() { self.durable.head().clone() } else { self.speculative()? };
+        Ok(head.with_lineage_erasures(Arc::clone(&self.erasures)))
     }
 
     /// The first-round keys of `request`; see [`TransactState::read_keys`].

@@ -1251,7 +1251,9 @@ impl MultiDatabase {
     pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
         let state = self.state();
         let durable = state.transactions.clone();
-        TransactPipeline::new(durable, CAPACITY)
+        let mut pipeline = TransactPipeline::new(durable, CAPACITY)?;
+        pipeline.set_lineage_erasures(self.ledger_reads.current());
+        Ok(pipeline)
     }
 
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<()> {
