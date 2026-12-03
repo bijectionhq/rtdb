@@ -1,13 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
 #[cfg(unix)]
 use rtdb_server::multi::{HostedRecovery, PlannedStandby};
 use rtdb_server::multi::HostedRecoveryCursor;
 use rtdb_server::multi::activation::Binding;
-use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -256,11 +254,8 @@ impl CellApplication {
         if !record.observes_application_checkpoint_recovery(selected.binding.revision) { return Ok(()); }
         let Some(placement) = ParkedApplication::observe(record, now_ms(), selected.binding.incarnation) else { return Ok(()); };
         let prefix = self.journal.retained_prefix(selected.stream).await.map_err(journal_error)?;
-        let (head, floor) = (prefix.head, prefix.floor);
-        if head < selected.minimum_head { return Ok(()); }
-        if !record.application_checkpoint_recovery_pending()
-            && checkpoint_probe_within_bounds(head, floor, self.journal.stream_quota_bytes())
-        {
+        if prefix.head < selected.minimum_head { return Ok(()); }
+        if !record.application_checkpoint_recovery_pending() {
             if self.serving_application(&record.name).await? == Some(selected) {
                 directory.complete_application_checkpoint_probe(&record.id, record.version, probe.claim, selected.binding.revision).await?;
             }
@@ -276,12 +271,6 @@ impl CellApplication {
             _ => Err(Anomaly::incorrect("rtdb.multi/application-maintenance", "The node did not acknowledge application maintenance")),
         }
     }
-}
-
-fn checkpoint_probe_within_bounds(head: Lsn, floor: Lsn, quota: u64) -> bool {
-    let Some(records) = head.0.checked_add(1).and_then(|end| end.checked_sub(floor.0)) else { return false; };
-    floor.0 != 0 && records < JOURNAL_CHECKPOINT_RECORDS
-        && records.saturating_mul(RETAINED_RECORD_CHARGE_UPPER_BOUND) < quota.div_ceil(2)
 }
 
 fn journal_error(error: rtdb_stream_journal::JournalError) -> Anomaly {
@@ -301,18 +290,6 @@ fn maintenance_node<'a>(record: &DeploymentRecord, members: &'a [MemberRecord], 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn application_checkpoint_probe_requires_proof_of_both_bounds() {
-        let floor = Lsn(7_000);
-        assert!(checkpoint_probe_within_bounds(Lsn(floor.0 - 1), floor, 1));
-        assert!(!checkpoint_probe_within_bounds(Lsn(floor.0 - 2), floor, u64::MAX));
-        assert!(!checkpoint_probe_within_bounds(floor, Lsn(0), u64::MAX));
-        assert!(!checkpoint_probe_within_bounds(Lsn(u64::MAX), Lsn(u64::MAX), u64::MAX));
-        assert!(checkpoint_probe_within_bounds(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 2), floor, u64::MAX));
-        assert!(!checkpoint_probe_within_bounds(Lsn(floor.0 + JOURNAL_CHECKPOINT_RECORDS - 1), floor, u64::MAX));
-        assert!(!checkpoint_probe_within_bounds(floor, floor, RETAINED_RECORD_CHARGE_UPPER_BOUND * 2));
-    }
 
     #[test]
     fn application_checkpoint_observation_excludes_reparked_recreated_and_moving_deployments() {

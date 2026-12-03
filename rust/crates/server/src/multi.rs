@@ -1127,26 +1127,13 @@ impl MultiRuntime {
                     self.release_recovery_hold(name, driver).await;
                 }
                 for driver in &databases {
-                    let mut checkpoint_deferred = false;
-                    match driver.maintain_journal_bound().await {
-                        Err(error) if !error.is(AnomalyKind::NoWriter) && error.category != AnomalyCategory::Interrupted => {
-                            ::tracing::warn!("Multi journal checkpoint deferred: {error}");
-                            checkpoint_deferred = true;
-                        }
-                        _ => (),
-                    }
                     match driver.maintain_ranked_catalog(stop).await {
                         Err(error) if !error.is(AnomalyKind::NoWriter) && error.category != AnomalyCategory::Interrupted => {
                             ::tracing::warn!("Multi ranked catalogue publication deferred: {error}");
                         }
                         _ => (),
                     }
-                    let mut schedule = driver.maintenance_schedule().await;
-                    if checkpoint_deferred {
-                        schedule.checkpoint_lsn = None;
-                        let retry_at = tokio::time::Instant::now() + RETRY_DELAY;
-                        next_deadline = Some(next_deadline.map_or(retry_at, |previous| previous.min(retry_at)));
-                    }
+                    let schedule = driver.maintenance_schedule().await;
                     if let Some(due) = schedule.ranked_due {
                         next_deadline = Some(next_deadline.map_or(due, |previous| previous.min(due)));
                     }
@@ -1670,22 +1657,10 @@ async fn wait_maintenance_watches(
         .map(|(id, watch)| {
             let schedule = schedules.get(id).copied().unwrap_or_default();
             Box::pin(async move {
-                match schedule.checkpoint_lsn {
-                    Some(target) => {
-                        // A target already reached returns on the first poll; otherwise wait for the next applied change.
-                        let reached = tokio::time::timeout(std::time::Duration::ZERO, watch.wait_local_at_least(target)).await.is_ok();
-                        if !reached {
-                            let result = watch.local_changed().await;
-                            if result.is_ok()
-                                && let Some(cooldown) = schedule.ranked_cooldown
-                            {
-                                tokio::time::sleep_until(cooldown).await;
-                            }
-                        }
-                    }
-                    None => {
-                        let _ = watch.local_changed().await;
-                    }
+                if watch.local_changed().await.is_ok()
+                    && let Some(cooldown) = schedule.ranked_cooldown
+                {
+                    tokio::time::sleep_until(cooldown).await;
                 }
             })
         })

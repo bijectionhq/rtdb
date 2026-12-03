@@ -1816,9 +1816,6 @@ async fn signed_keeper_tls_flight_gateway_enforces_retained_delivery_replacement
             .is_err()
     );
 
-    assert!(serving1.checkpoint_journal(1).await.unwrap().is_some());
-    assert!(std::fs::read_dir(store_dir.path()).unwrap().next().is_some());
-
     keepers.shutdown().await.unwrap();
     for keeper in keepers.keepers() {
         keepers.restart(keeper).await.unwrap();

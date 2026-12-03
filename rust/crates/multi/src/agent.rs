@@ -796,15 +796,13 @@ impl NodeAgent {
                 return Err(crate::application::not_held());
             }
         }
-        let minimum_retained = if parked.is_some() { rtdb_db::JOURNAL_CHECKPOINT_RECORDS } else { 2 };
         let attached = self.holdings.lock().get(name).map(|holding| holding.application.clone());
         if let Some(attached) = attached {
             if parked.is_some() { return Err(crate::application::not_held()); }
             self.application_assignment(&attached).await?;
             application.release_published_recovery_hold(name, &attached.driver).await?;
             drop(placement_turn);
-            let manifest = attached.driver.checkpoint_journal(minimum_retained).await?.map(|id| id.to_string());
-            return Ok(Response::ApplicationMaintained { manifest });
+            return Ok(Response::ApplicationMaintained { manifest: None });
         }
         if record.holder.is_some() { return Err(crate::application::not_held()); }
         let open = if self.capacity_ledger.is_some() {
@@ -831,23 +829,21 @@ impl NodeAgent {
             closed?;
             return Err(crate::application::not_held());
         }
-        let checkpoint = async {
+        let maintained = async {
             self.await_application_writer(&residence).await?;
-            application.release_published_recovery_hold(name, &residence.driver).await?;
-            residence.driver.checkpoint_journal(minimum_retained).await
+            application.release_published_recovery_hold(name, &residence.driver).await
         }.await;
         if let Err(error) = application.close_residence(name, &residence).await {
             self.release_failed_holding(&held.id, held.epoch).await;
             return Err(error);
         }
 
-        let complete = (checkpoint.is_ok() && residence.driver.released_journal_within_checkpoint_bounds(minimum_retained).await)
-            .then_some(residence.activation_revision);
+        let complete = maintained.is_ok().then_some(residence.activation_revision);
         if !self.park_application(&held.id, held.epoch, complete, |current| current.slot_generation == held.slot_generation).await? {
             return Err(crate::application::not_held());
         }
-        let manifest = checkpoint?.map(|id| id.to_string());
-        Ok(Response::ApplicationMaintained { manifest })
+        maintained?;
+        Ok(Response::ApplicationMaintained { manifest: None })
     }
 
     async fn park_application(
@@ -1253,9 +1249,7 @@ impl NodeAgent {
             Some(certified) => application.driver.shutdown_writer_for_handoff(certified.hold()).await.map(Some),
             None => application.driver.shutdown_writer().await.map(|()| None),
         };
-        let complete = (recovery_released && released.is_ok() && application.driver
-            .released_journal_within_checkpoint_bounds(rtdb_db::JOURNAL_CHECKPOINT_RECORDS).await)
-            .then_some(application.activation_revision);
+        let complete = (recovery_released && released.is_ok()).then_some(application.activation_revision);
         if released.is_ok() {
             self.stop_released_holding(name, &application).await;
             self.forget_released_residence(name, &application).await;
@@ -1527,9 +1521,6 @@ impl NodeAgent {
                         let Ok(_admitted) = gate.as_ref().map(|gate| gate.enter()).transpose() else { return; };
                         if let Err(error) = cell.release_published_recovery_hold(&name, &application.driver).await {
                             tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
-                        }
-                        if let Err(error) = application.driver.maintain_journal_bound().await {
-                            tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
                         }
                     })));
                 }

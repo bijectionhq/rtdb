@@ -943,9 +943,8 @@ impl MultiServing {
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
-        let checkpoint = request.store_append().is_some() && rtdb_types::dst_trace::dev_checkpoint_matches(&request.key);
         let point = scope.is_none() && self.database.lock().await.accepts_checkpoint_point(&request);
-        let receipt = self.serve_transaction(point, None, async {
+        self.serve_transaction(point, None, async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -957,13 +956,7 @@ impl MultiServing {
                 crate::serving::custody::prepare(&mut request, &self.tokens.custody_vault()).await?;
             }
             self.writes.transact(request).await
-        }).await?;
-        if checkpoint && !receipt.replayed && receipt.outcome == rtdb_tx::transact::Outcome::Then
-            && self.checkpoint_journal(1).await?.is_none()
-        {
-            return Err(Anomaly::fault("rtdb.dst/checkpoint", "The selected Store append did not install a checkpoint"));
-        }
-        Ok(receipt)
+        }).await
     }
 
     async fn transact_routed(
@@ -2466,169 +2459,6 @@ mod tests {
             Value::Utf8("two".into())
         );
 
-        driver
-            .database
-            .lock()
-            .await
-            .checkpoint(vec![])
-            .await
-            .unwrap();
-        let error = driver.changes(changes(), &cancel).await.err().unwrap();
-        assert_eq!(error.code, "rtdb/cursor-expired");
-        let from_beginning = Changes { after: None, ..changes() };
-        let error = driver.changes(from_beginning, &cancel).await.err().unwrap();
-        assert_eq!(error.code, "rtdb/cursor-expired");
-    }
-
-    #[tokio::test]
-    async fn native_sql_reads_checkpoint_runs_with_the_applied_suffix() {
-        use std::sync::atomic::{AtomicI64, Ordering};
-        use rtdb_storage::{ObjectKey, ObjectStore};
-
-        let journal = MemoryJournal::default();
-        let id = Uuid::from_u128(2);
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let store = Arc::new(MemoryStore::default());
-        let kms = Arc::new(LocalKms::new(|| 10));
-        let clock = Arc::new(AtomicI64::new(10));
-        let open = |identity| {
-            let clock = Arc::clone(&clock);
-            MultiDatabase::new(
-                MultiOptions {
-                    database: id, stream: reference_genesis(id).stream_id(), node,
-                    lease_micros: 100, drift_micros: 1,
-                },
-                Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(move || Timestamp(clock.load(Ordering::Relaxed))),
-            ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap()
-        };
-        let database = open(Identity::from_static("urn:rtdb:test:1"));
-        database.create().await.unwrap();
-        let driver = MultiServing::new(database, MemoryBudget::new(64 << 20));
-        driver.tick(&BTreeSet::from([node])).await.unwrap();
-        let cancel = CancellationToken::new();
-        let mut initial = write(1, "checkpoint row", None);
-        let Op::Put { rows, .. } = &mut initial.ops[0] else { panic!("expected a put") };
-        let mut retained_row = rows[0].clone();
-        retained_row.id = EntityId::Integer(2);
-        retained_row.cells.insert("title".into(), Cell::Value(Value::Utf8("recover from run".into())));
-        rows.push(retained_row);
-        let first = driver.transact(initial, &cancel).await.unwrap();
-        let source = || QuerySource { branch: MAIN_BRANCH.into(), at: At::Latest, layer: Layer::Merged };
-        assert!(driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap().1.is_none());
-        let manifest_id = driver.checkpoint_journal(1).await.unwrap().unwrap();
-
-        let read = |view: QueryView, storage: Arc<BufferPool>, statement: &'static str| {
-            let memory = Arc::clone(&driver.memory);
-            let cancel = cancel.clone();
-            async move {
-                let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([(
-                    "xtdb".into(), DatabaseSnapshot { partitions: vec![view.snapshot], storage },
-                )]), false).unwrap();
-                let prepared = rtdb_sql::prepare_in(statement, &catalog, &Default::default(), &memory).unwrap();
-                let context = QueryContext::new(
-                    catalog, Arc::clone(&memory), Timestamp(20), "UTC", QueryOptions::default(), &cancel,
-                ).unwrap();
-                let mut cursor = PreparedQuery::from_prepared(prepared, &memory).unwrap()
-                    .execute(context, Vec::new()).await.unwrap();
-                let mut rows = Vec::new();
-                while let Some(batch) = cursor.next_batch().await.unwrap() {
-                    let batch = batch.batch();
-                    for row in 0..batch.num_rows() {
-                        rows.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), row).unwrap());
-                    }
-                }
-                rows
-            }
-        };
-        let (point, scan) = tokio::join!(
-            driver.query_sql(source(), Timestamp(20), &cancel),
-            driver.query_sql(source(), Timestamp(20), &cancel),
-        );
-        let (mounted, storage) = point.unwrap();
-        let storage = storage.unwrap();
-        let (scan, shared) = scan.unwrap();
-        let shared = shared.unwrap();
-        assert!(Arc::ptr_eq(&storage, &shared));
-        let table = TableRef::new("public", "notes");
-        assert_eq!(mounted.cut.basis, first.basis);
-        assert!(mounted.snapshot.iter_segments(&table).all(|segment| segment.row_count() == 0));
-        assert!(mounted.snapshot.trie_entries(&table)[0].run_index.is_some());
-        let (point, scan) = tokio::join!(
-            read(mounted, Arc::clone(&storage), "SELECT title FROM notes WHERE _id = 1"),
-            read(scan, shared, "SELECT title FROM notes ORDER BY _id"),
-        );
-        assert_eq!(point, [Value::Utf8("checkpoint row".into())]);
-        assert_eq!(scan, [Value::Utf8("checkpoint row".into()), Value::Utf8("recover from run".into())]);
-
-        let restarted = MultiServing::new(open(Identity::from_static("urn:rtdb:test:2")), Arc::clone(&driver.memory));
-        let (replayed, reopened) = restarted.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
-        assert_eq!(replayed.cut.basis, first.basis);
-        assert_eq!(read(replayed, reopened.unwrap(), "SELECT title FROM notes WHERE _id = 1").await,
-            [Value::Utf8("checkpoint row".into())]);
-
-        let next = driver.transact(write(2, "suffix row", None), &cancel).await.unwrap();
-        let (latest, retained) = driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
-        assert_eq!(latest.cut.basis, next.basis);
-        let retained = retained.unwrap();
-        assert!(Arc::ptr_eq(&storage, &retained));
-        assert!(latest.snapshot.iter_segments(&table).next().is_some());
-        assert_eq!(read(latest, retained, "SELECT title FROM notes WHERE _id = 1").await,
-            [Value::Utf8("suffix row".into())]);
-
-        driver.shutdown_writer().await.unwrap();
-        let manifest = rtdb_store::read_manifest(store.as_ref(), kms.as_ref(), manifest_id).await.unwrap();
-        let files = manifest.contents().sql.unwrap();
-        let seed = ObjectKey::new(files.state.to_string()).unwrap();
-        let ciphertext = store.get(&seed).await.unwrap();
-        let successor = MultiServing::new(open(Identity::from_static("urn:rtdb:test:3")), Arc::clone(&driver.memory));
-        assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), rtdb_db::Role::Writer(_)));
-        let intermediate = successor.transact(write(4, "successor row", None), &cancel).await.unwrap();
-        clock.store(18, Ordering::Relaxed);
-        let newest = successor.transact(write(5, "newest row", None), &cancel).await.unwrap();
-        let pinned = Timestamp(newest.system_time.0 - 1);
-        assert!(pinned > intermediate.system_time);
-        store.delete(&seed).await.unwrap();
-        clock.store(61, Ordering::Relaxed);
-        assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), rtdb_db::Role::Writer(_)));
-
-        for (at, expected, title) in [
-            (At::AsOf(first.system_time), first.basis, "checkpoint row"),
-            (At::AsOf(next.system_time), next.basis, "suffix row"),
-            (At::AsOf(pinned), intermediate.basis, "successor row"),
-            (At::Exactly(intermediate.basis), intermediate.basis, "successor row"),
-            (At::Latest, newest.basis, "newest row"),
-        ] {
-            let (cold, backing) = successor.query_sql(QuerySource { at, ..source() }, Timestamp(20), &cancel).await.unwrap();
-            assert_eq!(cold.cut.basis, expected);
-            assert_eq!(read(cold, backing.unwrap(), "SELECT title FROM notes WHERE _id = 1").await,
-                [Value::Utf8(title.into())]);
-        }
-        let older = QuerySource { at: At::AsOf(Timestamp(first.system_time.0 - 1)), ..source() };
-        assert!(successor.query_sql(older, Timestamp(20), &cancel).await.err().unwrap()
-            .is(rtdb_types::AnomalyKind::MissingObject));
-        assert!(successor.database.lock().await.needs_cold_recovery());
-
-        let mut catalog_change = write(3, "new table", None);
-        let Op::Put { table, .. } = &mut catalog_change.ops[0] else { panic!("expected a put") };
-        *table = TableRef::new("public", "other");
-        let unavailable = successor.transact(catalog_change.clone(), &cancel).await.unwrap_err();
-        assert!(unavailable.is(rtdb_types::AnomalyKind::MissingObject));
-        assert!(successor.query_sql(source(), Timestamp(20), &cancel).await.unwrap().1.is_some());
-        store.put(&seed, ciphertext).await.unwrap();
-
-        let run = ObjectKey::new(files.runs.to_string()).unwrap();
-        let ciphertext = store.get(&run).await.unwrap();
-        store.delete(&run).await.unwrap();
-        assert!(successor.transact(catalog_change.clone(), &cancel).await.unwrap_err()
-            .is(rtdb_types::AnomalyKind::MissingObject));
-        store.put(&run, ciphertext).await.unwrap();
-        successor.transact(catalog_change, &cancel).await.unwrap();
-        let (latest, storage) = successor.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
-        assert!(storage.is_none());
-        assert!(latest.snapshot.contains_table(&TableRef::new("public", "other")));
-        let storage = Arc::new(BufferPool::new(store, driver.memory.limit_bytes()));
-        assert_eq!(read(latest, storage, "SELECT title FROM notes WHERE _id = 2").await,
-            [Value::Utf8("recover from run".into())]);
     }
 
     #[tokio::test]

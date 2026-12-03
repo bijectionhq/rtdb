@@ -79,11 +79,10 @@ impl AsRef<[u8]> for ChargedBytes {
     }
 }
 
-/// The next journal position and ranked-catalog timestamps that wake
-/// background maintenance for one [`MultiServing`] residence.
+/// The ranked-catalog timestamps that wake background maintenance for one
+/// [`MultiServing`] residence.
 #[derive(Clone, Copy, Default)]
 pub struct MaintenanceSchedule {
-    pub checkpoint_lsn: Option<u64>,
     pub ranked_due: Option<Instant>,
     pub ranked_cooldown: Option<Instant>,
 }
@@ -97,37 +96,15 @@ impl MultiServing {
     }
 
     pub async fn maintenance_schedule(&self) -> MaintenanceSchedule {
-        let (checkpoint_lsn, has_ranked) = {
-            let database = self.database.lock().await;
-            (
-                database.next_checkpoint_lsn(rtdb_db::JOURNAL_CHECKPOINT_RECORDS),
-                database.has_ranked_work(),
-            )
-        };
+        let has_ranked = self.database.lock().await.has_ranked_work();
         let schedule = *self.ranked_schedule.lock().await;
         let now = Instant::now();
         let ranked_cooldown = schedule.filter(|&allowed| now < allowed);
         let ranked_due = has_ranked.then(|| schedule.unwrap_or(now));
         MaintenanceSchedule {
-            checkpoint_lsn,
             ranked_due,
             ranked_cooldown,
         }
-    }
-
-    /// Checkpoints when the retained journal reaches its record or byte threshold.
-    pub async fn maintain_journal_bound(&self) -> Result<()> {
-        self.checkpoint_journal(rtdb_db::JOURNAL_CHECKPOINT_RECORDS).await.map(|_| ())
-    }
-
-    /// Checkpoints the retained application journal in the ordered writer pipeline.
-    pub async fn checkpoint_journal(&self, minimum_retained: u64) -> Result<Option<rtdb_format::journal::ObjectId>> {
-        self.writes.bound_journal(minimum_retained).await
-    }
-
-    /// Checks the last applied retained journal after its ordered writer release.
-    pub async fn released_journal_within_checkpoint_bounds(&self, minimum_retained: u64) -> bool {
-        self.database.lock().await.released_journal_within_checkpoint_bounds(minimum_retained).await
     }
 
     pub async fn maintain_ranked_catalog(&self, cancellation: &CancellationToken) -> Result<()> {
