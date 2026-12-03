@@ -303,8 +303,20 @@ For whole-cell observations, `identity` remains the process label and `principal
 
 A `view` adds `archived`, `holder_node`, `released`, `released_to`, `writer_scope`, and `writer` to the version 1 fields.
 The `writer` carries a nullable key digest and `writer_scope` uses the scoped call encoding.
+The exporter at `978bc8c8` also records a nullable `fork` containing the parent virtual stream `parent`, the parent cut `at`, and the 32-byte image digest `image` when present.
 The keeper derives the quiet interval from genesis and returns a definite `active` result with `quiet_ms` when replacement is still blocked by activity.
 A whole-cell `no_reply` row retains the version 2 scheduler meaning.
+
+### Masking records and capped forks
+
+RTDB keeps version 3 framing when it nests the scoped exporters at `978bc8c8`, `beebf19a`, and `e685143a`.
+The producer pin recorded in the gate receipt selects the field obligations for semantic replay.
+Starting at `beebf19a`, an append item is a byte array for a plain record or `{"bytes":[17,18],"masking":true}` for a masking record.
+The masking bit is part of the observed append input.
+Read pages continue to carry pairs of virtual position and returned bytes.
+A view from `beebf19a` includes `last_masking`, the observed watermark bounded by `head`.
+The exporter at `e685143a` adds `cap` to the fork object as a nullable signed integer in microseconds.
+It carries the cap in the log’s authenticated fork basis for RTDB snapshot visibility.
 
 ### Scoped RTDB claim and release
 
