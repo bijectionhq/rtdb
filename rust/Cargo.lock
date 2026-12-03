@@ -5373,6 +5373,7 @@ dependencies = [
  "journal-history",
  "logkeeper",
  "rtdb-identity",
+ "serde_json",
  "tokio",
  "uuid",
 ]

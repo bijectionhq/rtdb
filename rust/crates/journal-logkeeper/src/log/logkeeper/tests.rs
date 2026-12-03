@@ -1,15 +1,16 @@
 //! One scenario per lifecycle act, run against [`MemoryLog`] and against the adapter over Logkeeper's in-process keepers
-//! and memory head registers: the two must agree.
+//! and memory head registers: the two must agree, and each run's history must pass Logkeeper's r4 history checker.
 
-use std::{sync::Arc, time::Duration};
+use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
+use journal_contract::conformance::log_history::VERSION;
 use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegisters};
 
 use super::{LogConfig, LogTier, LogkeeperLog};
 use crate::log::{
     CellId, DbId, Feed, Fresh, Head, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM,
-    Record, SegmentRef, WriterKey, continues, memory::{MemoryLog, MemoryLogHandle}, root_digest,
+    Record, SegmentRef, WriterKey, continues, memory::MemoryLog, recording::{History, RecordingLog}, root_digest,
 };
 
 const Q: Duration = Duration::from_millis(1000);
@@ -25,6 +26,8 @@ fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
 
 fn db(n: u128) -> DbId { DbId(uuid::Uuid::from_u128(n)) }
 
+fn cell() -> CellId { CellId::new("cell").unwrap() }
+
 fn pool() -> PoolId { PoolId::new("pool").unwrap() }
 
 fn plain(bytes: &'static [u8]) -> Record { Record::plain(Bytes::from_static(bytes)) }
@@ -37,9 +40,9 @@ fn cold(root: &'static [u8], through: u64) -> Next {
 
 /// Nodes `1..=3` of one pool, and the faults a scenario needs.
 trait World {
-    type Node: Log;
-
-    fn node(&self, n: u8) -> &Self::Node;
+    fn node(&self, n: u8) -> &RecordingLog;
+    /// Every head write, append and fresh read the nodes made.
+    fn history(&self) -> &History;
     /// Keepers stop hearing from node `n` for longer than `q`.
     async fn silence(&self, n: u8);
     /// Node `n` reaches the keepers again.
@@ -56,21 +59,22 @@ trait World {
 
 struct Memory {
     log: MemoryLog,
-    nodes: Vec<MemoryLogHandle>,
+    nodes: Vec<RecordingLog>,
+    history: Arc<History>,
 }
 
 impl Memory {
     fn new() -> Self {
         let log = MemoryLog::default();
-        let nodes = (1..=3).map(|n| log.as_writer(key(n))).collect();
-        Self { log, nodes }
+        let history = History::new(cell(), pool());
+        let nodes = (1..=3).map(|n| RecordingLog::new(Arc::new(log.as_writer(key(n))), history.clone())).collect();
+        Self { log, nodes, history }
     }
 }
 
 impl World for Memory {
-    type Node = MemoryLogHandle;
-
-    fn node(&self, n: u8) -> &MemoryLogHandle { &self.nodes[usize::from(n - 1)] }
+    fn node(&self, n: u8) -> &RecordingLog { &self.nodes[usize::from(n - 1)] }
+    fn history(&self) -> &History { &self.history }
     async fn silence(&self, n: u8) { self.log.silence(key(n)) }
     fn heal(&self, _: u8) {}
     fn lose_member(&self, segment: &SegmentRef) { self.log.lose_member(segment.id) }
@@ -81,7 +85,8 @@ impl World for Memory {
 
 struct Keepers {
     keepers: MemoryKeepers,
-    nodes: Vec<Arc<LogkeeperLog>>,
+    nodes: Vec<RecordingLog>,
+    history: Arc<History>,
 }
 
 impl Keepers {
@@ -90,7 +95,8 @@ impl Keepers {
             .with_expiry(u64::try_from(EXPIRY.as_millis()).unwrap())
             .unwrap();
         let registers = Arc::new(MemoryRegisters::new());
-        let cell = CellId::new("cell").unwrap();
+        let cell = cell();
+        let history = History::new(cell.clone(), pool());
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(200);
         config.retries = 1;
@@ -98,13 +104,15 @@ impl Keepers {
         let nodes = (1..=3)
             .map(|n| {
                 let port = keepers.port(key(n).0, NodeId(u128::from(n)), cell.clone(), pool());
-                LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), LIMITS, config.clone())
-                    .unwrap()
-                    .log(&pool())
-                    .unwrap()
+                let log: Arc<LogkeeperLog> =
+                    LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), LIMITS, config.clone())
+                        .unwrap()
+                        .log(&pool())
+                        .unwrap();
+                RecordingLog::new(log, history.clone())
             })
             .collect();
-        Self { keepers, nodes }
+        Self { keepers, nodes, history }
     }
 
     fn cut(&self, n: u8, cut: bool) {
@@ -115,9 +123,8 @@ impl Keepers {
 }
 
 impl World for Keepers {
-    type Node = LogkeeperLog;
-
-    fn node(&self, n: u8) -> &LogkeeperLog { &self.nodes[usize::from(n - 1)] }
+    fn node(&self, n: u8) -> &RecordingLog { &self.nodes[usize::from(n - 1)] }
+    fn history(&self) -> &History { &self.history }
 
     async fn silence(&self, n: u8) {
         self.cut(n, true);
@@ -332,19 +339,42 @@ async fn a_feed_reads_back_through_the_segment_chain_and_hands_off_below_it_to_t
     assert_eq!(writer.feed(db(10), Lsn(4), 10).await, Ok(Feed::Records { records: Vec::new(), committed: Lsn(3) }));
 }
 
+/// Writes `history` where Logkeeper's `contract/replay` reads it, a header line then one call per line, and checks it.
+fn checks(history: &History, world: &str, scenario: &str) {
+    let dir = std::env::temp_dir().join("rtdb-log-history");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path: PathBuf = dir.join(format!("{world}-{scenario}.jsonl"));
+    let mut export = std::fs::File::create(&path).unwrap();
+    writeln!(export, "{}", serde_json::json!({ "version": VERSION })).unwrap();
+    for call in history.calls() {
+        writeln!(export, "{}", serde_json::to_string(&call).unwrap()).unwrap();
+    }
+    history.assert_checks();
+}
+
 macro_rules! conformance {
     ($($scenario:ident),* $(,)?) => {
         mod memory_log {
+            use super::World;
             $(
                 #[tokio::test(start_paused = true)]
-                async fn $scenario() { super::$scenario(&super::Memory::new()).await }
+                async fn $scenario() {
+                    let world = super::Memory::new();
+                    super::$scenario(&world).await;
+                    super::checks(world.history(), "memory_log", stringify!($scenario));
+                }
             )*
         }
 
         mod over_logkeeper {
+            use super::World;
             $(
                 #[tokio::test(start_paused = true)]
-                async fn $scenario() { super::$scenario(&super::Keepers::new()).await }
+                async fn $scenario() {
+                    let world = super::Keepers::new();
+                    super::$scenario(&world).await;
+                    super::checks(world.history(), "over_logkeeper", stringify!($scenario));
+                }
             )*
         }
     };

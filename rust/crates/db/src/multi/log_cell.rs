@@ -2,13 +2,20 @@
 //!
 //! Databases are born `Cold`, a writer is woken or failed over by a seal of its own key, and a reader opens from the
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
+//!
+//! Every head write, append and fresh read a node makes through the cell is recorded, and the history is checked by
+//! Logkeeper's r4 history checker when the cell's last clone drops.
 
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Feed, Head, Log, Next, Record, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}},
+    log::{
+        CellId, DbId, Feed, Head, Log, Next, PoolId, Record, Versioned, WriterKey,
+        memory::MemoryLog,
+        recording::{History, RecordingLog},
+    },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -28,14 +35,27 @@ const OBSERVER: u8 = 0;
 #[derive(Clone)]
 pub struct LogCell {
     log: MemoryLog,
+    history: Arc<CheckedHistory>,
     storage: DomainStorage,
     store: Arc<dyn ObjectStore>,
+}
+
+/// Checks the history it holds when dropped, unless the test is already failing.
+struct CheckedHistory(Arc<History>);
+
+impl Drop for CheckedHistory {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            self.0.assert_checks();
+        }
+    }
 }
 
 impl LogCell {
     /// `store` is the store `storage` was opened over, which holds every database's root objects.
     pub fn new(storage: DomainStorage, store: Arc<dyn ObjectStore>) -> Self {
-        Self { log: MemoryLog::default(), storage, store }
+        let history = History::new(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"));
+        Self { log: MemoryLog::default(), history: Arc::new(CheckedHistory(history)), storage, store }
     }
 
     /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`), its
@@ -52,9 +72,9 @@ impl LogCell {
         WriterKey([node; 32])
     }
 
-    /// The register as node `node` calls it.
-    pub fn handle(&self, node: u8) -> MemoryLogHandle {
-        self.log.as_writer(Self::key(node))
+    /// The register as node `node` calls it, recording into the cell's history.
+    pub fn handle(&self, node: u8) -> RecordingLog {
+        RecordingLog::new(Arc::new(self.log.as_writer(Self::key(node))), Arc::clone(&self.history.0))
     }
 
     pub async fn head(&self, inc: Uuid) -> Result<Versioned> {

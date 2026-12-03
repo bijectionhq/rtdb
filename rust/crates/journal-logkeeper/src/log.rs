@@ -301,3 +301,5 @@ pub enum Feed {
 pub mod logkeeper;
 #[cfg(any(test, feature = "testing"))]
 pub mod memory;
+#[cfg(any(test, feature = "testing"))]
+pub mod recording;

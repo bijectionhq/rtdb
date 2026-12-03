@@ -16,12 +16,14 @@ uuid.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "b14c9c1dee84e31ed30d7020a350510496211a5b", features = ["stream"] }
 
 [features]
-# Logkeeper's in-process keepers for RTDB tests.
-testing = ["signed-logkeeper/testing"]
+# Logkeeper's in-process keepers for RTDB tests, and its history checker.
+testing = ["signed-logkeeper/testing", "journal-contract/conformance"]
 # The scheduled-effect queue of the deterministic Flight tests.
 dst = ["testing", "dep:tokio"]
 
 [dev-dependencies]
+journal-contract = { workspace = true, features = ["conformance", "serde"] }
+serde_json.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "b14c9c1dee84e31ed30d7020a350510496211a5b", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
