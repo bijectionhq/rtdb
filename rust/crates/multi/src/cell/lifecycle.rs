@@ -923,8 +923,8 @@ impl CellLifecycle {
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
     /// 1. the evidence that the lost keepers' instances are terminated;
     /// 2. `D′` as a fork of `D` inheriting its newest durable root (`Cold{ForkRoot}` cut `DeclaredLoss`, held from
-    ///    service until step 3), adopted on a `RootBasis::Fork` naming the root `D`'s awake head continues: its birth
-    ///    root and `D`'s lineage manifest are the loss link storage reads;
+    ///    service until step 3), adopted on a `RootBasis::Fork` naming the root `D`'s awake head continues: its lineage
+    ///    manifest and `D`'s are the loss link storage reads;
     /// 3. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
     /// 4. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
     ///

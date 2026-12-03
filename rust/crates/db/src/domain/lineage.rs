@@ -38,15 +38,37 @@ impl ForkEdge {
 /// The edges of one parent, by child name.
 pub type ForkEdges = BTreeMap<String, ForkEdge>;
 
+/// How a database was born of its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Birth {
+    /// A fork at any cut.
+    Fork,
+    /// The parent's declared-loss successor.
+    DeclaredLoss,
+}
+
+/// The database one was born of, and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Parent {
+    pub(crate) database: Uuid,
+    pub(crate) birth: Birth,
+}
+
 /// One database's manifest.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Lineage {
-    /// The database this one was forked from.
-    pub(crate) parent: Option<Uuid>,
+    /// The database this one was forked from, and how.
+    pub(crate) born_of: Option<Parent>,
     /// Every fork child born of this database, until its disposal has finished.
     pub(crate) children: BTreeSet<Uuid>,
     pub(crate) edges: ForkEdges,
+}
+
+impl Lineage {
+    /// The database this one was forked from.
+    pub(crate) fn parent(&self) -> Option<Uuid> { self.born_of.map(|parent| parent.database) }
 }
 
 fn manifest(database: Uuid) -> Versioned {
@@ -98,16 +120,17 @@ pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: &st
     edit(store, parent, |lineage| lineage.edges.remove(child).is_some()).await
 }
 
-/// Records `child` as `parent`'s fork child, the child's side first, before the child's birth root is written: from
-/// then on a pass over `parent`'s lineage finds the child whether or not an edge or a pin still names it.
-/// Refuses a child already recorded under another parent, and a child past [`MAX_FORK_FANOUT`], which bounds what a
-/// collection pass over the lineage reads.
-pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+/// Records `child` as `parent`'s fork child born as `birth`, the child's side first, before the child's birth root is
+/// written: from then on a pass over `parent`'s lineage finds the child whether or not an edge or a pin still names it.
+/// Refuses a child already recorded under another parent or birth, and a child past [`MAX_FORK_FANOUT`], which bounds
+/// what a collection pass over the lineage reads.
+pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
+    let born = Parent { database: parent, birth };
     let mut other = false;
-    edit(store, child, |lineage| match lineage.parent {
-        Some(recorded) if recorded == parent => false,
+    edit(store, child, |lineage| match lineage.born_of {
+        Some(recorded) if recorded == born => false,
         Some(_) => { other = true; false }
-        None => { lineage.parent = Some(parent); true }
+        None => { lineage.born_of = Some(born); true }
     }).await?;
     if other {
         return Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child is already recorded under another parent"));
@@ -118,7 +141,7 @@ pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: U
         !full && lineage.children.insert(child)
     }).await?;
     if full {
-        edit(store, child, |lineage| lineage.parent.take_if(|recorded| *recorded == parent).is_some()).await?;
+        edit(store, child, |lineage| lineage.born_of.take_if(|recorded| *recorded == born).is_some()).await?;
         return Err(Anomaly::incorrect("rtdb/fork-fanout",
             format!("A database may have at most {MAX_FORK_FANOUT} fork children")));
     }

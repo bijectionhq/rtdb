@@ -126,7 +126,8 @@ contract DomainCollection {
         -- A version written after t_e, in any of them, is new data.
         -- The issuer's erase job does all the work, on the issuer's pool nodes from its Erasure timer, and touches only the domain's objects and keyrings: never a head, a name, a seal or a wake, and no database wakes.
         -- A declared loss's successor counts as a descendant of the lost database, and the forks the lost database took before its loss count as the successor's.
-        -- The loss link is the successor's birth `ForkRoot` cut `DeclaredLoss` together with the lost database's lineage manifest listing it as a child; storage reads no other record of a loss, and no head.
+        -- The loss link is the successor's lineage manifest recording its birth of the lost database as `DeclaredLoss`, together with the lost database's manifest listing it as a child; storage reads no other record of a loss, and no head.
+        -- Both manifests stay while the successor exists, so the successor's birth `ForkRoot` retires like any other birth root.
         -- A declaration Logkeeper refuses leaves such a successor with no lost `End` naming it: it never wakes, so it writes nothing and issues no erase, and reading or erasing through it is harmless until the control plane disposes it.
         -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
         -- An older retained root counts because it still holds live what the newest no longer does: a dropped table's generation, whose files a drop retires from the newest root's slot, or a compaction's inputs.
@@ -1041,7 +1042,7 @@ deferred SharedKeyringSuccessors
   -- A successor replaces a whole file: a page-granular successor waits for data files whose pages are frame-aligned and whose descriptors do not commit to object digests.
   -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
   -- A database declared lost is succeeded by a fork of it; the scope walk follows that link, so the forks taken of the lost database before the loss are in its successor's scope.
-  -- The link is the `DeclaredLoss` birth plus the lineage manifest's edge, never a `lost/` marker, which storage does not read.
+  -- The link is the `DeclaredLoss` birth both lineage manifests record, never a `lost/` marker, which storage does not read.
   -- Second, after PageKeysFromGgmSeed.
 
 deferred ErasureVerification

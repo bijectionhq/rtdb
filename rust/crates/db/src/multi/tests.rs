@@ -3144,12 +3144,12 @@ async fn a_fork_past_the_fanout_is_refused_and_leaves_the_child_unrecorded() {
     let cell = Cell::new();
     let store = cell.store.as_ref();
     for n in 0..crate::domain::MAX_FORK_FANOUT as u128 {
-        crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n)).await.unwrap();
+        crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), crate::domain::Birth::Fork).await.unwrap();
     }
     let extra = Uuid::from_u128(0x2_0000);
-    assert!(crate::domain::record_child(store, DATABASE, extra).await.is_err());
-    crate::domain::record_child(store, SIBLING, extra).await.expect("the refused child was left with no parent");
-    crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000)).await
+    assert!(crate::domain::record_child(store, DATABASE, extra, crate::domain::Birth::Fork).await.is_err());
+    crate::domain::record_child(store, SIBLING, extra, crate::domain::Birth::Fork).await.expect("the refused child was left with no parent");
+    crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), crate::domain::Birth::Fork).await
         .expect("a recorded child's retry is not a new child");
 }
 

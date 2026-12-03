@@ -34,7 +34,7 @@ pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
 pub use lineage_secrets::KeyHomeLineageSecrets;
 pub(crate) use lineage_secrets::record_birth;
-pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, record_child, root_edge};
+pub(crate) use lineage::{Birth, close_edge, edges as fork_edges, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub(crate) use collection::{RegisteredPin, RegisteredRoot, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
 #[cfg(test)]
@@ -309,8 +309,9 @@ impl DomainStorage {
 pub(crate) type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
 
 /// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the fork children
-/// its lineage manifest lists whose birth root is cut `DeclaredLoss` (`roots::loss_parent`). Both records are written
-/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss.
+/// its lineage manifest lists whose own manifest records them born of it as `DeclaredLoss`. Both manifests are written
+/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss,
+/// and both stay for as long as the successor does.
 /// A loss's successor is a fork of the lost incarnation, so the predecessor of any database in a chain is already one
 /// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
 pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
@@ -319,8 +320,9 @@ pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
     while let Some(from) = pending.pop() {
         if !seen.insert(from) { continue; }
+        let lost = lineage::Parent { database: from, birth: lineage::Birth::DeclaredLoss };
         for child in lineage::lineage(store, from).await?.children {
-            if crate::multi::roots::loss_parent(store, child).await? == Some(from) {
+            if lineage::lineage(store, child).await?.born_of == Some(lost) {
                 links.insert((from, child));
                 pending.push(child);
             }

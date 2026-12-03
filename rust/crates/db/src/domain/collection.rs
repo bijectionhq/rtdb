@@ -330,7 +330,7 @@ impl<'a> Family<'a> {
         let store = self.storage.store.as_ref();
         let mut top = db;
         for depth in 0.. {
-            let Some(parent) = super::lineage::lineage(store, top).await?.parent else { break };
+            let Some(parent) = super::lineage::lineage(store, top).await?.parent() else { break };
             if depth >= MAX_FORK_DEPTH {
                 return Err(Anomaly::fault("rtdb/lineage-too-deep", "A database's lineage is deeper than a fork may go"));
             }
@@ -730,14 +730,14 @@ impl DomainStorage {
         if !gone {
             return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
-        let parent = super::lineage::lineage(store, inc).await?.parent;
+        let parent = super::lineage::lineage(store, inc).await?.parent();
         self.forget_ended(inc).await?;
         let mut ancestor = parent;
         while let Some(live) = ancestor {
             if !super::disposed(store, live).await? {
                 collected.deleted += Box::pin(self.collect_db(live)).await?.deleted;
             }
-            ancestor = super::lineage::lineage(store, live).await?.parent;
+            ancestor = super::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, DisposalProgress::Gone))
     }
@@ -868,7 +868,7 @@ impl DomainStorage {
             super::lineage::remove(store, ended).await?;
             super::lineage_secrets::forget_birth(store, ended).await?;
             // The founder goes last, once every member below it has gone with its birth record: its family is over.
-            let Some(parent) = lineage.parent else { return self.families.destroy(ended).await };
+            let Some(parent) = lineage.parent() else { return self.families.destroy(ended).await };
             super::lineage::forget_child(store, parent, ended).await?;
             if !super::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
                 || !store.list(Some(&ObjectKey::new(format!("db/{parent}"))?)).await?.is_empty()
