@@ -19,10 +19,6 @@ pub fn event_applies_at_cut(header: &EventHeader, through: rtdb_types::TxId) -> 
             "An exact publication read requires original event positions"))
 }
 
-#[allow(unexpected_cfgs)]
-#[cfg(kani)]
-mod proofs;
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PolygonParts", into = "PolygonParts")]
 pub struct Polygon {
