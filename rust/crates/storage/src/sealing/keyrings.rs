@@ -196,9 +196,13 @@ impl UnitKeyrings {
         Ok(keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).cloned())
     }
 
-    /// Every successor recorded for page `page` of the object `seal` names, in any scope, through the leased keyring.
-    pub async fn successors(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Vec<Successor>> {
-        let (keyring, _) = self.lease(object, seal).await?;
+    /// Every successor recorded for page `page` of the object `seal` names, in any scope, read from the key home past
+    /// every lease: what collection decides reachability from, since a lease up to [`L_KEY`] old can miss a successor
+    /// recorded since and so a patch it names.
+    pub async fn fresh_successors(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Vec<Successor>> {
+        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
         Ok(keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().collect())
     }
 
@@ -522,6 +526,27 @@ mod tests {
         assert_eq!(keyrings.successor(&object, seal, 0, &[stranger]).await.unwrap(), None, "a database outside the scope does not");
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
         assert!(keyring.is_punctured(Leaf { object: 0, page: 0 }), "the old page no longer opens");
+    }
+
+    #[tokio::test]
+    async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
+        let clock = Arc::new(ManualClock::default());
+        let reader = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
+        let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
+        let object = ObjectKey::new("~objects/a/0").unwrap();
+        let (seal, _) = publication.assign(&object).await.unwrap();
+        publication.publish().await.unwrap();
+        let issuer = [9; 16];
+        assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the reader leases the keyring");
+
+        let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, tenure: 1 };
+        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: false };
+        writer.erase(publication.ring(), &[edit]).await.unwrap();
+
+        assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the lease still serves its copy");
+        assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor],
+            "a fresh read sees the successor the lease hides");
     }
 
     #[tokio::test]

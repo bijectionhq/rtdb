@@ -213,6 +213,7 @@ rule CollectionPass {
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
+    -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.
     -- Each deletion punctures the deleted object's subtree in the keyring it was sealed under (`puncture_retired`), and a keyring left with no stored object is retired (RetireEmptiedKeyring).
     -- See: db/src/domain/collection.rs (collect_db)
     when: CollectionPass(database)

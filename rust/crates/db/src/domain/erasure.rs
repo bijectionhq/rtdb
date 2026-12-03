@@ -129,13 +129,14 @@ impl Successors for LineageSuccessors {
 }
 
 /// Every object a successor of `file`, in any scope, keeps reachable: each patch and each object of the descriptors it
-/// holds, transitively. Collection keeps them while the file they replace is reachable.
+/// holds, transitively. Collection keeps them while the file they replace is reachable, so the keyrings are read fresh:
+/// a leased copy can miss a successor named since, and collection would delete its patch.
 pub(crate) async fn successor_objects(store: &dyn ObjectStore, keyrings: &UnitKeyrings, file: &publication::File) -> Result<Vec<ObjectKey>> {
     let mut reached = Vec::new();
     let mut pending = vec![file.clone()];
     while let Some(file) = pending.pop() {
         let Some((key, seal)) = data_object(&file)? else { continue };
-        for successor in keyrings.successors(&key, seal, 0).await? {
+        for successor in keyrings.fresh_successors(&key, seal, 0).await? {
             reached.push(ObjectKey::new(successor.patch.clone())?);
             if let Some(next) = read_patch(store, &successor).await? {
                 for name in next.object_names() {
