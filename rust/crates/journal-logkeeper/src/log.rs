@@ -18,7 +18,10 @@ pub use journal_contract::next::log::{
     Member, Predecessor, QUORUM, SealedEnd, SegmentGenesis, SegmentId, SegmentRef, SignedFenced, Signer, TimeWitness,
     chain_base, chain_fold, chain_step, root_digest, test_fence_signer, verify_signature,
 };
-pub use signed_logkeeper::stream::log::keeper::seal_verifies;
+pub use signed_logkeeper::stream::log::{
+    epoch::{EpochKey, EpochKeyError, EpochKeys, EpochScope},
+    keeper::seal_verifies,
+};
 
 /// Whether `predecessor`, as a successor's genesis names it, is what `older`'s writer signed at its end and what a
 /// quorum of its keepers held when it was fenced: the chain digest and the seal of the batch ending there, or the empty

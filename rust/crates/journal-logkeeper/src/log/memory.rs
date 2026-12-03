@@ -3,14 +3,17 @@
 //! writer's silence, for a lost member, and for a segment that only a minority of its members can still reach.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
 use bytes::Bytes;
 
 use journal_contract::next::log::{BatchSeal, chain_base, chain_step};
-use signed_logkeeper::stream::log::sign_seal;
+use signed_logkeeper::stream::log::{
+    epoch::{EpochKeyError, EpochKeys, EpochScope},
+    sign_seal,
+};
 
 use super::{
     Appended, BoxFuture, CellId, DbId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion, KeeperId,
@@ -43,6 +46,12 @@ struct Segment {
 }
 
 impl Segment {
+    /// The day the record at `position` was appended on: the first epoch through it, or `today` for one recovery
+    /// adopted, which no append dated.
+    fn day_of(&self, position: u64, today: u32) -> u32 {
+        self.epochs.iter().find(|(_, through)| *through >= position).map_or(today, |(day, _)| *day)
+    }
+
     fn base(&self) -> u64 { self.genesis.base.0 }
 
     fn end(&self) -> u64 { self.base() + self.records.len() as u64 - 1 }
@@ -98,6 +107,13 @@ struct State {
     /// Appends each writer may still commit before the keepers stop answering it, for a test that kills a writer
     /// between two of its appends.
     append_budget: HashMap<WriterKey, usize>,
+    /// The epoch keys records are sealed under at rest, which a read asks for each day it returns a record of.
+    at_rest: Option<Arc<dyn EpochKeys>>,
+    /// Days whose records the keepers can no longer unseal: their epoch key is forgotten.
+    forgotten: BTreeSet<u32>,
+    /// Every day a read returned a record of, and every day a read was refused `Punctured` for.
+    days_read: BTreeSet<u32>,
+    days_punctured: BTreeSet<u32>,
 }
 
 impl State {
@@ -255,6 +271,23 @@ impl MemoryLog {
         if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment) {
             segment.fence_replies = replies;
         }
+    }
+
+    /// Records are sealed at rest under `keys`' epoch keys: a read asks for the key of each day it returns a record of,
+    /// and is refused `Punctured` where that key is forgotten.
+    pub fn seal_at_rest(&self, keys: Arc<dyn EpochKeys>) {
+        self.state.lock().unwrap().at_rest = Some(keys);
+    }
+
+    /// The keepers forget `day`'s epoch key: a read of a record appended that day is refused `Punctured`.
+    pub fn forget_epoch(&self, day: u32) {
+        self.state.lock().unwrap().forgotten.insert(day);
+    }
+
+    /// Every day a read returned a record of, and every day a read was refused `Punctured` for, since the last call.
+    pub fn take_days_read(&self) -> (BTreeSet<u32>, BTreeSet<u32>) {
+        let mut state = self.state.lock().unwrap();
+        (std::mem::take(&mut state.days_read), std::mem::take(&mut state.days_punctured))
     }
 
     /// Two members of `segment` are destroyed: no quorum fence can reach it, so only a declared loss seals past it.
@@ -539,17 +572,44 @@ impl Log for MemoryLogHandle {
     }
 
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
-        ready(self.log.locked(|state| {
+        let read = self.log.locked(|state| {
+            let today = super::day_of(state.now);
             let segment = state.segment(segment)?;
             if from.0 < segment.floor {
                 return Err(LogError::Trimmed { floor: Lsn(segment.floor) });
             }
             let skip = usize::try_from(from.0 - segment.base()).unwrap_or(usize::MAX);
-            let records = segment.records.iter().enumerate().skip(skip).take(max)
+            let records: Vec<(Lsn, Record)> = segment.records.iter().enumerate().skip(skip).take(max)
                 .map(|(offset, record)| (Lsn(segment.base() + offset as u64), record.clone()))
                 .collect();
-            Ok(Page { records, committed: Lsn(segment.end()), sealed: segment.fenced })
-        }))
+            let days: BTreeSet<u32> = records.iter().map(|(at, _)| segment.day_of(at.0, today)).collect();
+            let page = Page { records, committed: Lsn(segment.end()), sealed: segment.fenced };
+            Ok((page, days, state.at_rest.clone()))
+        });
+        Box::pin(async move {
+            let (page, days, at_rest) = read?;
+            let scope = EpochScope { cell: "memory".to_owned(), pool: "memory".to_owned() };
+            for day in days {
+                let forgotten = self.log.locked(|state| {
+                    state.days_read.insert(day);
+                    Ok(state.forgotten.contains(&day))
+                })?;
+                let key = match &at_rest {
+                    _ if forgotten => Err(EpochKeyError::Punctured),
+                    Some(keys) => keys.epoch_key(&scope, day).await.map(drop),
+                    None => Ok(()),
+                };
+                match key {
+                    Ok(()) => {}
+                    Err(EpochKeyError::Punctured) => {
+                        self.log.locked(|state| Ok(state.days_punctured.insert(day)))?;
+                        return Err(LogError::Punctured);
+                    }
+                    Err(_) => return Err(LogError::Unavailable),
+                }
+            }
+            Ok(page)
+        })
     }
 
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> {
@@ -1030,6 +1090,21 @@ mod tests {
         writer.drop_segment(&first).await.unwrap();
         assert_eq!(writer.query(&first).await, Err(LogError::NotFound));
         writer.drop_segment(&first).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_read_of_a_forgotten_days_record_is_punctured_and_the_days_it_read_are_recorded() {
+        let log = MemoryLog::default();
+        let (writer, segment, _) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"day zero")).await.unwrap();
+        log.set_time(super::super::DAY_MICROS + 1);
+        writer.append(&segment, Lsn(2), record(b"day one")).await.unwrap();
+        assert_eq!(writer.oldest_epoch_held(segment.id), Some(0));
+
+        log.forget_epoch(0);
+        assert_eq!(writer.read(&segment, Lsn(1), 10).await, Err(LogError::Punctured));
+        assert_eq!(writer.read(&segment, Lsn(2), 10).await.map(|page| page.records.len()), Ok(1), "day one is still sealed under a live key");
+        assert_eq!(log.take_days_read(), (BTreeSet::from([0, 1]), BTreeSet::from([0])));
     }
 
     #[tokio::test]

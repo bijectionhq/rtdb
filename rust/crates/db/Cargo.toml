@@ -52,6 +52,7 @@ rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
 # The integration tests drive the `LogCell` harness.
 rtdb-db = { path = ".", features = ["test-util"] }
+keyhome = { path = "../keyhome", features = ["logkeeper"] }
 rtdb-directory.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 tempfile.workspace = true
