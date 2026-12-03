@@ -30,6 +30,8 @@ Serving == state.residence = "live"
 ForkNeedsSource == fork = "live" /\ ~state.forkRetargeted
 ForkCut == state.forkCut
 cache == state.cache
+retryScan == state.retryScan
+RetryProfile == Profile = "retry"
 body == state.bodyDependency
 repair == state.repairInventory
 prefix == state.prefix
@@ -83,11 +85,11 @@ Candidates == Names \ (ledger.granted \cup
 
 Init ==
     state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
-                  recovery |-> {0}, producer |-> ~ResidenceReplay, floor |-> 0,
+                  recovery |-> (IF RetryProfile THEN {1} ELSE {0}), producer |-> ~ResidenceReplay, floor |-> 0,
                   granted |-> {}, dead |-> {}],
              term |-> 1,
-             head |-> 0,
-             hold |-> "none",
+             head |-> (IF RetryProfile THEN 1 ELSE 0),
+             hold |-> (IF RetryProfile THEN "live" ELSE "none"),
              installedAtAppend |-> TRUE,
              reader |-> "none",
              secondReader |-> "none",
@@ -130,11 +132,12 @@ Init ==
              receiptClock |-> [chosen |-> 0, observed |-> 0, high |-> 0, regressed |-> FALSE,
                  mode |-> "unset", requested |-> 0, decision |-> "unset", retained |-> FALSE,
                  redemption |-> "unset", body |-> "unset", expired |-> FALSE],
+             retryScan |-> FALSE,
              cache |-> [generation |-> 0, canonical |-> "none", oldEntry |-> "none",
                         loading |-> FALSE, freshLease |-> FALSE]]
 
 Seal ==
-    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix"}
+    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix", "retry"}
     /\ term = 1
     /\ state' = [state EXCEPT !.term = 2]
 
@@ -145,7 +148,8 @@ Install ==
         !.version = @ + 1,
         !.reader = (ledger.reader /\ Mutation # "lose-reader-on-install")],
         !.prefix.activationFloor = IF PrefixProfile /\ DecisionVisible /\ Mutation # "lose-decision-on-activation"
-                                  THEN 1 ELSE @]
+                                  THEN 1 ELSE @,
+        !.retryScan = IF RetryProfile THEN TRUE ELSE @]
 
 AppendHold ==
     /\ Profile \in {"turnover", "composition"}
@@ -163,7 +167,6 @@ ReleaseHold ==
 
 PrepareGrant(e) ==
     /\ Profile # "residence"
-    /\ Mutation # "only-block-signals"
     /\ attempt = NoAttempt
     /\ Candidates # {}
     /\ state' = [state EXCEPT !.attempt = [epoch |-> e, version |-> ledger.version, candidates |-> Candidates]]
@@ -280,12 +283,12 @@ EndSession ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.producer = FALSE, !.version = @ + 1]]
 
 Collect(x) ==
-    /\ Mutation # "only-block-signals"
     /\ x \notin ledger.granted
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
     /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
     /\ \/ x \in Candidates
        \/ Mutation = "grant-reachable"
+       \/ RetryProfile /\ Mutation = "omit-retry-hold" /\ x = "old" /\ hold = "live"
        \/ Mutation = "grant-held-body" /\ x = "orphan" /\ 0 \in ledger.recovery
        \/ Mutation = "grant-active-recovery-body" /\ Profile = "residence" /\ x = "orphan"
           /\ 0 \notin ledger.recovery /\ state.activeRecovery = 0
@@ -740,7 +743,26 @@ OrderedNext ==
     \/ LeaseOrderedDelivery \/ ApplyOrderedDelivery \/ DropOrderedHold \/ ReleaseOrderedDelivery \/ TickOrdered
     \/ \E proof \in {OriginalReceipt, SubstitutedReceipt} : ValidateOrderedReceipt(proof)
 
+RetryRescan ==
+    /\ ledger.epoch = 2 /\ ~retryScan /\ "old" \notin ledger.granted
+    /\ Mutation # "only-block-signals"
+    /\ state' = [state EXCEPT !.retryScan = TRUE]
+
+RetryBlockedScan ==
+    /\ retryScan /\ hold = "live" /\ "old" \notin ledger.granted
+    /\ state' = [state EXCEPT !.retryScan = FALSE]
+
+RetryCollect == retryScan /\ Collect("old")
+
+RetryNext ==
+    \/ Seal \/ Install \/ ReleaseHold
+    \/ RetryRescan \/ RetryBlockedScan \/ RetryCollect \/ Delete("old") \/ Settle("old")
+
+RetryFair ==
+    /\ WF_Vars(RetryRescan) /\ WF_Vars(RetryCollect) /\ WF_Vars(Delete("old")) /\ WF_Vars(Settle("old"))
+
 Next == CASE Profile = "cache" -> CacheNext
+          [] RetryProfile -> RetryNext
           [] Profile = "dependencies" -> DependencyNext
           [] PrefixProfile -> PrefixNext
           [] Profile = "receipt-clock" -> ClockNext
@@ -752,8 +774,10 @@ Fair ==
     /\ WF_Vars(EndSession)
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
-Spec == Init /\ [][Next]_Vars /\
-    (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport", "ordered-reader"} => Fair)
+Spec ==
+    /\ Init /\ [][Next]_Vars
+    /\ (RetryProfile => RetryFair)
+    /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport", "ordered-reader", "retry"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -793,6 +817,7 @@ TypeOK ==
     /\ state.finishedRecovery \in BOOLEAN
     /\ state.cutFloor \in 0..head
     /\ state.currentQuery \in {"none", "open", "closed"}
+    /\ retryScan \in BOOLEAN
     /\ cache.generation \in 0..1
     /\ cache.canonical \in {"none", "old", "fresh"}
     /\ cache.oldEntry \in {"none", "canonical", "private"}
@@ -856,7 +881,8 @@ LiveObjectsPresent == ActualReach \subseteq present
 RetainsAdmittedIO == io = "active" => Needs(0) \subseteq present
 FreshLeaseReachable == cache.freshLease => cache.canonical = "fresh"
 RetainsWhileHeld == IF hold = "live" THEN "old" \in (present \ ledger.granted) ELSE TRUE
-CollectionEnabled == \A x \in Candidates : ENABLED Collect(x)
+EventuallyReapsWhenDrained == (ledger.epoch = 2 /\ hold = "ended") ~> ("old" \in ledger.dead)
+NeverReapsInSuccessor == ~(ledger.epoch = 2 /\ "old" \in ledger.dead)
 ReaderDependenciesAvailable == ReaderNeeds \subseteq present
 CurrentGenerationAvailable == Needs(head) \subseteq present
 OldGenerationRetainedAfterDrain ==

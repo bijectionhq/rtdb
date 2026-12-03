@@ -372,6 +372,25 @@
       "name": "tlc-rtdb-reclaim-residence-admitted-body-read-witness",
       "config": "verification/tla/RTDBReclaim-residence-admitted-body-read-witness.cfg",
       "violation": "action:NoReadAfterCheckpointTurnover"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry",
+      "config": "verification/tla/RTDBReclaim-retry.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-omits-hold",
+      "config": "verification/tla/RTDBReclaim-retry-omits-hold.cfg",
+      "violation": "RetainsWhileHeld"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-only-block-signals",
+      "config": "verification/tla/RTDBReclaim-retry-only-block-signals.cfg",
+      "violation": "temporal:EventuallyReapsWhenDrained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retry-witness",
+      "config": "verification/tla/RTDBReclaim-retry-witness.cfg",
+      "violation": "NeverReapsInSuccessor"
     }
   ]
 }
