@@ -2,7 +2,7 @@ use rtdb_index::branches::{
     BranchIndex, BranchView,
     store::{
         Projection, StoreRead, StoreWrite,
-        closure_fence::{PendingClosure, closure_ready_from_key},
+        closure_fence::{PendingClosure, closure_ready_from_key, survivor_selection_key},
     },
 };
 use rtdb_types::{
@@ -10,6 +10,7 @@ use rtdb_types::{
     rtdb_v1::{At, Basis, Layer, MAIN_BRANCH},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::super::{Guard, KeyRange, StoreAppend};
 use super::{EpochPredecessorRoster, OriginalClosureRequest, append_position};
@@ -31,6 +32,10 @@ pub(in crate::transact) struct Settlement {
     inventory_commitment: [u8; 32],
     disposition_commitment: [u8; 32],
     presenter: Option<Presentation>,
+    #[serde(default)]
+    selection_version: u8,
+    #[serde(skip)]
+    report_sha256: [u8; 32],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -73,7 +78,8 @@ impl Settlement {
             .as_deref()
             .filter(|bytes| bytes.len() <= 2048)
             .ok_or_else(invalid)?;
-        let settlement: Self = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        let mut settlement: Self = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        settlement.report_sha256 = Sha256::digest(bytes).into();
         let named_original = settlement.close.original();
         let (stamp, ordinal) = settlement.close.position();
         let key = settlement.key();
@@ -95,6 +101,7 @@ impl Settlement {
             return Err(invalid());
         };
         if key != write.key || original != named_original || stamp.version == 0 || ordinal < super::ADDRESS_CLOSE_ORDINAL_BASE
+            || !admission::admits_selection_format(settlement.selection_version, replaying)
             || write.key_stamp.is_some() || write.value_stamp.is_some()
             || [settlement.native_commitment, settlement.inventory_commitment, settlement.disposition_commitment].contains(&[0; 32])
             || !guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range: watched, since }
@@ -137,21 +144,25 @@ impl Settlement {
             return Err(unready());
         }
         let required = Basis::new(original, stamp.version);
-        retire(
-            &prior,
-            PendingClosure {
-                partition: self.partition,
-                required,
-                stamp,
-                ordinal,
-            },
-        )
+        let pending = PendingClosure { partition: self.partition, required, stamp, ordinal };
+        let selection = (self.selection_version == 1)
+            .then(|| survivor_selection_key(original, stamp, ordinal, self.partition));
+        let mut writes = retire(&prior, pending, selection.as_deref())?;
+        if let Some(selection) = selection {
+            if prior.store_value(&selection)?.is_some() {
+                return Err(invalid());
+            }
+            let observation = self.close.checked_at().to_be_bytes();
+            writes.push((selection, Some([observation.as_slice(), &self.report_sha256].concat())));
+        }
+        Ok(writes)
     }
 }
 
 fn retire(
     prior: &BranchView<'_>,
     pending: PendingClosure,
+    selection: Option<&[u8]>,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     let (key, value) = pending.bytes();
     let range = KeyRange {
@@ -177,7 +188,7 @@ fn retire(
     }
     Ok(vec![
         (key, None),
-        (closure_ready_from_key(pending.partition), Some(Vec::new())),
+        (closure_ready_from_key(pending.partition), Some(selection.unwrap_or_default().to_vec())),
     ])
 }
 

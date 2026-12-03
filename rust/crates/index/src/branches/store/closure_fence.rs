@@ -32,7 +32,8 @@ const PARTITIONS_END: &[u8] = &[0, 17];
 const STORE: u8 = 32;
 const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
 const READY_FROM: &[u8] = b"\x00\x04hostowned.closure-ready-from.v1\x00\x01";
-const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER];
+const SURVIVOR_SELECTION: &[u8] = b"\x00\x04hostowned.closure-selection.v1\0\x01";
+const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SURVIVOR_SELECTION, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER];
 const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 
@@ -59,6 +60,12 @@ impl PendingClosure {
 /// cannot claim the survivor state at that partition.
 pub fn closure_ready_from_key(partition: [u8; 16]) -> Vec<u8> {
     [READY_FROM, &partition].concat()
+}
+
+/// A durable point for one close, even after later settlements advance the
+/// partition's mutable raw-read floor.
+pub fn survivor_selection_key(original: [u8; 16], stamp: StoreStamp, ordinal: u64, partition: [u8; 16]) -> Vec<u8> {
+    [SURVIVOR_SELECTION, &original, &stamp.encode(), &ordinal.to_be_bytes(), &partition].concat()
 }
 
 fn control_prefix<'k>(key: &'k [u8], namespaces: &[&[u8]]) -> Option<&'k [u8]> {

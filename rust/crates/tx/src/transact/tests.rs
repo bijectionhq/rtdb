@@ -979,7 +979,7 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
         vec![StoreWrite { key: settlement_key.clone(), key_stamp: None, value_stamp: None, value: Some(serde_json::to_vec(&serde_json::json!({
             "close": { "epoch": &observed_close }, "partition": route.partition, "native_commitment": native,
             "predecessors": predecessors, "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
-            "presenter": { "written": basis(1).to_bytes(), "store_generation": generation },
+            "presenter": { "written": basis(1).to_bytes(), "store_generation": generation }, "selection_version": 1,
         })).unwrap()) }], Window::default()));
     assert_eq!(refused(&state, &settlement(15, 7, scoped.commitment, predecessor_roster), 9, 90), "rtdb.store/closure-settlement");
     assert_eq!(refused(&state, &settlement(15, 8, [8; 32], predecessor_roster), 9, 90), "rtdb.store/closure-settlement-unready");
@@ -988,8 +988,17 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let prepared = plan(&state, &settlement(16, 8, scoped.commitment, predecessor_roster), 9, 90, DEFAULT);
     let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected a settlement"); };
     let mut missing_floor = tx.clone();
-    use rtdb_index::branches::store::closure_fence::{PendingClosure, closure_ready_from_key};
+    use rtdb_index::branches::store::closure_fence::{PendingClosure, closure_ready_from_key, survivor_selection_key};
+    use sha2::{Digest, Sha256};
     let floor = closure_ready_from_key(route.partition);
+    let selected = survivor_selection_key(INCARNATION, StoreStamp { micros: 50, version: 5 }, 1 << 63, route.partition);
+    let ordinary = admit(store_append(90, 8, vec![], vec![StoreWrite {
+        key: selected.clone(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
+    }], Window::default()));
+    assert_eq!(refused(&state, &ordinary, 9, 90), "rtdb.store/address-close-overlap");
+    let mut missing_selection = tx.clone();
+    missing_selection.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.id == EntityId::Binary(selected.clone())));
+    assert!(state.clone().apply(9, TransactionRecord::Tx(missing_selection)).is_err());
     missing_floor.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.id == EntityId::Binary(floor.clone())));
     assert!(state.clone().apply(9, TransactionRecord::Tx(missing_floor)).is_err());
     let mut missing_close = tx.clone();
@@ -1018,6 +1027,10 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
 
     apply(&mut state, 9, prepared.record()).unwrap();
     let current = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(90)).unwrap();
+    let report = current.store_value(&settlement_key).unwrap().unwrap();
+    let expected = [8u64.to_be_bytes().as_slice(), Sha256::digest(report).as_slice()].concat();
+    assert_eq!(current.store_value(&floor).unwrap(), Some(selected.as_slice()));
+    assert_eq!(current.store_value(&selected).unwrap(), Some(expected.as_slice()));
     current.require_closure_ready_for_key(&claim_group).unwrap();
     let retained = state.index().view(MAIN_BRANCH, At::Exactly(basis(4)), Layer::Merged, Timestamp(90)).unwrap();
     assert_eq!(retained.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
@@ -1155,7 +1168,7 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
         let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp), &partition].concat();
         let close = OriginalClosureRequest::FactFollowup(close.clone());
         let payload = serde_json::to_vec(&serde_json::json!({"close": close, "partition": partition, "native_commitment": native_commitment,
-            "predecessors": no_predecessors, "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32],
+            "predecessors": no_predecessors, "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32], "selection_version": 1,
             "presenter": { "written": basis(1).to_bytes(), "store_generation": generation }})).unwrap();
         admit(store_append(key, close.checked_at(), vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default()))
     };
@@ -1348,7 +1361,7 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
     let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &order, &route.partition].concat();
     let report = serde_json::to_vec(&serde_json::json!({"close": close, "partition": route.partition,
         "native_commitment": ready.coverage.commitment, "predecessors": predecessors,
-        "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32],
+        "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32], "selection_version": 1,
         "presenter": {"written": basis(1).to_bytes(), "store_generation": generation}})).unwrap();
     commit(&mut state, 6, &admit(store_append(6, 5, vec![point(&receipt_key)], vec![write(receipt_key, report)], Window::default())));
 

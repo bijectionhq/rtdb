@@ -17,3 +17,8 @@ pub(super) fn admits_presentation(same_original: bool, written: u64, generation:
 pub(super) fn retains_observed_writer(generation: u64, observed: Option<u64>, deciding: Option<u64>) -> bool {
     matches!(observed, Some(writer) if writer == generation) && matches!(deciding, Some(writer) if writer == generation)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version == 1 || (replaying && version == 0))))]
+pub(super) fn admits_selection_format(version: u8, replaying: bool) -> bool {
+    version == 1 || (replaying && version == 0)
+}

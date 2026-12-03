@@ -582,10 +582,12 @@ An empty physical inventory needs its independently authenticated empty seal. Ev
 RTDB rechecks the mounted writer and the same native cut after the signed response. Flight returns one result with `readiness`, which is either the bound attestation or `null`.
 The signed request carries `store_generation`, the active Store claim's publication position at the observed Original cut, alongside `presenter_written`.
 The fenced Kernel writes the guarded `owned.closure-settlement.v2` point keyed by the Original, close position and partition.
+The report includes `selection_version: 1`.
 The report retains those two presentation coordinates, and its absence guard uses the exact observed cut.
 Ordering requires the same positive Store generation at the observation and at the deciding predecessor.
 The report carries the exact predecessor roster seal and joins both sets of signed inventory and disposition commitments when a predecessor census is required.
 RTDB verifies the receipt at ordering, clears that partition's exact pending point and advances its raw-read floor in the same append.
+That append also writes `owned.closure-selection.v1` at the same Original, close position and partition. Its value is the 8-byte big-endian observed Store version followed by SHA-256 of the exact written settlement report bytes. The floor points to this immutable selection. The Kernel can acknowledge an earlier wake after later closes advance the floor.
 Other partitions retain their own pending records and can settle independently.
 Retirement still uses the separate deadline protocol and its quorum destruction terminal. The serving attestation can be issued before the hold window drains and before physical destruction.
 

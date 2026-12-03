@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::settlement_admission::admits_selection_format": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+    "proof::only_retained_records_may_replay_the_old_survivor_format": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::admits_readmission_control": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
     "proof::readmission_control_requires_both_bounds_of_the_root_point": "verification/verus/erase_kernel/proof.rs",
     "proof::survivor_readiness::confirms_predecessor_census": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
@@ -83,6 +85,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "allow_a_new_settlement_without_a_receiver_selection": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+          "find": "    version == 1 || (replaying && version == 0)\n}",
+          "replace": "    version <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
+          "function": "admits_selection_format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "allow_a_wider_readmission_range": {
       "mutate": [
         {

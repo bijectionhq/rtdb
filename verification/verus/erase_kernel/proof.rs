@@ -23,6 +23,14 @@ use vstd::prelude::*;
 
 verus! {
 
+fn only_retained_records_may_replay_the_old_survivor_format() {
+    let new = settlement_admission::admits_selection_format(1, false);
+    let replay = settlement_admission::admits_selection_format(0, true);
+    let obsolete = settlement_admission::admits_selection_format(0, false);
+    let unsupported = settlement_admission::admits_selection_format(2, true);
+    assert(new && replay && !obsolete && !unsupported);
+}
+
 fn readmission_control_requires_both_bounds_of_the_root_point() {
     let exact = closure_floor::admits_readmission_control(true, true);
     let wider = closure_floor::admits_readmission_control(true, false);
