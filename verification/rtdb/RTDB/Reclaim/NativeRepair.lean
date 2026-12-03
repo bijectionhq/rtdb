@@ -67,6 +67,8 @@ def verify (observations : List Observation) : Except String Nat := do
     | .replayed anchor target =>
         unless observedBefore observations effect (matchesVerification anchor target) do
           throw "repair replay lacks its verified staged inventory"
+        unless observedBefore observations effect (matchesEnrollment anchor) do
+          throw "repair replay precedes its observed durable enrollment"
         joined := joined + 1
   pure joined
 

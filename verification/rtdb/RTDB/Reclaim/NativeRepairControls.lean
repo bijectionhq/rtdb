@@ -34,6 +34,9 @@ private def rejected (answer : Except String Nat) (message : String) : Bool :=
 
 #guard result (same [enrolled, verified, replayed]) 2
 #guard result (check [verified, replayed, enrolled]) 2
+#guard result (check [String.intercalate "\n" [enrolled, replayed], verified]) 2
+#guard rejected (check [String.intercalate "\n" [replayed, enrolled], verified])
+  "repair replay precedes its observed durable enrollment"
 #guard result (same [enrolled, verified, verified, replayed]) 3
 #guard rejected (same [enrolled, replayed, verified])
   "repair replay lacks its verified staged inventory"

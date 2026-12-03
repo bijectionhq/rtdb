@@ -27,6 +27,8 @@ def main(lean):
              "Checked 2 repair inventory joins"),
             ("same capture witness after replay", [[enrolled, replayed, verified], [verified]], 1,
              "repair replay lacks its verified staged inventory"),
+            ("enrollment after replay with verification elsewhere", [[replayed, enrolled], [verified]], 1,
+             "repair replay precedes its observed durable enrollment"),
             ("no verified or replayed effect", [[enrolled]], 1,
              "no verified repair or replay observations"),
             ("missing trace path", [], 2, "qualification/TraceMain.lean --repair-join TRACE.jsonl"),
