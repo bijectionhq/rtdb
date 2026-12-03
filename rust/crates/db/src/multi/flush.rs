@@ -85,6 +85,8 @@ pub(crate) struct CutUpload {
     catalog: Arc<BoundedCatalog>,
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
+    #[cfg(test)]
+    gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 /// The `Publish` records of the cut whose `FlushCut` is at `at`.
@@ -98,6 +100,10 @@ impl CutUpload {
     /// `Publish` per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes
     /// reachable.
     pub(crate) async fn upload(self) -> Result<UploadedCut> {
+        #[cfg(test)]
+        if let Some(gate) = &self.gate {
+            gate.acquire().await.map_err(|_| Anomaly::fault("rtdb/flush", "The test's upload gate closed"))?.forget();
+        }
         let mut publications = Vec::new();
         if !self.frozen.is_empty() {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
@@ -161,6 +167,8 @@ impl MultiDatabase {
             catalog: Arc::clone(&head.catalog),
             store: self.sealing(),
             memory: Arc::clone(&self.flush_cut.memory),
+            #[cfg(test)]
+            gate: self.upload_gate.clone(),
         }))
     }
 

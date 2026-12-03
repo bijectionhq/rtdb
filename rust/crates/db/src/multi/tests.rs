@@ -1334,6 +1334,64 @@ async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_
 }
 
 #[tokio::test]
+async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_waits_in_the_slot_and_lands_within_two_cuts() {
+    use rtdb_index::DerivedPublisher;
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "compacted")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let root = writer.job_root().expect("an announced root");
+    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the flushed L0 file is offered for compaction");
+    let compaction = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the job");
+
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    writer.upload_gate = Some(Arc::clone(&gate));
+    let database = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = Arc::new(crate::WritePipeline::start(Arc::clone(&database)));
+    let writes = {
+        let pipeline = Arc::clone(&pipeline);
+        tokio::spawn(async move {
+            for key in 2..=200u8 {
+                pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
+            }
+        })
+    };
+    let cut = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(cut) = database.lock().await.state().cut.clone() {
+                break cut;
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("the continuous writer's first group begins a cut");
+    let head_at_cut = database.lock().await.state().head;
+
+    let submitted = {
+        let pipeline = Arc::clone(&pipeline);
+        tokio::spawn(async move { pipeline.publish_derived(compaction).await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!submitted.is_finished(), "the compaction waits in the slot while the cut uploads");
+    assert_eq!(database.lock().await.state().cut.as_ref().map(|pending| pending.at), Some(cut.at));
+    assert!(database.lock().await.state().head > head_at_cut, "writes go on committing while the cut uploads");
+
+    gate.add_permits(2);
+    let decision = tokio::time::timeout(Duration::from_secs(10), submitted).await
+        .expect("the compaction lands once the cut is announced").unwrap().unwrap();
+    assert_eq!(decision, rtdb_index::catalog::Decision::Applied);
+    let announced = database.lock().await.state().announces.clone().unwrap().1.announce.through.0;
+    assert!(announced >= cut.at, "the cut the compaction waited for is announced, with at most one more let through");
+
+    gate.add_permits(1 << 16);
+    tokio::time::timeout(Duration::from_secs(30), writes).await.expect("the writer finishes").unwrap();
+}
+
+#[tokio::test]
 async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_collected() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();

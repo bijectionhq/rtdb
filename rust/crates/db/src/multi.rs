@@ -342,6 +342,9 @@ pub struct MultiDatabase {
     scratch_lease: Option<scratch_lease::ScratchLease>,
     /// When each laggard descendant was last woken, so it is woken at most once per collection grace.
     woken: std::collections::BTreeMap<Uuid, i64>,
+    /// Holds each cut's upload until a test releases a permit.
+    #[cfg(test)]
+    upload_gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 impl MultiDatabase {
@@ -391,6 +394,8 @@ impl MultiDatabase {
             regressed: None,
             scratch_lease: None,
             woken: std::collections::BTreeMap::new(),
+            #[cfg(test)]
+            upload_gate: None,
         })
     }
 

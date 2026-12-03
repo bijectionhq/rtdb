@@ -33,6 +33,19 @@ impl ArmedRotation {
 }
 
 impl MultiDatabase {
+    /// The δ_e of the erase at `erase`: the deadline the first rotation after it recorded in its retained
+    /// `KeyRetirement`, or `None` while it has recorded none.
+    pub(super) fn erasure_deadline(&self, erase: rtdb_types::kernel::Pos) -> Option<Timestamp> {
+        let state = self.state();
+        state.records.iter().filter_map(|record| match record {
+            Record::KeyRetirement { rotation_lsn, unreadable_by: Some(deadline), .. } => Some((*rotation_lsn, *deadline)),
+            _ => None,
+        })
+            .filter(|(rotation_lsn, _)| state.coordinates.position(Lsn(*rotation_lsn)).is_ok_and(|position| position > erase.0))
+            .min_by_key(|(rotation_lsn, _)| *rotation_lsn)
+            .map(|(_, deadline)| Timestamp(deadline))
+    }
+
     pub(super) async fn check_erase_storage(&self, _tenure: Tenure) -> Result<()> {
         self.require_destroyed_generation()
     }

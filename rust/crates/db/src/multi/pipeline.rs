@@ -707,7 +707,11 @@ async fn run(
                     upload = start_cut(&database, &append_settlement).await;
                 }
                 if upload.is_some() {
-                    if let Err((_, reply)) = waiting.offer(record, reply) {
+                    let class = {
+                        let database = database.lock().await;
+                        DerivedClass::of(&record, |erase| database.erasure_deadline(erase))
+                    };
+                    if let Err((_, reply)) = waiting.offer(class, record, reply) {
                         let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
                             "Derived publications are waiting for the flush cut in progress")));
                     }
@@ -761,7 +765,7 @@ async fn finish_cut(
     }
     let mut resealed = false;
     for (class, record, reply) in waiting.drain() {
-        if class != DerivedClass::Erasure && !std::mem::replace(&mut resealed, true)
+        if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
             && let Ok(tenure) = database.authority()
             && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
         {
@@ -782,18 +786,20 @@ async fn finish_cut(
 /// never holds an erasure past its δ_e.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum DerivedClass {
-    /// A rewrite that absorbs an erase. A database has one open δ_e, so these are admitted in arrival order.
-    Erasure,
+    /// A rewrite that absorbs an erase, admitted by the δ_e of the rotation that erase is retired under: a fork child
+    /// has one open for each erase of its own and each ancestor notice it applied. `Timestamp::MAX` while that
+    /// rotation has recorded none.
+    Erasure { deadline: Timestamp },
     /// A rewrite that moves files to the current key generation, one for one.
     Reseal,
     Compaction,
 }
 
 impl DerivedClass {
-    pub(super) fn of(record: &PublishRecord) -> Self {
+    pub(super) fn of(record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Option<Timestamp>) -> Self {
         let publication = record.publication();
-        if publication.absorbs_erase.is_some() {
-            Self::Erasure
+        if let Some(erase) = publication.absorbs_erase {
+            Self::Erasure { deadline: deadline_of(erase).unwrap_or(Timestamp::MAX) }
         } else if publication.tail.is_none() && publication.drop_markers_below.is_none()
             && publication.inputs.len() == publication.outputs.len()
         {
@@ -815,18 +821,18 @@ pub(super) struct Waiting {
 
 impl Waiting {
     /// Holds `record` until the cut is announced, or hands it back when the slot is full.
-    pub(super) fn offer(&mut self, record: Box<PublishRecord>, reply: Reply<CatalogDecision>)
+    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<PublishRecord>, reply: Reply<CatalogDecision>)
         -> std::result::Result<(), (Box<PublishRecord>, Reply<CatalogDecision>)>
     {
         if self.entries.len() >= WAITING_CAPACITY {
             return Err((record, reply));
         }
         self.arrivals += 1;
-        self.entries.push((DerivedClass::of(&record), self.arrivals, record, reply));
+        self.entries.push((class, self.arrivals, record, reply));
         Ok(())
     }
 
-    /// Every waiting publication, in admission order.
+    /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
     pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublishRecord>, Reply<CatalogDecision>)> {
         let mut entries = std::mem::take(&mut self.entries);
         entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
@@ -1833,23 +1839,46 @@ mod waiting_tests {
         Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
     }
 
+    fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
+        let class = DerivedClass::of(&record, |_| deadline);
+        assert!(waiting.offer(class, record, oneshot::channel().0).is_ok());
+    }
+
     #[test]
     fn an_erasure_rewrite_is_admitted_before_a_reseal_and_a_compaction_that_waited_longer() {
         let mut waiting = Waiting::default();
-        for record in [record(2, None), record(0, None), record(0, Some(Pos(1)))] {
-            assert!(waiting.offer(record, oneshot::channel().0).is_ok());
-        }
+        offer(&mut waiting, record(2, None), None);
+        offer(&mut waiting, record(0, None), None);
+        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
-        assert_eq!(classes, [DerivedClass::Erasure, DerivedClass::Reseal, DerivedClass::Compaction]);
+        assert_eq!(classes, [DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Reseal, DerivedClass::Compaction]);
         assert!(waiting.drain().is_empty(), "one gap admits every waiting publication");
+    }
+
+    #[test]
+    fn the_erasure_rewrite_with_the_earlier_deadline_is_admitted_first_whatever_the_arrival_order() {
+        let mut waiting = Waiting::default();
+        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(20)));
+        offer(&mut waiting, record(0, Some(Pos(2))), Some(Timestamp(10)));
+        offer(&mut waiting, record(0, Some(Pos(3))), None);
+        offer(&mut waiting, record(0, Some(Pos(4))), Some(Timestamp(10)));
+        let admitted = waiting.drain().into_iter()
+            .map(|(class, record, _)| (class, record.publication().absorbs_erase))
+            .collect::<Vec<_>>();
+        assert_eq!(admitted, [
+            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(2))),
+            (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(4))),
+            (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Pos(1))),
+            (DerivedClass::Erasure { deadline: Timestamp::MAX }, Some(Pos(3))),
+        ], "earliest deadline first, arrival order within a tie, an unrecorded deadline last");
     }
 
     #[test]
     fn a_full_slot_hands_the_publication_back() {
         let mut waiting = Waiting::default();
         for _ in 0..WAITING_CAPACITY {
-            assert!(waiting.offer(record(2, None), oneshot::channel().0).is_ok());
+            offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(record(2, None), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, record(2, None), oneshot::channel().0).is_err());
     }
 }
