@@ -407,9 +407,9 @@ impl BoundedCatalog {
         let entry = (key.domain.0, key.generation);
         let mut next = Self { rewrites: Arc::default(), ..self.clone() };
         let (incarnation, announced) = (self.incarnation, self.announced);
-        for slot in next.tables.values_mut() {
+        for (table, slot) in &self.tables {
             if slot.page.name.incarnation == incarnation && slot.page.name.seq & !LEAF_PAGE_SEQ >= announced {
-                slot.sealed.insert(entry);
+                next.tables.get_mut(table).expect("cloned table").sealed.insert(entry);
             }
         }
         let other = next.page_generations().iter().any(|sealed| *sealed != entry);
