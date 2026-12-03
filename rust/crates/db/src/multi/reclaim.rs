@@ -17,7 +17,7 @@ pub struct ReclaimedKeys {
 }
 
 impl MultiDatabase {
-    /// One reclaim pass: settles fork caps, releases the forks that no longer need a pin, announces the catalog, and
+    /// One reclaim pass: settles fork caps, releases the forks that no longer need a pin, publishes the catalog, and
     /// destroys the key of every custody group this database created and revoked.
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
@@ -26,7 +26,7 @@ impl MultiDatabase {
                 let tenure = self.authority()?;
                 self.release_forks(tenure).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
-                self.announce_catalog(tenure).await?;
+                self.publish_catalog(tenure).await?;
                 self.revoke_custody_keys().await
             }.await;
             self.arm_obligations().await;

@@ -5,7 +5,7 @@
 --
 -- Tries are added by flush cuts (see db.allium) and compaction (see compaction.allium).
 -- Every trie key names one position, `through`, in the database's single position space: the highest replica position whose rows the trie may hold.
--- In XTDB's keys the same field carries a block index; RTDB has no blocks, and its catalog root is named by the `through` of the cut it announces.
+-- In XTDB's keys the same field carries a block index; RTDB has no blocks, and its catalog root is named by the `through` of the cut it publishes.
 -- Tries are read by the scan operator for query execution.
 -- Tries are garbage-collected by gc.allium once superseded by compaction output.
 -- The native catalog retains adopted L0 identities and lengths for recovery and ordered-index replay after primary compaction supersedes them.
@@ -216,7 +216,7 @@ entity TrieCatalog {
     -- Native catalog values share unmodified tables and path-copy updated entries within each shard.
     -- A native paged catalog authenticates every loaded table and leaf against the digest in its parent reference, including when it reads a cached page.
     -- Each paged catalog root names the exact table and fold metadata pages of its captured cut.
-    -- The top page records the read floor folded from announcements, including its initial unset value.
+    -- The top page records the read floor folded from publications, including its initial unset value.
     -- The tables that tallies write, `store.sizes`, `store.group_counts` and `store.keys`, are catalogued as any other table, so a root binds the store's balances, the grouped counts and the key index with the rows (db.allium: TallyEffect).
     -- Each live file's lifetime records the lowest position it holds rows of, and with its trie key's `through` that is the file's position range.
     -- A change feed from an old position reads only the files whose range meets the positions it asks for, starting with the one that starts lowest, so it reads no file that ends before it.
@@ -250,7 +250,7 @@ entity TrieCatalog {
     --   folded in, leaving the catalog unchanged.
     --   No tries gives the layout as it stands, and as_of dates the supersession the added tries
     --   cause exactly as it does in addTries.
-    -- refresh: install the catalog image a newer announced root names (rule FollowerRefreshes).
+    -- refresh: install the catalog image a newer published root names (rule FollowerRefreshes).
     -- deleteTries(tries): remove garbage entries from the catalog after file deletion.
     -- withArtefacts(table, entries): record artefacts on their tries' entries (rule AddArtefact).
     -- withoutArtefacts(table, entries): remove artefact records from their tries' entries (rule RemoveArtefact).
@@ -532,7 +532,7 @@ rule InsertTrie_Retired {
 ------------------------------------------------------------
 
 rule FollowerRefreshes {
-    -- A reader that does not fold the journal installs the image a newer announced root names (see db.allium: ReaderInstallsAnnouncedRoot).
+    -- A reader that does not fold the journal installs the image a newer published root names (see db.allium: ReaderInstallsPublishedRoot).
     when: FollowerRefreshRequested(through)
 
     ensures:

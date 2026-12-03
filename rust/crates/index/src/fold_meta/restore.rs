@@ -19,7 +19,7 @@ pub const MAX_RESTORES: usize = 64;
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
-/// is read under the cap. It restored the root announced through `through`, whose top-page digest is `root`, and
+/// is read under the cap. It restored the root published through `through`, whose top-page digest is `root`, and
 /// folding it pins that root for `kept`, the fork that keeps the undone head. Fold metadata holds the fork by its id and
 /// its name among the named state; its record names it as a [`KeptFork`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

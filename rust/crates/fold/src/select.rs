@@ -3,30 +3,30 @@ use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AnnouncePosition {
+pub struct PublishPosition {
     pub at: u64,
     pub through: u64,
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub fn bases(floor: u64, head: u64, announces: &[AnnouncePosition]) -> Vec<usize> {
-    let mut admitted: Vec<_> = announces
+pub fn bases(floor: u64, head: u64, root_publishes: &[PublishPosition]) -> Vec<usize> {
+    let mut admitted: Vec<_> = root_publishes
         .iter()
         .enumerate()
         .filter(|(_, ann)| eligible_position(floor, head, ann.at, ann.through))
         .map(|(index, _)| index)
         .collect();
     admitted.sort_by_key(|&index| {
-        let ann = announces[index];
+        let ann = root_publishes[index];
         (std::cmp::Reverse(ann.through), ann.at)
     });
     admitted
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub fn base_for(floor: u64, announces: &[AnnouncePosition]) -> Option<usize> {
+pub fn base_for(floor: u64, root_publishes: &[PublishPosition]) -> Option<usize> {
     let through = floor.checked_sub(1)?;
-    announces
+    root_publishes
         .iter()
         .enumerate()
         .filter(|(_, ann)| ann.at >= floor && ann.through == through)
@@ -76,18 +76,18 @@ mod tests {
 
     #[test]
     fn bases_are_retained_and_ordered_by_the_cuts_they_certify() {
-        let announces = [
-            AnnouncePosition { at: 9, through: 3 },
-            AnnouncePosition { at: 10, through: 8 },
-            AnnouncePosition { at: 4, through: 3 },
-            AnnouncePosition { at: 8, through: 8 },
-            AnnouncePosition { at: 11, through: 9 },
-            AnnouncePosition { at: 6, through: 2 },
+        let root_publishes = [
+            PublishPosition { at: 9, through: 3 },
+            PublishPosition { at: 10, through: 8 },
+            PublishPosition { at: 4, through: 3 },
+            PublishPosition { at: 8, through: 8 },
+            PublishPosition { at: 11, through: 9 },
+            PublishPosition { at: 6, through: 2 },
         ];
-        assert_eq!(bases(4, 10, &announces), vec![1, 2, 0]);
-        assert_eq!(base_for(4, &announces), Some(2));
-        assert_eq!(base_for(6, &announces), None);
-        assert!(bases(0, 10, &announces).is_empty());
+        assert_eq!(bases(4, 10, &root_publishes), vec![1, 2, 0]);
+        assert_eq!(base_for(4, &root_publishes), Some(2));
+        assert_eq!(base_for(6, &root_publishes), None);
+        assert!(bases(0, 10, &root_publishes).is_empty());
     }
 
     #[test]

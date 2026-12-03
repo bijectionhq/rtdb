@@ -2,7 +2,7 @@ use bytes::{BufMut, Bytes};
 use prost::Message;
 use rtdb_types::{
     Result, Term, TermSequence,
-    kernel::{Announce, Header, Pos, Removed},
+    kernel::{RootPublish, Header, Pos, Removed},
 };
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
@@ -28,7 +28,7 @@ pub fn sketch_drop_encoded_len_bound(tables: usize) -> Option<usize> {
 pub(super) fn encode_header(header: Header, output: &mut impl BufMut) -> Result<()> {
     if header.replay_from == Some(Pos(0)) {
         return Err(super::invalid(
-            "Chained replica announce pointer names the empty prefix",
+            "Chained replica publish pointer names the empty prefix",
         ));
     }
     output.put_slice(&PREFIX);
@@ -47,7 +47,7 @@ pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
         .ok_or_else(|| super::invalid("Chained replica frame is missing its predecessor digest"))?;
     let (replay_from, body) = fields
         .split_first_chunk::<{ size_of::<u64>() }>()
-        .ok_or_else(|| super::invalid("Chained replica frame is missing its announce pointer"))?;
+        .ok_or_else(|| super::invalid("Chained replica frame is missing its publish pointer"))?;
     if body.is_empty() {
         return Err(super::invalid("Chained replica frame is missing its body"));
     }
@@ -64,7 +64,7 @@ pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChainedBody {
     Replica(ReplicaBody),
-    Announce(Announce),
+    RootPublish(RootPublish),
     Control(ControlBatch),
     DropTables(DropTableBatch),
     Claim([u8; 16]),
@@ -138,9 +138,9 @@ impl ChainedReplicaFrame {
                 encode_ordinary_body(header, term, sequence, &body, &mut output)?;
                 return Ok(output);
             }
-            ChainedBody::Announce(announce) => {
+            ChainedBody::RootPublish(root_publish) => {
                 require_writer_sequence(Some(sequence))?;
-                Record::Announce(announce.try_into()?)
+                Record::RootPublish(root_publish.try_into()?)
             }
             ChainedBody::Control(control) => {
                 require_writer_sequence(Some(sequence))?;
@@ -209,9 +209,9 @@ impl ChainedReplicaFrame {
             let (term, sequence) = replica_coordinates(frame.term_id, frame.term_seq)?;
             let (sequence, body) =
                 match frame.record {
-                    Some(Record::Announce(announce)) => (
+                    Some(Record::RootPublish(root_publish)) => (
                         require_writer_sequence(sequence)?,
-                        ChainedBody::Announce(announce.try_into()?),
+                        ChainedBody::RootPublish(root_publish.try_into()?),
                     ),
                     Some(Record::Control(control)) => (
                         require_writer_sequence(sequence)?,
@@ -321,31 +321,31 @@ fn require_writer_sequence(sequence: Option<TermSequence>) -> Result<TermSequenc
         .ok_or_else(|| super::invalid("Chained kernel frame requires a writer sequence"))
 }
 
-impl TryFrom<Announce> for proto::CheckpointAnnounce {
+impl TryFrom<RootPublish> for proto::CheckpointPublish {
     type Error = rtdb_types::Anomaly;
 
-    fn try_from(announce: Announce) -> Result<Self> {
+    fn try_from(root_publish: RootPublish) -> Result<Self> {
         Ok(Self {
-            through: Some(announce.through.0),
-            root: Some(announce.root.to_vec()),
-            codec: Some(announce.codec),
-            chain: Some(announce.chain.to_vec()),
-            fold: Some(announce.fold.to_vec()),
-            t_through: Some(announce.t_through.0),
+            through: Some(root_publish.through.0),
+            root: Some(root_publish.root.to_vec()),
+            codec: Some(root_publish.codec),
+            chain: Some(root_publish.chain.to_vec()),
+            fold: Some(root_publish.fold.to_vec()),
+            t_through: Some(root_publish.t_through.0),
         })
     }
 }
 
-impl TryFrom<proto::CheckpointAnnounce> for Announce {
+impl TryFrom<proto::CheckpointPublish> for RootPublish {
     type Error = rtdb_types::Anomaly;
 
-    fn try_from(wire: proto::CheckpointAnnounce) -> Result<Self> {
-        let missing = || super::invalid("Checkpoint announcement is missing a required field");
+    fn try_from(wire: proto::CheckpointPublish) -> Result<Self> {
+        let missing = || super::invalid("Checkpoint publication is missing a required field");
         let digest = |bytes: Option<Vec<u8>>| {
             bytes
                 .ok_or_else(missing)?
                 .try_into()
-                .map_err(|_| super::invalid("Checkpoint announcement has an invalid digest"))
+                .map_err(|_| super::invalid("Checkpoint publication has an invalid digest"))
         };
         Ok(Self {
             through: Pos(wire.through.ok_or_else(missing)?),
@@ -488,8 +488,8 @@ mod tests {
     }
 
     #[test]
-    fn envelope_chained_announcement_binds_the_empty_cut_and_all_three_digests() {
-        let announce = Announce {
+    fn envelope_chained_publication_binds_the_empty_cut_and_all_three_digests() {
+        let root_publish = RootPublish {
             through: Pos(0),
             root: [1; DIGEST_LENGTH],
             codec: u64::MAX,
@@ -497,9 +497,9 @@ mod tests {
             fold: [5; DIGEST_LENGTH],
             t_through: rtdb_types::Timestamp(-3),
         };
-        let wire = proto::CheckpointAnnounce::try_from(announce.clone()).unwrap();
-        let decoded = proto::CheckpointAnnounce::decode(wire.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(Announce::try_from(decoded).unwrap(), announce);
+        let wire = proto::CheckpointPublish::try_from(root_publish.clone()).unwrap();
+        let decoded = proto::CheckpointPublish::decode(wire.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(RootPublish::try_from(decoded).unwrap(), root_publish);
         let frame = ChainedReplicaFrame {
             header: Header {
                 prev: [7; DIGEST_LENGTH],
@@ -507,7 +507,7 @@ mod tests {
             },
             term: Term(2),
             sequence: TermSequence(3),
-            body: ChainedBody::Announce(announce),
+            body: ChainedBody::RootPublish(root_publish),
         };
         let encoded = frame.clone().encode().unwrap();
         assert_eq!(
@@ -523,21 +523,21 @@ mod tests {
             .is_err()
         );
         assert!(
-            Announce::try_from(proto::CheckpointAnnounce {
+            RootPublish::try_from(proto::CheckpointPublish {
                 through: None,
                 ..wire.clone()
             })
             .is_err()
         );
         assert!(
-            Announce::try_from(proto::CheckpointAnnounce {
+            RootPublish::try_from(proto::CheckpointPublish {
                 t_through: None,
                 ..wire.clone()
             })
             .is_err()
         );
         assert!(
-            Announce::try_from(proto::CheckpointAnnounce {
+            RootPublish::try_from(proto::CheckpointPublish {
                 chain: Some(vec![0; 31]),
                 ..wire
             })

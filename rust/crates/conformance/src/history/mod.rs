@@ -89,12 +89,12 @@ async fn submit(node: &Node, clock: &FixtureClock, transaction: &Transaction) ->
 
 async fn flush(node: &Node) -> Result<(), Error> {
     let database = node.catalog().database("xtdb")?;
-    let previous = database.status().announced.map(|root| root.at);
+    let previous = database.status().root_published.map(|root| root.at);
     let position = database.flush().await?;
     tokio::time::timeout(Duration::from_secs(30), async {
         database.progress().await_source(position, node.cancellation()).await?;
         loop {
-            if database.status().announced.is_some_and(|root| Some(root.at) > previous) { return Ok::<_, rtdb_types::Anomaly>(()); }
+            if database.status().root_published.is_some_and(|root| Some(root.at) > previous) { return Ok::<_, rtdb_types::Anomaly>(()); }
             if let Some(error) = database.progress().fault() { return Err(error); }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -113,9 +113,9 @@ async fn checkpoint(node: &Node) -> Result<Json, Error> {
     let tries: Vec<_> = snapshot.trie_entries(&table).iter().map(|trie| json!({"key":trie.key.to_string(),"level":trie.key.level(),"data_file_size":trie.data_file_size})).collect();
     Ok(json!({"source_position":progress.source_position.0,"replica_position":status.replica_position.0,
         "tx_key":progress.tx_key.map(|key| json!({"tx_id":key.tx_id.0,"system_time_micros":key.system_time.0})),
-        "announcement":status.announced.as_ref().map(|root| json!({
-            "through":root.announce.through.0,"replica_position":root.at.0,
-            "root":root.announce.root,"term":root.term.0,"system_time_micros":root.announce.t_through.0})),
+        "publication":status.root_published.as_ref().map(|root| json!({
+            "through":root.root_publish.through.0,"replica_position":root.at.0,
+            "root":root.root_publish.root,"term":root.term.0,"system_time_micros":root.root_publish.t_through.0})),
         "live_product_segments":snapshot.segments(&table).len(),"live_product_tries":tries}))
 }
 
@@ -172,9 +172,9 @@ async fn observations(node: &Node, reads: &Reads, fixture: &Fixture, prefix: &Pr
     let last = instant(&fixture.transactions[prefix.transactions-1].system_time)?.0;
     if checkpoint["tx_key"]["system_time_micros"].as_i64() != Some(last) { return Err("physical checkpoint changed the user transaction prefix".into()); }
     if layout == "live" && (checkpoint["live_product_segments"].as_u64().unwrap_or(0) == 0 || !checkpoint["live_product_tries"].as_array().ok_or("missing trie receipt")?.is_empty()) { return Err("live fixture lost its unflushed layout".into()); }
-    if layout == "flushed" && (checkpoint["announcement"].is_null() || checkpoint["live_product_segments"] != 0
+    if layout == "flushed" && (checkpoint["publication"].is_null() || checkpoint["live_product_segments"] != 0
         || checkpoint["live_product_tries"].as_array().ok_or("missing trie receipt")?.is_empty()
-        || checkpoint["live_product_tries"].as_array().ok_or("missing trie receipt")?.iter().any(|trie|trie["level"] != 0)) { return Err("flushed fixture must contain only announced L0 products".into()); }
+        || checkpoint["live_product_tries"].as_array().ok_or("missing trie receipt")?.iter().any(|trie|trie["level"] != 0)) { return Err("flushed fixture must contain only published L0 products".into()); }
     if matches!(layout, "compacted" | "restarted") && !checkpoint["live_product_tries"].as_array().ok_or("missing trie receipt")?.iter().any(|trie|trie["level"].as_i64().is_some_and(|level|level>0)) { return Err("compaction did not produce a live products trie above level zero".into()); }
     let mut results = Vec::new();
     for query in fixture.queries.iter().filter(|query|query.prefix==prefix.id) {

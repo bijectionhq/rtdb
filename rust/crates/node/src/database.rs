@@ -594,7 +594,7 @@ impl DatabaseFactory {
                 (None, Some(driver)) => driver.incarnation(),
                 (None, None) => *tokens.incarnation().await?.as_bytes(),
             };
-            // Open reads the newest Announce at or below the replica head, installs its catalog root and
+            // Open reads the newest RootPublish at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
             let lineage_keys = rtdb_types::LineageKeys::of(&*self.resources.lineage_secrets()?.of(incarnation)).await?;
             let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), lineage_keys, replay, &cancellation).await?;

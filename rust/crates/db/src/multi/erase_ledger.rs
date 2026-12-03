@@ -8,7 +8,7 @@ use super::MultiDatabase;
 
 impl MultiDatabase {
     /// Writes the ledger entry of the pending erase when the holder that committed it stopped before writing it.
-    /// Nothing is announced between an erase's commit and its entry, so the fold that replayed its record owes it;
+    /// Nothing is published between an erase's commit and its entry, so the fold that replayed its record owes it;
     /// without the entry the erasure rewrite would witness an erase it cannot mask.
     pub(super) async fn ensure_pending_ledger_entry(&self) -> Result<()> {
         let Some(basis) = self.state().transactions.pending_erasure() else { return Ok(()) };

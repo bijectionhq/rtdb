@@ -255,7 +255,7 @@ impl<V> Batch<V> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Announce {
+pub struct RootPublish {
     pub through: Pos,
     pub root: Digest,
     pub codec: u64,
@@ -338,7 +338,7 @@ pub struct ForkEdge {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry<V> {
     Batch(Batch<V>),
-    Announce(Announce),
+    RootPublish(RootPublish),
     Publish(Publication),
     Removed(Removed),
     Claim(Claim),
@@ -352,8 +352,8 @@ impl<V> Entry<V> {
         matches!(self, Self::Batch(_))
     }
 
-    pub fn is_announce(&self) -> bool {
-        matches!(self, Self::Announce(_))
+    pub fn is_publish(&self) -> bool {
+        matches!(self, Self::RootPublish(_))
     }
 }
 
@@ -447,7 +447,7 @@ mod tests {
             intake: None,
         });
         assert!(entry.is_batch());
-        assert!(!entry.is_announce());
+        assert!(!entry.is_publish());
     }
 
     #[test]

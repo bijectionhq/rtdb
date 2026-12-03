@@ -16,7 +16,7 @@ use rtdb_stream_journal::log::{DbId, Digest32, Head, Log, Record as LogRecord, V
 use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
 use crate::{journal::next, replay::Committed};
 
-/// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root announced through `at`
+/// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
 /// restore, with the name the control plane binds it to. A restore at the head's own time changes nothing, keeps
 /// nothing and reports that time.
@@ -31,7 +31,7 @@ pub struct Restored {
 impl MultiDatabase {
     /// Restores this database in place to system time `time` in its restorable range.
     ///
-    /// The holder flushes and announces its head and then appends `Restored`: from that record on, every batch after
+    /// The holder flushes and publishes its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
     /// on above it. Erases are never undone, and its erase job keeps reaching its descendants.
     /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for
@@ -63,14 +63,14 @@ impl MultiDatabase {
             self.append_control(tenure, record).await?;
             self.register_roots(tenure, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
-            if let Err(error) = self.announce_catalog(tenure).await {
-                tracing::warn!(code = %error.code, "The announce after a restore did not finish; the next flush announces the caps");
+            if let Err(error) = self.publish_catalog(tenure).await {
+                tracing::warn!(code = %error.code, "The publish after a restore did not finish; the next flush publishes the caps");
             }
             Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
         }).await
     }
 
-    /// The head a restore to `time` undoes, flushed and announced as [`MultiDatabase::fork_point`] leaves it, with no
+    /// The head a restore to `time` undoes, flushed and published as [`MultiDatabase::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
     async fn flushed_point(&mut self, time: Timestamp) -> Result<Undo> {
         let point = self.fork_point(time).await?;
@@ -131,7 +131,7 @@ impl MultiDatabase {
             if time < from {
                 return Err(super::fork::before_history(from));
             }
-            let unchanged = Restored { cap: time, at: parked.announce.through.0, root: parked.announce.root, kept: None };
+            let unchanged = Restored { cap: time, at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None };
             let state = self.state();
             let current = state.transactions.head().clone();
             if time >= current.meta.head().system_time {
@@ -142,8 +142,8 @@ impl MultiDatabase {
                 position: crate::head::batch_at(&current, &self.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
-                through: parked.announce.through.0,
-                root: parked.announce.root,
+                through: parked.root_publish.through.0,
+                root: parked.root_publish.root,
                 kept: None,
             };
             let record = Record::Restored {
@@ -155,7 +155,7 @@ impl MultiDatabase {
             state.head = at;
             // The record lives only folded into the root, so the chain links its plaintext in place of a stored frame.
             let plaintext = record.encode()?;
-            let chain = rtdb_fold::digest::chain_link(parked.announce.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
+            let chain = rtdb_fold::digest::chain_link(parked.root_publish.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let log_chain = chain_step(&log_chain, &folded);
             let tenure = super::Tenure { epoch: rtdb_stream_journal::Epoch(head.version.0) };
@@ -215,7 +215,7 @@ enum Undo {
     Above(FlushedPoint),
 }
 
-/// A head with every row flushed into the root announced through `at`, whose top-page digest is `root`, and `cap`, the
+/// A head with every row flushed into the root published through `at`, whose top-page digest is `root`, and `cap`, the
 /// system time below it that a restore goes back to.
 struct FlushedPoint {
     head: rtdb_index::head::HeadState,

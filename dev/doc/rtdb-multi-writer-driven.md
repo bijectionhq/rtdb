@@ -61,9 +61,9 @@ The control stream retains its publication history.
 
 **Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
 
-**Checkpoints.** RTDB commits a `Checkpoint` announcement before trimming through its covered position.
-The signed journal view carries the first retained position and the opaque announcement bookmark.
-RTDB verifies that the announcement covers exactly `floor - 1` and verifies the manifest before applying the retained suffix.
+**Checkpoints.** RTDB commits a `Checkpoint` publication before trimming through its covered position.
+The signed journal view carries the first retained position and the opaque publication bookmark.
+RTDB verifies that the publication covers exactly `floor - 1` and verifies the manifest before applying the retained suffix.
 
 **Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4.
 A recovery checkpoint carries its own hold, and the attester verifies it with an inclusion proof.
@@ -124,7 +124,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | `append(stream, epoch, at, records: Vec<Bytes>) -> Lsn` | Every write. A single record is `vec![payload]`. A group commit is `at = head + 1` with up to 4,096 records and 4 MiB. On `Unavailable` it commits a **prefix** (D7). An identical retry completes it, and an overlap with different bytes returns `Conflict`. |
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
 | `head(stream) -> Lsn` | Linearizable freshness bound. |
-| `trim_with_bookmark(stream, epoch, through, announced)` | Advances the retained floor and records the opaque announcement position in the same journal operation. |
+| `trim_with_bookmark(stream, epoch, through, published)` | Advances the retained floor and records the opaque publication position in the same journal operation. |
 | `delete(stream)` | Abandoned candidates and retired incarnations. It commits a terminal `Delete` link. |
 | `Writer::append_timed_original` / `prove_timed_original -> Inclusion` | Timed Store effects. The proof is a history inclusion whose leaf carries the timing (D11, section 4.9). |
 | Signed-history operations `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read` and `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |
@@ -481,7 +481,7 @@ Earlier database stream (`rtdb_format::journal::Record`):
 | `Lease` | unchanged | `until` | Idle writer liveness |
 | `WriterRelease` | unchanged | `lease_until` | Planned handoff |
 | `DeploymentRetirement` | unchanged | `lease_until` | Closes admission permanently |
-| `Checkpoint` | **changed** | `manifest, through, key_generation, restore` (`recovery_epoch` removed) | Announces a state covering `[1, through]` |
+| `Checkpoint` | **changed** | `manifest, through, key_generation, restore` (`recovery_epoch` removed) | Publishes a state covering `[1, through]` |
 | `Hold` | **new** | `id: [u8; 16], from: u64, until: Option<i64>` (UTC µs, exclusive) | No trim may reach `from` while the hold is active |
 | `Unhold` | **new** | `id: [u8; 16]` | Releases the hold with the same `id` |
 | `Pin`/`Unpin`, `StoreHold`, `StorePurge*`, `KeyRotate`, `KeyRetirement`, `Settle`/`Refuse`, `Tx`, `RankedCatalog` | unchanged | | |
@@ -583,8 +583,8 @@ Replay reconstructs the same charges from the retained suffix, and a successful 
 Before dispatch, the writer tests the entire sealed transaction group, including both writes of a timed Store operation, against 196,608 retained records and three quarters of the stream byte quota.
 At that limit the writer asks the client to retry and marks a checkpoint due.
 The hard record limit is 262,144, measured from the journal's retained floor even when replay starts from a later clean checkpoint.
-The remaining record and byte space includes separate allowances for settling ordered obligations such as holds, for the checkpoint announcement and for a successor lease if trim is interrupted.
-If the announcement already committed, the writer can retry its trim under the same hold and floor checks without consuming another journal slot.
+The remaining record and byte space includes separate allowances for settling ordered obligations such as holds, for the checkpoint publication and for a successor lease if trim is interrupted.
+If the publication already committed, the writer can retry its trim under the same hold and floor checks without consuming another journal slot.
 
 The binding's optional positive integer `stream_quota_bytes` is a lower bound on the configured per-stream quota across all keepers eligible to serve it.
 When omitted, RTDB assumes Logkeeper's default quota of 8 GiB.
@@ -594,7 +594,7 @@ This policy covers the application stream's active writer.
 The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
 An attached writer can renew its lease throughout a maintenance checkpoint build.
 The writer recovery image stores transaction state in CBOR.
-The cold checkpoint view and full replay use the same verifier for the announced manifest and prepared restore origin.
+The cold checkpoint view and full replay use the same verifier for the published manifest and prepared restore origin.
 Full replay records the installed restore as its checkpoint base even while the commissioning record remains retained.
 The view supplies authenticated SQL ranges and writer facts at the selected cut.
 For a prepared successor, the checkpoint reader projects retained receipts and entity histories into the successor incarnation before the ordinary transaction resolver consumes them.
@@ -605,13 +605,13 @@ Known object ranges and upload bodies charge their size.
 An unsized request takes a request slot, and a single body larger than its class budget takes that class's full byte allowance.
 Provider tasks retain their credits through completion, including after the caller cancels an admitted request.
 
-**Announce.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
+**RootPublish.** The writer uploads and reads back the manifest, then appends `Checkpoint { manifest, through: T, key_generation, restore }` at position `a > T` through the normal append path (`commit_one`). The immutable `commit_checkpoint` branch is deleted.
 
-**Install.** The writer applies the trim rule in section 4.4 and advances the floor with the first committed checkpoint announcement covering `T`.
-LogKeeper stores the retained floor and the announcement position together under the sealed epoch.
-A crash after the checkpoint announcement leaves it available for a later writer to install.
+**Install.** The writer applies the trim rule in section 4.4 and advances the floor with the first committed checkpoint publication covering `T`.
+LogKeeper stores the retained floor and the publication position together under the sealed epoch.
+A crash after the checkpoint publication leaves it available for a later writer to install.
 
-**Select.** A cold reader observes the committed head, floor and checkpoint position in one quorum view and reads the retained announcement at that position.
+**Select.** A cold reader observes the committed head, floor and checkpoint position in one quorum view and reads the retained publication at that position.
 It verifies that the record is a checkpoint with `through == F - 1` before loading the manifest.
 A certified archive derives the same base from the first retained checkpoint covering that cut.
 
@@ -712,7 +712,7 @@ Pgwire closes the connection if cancellation interrupts a result write because p
 | G7 | No `Checkpoint` at `F - 1` at or above the floor fails replay (`rtdb/multi-replay`, "The retained floor names no checkpoint"). A missing manifest fails closed. |
 
 **Failures.**
-- Crash after announcement and before trim: the next writer can verify the committed announcement and trim through its cut.
+- Crash after publication and before trim: the next writer can verify the committed publication and trim through its cut.
 - A floor that advances during checkpoint discovery causes the reader to reopen at the newer floor.
 - A competing writer trims during a reader's replay: `Trimmed { floor }`, and the reader re-bases.
 
@@ -997,7 +997,7 @@ Clients must treat the outcome in the lost tail as unknown.
 
 **Salvage is eligible only when all of these hold:**
 - **R1.** The cut verifies against the source anchor and names the predecessor stream.
-- **R2.** The survivor's floor `F` has a base `B(F)` announced at or below `S`, with a readable manifest.
+- **R2.** The survivor's floor `F` has a base `B(F)` published at or below `S`, with a readable manifest.
 - **R3.** The survivor returns every record in `[F, S]` contiguously, each matching its leaf.
 - **R4.** `S` is at or above the published lineage floor (`keeps_lineage_floor`).
 - **R5.** No other reachable keeper reports a different record at a position at or below `S`. A certified prefix makes this impossible, so a mismatch is a fault and fails closed (`rtdb/recovery-source-conflict`).
@@ -1516,13 +1516,13 @@ The client owns delivery observations and the independent Logkeeper observer own
 
 The loopback `rtdb dev --multi` fixture, its `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` and `RTDB_DST_STORE_GATE` triggers and its `--clock-offset-file` shared clock were removed with the in-process Multi runtime.
 The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
-`checkpoint_certified` identifies the retained checkpoint announcement, its ciphertext digest, the position it covers and the installed floor.
-`recovery_checkpoint` identifies the same announcement and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.
-The recovery observation lists each retained journal position and ciphertext digest including the checkpoint announcement, for exact intervals of at most 256 records.
-Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies the writer of the checkpoint announcement.
+`checkpoint_certified` identifies the retained checkpoint publication, its ciphertext digest, the position it covers and the installed floor.
+`recovery_checkpoint` identifies the same publication and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.
+The recovery observation lists each retained journal position and ciphertext digest including the checkpoint publication, for exact intervals of at most 256 records.
+Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies the writer of the checkpoint publication.
 
 `multi::tests::dst::snapshot_tail::seeded_snapshot_tail` checks actual Store checkpoints and certified retained intervals against an independent ordered map.
-It commits one append between checkpoint capture and announcement, retains a historical cut, and adds a receipt-only append before the final old-writer cut.
+It commits one append between checkpoint capture and publication, retains a historical cut, and adds a receipt-only append before the final old-writer cut.
 It reconstructs that cut from a survivor's verified archive and retained bytes and compares it with uninterrupted reads and exact receipt lookup.
 An ordinary successor then makes a new append with the former holder isolated, preserves the held floor and trims to the exact selected cut after release.
 The default 16-seed corpus requires each tail disposition to reach its expected result with all keepers running and with one keeper still stopped.

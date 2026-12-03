@@ -19,7 +19,7 @@ impl From<OverloadCause> for OverloadDimension {
             OverloadCause::Connections => Self::Connections,
             OverloadCause::ShareStreams => Self::ShareStreams,
             OverloadCause::ShareBytes => Self::ShareBytes,
-            OverloadCause::UnannouncedBytes => Self::UnannouncedBytes,
+            OverloadCause::UnpublishedBytes => Self::UnpublishedBytes,
             OverloadCause::CompactionBacklog => Self::CompactionBacklog,
             OverloadCause::IoLane => Self::IoLane,
             OverloadCause::Erase => Self::Erase,

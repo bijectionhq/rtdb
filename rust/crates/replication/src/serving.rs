@@ -85,7 +85,7 @@ pub struct NativeServingAuthority {
     pub checkpoints: Option<NativeCheckpointAuthority>,
 }
 
-/// The domain-scoped generation an `Announce` names and the service that holds it.
+/// The domain-scoped generation an `RootPublish` names and the service that holds it.
 #[derive(Clone)]
 pub struct NativeCheckpointAuthority {
     pub keys: Arc<dyn KeyService>,
@@ -384,7 +384,7 @@ impl NativeServing {
         }, receiver)
     }
 
-    /// The key generation the next `Announce` names.
+    /// The key generation the next `RootPublish` names.
     pub(crate) fn checkpoint_key(&self) -> Option<ServiceGeneration> {
         self.checkpoint_authority().map(|keys| keys.generation)
     }

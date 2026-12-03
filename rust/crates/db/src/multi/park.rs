@@ -121,7 +121,7 @@ impl MultiDatabase {
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, writes its root object and returns the `Cold`
-    /// image naming it. `chain` is the journal's frame chain at `end`, which the root's `Announce` names; the log's
+    /// image naming it. `chain` is the journal's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
         &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
@@ -142,12 +142,12 @@ impl MultiDatabase {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
-        let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
+        let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.publications().publication();
-        let (announce, catalog) = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
-        self.record_retirement(&since, &catalog, previous, &announce).await?;
-        self.register_roots(tenure, Some(&announce)).await?;
-        let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth() };
+        let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
+        self.record_retirement(&since, &catalog, previous, &root_publish).await?;
+        self.register_roots(tenure, Some(&root_publish)).await?;
+        let root = RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() };
         put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await?;
         ColdImage::of(&ColdRoot::Root(root))
     }

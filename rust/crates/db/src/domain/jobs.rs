@@ -331,12 +331,12 @@ impl DomainStorage {
 }
 
 impl MultiDatabase {
-    /// The root a holder plans jobs at: its newest announced one.
+    /// The root a holder plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
         let tenure = self.tenure?;
         self.state().newest_root()
             .map(|root| JobRoot {
-                through: root.announce.through.0, digest: root.announce.root,
+                through: root.root_publish.through.0, digest: root.root_publish.root,
                 horizon: self.state().compaction_horizon(), epoch: tenure.epoch.0,
             })
     }

@@ -6,7 +6,7 @@
 -- RTDB collects by reachability, and no collection decision depends on a trie's state or on a time horizon.
 -- Candidates come from what each new root retires and from the uploads of ended tenures, one database at a time, never from a mark over the domain (IDEAL §5).
 -- An object is retained while a current root of its database's lineage reaches it or its tenure tag protects it, and deleted by the first pass of its database that finds neither; no clock and no grace decide a deletion.
--- A catalog root is named by the incarnation that wrote it and the `through` of the cut it announces (db.allium: CatalogRoot).
+-- A catalog root is named by the incarnation that wrote it and the `through` of the cut it publishes (db.allium: CatalogRoot).
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
@@ -52,7 +52,7 @@ value StoredObject {
 
 entity PublicationKeyring {
     -- One publication's page keys, in the key home under its fork family's lineage key: a cut's files for one table, a root's pages, a job's outputs or an erasure notice with its pages.
-    -- Its writer creates it before the first object it covers is uploaded, and records the name of every object it covers in one update before the Publish or Announce that names them is appended.
+    -- Its writer creates it before the first object it covers is uploaded, and records the name of every object it covers in one update before the Publish or RootPublish that names them is appended.
     -- A retired keyring opens nothing, and a node stops opening its objects, from a cache or anywhere else, once its lease of the keyring ends.
     -- See: storage/src/sealing/keyrings.rs (UnitKeyrings, PublicationKeys)
     lineage: Bytes
@@ -62,7 +62,7 @@ entity PublicationKeyring {
 }
 
 value RootRef {
-    -- A catalog root: the top page `root_name(incarnation, through)` and the digest its `Announce` names.
+    -- A catalog root: the top page `root_name(incarnation, through)` and the digest its `RootPublish` names.
     -- Its top page is stored under that digest keyed by its database's lineage key, so collection walks each root under the key of the database that registered, pinned or leased it, which it derives from that database's lineage secret.
     -- A root whose lineage secret cannot be read fails the pass rather than leaving the root's pages unreached.
     incarnation: Bytes
@@ -71,7 +71,7 @@ value RootRef {
 }
 
 entity RootRegistration {
-    -- One per holder incarnation, stored under `roots/<incarnation>`: the roots that holder retains, the one among them not yet announced, and the tenure epoch that wrote them.
+    -- One per holder incarnation, stored under `roots/<incarnation>`: the roots that holder retains, the one among them not yet published, and the tenure epoch that wrote them.
     -- Replaced whole by compare-and-swap, so a collector sees one holder's roots as one value.
     incarnation: Bytes
     epoch: Integer
@@ -101,14 +101,14 @@ entity ForkEdge {
 }
 
 entity RootObject {
-    -- A root a writer cut, written as `db/<database>/roots/<through>` before the `Announce` that names it, or a fork child's birth `ForkRoot` at position zero.
-    -- A root a writer cut is tagged for its tenure first, so one whose `Announce` never landed leaves through `DeleteOrphan` once that tenure has ended.
-    -- Once the registry records its root as announced, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
+    -- A root a writer cut, written as `db/<database>/roots/<through>` before the `RootPublish` that names it, or a fork child's birth `ForkRoot` at position zero.
+    -- A root a writer cut is tagged for its tenure first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that tenure has ended.
+    -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
     -- See: db/src/multi/roots.rs, db/src/domain/collection/root_objects.rs
     database: Bytes
     through: Integer
     root: RootRef?
-    announced_at: Timestamp?
+    published_at: Timestamp?
 }
 
 -- How a database was born of its parent: a fork at any cut, or the parent's declared-loss successor.
@@ -144,10 +144,10 @@ entity BirthRecord {
 }
 
 entity RetirementRecord {
-    -- Written by the holder that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `Announce`.
+    -- Written by the holder that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `RootPublish`.
     -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
-    -- It is computed from the holder's committed catalog, so it is true whether or not the `Announce` lands.
+    -- It is computed from the holder's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them.
     -- See: db/src/domain/collection/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
@@ -169,7 +169,7 @@ entity UnrootedPublication {
 
 entity TenureTag {
     -- Written as `tags/<database>/<epoch>/<key>` before a published object, catalog page or root object is uploaded, by the unit store a writer of `database` under tenure `epoch`, or a worker on its job, seals through.
-    -- A pass removes the tag of an object an announced root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
+    -- A pass removes the tag of an object a published root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
     -- A disposal sweeps its database's tags.
     -- A tag names the keyring its object is sealed under, so a pass finds the keyring of an upload that was never published.
     -- See: db/src/domain/tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
@@ -180,9 +180,9 @@ entity TenureTag {
 }
 
 rule HolderRegistersRoots {
-    -- A holder registers a root before it announces it, and again after every trim, park or fork that changes what it retains.
+    -- A holder registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier tenure epoch than the one stored is dropped, so a superseded holder can never shrink its successor's roots.
-    -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (announce_root)
+    -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (publish_root)
     when: HolderRegistersRoots(incarnation, epoch, roots)
 
     let registration = RootRegistration{incarnation}
@@ -194,9 +194,9 @@ rule HolderRegistersRoots {
 }
 
 rule HolderRecordsRetirement {
-    -- The order a root cut writes in: the retirement record, then the registration naming the root as pending, then the tagged root object, then the `Announce`.
+    -- The order a root cut writes in: the retirement record, then the registration naming the root as pending, then the tagged root object, then the `RootPublish`.
     -- A root cut that retired anything arms its database's `collect` timer.
-    -- See: db/src/multi/flush.rs (announce_root), db/src/multi/park.rs (cut_root)
+    -- See: db/src/multi/flush.rs (publish_root), db/src/multi/park.rs (cut_root)
     when: HolderCutsRoot(database, previous, root)
 
     ensures:
@@ -211,7 +211,7 @@ rule CollectionPass {
     -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
     -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
-    -- First it removes the tags of what a record's root adds, once the registry records that root as announced.
+    -- First it removes the tags of what a record's root adds, once the registry records that root as published.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
     -- A record goes once nothing it retires is left and every object it retires is punctured.
     -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
@@ -263,7 +263,7 @@ rule DeleteRetired {
 }
 
 rule DeleteOrphan {
-    -- An upload of an ended tenure that nothing current reaches: a publication whose root never came, or a root object whose `Announce` never landed.
+    -- An upload of an ended tenure that nothing current reaches: a publication whose root never came, or a root object whose `RootPublish` never landed.
     -- The tenure's end is read before `UnrootedPublication`, so a `Publish` the fenced tenure appended is seen and keeps its objects until a root reaches it.
     when: DeleteOrphan(tag)
 
@@ -280,14 +280,14 @@ rule DeleteOrphan {
 
 rule RetireRootObject {
     -- Part of each `CollectionPass`, reading only the database's own root objects, registry and lineage manifest, and its fork children's birth roots.
-    -- Root objects are ranked by the roots the registry records as announced: a root registered before its `Announce` is marked pending until a later registration.
-    -- Below the oldest root the registry records, a root object counts as announced once its tenure tag is gone, which happens only after the registry recorded it announced; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
+    -- Root objects are ranked by the roots the registry records as published: a root registered before its `RootPublish` is marked pending until a later registration.
+    -- Below the oldest root the registry records, a root object counts as published once its tenure tag is gone, which happens only after the registry recorded it published; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
     -- A hold or pin that expires or is released changes the floor only at the next root.
-    -- The floor is the newest announced root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
-    -- A root object stays while it is the newest announced root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
-    -- A root object above the newest announced root stays, since its `Announce` may yet land; its tenure's tag removes one whose `Announce` never will.
+    -- The floor is the newest published root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
+    -- A root object stays while it is the newest published root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
+    -- A root object above the newest published root stays, since its `RootPublish` may yet land; its tenure's tag removes one whose `RootPublish` never will.
     -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.
-    -- It stays while it was announced after the floor, or is the newest announced at or below it, so a restore anywhere in the restorable range finds a root at or below its cut.
+    -- It stays while it was published after the floor, or is the newest published at or below it, so a restore anywhere in the restorable range finds a root at or below its cut.
     -- A birth `ForkRoot` stands at or below every floor, so it goes once the child has a root of its own at or below its floor, a declared-loss successor's included.
     -- The pass reads the registrations, edges and birth roots again just before its deletions, and keeps a root object they name by then.
     -- A read whose root object has gone restarts on the newest, which is never retired.
@@ -326,11 +326,11 @@ rule CollectionAudit {
 }
 
 deferred kept_root_object
-    -- Whether one of the rules above keeps the root object: the newest announced or the one before it, above the newest announced, named by `named_root`, announced after `restore_floor`, or the newest announced at or below it.
+    -- Whether one of the rules above keeps the root object: the newest published or the one before it, above the newest published, named by `named_root`, published after `restore_floor`, or the newest published at or below it.
     -- See: db/src/multi/roots.rs (retired)
 
 deferred restore_floor
-    -- A database's read floor at its newest announced root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
+    -- A database's read floor at its newest published root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
     -- See: db/src/domain/collection/root_objects.rs
 
 deferred disposed
@@ -386,7 +386,7 @@ rule RetireEmptiedKeyring {
 
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.
-    -- Registration precedes announcement, so a reader that installs an announced root finds every page and file it names.
+    -- Registration precedes publication, so a reader that installs a published root finds every page and file it names.
     for root in RootRegistration.all.flatMap(r => r.roots):
         for o in reachable_pages(root) + live_descriptor_objects(root):
             o.exists

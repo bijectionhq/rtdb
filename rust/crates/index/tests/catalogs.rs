@@ -231,9 +231,9 @@ fn a_frozen_registry_takes_the_statistics_folded_since_and_no_later_table() {
     let frozen = TableCatalog::default().with_entries_for([docs.clone()]).unwrap();
     let stats = TableMeta { row_count: 3, ..TableMeta::default() };
     let folded = frozen.fold(&BTreeMap::from([(docs.clone(), stats.clone()), (later.clone(), stats.clone())])).unwrap();
-    let announced = frozen.with_statistics_of(&folded);
-    assert_eq!(announced.metadata(&docs), Some(&stats));
-    assert!(announced.entry(&later).is_none() && announced.metadata(&later).is_none());
+    let root_published = frozen.with_statistics_of(&folded);
+    assert_eq!(root_published.metadata(&docs), Some(&stats));
+    assert!(root_published.entry(&later).is_none() && root_published.metadata(&later).is_none());
 }
 
 #[test]

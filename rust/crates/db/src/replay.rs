@@ -2,7 +2,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnannouncedBudget},
+    catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
     fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
@@ -13,7 +13,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -39,20 +39,20 @@ impl JournalCoordinates {
     }
 }
 
-/// An applied `Announce` and its journal position.
+/// An applied `RootPublish` and its journal position.
 #[derive(Clone)]
-pub(crate) struct Announced {
+pub(crate) struct RootPublished {
     pub(crate) at: Lsn,
-    pub(crate) announce: Announce,
-    /// The top page the announcement names.
+    pub(crate) root_publish: RootPublish,
+    /// The top page the publication names.
     pub(crate) root: ObjectRef,
 }
 
-impl Announced {
-    /// Whether `announce` names this root again: a root is its `through` and its digest together, and an equal image
-    /// announced at a later `through` is another root.
-    fn names_root_of(&self, announce: &Announce) -> bool {
-        (self.announce.through, self.announce.root) == (announce.through, announce.root)
+impl RootPublished {
+    /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
+    /// published at a later `through` is another root.
+    fn names_root_of(&self, root_publish: &RootPublish) -> bool {
+        (self.root_publish.through, self.root_publish.root) == (root_publish.through, root_publish.root)
     }
 }
 
@@ -109,7 +109,7 @@ impl Catalogs {
 }
 
 /// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
-/// Its memory is bounded by the unannounced budget: the live index holds only rows above the newest absorb, and `records` only the journal above the trim floor, which trails the newest `Announce` by at most one flush cut.
+/// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the journal above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub(crate) struct Committed {
     pub(crate) transactions: TransactState,
     pub(crate) floor: Lsn,
@@ -126,17 +126,17 @@ pub(crate) struct Committed {
     pub(crate) store_purge_floor: u64,
     /// The journal holds with no `Unhold` yet, which bound every trim (P7).
     pub(crate) holds: Holds,
-    /// The `Announce` this state was opened from, whose `through` bounds the records replay skipped.
-    pub(crate) root: Option<Announced>,
-    /// The previous and the newest applied `Announce`: the two recovery roots (K = 2).
-    pub(crate) announces: Option<(Option<Announced>, Announced)>,
-    /// The flush cut whose `FlushCut` is applied and whose `Announce` is not.
+    /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
+    pub(crate) root: Option<RootPublished>,
+    /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
+    pub(crate) root_publishes: Option<(Option<RootPublished>, RootPublished)>,
+    /// The flush cut whose `FlushCut` is applied and whose `RootPublish` is not.
     pub(crate) cut: Option<PendingCut>,
     /// The catalog the newest root names: the base the next cut writes its page delta against.
     pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
-    /// Opened from a flush root object at its `FlushCut`, whose `Announce` has not been applied: the publications
-    /// between the two are already in the root's catalog. Cleared by the next `FlushCut` or `Announce`.
-    opened_before_announce: bool,
+    /// Opened from a flush root object at its `FlushCut`, whose `RootPublish` has not been applied: the publications
+    /// between the two are already in the root's catalog. Cleared by the next `FlushCut` or `RootPublish`.
+    opened_before_publish: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
     pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
@@ -147,8 +147,8 @@ pub(crate) struct Committed {
     tail: Option<[u8; 32]>,
 }
 
-/// A flush cut between its `FlushCut` and its `Announce`: the live rows through `hi` are frozen in their own segment, and
-/// the root the cut announces is the catalog with the cut's publications and `meta`, the fold metadata at the `FlushCut`
+/// A flush cut between its `FlushCut` and its `RootPublish`: the live rows through `hi` are frozen in their own segment, and
+/// the root the cut publishes is the catalog with the cut's publications and `meta`, the fold metadata at the `FlushCut`
 /// record at `at`.
 #[derive(Clone)]
 pub(crate) struct PendingCut {
@@ -157,7 +157,7 @@ pub(crate) struct PendingCut {
     pub(crate) meta: Arc<FoldMeta>,
 }
 
-/// A fork's basis, pinned by content: the catalog root announced at `at` and its top-page digest, read as of the
+/// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
 /// parent's system time `cap` when the fork is at a cut below the root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ForkPin {
@@ -216,10 +216,10 @@ impl Committed {
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
-    /// Whether the head's catalog is still the newest root's, with that root's own announcement folded.
+    /// Whether the head's catalog is still the newest root's, with that root's own publication folded.
     pub(crate) fn names_newest_root(&self) -> Result<bool> {
-        let (Some((_, newest)), Some(root)) = (&self.announces, &self.root_catalog) else { return Ok(false) };
-        Ok(root.top_digest()? == newest.announce.root && self.transactions.head().image()?.is_unchanged_since(root))
+        let (Some((_, newest)), Some(root)) = (&self.root_publishes, &self.root_catalog) else { return Ok(false) };
+        Ok(root.top_digest()? == newest.root_publish.root && self.transactions.head().image()?.is_unchanged_since(root))
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -256,8 +256,8 @@ impl Committed {
     }
 
     /// A state over `head`, with no journal record applied yet.
-    fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<Announced>) -> Self {
-        let announces = root.clone().map(|root| (None, root));
+    fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<RootPublished>) -> Self {
+        let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
         let coordinates = JournalCoordinates { offset: head.meta.log_offset() };
         Self {
@@ -276,10 +276,10 @@ impl Committed {
             store_purge_floor: 0,
             holds: Holds::default(),
             root,
-            announces,
+            root_publishes,
             cut: None,
             root_catalog,
-            opened_before_announce: false,
+            opened_before_publish: false,
             witnessed: None,
             witnesses: std::collections::BTreeMap::new(),
             tail: None,
@@ -301,16 +301,16 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let object = crate::head::root(database, &root.announce);
-                let head = crate::head::open(object, &root.announce, catalogs).await?;
-                let announced = Announced { at: root.through, announce: root.announce.clone(), root: object };
-                let mut state = Self::over(head, catalogs, next(root.through)?, Some(announced));
-                // As `open` folds the `Announce` it opened from.
+                let object = crate::head::root(database, &root.root_publish);
+                let head = crate::head::open(object, &root.root_publish, catalogs).await?;
+                let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
+                let mut state = Self::over(head, catalogs, next(root.through)?, Some(root_published));
+                // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
                 state.transactions.rebase(HeadState { catalog, ..head })?;
                 state.require_depth(cold)?;
-                state.opened_before_announce = true;
+                state.opened_before_publish = true;
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -368,7 +368,7 @@ impl Committed {
         Self::read_prefix(stream, catalogs, end, previous).await
     }
 
-    /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `Announce` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
+    /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
         stream: &Stream,
         catalogs: &Catalogs,
@@ -459,7 +459,7 @@ impl Committed {
     }
 
     /// Opens at `end` (§2.9).
-    /// The retained suffix is at most one flush cut plus the unannounced budget, so reading all of it before choosing the root is bounded by configuration.
+    /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(stream: &Stream, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let mut from = Lsn(1);
         let mut floor = None;
@@ -501,10 +501,10 @@ impl Committed {
         }
         let floor = floor.unwrap_or(from);
         let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.record {
-            Record::Announce(announce) => Some(Announced {
+            Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
-                announce: announce.clone(),
-                root: crate::head::root(stream.database, announce),
+                root_publish: root_publish.clone(),
+                root: crate::head::root(stream.database, root_publish),
             }),
             _ => None,
         });
@@ -517,14 +517,14 @@ impl Committed {
             _ => None,
         };
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
-            return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
+            return Err(ReplayError::failed(invalid("The retained journal names no published catalog root"), None));
         }
         if root.is_none() && forked.is_none() {
             require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.record))
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         let head = match (&root, forked) {
-            (Some(root), _) => crate::head::open(root.root, &root.announce, catalogs).await
+            (Some(root), _) => crate::head::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
             (None, Some((parent, pin, offset))) => {
                 let mut head = crate::head::open_fork(stream.database, parent, pin, catalogs).await
@@ -536,9 +536,9 @@ impl Committed {
         };
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(root) = &state.root {
-            // The opened root's own `Announce` is rooted, so it is folded here, as the holder folded it on applying it.
+            // The opened root's own `RootPublish` is rooted, so it is folded here, as the holder folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -566,7 +566,7 @@ impl Committed {
         self.retained_bytes_complete = true;
         self.floor = floor;
         self.journal_floor = floor;
-        if let Some((previous, _)) = self.announces.as_mut()
+        if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| previous.at < floor)
         {
             *previous = None;
@@ -574,15 +574,15 @@ impl Committed {
         self.holds.discard_trimmed(floor);
     }
 
-    /// The newest root the head reflects: the newest applied `Announce`, else the one this state was opened from.
+    /// The newest root the head reflects: the newest applied `RootPublish`, else the one this state was opened from.
     /// Leases and jobs name it; `root` stays the boundary of what replay skipped.
-    pub(crate) fn newest_root(&self) -> Option<&Announced> {
-        self.announces.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
+    pub(crate) fn newest_root(&self) -> Option<&RootPublished> {
+        self.root_publishes.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
     }
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
-        self.root.as_ref().map(|root| root.announce.through.0)
+        self.root.as_ref().map(|root| root.root_publish.through.0)
     }
 
     pub(crate) fn changes_lost_through(&self, through: Lsn) -> Result<u64> {
@@ -681,13 +681,13 @@ impl Committed {
     }
 
     /// Whether `event` at `lsn` is a catalog record the root object this state opened from already folds. A flush
-    /// root's object names its `FlushCut`, and the flush's own records follow that cut before its `Announce`: the
+    /// root's object names its `FlushCut`, and the flush's own records follow that cut before its `RootPublish`: the
     /// catalog decides a folded publication `AlreadyApplied`, which stepping again would refuse, and a folded removal
     /// names no lifetime it still holds, which stepping again would only move the catalog's position for. A later
-    /// writer's record is never already folded, so a root object that was never announced skips nothing of its
+    /// writer's record is never already folded, so a root object that was never published skips nothing of its
     /// successor's.
     fn folded_into_opened_root(&self, lsn: Lsn, event: &CatalogEvent) -> Result<bool> {
-        if !self.opened_before_announce {
+        if !self.opened_before_publish {
             return Ok(false);
         }
         let catalog = &self.transactions.head().catalog;
@@ -707,7 +707,7 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// Ahead of an `Announce`, a head naming a sketch page it does not hold as stored takes the page the announced root
+    /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
@@ -715,9 +715,9 @@ impl Committed {
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
         }
-        if let Record::Announce(announce) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
+        if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.incarnation(), announce.through), digest: announce.root };
+            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.incarnation(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -869,75 +869,75 @@ impl Committed {
                 }
             }
             Record::FlushCut { tx_lsn } => {
-                self.opened_before_announce = false;
+                self.opened_before_publish = false;
                 if !self.rooted(lsn)? {
                     let hi = self.transactions.head().live().latest_completed_tx()
                         .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.coordinates.position(Lsn(*tx_lsn)).ok())
                         .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                     if self.cut.is_some() || self.transactions.recover_pending().is_some() {
-                        return Err(invalid("A flush cut begins while another is unannounced or a write is undecided"));
+                        return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
                     }
                     let head = self.transactions.head().seal_live();
                     self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta) });
                     self.transactions.rebase(head)?;
                 }
             }
-            Record::Announce(announce) => {
-                // The opened flush root's own `Announce` is folded into the state it opened.
-                let own = std::mem::take(&mut self.opened_before_announce)
-                    && self.root.as_ref().is_some_and(|root| root.names_root_of(announce));
+            Record::RootPublish(root_publish) => {
+                // The opened flush root's own `RootPublish` is folded into the state it opened.
+                let own = std::mem::take(&mut self.opened_before_publish)
+                    && self.root.as_ref().is_some_and(|root| root.names_root_of(root_publish));
                 if !self.rooted_catalog(lsn) && !own {
-                    // A re-announcement names the newest root again, whose own announcement the head has since folded.
-                    let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.names_root_of(announce));
+                    // A re-publication names the newest root again, whose own publication the head has since folded.
+                    let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(root_publish));
                     // A data root is the state at its `FlushCut`: the catalog with the cut's publications, and the fold
-                    // metadata frozen there. A catalog-only root is the state after the record before its announcement.
-                    let cut = self.cut.as_ref().filter(|cut| !reannounced && announce.through.0 == cut.at).cloned();
-                    if !reannounced && cut.is_none() && announce.through.0 != self.coordinates.position(lsn)? - 1 {
-                        return Err(invalid("The announcement names a position other than the one its root covers"));
+                    // metadata frozen there. A catalog-only root is the state after the record before its publication.
+                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.through.0 == cut.at).cloned();
+                    if !republished && cut.is_none() && root_publish.through.0 != self.coordinates.position(lsn)? - 1 {
+                        return Err(invalid("The publication names a position other than the one its root covers"));
                     }
                     // The floor trails the root by the window its own image folded, which is what a replica opening
                     // from it reads.
-                    let (image, window) = match (self.root_catalog.as_ref().filter(|_| reannounced), &cut) {
+                    let (image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                         (Some(root), _) if self.names_newest_root()? => {
-                            let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-announced root records no fold metadata"))?;
+                            let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
                             ((**root).clone(), meta.readable_window())
                         }
-                        (Some(_), _) => return Err(invalid("The re-announced root is not the applied catalog")),
+                        (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
                         (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.readable_window()),
                         (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
                     };
                     // An image naming a sketch page the root does not name as it does has no digest, and differs.
-                    if image.top_digest().ok() != Some(announce.root) || image.fold_digest().ok() != Some(announce.fold) {
-                        return Err(invalid("The announcement names a catalog root other than the applied one"));
+                    if image.top_digest().ok() != Some(root_publish.root) || image.fold_digest().ok() != Some(root_publish.fold) {
+                        return Err(invalid("The publication names a catalog root other than the applied one"));
                     }
-                    if let Some((_, newest)) = self.announces.as_ref().filter(|_| reannounced)
-                        && newest.announce.t_through != announce.t_through
+                    if let Some((_, newest)) = self.root_publishes.as_ref().filter(|_| republished)
+                        && newest.root_publish.t_through != root_publish.t_through
                     {
-                        return Err(invalid("The re-announcement names its root at another system time"));
+                        return Err(invalid("The re-publication names its root at another system time"));
                     }
-                    if !self.transactions.head().live().tables_through(rtdb_types::TxId(i64::try_from(announce.through.0)
-                        .map_err(|_| invalid("An announced position exceeds the transaction id range"))?)).is_empty()
+                    if !self.transactions.head().live().tables_through(rtdb_types::TxId(i64::try_from(root_publish.through.0)
+                        .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
                     {
-                        return Err(invalid("The announced root covers live rows no file it names holds"));
+                        return Err(invalid("The published root covers live rows no file it names holds"));
                     }
                     if cut.is_some() {
                         self.cut = None;
                     }
-                    let newest = Announced {
+                    let newest = RootPublished {
                         at: lsn,
-                        announce: announce.clone(),
-                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), announce.through), digest: announce.root },
+                        root_publish: root_publish.clone(),
+                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), root_publish.through), digest: root_publish.root },
                     };
-                    // The head goes on from the announced image, so the pages it names next follow the ones this root wrote,
-                    // with the root's own announcement folded into it.
-                    // The floor goes on from the head's, which a re-announced root's own image may trail.
+                    // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
+                    // with the root's own publication folded into it.
+                    // The floor goes on from the head's, which a re-published root's own image may trail.
                     let image = Arc::new(image);
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
-                    let catalog = image.with_fold(floor).with_announced(announce.t_through, window, head.meta.oldest_pin());
+                    let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
                     self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
                     self.root_catalog = Some(image);
-                    self.announces = Some(match self.announces.take() {
+                    self.root_publishes = Some(match self.root_publishes.take() {
                         Some((_, current)) => (Some(current), newest),
                         None => (None, newest),
                     });
@@ -1015,7 +1015,7 @@ fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>
     for record in records {
         match record {
             Record::FormatFloor { .. } => return Ok(()),
-            Record::Tx { .. } | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::Announce(_) =>
+            Record::Tx { .. } | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::RootPublish(_) =>
                 return rtdb_format::require_format(0),
             _ => {}
         }
@@ -1032,7 +1032,7 @@ async fn require_store_closure_ready(head: &HeadState, buffers: &Arc<BufferPool>
     let keys = markers.iter().map(|marker| ReadKey::Range {
         table: store_table(), lo: marker.start.clone(), hi: marker.end.clone().unwrap_or_default(),
     }).collect();
-    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: CLOSURE_MARKER_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: CLOSURE_MARKER_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let reads = prefetch(head, buffers, &keys, head.cut(), &mut admission).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, head.cut(), head.snapshot.lineage_keys())
         .require_store_closure_ready_at(ranges, served)

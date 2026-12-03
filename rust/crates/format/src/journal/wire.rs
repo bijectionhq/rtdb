@@ -47,7 +47,7 @@ enum Kind {
     #[prost(message, tag = "21")]
     Publish(proto::Publication),
     #[prost(message, tag = "22")]
-    Announce(proto::CheckpointAnnounce),
+    RootPublish(proto::CheckpointPublish),
     #[prost(message, tag = "23")]
     Removed(proto::Removed),
     #[prost(message, tag = "24")]
@@ -325,7 +325,7 @@ impl TryFrom<&super::Record> for Record {
                 objects: objects.iter().map(ToString::to_string).collect(),
             }),
             Publish(record) => Kind::Publish(record.into()),
-            Announce(announce) => Kind::Announce(announce.clone().try_into()?),
+            RootPublish(root_publish) => Kind::RootPublish(root_publish.clone().try_into()?),
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),
             }),
@@ -409,7 +409,7 @@ impl TryFrom<Record> for super::Record {
                         .collect::<Result<_>>()?,
                 },
                 Kind::Publish(publication) => Self::Publish(publication.try_into()?),
-                Kind::Announce(announce) => Self::Announce(announce.try_into()?),
+                Kind::RootPublish(root_publish) => Self::RootPublish(root_publish.try_into()?),
                 Kind::Removed(removed) => Self::Removed {
                     names: rtdb_types::kernel::Removed::try_from(removed)?.names,
                 },

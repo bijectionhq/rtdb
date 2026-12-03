@@ -139,7 +139,7 @@ The sequence domain and exhaustion behavior need an explicit compatibility decis
 |Data-dependent write |Public pgwire, Flight SQL and embedded submission paths are traced through native source durability, transaction-local staged reads, ordered replica append, term admission, atomic apply and caller completion; independent whole-path source review is clear, and runtime qualification remains pending.
 |Replica recovery |Public startup, catalog restore, native replay, term admission and follower adoption are traced.
 A restarted writer confirms its selected checkpoint in the configured replica epoch when its upload is absent.
-The retained replica suffix can identify older absent uploads before the writer reannounces them in block order.
+The retained replica suffix can identify older absent uploads before the writer republishes them in block order.
 Real backend and cross-engine execution remain pending.
 |Compaction retry |Public database and standalone compactor assembly, deterministic merge, data-before-metadata publication, source/replica read-back, catalog visibility and replacement-owner retry are traced; cross-engine bytes and failure execution remain pending.
 |CDC restart |Public remote/source configuration, leader-term assignment, snapshot/resume, ordered import, replica read-back, adopted-block confirmation and cancellation are traced through native implementations; upstream assumptions and runtime qualification remain pending.
@@ -1411,9 +1411,9 @@ Catalog recovery precedes opening logs, and embedded close joins native work bef
 Both Rust and the pinned JVM publish the final block catalog before appending its `BlockUploaded` record.
 A restart can therefore resume at a published catalog's boundary with no pending block while a surviving follower still waits for the upload.
 The restarted Rust writer checks the admitted suffix for confirmation of its selected checkpoint when its boundary belongs to the configured replica epoch.
-If the upload is absent, the newly elected term reannounces the original block's source position, external token and L0 notifications.
+If the upload is absent, the newly elected term republishes the original block's source position, external token and L0 notifications.
 The writer waits for admitted read-back before producing a later pending block or resuming ordinary source and external-source processing.
-A surviving follower can adopt the reannounced block and drain held records, while an already-installed replica skips that upload before buffering for a later block.
+A surviving follower can adopt the republished block and drain held records, while an already-installed replica skips that upload before buffering for a later block.
 The native local restart regression checks committed progress on both replicas and the surviving follower's follow-on row.
 The writer folds a retained replica suffix through the actual selected boundary without changing restored state.
 If opening the suffix reports that it starts below the retained log floor, the writer can advance to a newer catalog anchor.

@@ -1,5 +1,5 @@
 //! An end-to-end default-mode harness: an in-memory source and replica log over a `MemoryStore`, driving one
-//! partition through write, flush (`Publish`, `Announce`), drop and `open_from_root`, then reading it back.
+//! partition through write, flush (`Publish`, `RootPublish`), drop and `open_from_root`, then reading it back.
 //! Conformance includes this file by path, so it names only public API.
 #![allow(dead_code)]
 
@@ -146,7 +146,7 @@ impl Harness {
             Arc::clone(&self.memory)).unwrap()
     }
 
-    /// Opens the partition from its newest announced root, as a restarting node does.
+    /// Opens the partition from its newest published root, as a restarting node does.
     pub async fn open(&self) -> Result<RecoveredPartition> {
         open_from_root(&self.logs(), INCARNATION, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
             rtdb_types::LineageKeys::for_tests(), Replay::All, &CancellationToken::new()).await
@@ -289,25 +289,25 @@ impl Running {
         Ok(self.handle.progress().current().tx_key.expect("an applied transaction"))
     }
 
-    /// Cuts every live transaction into files and waits until a root announced through `through` is read back.
+    /// Cuts every live transaction into files and waits until a root published through `through` is read back.
     pub async fn flush(&self, harness: &Harness, through: TransactionKey) {
         harness.tick();
         let requested = self.handle.flush().await.unwrap();
         let mut status = self.handle.watch_status();
         let through = u64::try_from(through.tx_id.0).unwrap();
-        let announced = |status: &rtdb_replication::DriverStatus| {
-            status.announced.as_ref().is_some_and(|announced| announced.announce.through.0 >= through)
+        let root_published = |status: &rtdb_replication::DriverStatus| {
+            status.root_published.as_ref().is_some_and(|root_published| root_published.root_publish.through.0 >= through)
         };
         let reached = tokio::time::timeout(WAIT, status.wait_for(|status| {
-            status.role == Role::Stopped || announced(status)
+            status.role == Role::Stopped || root_published(status)
         })).await.unwrap_or_else(|_| {
             panic!(
-                "cut {through} remained unannounced after flush request {requested:?}; applied source {:?}, driver {:?}",
+                "cut {through} remained unpublished after flush request {requested:?}; applied source {:?}, driver {:?}",
                 self.handle.progress().current().source_position,
                 self.handle.status(),
             )
         }).unwrap();
-        assert!(announced(&reached), "the driver stopped before announcing the cut: {:?}", self.handle.progress().fault());
+        assert!(root_published(&reached), "the driver stopped before publishing the cut: {:?}", self.handle.progress().fault());
     }
 
     /// The partition's head as the driver last installed it, live rows included.

@@ -1,10 +1,10 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
-//! - A root object is retired by [`roots::retired`]: never the newest announced root's nor the one before it, never
-//!   one above the newest announced, never one a registered, pinned or fork-edge root names, never one a fork child's
+//! - A root object is retired by [`roots::retired`]: never the newest published root's nor the one before it, never
+//!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
-//! - Which roots are announced is what the registry records as announced, and below the oldest of those, the root
-//!   objects that have lost their tenure tag. A root object written for an `Announce` that never landed keeps its tag,
+//! - Which roots are published is what the registry records as published, and below the oldest of those, the root
+//!   objects that have lost their tenure tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its tenure has ended.
 //! - It reads only the database's own root objects, registry, tags and lineage manifest, and its fork children's root
 //!   objects.
@@ -21,16 +21,16 @@ use crate::multi::roots::{self, ColdRoot};
 /// is the key of `db`'s lineage.
 pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid) -> Result<usize> {
     let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
-    let announced: BTreeSet<(u64, Digest)> = registry.announced().collect();
+    let root_published: BTreeSet<(u64, Digest)> = registry.root_published().collect();
     let objects = roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
-        ColdRoot::Root(root) if announced.contains(&(root.announce.through.0, root.announce.root)) => Some(root),
+        ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
     }) else { return Ok(0) };
     if super::super::disposed(store.as_ref(), db).await? {
         return Ok(0);
     }
-    let catalog = BoundedCatalog::install(root_ref(db, newest.announce.through.0, newest.announce.root), store, names, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store, names, cache).await?;
     let meta = catalog.fold_meta()?;
     let floor = [
         Some(catalog.fold().read_floor()),
@@ -39,14 +39,14 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: Obj
         meta.as_ref().and_then(|meta| meta.oldest_pin()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = super::super::tags::of(store.as_ref(), db).await?.into_keys().collect();
-    let retired = roots::retired(&objects, &announced, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
+    let retired = roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);
     }
     let protected = protected_roots(store.as_ref(), db).await?;
     let mut deleted = 0;
     for (key, root) in objects.iter().filter(|(key, _)| retired.contains(key)) {
-        if let ColdRoot::Root(root) = root && protected.contains(&(root.announce.through.0, root.announce.root)) {
+        if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {
             continue;
         }
         delete_missing_ok(store.as_ref(), key).await?;
@@ -55,7 +55,7 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: Obj
     Ok(deleted)
 }
 
-/// The roots of `db` something still names by announced position and top digest: its registered and pinned roots, the
+/// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the
 /// roots its fork edges pin, and the roots its fork children not yet rooted on their own are born on.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();

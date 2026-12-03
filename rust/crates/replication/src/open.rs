@@ -25,7 +25,7 @@ use rtdb_storage::{
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, LineageKeys, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
-    kernel::{Announce, Digest, Header, Incarnation, ObjectRef, Pos},
+    kernel::{RootPublish, Digest, Header, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -46,12 +46,12 @@ pub(crate) fn require_catalog_codec(codec: u64) -> Result<()> {
     ))
 }
 
-/// The newest `Announce` at or below the head when the database was opened, and where it was read.
+/// The newest `RootPublish` at or below the head when the database was opened, and where it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Announced {
+pub struct RootPublished {
     pub at: ReplicaPosition,
     pub term: Term,
-    pub announce: Announce,
+    pub root_publish: RootPublish,
 }
 
 /// How far an open replays the retained log above its root.
@@ -60,7 +60,7 @@ pub enum Replay {
     /// Every retained record, and then whatever is appended: a database that may write or follow its writer.
     All,
     /// The records through this exact position, so a quarantined database serves the state just before the record it
-    /// could not fold. The open installs the newest root announced at or below it.
+    /// could not fold. The open installs the newest root published at or below it.
     Through(Pos),
 }
 
@@ -68,7 +68,7 @@ pub enum Replay {
 pub struct RecoveredPartition {
     pub partition: Arc<PartitionState>,
     pub catalog: Arc<BoundedCatalog>,
-    pub announced: Option<Announced>,
+    pub root_published: Option<RootPublished>,
     pub progress: AppliedProgress,
     pub fence: TermFence,
     replay_after: ReplicaPosition,
@@ -107,7 +107,7 @@ impl RecoveredPartition {
         Ok(Some(prepared.tail))
     }
 
-    /// Replay starts at the retained floor, which the leader trims through the previous announce.
+    /// Replay starts at the retained floor, which the leader trims through the previous publish.
     /// Transactions at or below the root's cut and kernel frames at or below its position are already in the root.
     pub(crate) fn replica_start(&self) -> ReplicaPosition {
         self.replay_after
@@ -129,10 +129,10 @@ impl RecoveredPartition {
     }
 }
 
-/// Every open, follower catch-up and promotion: the newest `Announce` at or below the head,
+/// Every open, follower catch-up and promotion: the newest `RootPublish` at or below the head,
 /// `BoundedCatalog::install` of its root, then a replay cursor over the retained log.
 ///
-/// The log is trimmed through the previous announce, so the scan for the newest one reads at most two flush intervals.
+/// The log is trimmed through the previous publish, so the scan for the newest one reads at most two flush intervals.
 /// `lineage_keys` is the key of the database's lineage, which every iid it writes or reads is derived under.
 #[allow(clippy::too_many_arguments)]
 pub async fn open_from_root(
@@ -167,26 +167,26 @@ pub async fn open_from_root(
             prev: rtdb_fold::digest::chain_seed(kernel),
             replay_from: None,
         });
-        let (announced, fence) = if after < observed {
-            newest_announce(logs, after, observed, replay_header, logs.memory()).await?
+        let (root_published, fence) = if after < observed {
+            newest_publish(logs, after, observed, replay_header, logs.memory()).await?
         } else if trimmed {
-            return Err(missing_retained_announcement());
+            return Err(missing_retained_publication());
         } else {
             (None, TermFence::from_boundary(Term(0), None)?)
         };
-        // A root that cannot be installed is refused at its announcement, so the caller quarantines the database.
-        let announced_at = announced.as_ref().map(|announced| kernel_position(announced.at, logs)).transpose()?;
-        let refuse = |error| match announced_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
-        let catalog = Arc::new(match &announced {
-            Some(announced) => {
-                require_catalog_codec(announced.announce.codec)?;
-                let root = root_of(kernel, &announced.announce);
+        // A root that cannot be installed is refused at its publication, so the caller quarantines the database.
+        let published_at = root_published.as_ref().map(|root_published| kernel_position(root_published.at, logs)).transpose()?;
+        let refuse = |error| match published_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
+        let catalog = Arc::new(match &root_published {
+            Some(root_published) => {
+                require_catalog_codec(root_published.root_publish.codec)?;
+                let root = root_of(kernel, &root_published.root_publish);
                 let catalog = BoundedCatalog::install(root, logs.store(), lineage_keys.object_names().clone(), cache).await.map_err(refuse)?;
                 validate_open_image(
                     &catalog,
                     root,
-                    kernel_position(announced.at, logs)?,
-                    &announced.announce,
+                    kernel_position(root_published.at, logs)?,
+                    &root_published.root_publish,
                 ).map_err(refuse)?;
                 catalog
             }
@@ -198,19 +198,19 @@ pub async fn open_from_root(
                 cache,
             ),
         });
-        let meta = Arc::new(if announced.is_some() {
+        let meta = Arc::new(if root_published.is_some() {
             catalog
                 .fold_meta()
-                .and_then(|meta| meta.ok_or_else(|| invalid("The announced catalog has no Fold metadata")))
+                .and_then(|meta| meta.ok_or_else(|| invalid("The published catalog has no Fold metadata")))
                 .map_err(refuse)?
         } else {
             FoldMeta::new(incarnation)
         }.with_limits(limits));
         // A rootless scan checks the format floor before accepting a state-changing record.
-        if announced.is_some() { rtdb_format::require_format(meta.format_floor())?; }
-        let flushed = announced
+        if root_published.is_some() { rtdb_format::require_format(meta.format_floor())?; }
+        let flushed = root_published
             .as_ref()
-            .map(|announced| root_cut(&meta, incarnation, &announced.announce))
+            .map(|root_published| root_cut(&meta, incarnation, &root_published.root_publish))
             .transpose()
             .map_err(refuse)?;
         let head = HeadState::from_parts(
@@ -234,7 +234,7 @@ pub async fn open_from_root(
         let progress = AppliedProgress {
             source_position: installed_source_position(
                 logs.source_floor()?,
-                announced.as_ref().map(|_| catalog.fold().intake_hw),
+                root_published.as_ref().map(|_| catalog.fold().intake_hw),
             )?,
             tx_key: flushed,
             latest_result: None,
@@ -243,7 +243,7 @@ pub async fn open_from_root(
         let mut recovered = RecoveredPartition {
             partition,
             catalog,
-            announced,
+            root_published,
             progress,
             fence,
             replay_after: after,
@@ -305,61 +305,61 @@ fn installed_source_position(
 fn validate_open_image(
     catalog: &BoundedCatalog,
     root: ObjectRef,
-    announced_at: Pos,
-    announcement: &Announce,
+    published_at: Pos,
+    root_publication: &RootPublish,
 ) -> Result<()> {
-    if announcement.through >= announced_at
-        || root.name != root_name(catalog.incarnation(), announcement.through)
-        || catalog.at() >= announced_at
+    if root_publication.through >= published_at
+        || root.name != root_name(catalog.incarnation(), root_publication.through)
+        || catalog.at() >= published_at
     {
         return Err(invalid("The catalog top page has a different position"));
     }
-    if catalog.top_digest()? != announcement.root {
-        return Err(invalid("The decoded catalog top page differs from the announced root"));
+    if catalog.top_digest()? != root_publication.root {
+        return Err(invalid("The decoded catalog top page differs from the published root"));
     }
-    if catalog.fold_digest()? != announcement.fold {
+    if catalog.fold_digest()? != root_publication.fold {
         return Err(invalid(
-            "The catalog differs from the announced Fold digest",
+            "The catalog differs from the published Fold digest",
         ));
     }
-    if catalog.fold().t_through != announcement.t_through.0 {
-        return Err(invalid("The catalog time differs from the announced time"));
+    if catalog.fold().t_through != root_publication.t_through.0 {
+        return Err(invalid("The catalog time differs from the published time"));
     }
-    if !catalog.image_complete(announcement.through) {
-        return Err(invalid("The catalog does not cover the announced cut"));
+    if !catalog.image_complete(root_publication.through) {
+        return Err(invalid("The catalog does not cover the published cut"));
     }
     Ok(())
 }
 
-/// The top page an announce names: the catalog incarnation's page for the announced position.
-pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRef {
-    ObjectRef { name: root_name(incarnation, announce.through), digest: announce.root }
+/// The top page a publish names: the catalog incarnation's page for the published position.
+pub(crate) fn root_of(incarnation: Incarnation, root_publish: &RootPublish) -> ObjectRef {
+    ObjectRef { name: root_name(incarnation, root_publish.through), digest: root_publish.root }
 }
 
-/// The transaction cut named by both the image and the announcement.
-fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Result<TransactionKey> {
+/// The transaction cut named by both the image and the publication.
+fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], root_publish: &RootPublish) -> Result<TransactionKey> {
     let cut = meta.head();
     if cut.basis.incarnation() != incarnation
-        || cut.basis.position() != announce.through.0
-        || cut.system_time != announce.t_through
+        || cut.basis.position() != root_publish.through.0
+        || cut.system_time != root_publish.t_through
     {
         return Err(invalid("The Fold metadata has a different cut"));
     }
-    let tx_id = i64::try_from(announce.through.0)
-        .map_err(|_| invalid("The announced cut exceeds the replica log"))?;
+    let tx_id = i64::try_from(root_publish.through.0)
+        .map_err(|_| invalid("The published cut exceeds the replica log"))?;
     Ok(TransactionKey {
         tx_id: TxId(tx_id),
         system_time: cut.system_time,
     })
 }
 
-async fn newest_announce(
+async fn newest_publish(
     logs: &PartitionLogs,
     after: ReplicaPosition,
     head: ReplicaPosition,
     start: Option<Header>,
     memory: &Arc<MemoryBudget>,
-) -> Result<(Option<Announced>, TermFence)> {
+) -> Result<(Option<RootPublished>, TermFence)> {
     let mut replay = logs.replica_replay(after).await?;
     let mut newest = None;
     let mut read = after;
@@ -400,11 +400,11 @@ async fn newest_announce(
         if needs_anchor
             && after.after_offset(logs.replica_epoch).checked_add(1) != Some(record.metadata.offset.0)
         {
-            return Err(missing_retained_announcement());
+            return Err(missing_retained_publication());
         }
         if chained::decode_header(&record.payload).is_err() {
             if needs_anchor {
-                return Err(missing_retained_announcement());
+                return Err(missing_retained_publication());
             }
             let selector = stored.authenticated.map(|frame| frame.header.coordinate);
             if let Some(barrier) = Barrier::decode(&record.payload)? {
@@ -436,12 +436,12 @@ async fn newest_announce(
             && !frame.matches_replica_selector(authenticated.header.coordinate)
         {
             return Err(invalid(
-                "The announcement disagrees with the authenticated selector",
+                "The publication disagrees with the authenticated selector",
             ));
         }
         if needs_anchor {
-            if frame.term.0 <= 0 || !matches!(&frame.body, ChainedBody::Announce(_)) {
-                return Err(missing_retained_announcement());
+            if frame.term.0 <= 0 || !matches!(&frame.body, ChainedBody::RootPublish(_)) {
+                return Err(missing_retained_publication());
             }
             fence = TermFence::from_boundary(frame.term, Some(TermSequence(frame.sequence.0 - 1)))?;
             scan_fence = fence.clone();
@@ -458,7 +458,7 @@ async fn newest_announce(
             ChainedBody::Claim(_) => {}
             ChainedBody::Replica(ReplicaBody::NoOp(noop)) if noop == Default::default() => {}
             _ if awaiting_format => rtdb_format::require_format(0)?,
-            ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
+            ChainedBody::RootPublish(root_publish) => newest = Some(RootPublished { at: read, term: frame.term, root_publish }),
             _ => {}
         }
     }
@@ -466,11 +466,11 @@ async fn newest_announce(
 }
 
 pub(crate) fn link_header(previous: Option<Header>, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<Header> {
-    let announcement = matches!(&frame.body, ChainedBody::Announce(_)).then_some(at);
-    link_stored_frame(previous, frame.header, announcement, stored)
+    let root_publication = matches!(&frame.body, ChainedBody::RootPublish(_)).then_some(at);
+    link_stored_frame(previous, frame.header, root_publication, stored)
 }
 
-pub(crate) fn link_stored_frame(previous: Option<Header>, header: Header, announcement: Option<Pos>, stored: Digest) -> Result<Header> {
+pub(crate) fn link_stored_frame(previous: Option<Header>, header: Header, root_publication: Option<Pos>, stored: Digest) -> Result<Header> {
     if previous.is_some_and(|expected| expected != header) {
         return Err(Anomaly::fault(
             "rtdb/journal-regressed",
@@ -479,12 +479,12 @@ pub(crate) fn link_stored_frame(previous: Option<Header>, header: Header, announ
     }
     Ok(Header {
         prev: rtdb_fold::digest::chain_link(header.prev, stored),
-        replay_from: announcement.or(header.replay_from),
+        replay_from: root_publication.or(header.replay_from),
     })
 }
 
-fn missing_retained_announcement() -> Anomaly {
-    invalid("The retained replica log has no recovery announcement at its floor")
+fn missing_retained_publication() -> Anomaly {
+    invalid("The retained replica log has no recovery publication at its floor")
 }
 
 async fn recovery_head(replay: &mut dyn LogReplayTail) -> Result<ReplayHead> {
@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recovery_open_refuses_a_trimmed_log_without_a_retained_announcement() {
+    async fn recovery_open_refuses_a_trimmed_log_without_a_retained_publication() {
         use bytes::Bytes;
         use rtdb_storage::{
             cache::BufferPool,
@@ -631,12 +631,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             error.message.as_deref(),
-            Some("The retained replica log has no recovery announcement at its floor")
+            Some("The retained replica log has no recovery publication at its floor")
         );
     }
 
     #[tokio::test]
-    async fn recovery_open_seeds_admission_from_the_first_retained_announcement() {
+    async fn recovery_open_seeds_admission_from_the_first_retained_publication() {
         use rtdb_storage::{
             cache::BufferPool,
             log::{Log, LogOffset, MemoryLog},
@@ -648,7 +648,7 @@ mod tests {
             header,
             term,
             sequence,
-            body: ChainedBody::Announce(Announce {
+            body: ChainedBody::RootPublish(RootPublish {
                 through,
                 root: [1; 32],
                 codec: 1,
@@ -696,7 +696,7 @@ mod tests {
             cache,
             MemoryBudget::new(1 << 20),
         ).unwrap();
-        let (newest, mut admission) = newest_announce(
+        let (newest, mut admission) = newest_publish(
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
@@ -705,14 +705,14 @@ mod tests {
         ).await.unwrap();
         let newest = newest.unwrap();
         assert_eq!(newest.term, Term(3));
-        assert_eq!(newest.announce.through, Pos(1));
+        assert_eq!(newest.root_publish.through, Pos(1));
         assert_eq!(admission.highest_term(), Term(2));
         assert_eq!(admission.position(), crate::TermPosition::Expecting(TermSequence(3)));
         assert_eq!(admission.admit(Term(2), Some(TermSequence(3))).unwrap().verdict, crate::Verdict::Apply);
 
         replica.enqueue(frame(first, Pos(2), Term(3), TermSequence(2)).into(), Timestamp(43))
             .await.unwrap().durable().await.unwrap();
-        let refused = newest_announce(
+        let refused = newest_publish(
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
@@ -738,7 +738,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fold_clock_independence_installs_only_the_announced_root_and_its_recorded_time() {
+    async fn fold_clock_independence_installs_only_the_published_root_and_its_recorded_time() {
         use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, log::proto};
         use rtdb_storage::{cache::BufferPool, log::{Log, MemoryLog}};
         use rtdb_types::{StorageEpoch, rtdb_v1::Basis};
@@ -784,14 +784,14 @@ mod tests {
         replica.enqueue(transaction.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let cancel = CancellationToken::new();
         let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), LineageKeys::for_tests(), Replay::All, &cancel);
-        let before_announce = reopen(Arc::clone(&pages)).await.unwrap();
-        assert!(before_announce.announced.is_none());
-        assert!(before_announce.progress.tx_key.is_none());
+        let before_publish = reopen(Arc::clone(&pages)).await.unwrap();
+        assert!(before_publish.root_published.is_none());
+        assert!(before_publish.progress.tx_key.is_none());
 
         let frame = ChainedReplicaFrame {
             header: Header { prev: chain, replay_from: None },
             term: Term(1), sequence: TermSequence(3),
-            body: ChainedBody::Announce(Announce {
+            body: ChainedBody::RootPublish(RootPublish {
                 through, root: root.digest, codec: 1, chain,
                 fold: candidate.fold_digest().unwrap(), t_through: recorded_time,
             }),
@@ -805,10 +805,10 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(3), system_time: recorded_time };
         assert_eq!(first.progress.tx_key, Some(key));
         assert_eq!(second.progress.tx_key, Some(key));
-        assert_eq!(first.announced, second.announced);
+        assert_eq!(first.root_published, second.root_published);
         assert_eq!(first.catalog.top_digest().unwrap(), root.digest);
 
-        let announced = second.announced.unwrap();
+        let root_published = second.root_published.unwrap();
         let unsupported = ChainedReplicaFrame {
             header: Header {
                 prev: rtdb_fold::digest::chain_link(chain, stored),
@@ -816,7 +816,7 @@ mod tests {
             },
             term: Term(1),
             sequence: TermSequence(4),
-            body: ChainedBody::Announce(Announce { codec: CATALOG_CODEC + 1, ..announced.announce }),
+            body: ChainedBody::RootPublish(RootPublish { codec: CATALOG_CODEC + 1, ..root_published.root_publish }),
         };
         replica.enqueue(unsupported.encode().unwrap().into(), Timestamp(9)).await.unwrap().durable().await.unwrap();
         let error = reopen(PageCache::new(MemoryBudget::new(1 << 20))).await.err().unwrap();
@@ -848,7 +848,7 @@ mod tests {
             message: ReplicaBody::NoOp(Default::default()),
         };
         replica.enqueue(claim.encode().into(), Timestamp(5)).await.unwrap().durable().await.unwrap();
-        assert!(reopen().await.unwrap().announced.is_none());
+        assert!(reopen().await.unwrap().root_published.is_none());
 
         let intake = ReplicaEnvelope {
             term: Term(1), term_sequence: Some(TermSequence(1)),
@@ -869,7 +869,7 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let at = Pos(1);
-        let mut announcement = Announce {
+        let mut root_publication = RootPublish {
             through: at,
             root: [0; 32],
             codec: 1,
@@ -896,9 +896,9 @@ mod tests {
         let (root, written) = crate::flush::write_root(&complete, &empty, at, &store)
             .await
             .unwrap();
-        announcement.root = root.digest;
-        announcement.fold = written.fold_digest().unwrap();
-        assert_eq!(root_of(empty.incarnation(), &announcement), root);
+        root_publication.root = root.digest;
+        root_publication.fold = written.fold_digest().unwrap();
+        assert_eq!(root_of(empty.incarnation(), &root_publication), root);
         let names = rtdb_types::ObjectNameKey::for_tests();
         let object = rtdb_index::catalog::pages::root_key(&root, &names).unwrap();
         let damaged: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -915,36 +915,36 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, names, PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
-        validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
-        let future_cut = Announce { through: Pos(2), ..announcement.clone() };
+        validate_open_image(&installed, root, Pos(2), &root_publication).unwrap();
+        let future_cut = RootPublish { through: Pos(2), ..root_publication.clone() };
         let future_root = root_of(installed.incarnation(), &future_cut);
         assert!(validate_open_image(&installed, future_root, Pos(2), &future_cut).is_err());
-        let substituted = Announce { root: [0x25; 32], ..announcement.clone() };
+        let substituted = RootPublish { root: [0x25; 32], ..root_publication.clone() };
         let substituted_root = root_of(installed.incarnation(), &substituted);
         let error = validate_open_image(&installed, substituted_root, Pos(2), &substituted).unwrap_err();
-        assert_eq!(error.message.as_deref(), Some("The decoded catalog top page differs from the announced root"));
+        assert_eq!(error.message.as_deref(), Some("The decoded catalog top page differs from the published root"));
         let recovered = installed.fold_meta().unwrap().unwrap();
         assert_eq!(
-            root_cut(&recovered, incarnation, &announcement).unwrap(),
+            root_cut(&recovered, incarnation, &root_publication).unwrap(),
             TransactionKey {
                 tx_id: TxId(1),
                 system_time: Timestamp(42)
             },
         );
-        assert!(root_cut(&recovered, [9; 16], &announcement).is_err());
+        assert!(root_cut(&recovered, [9; 16], &root_publication).is_err());
         assert!(root_cut(&recovered, incarnation, &future_cut).is_err());
 
-        let fold = announcement.fold;
-        announcement.fold = announcement.root;
-        let error = validate_open_image(&installed, root, Pos(2), &announcement).unwrap_err();
+        let fold = root_publication.fold;
+        root_publication.fold = root_publication.root;
+        let error = validate_open_image(&installed, root, Pos(2), &root_publication).unwrap_err();
         assert_eq!(
             error.message.as_deref(),
-            Some("The catalog differs from the announced Fold digest")
+            Some("The catalog differs from the published Fold digest")
         );
 
-        announcement.fold = fold;
-        announcement.t_through = Timestamp(43);
-        assert!(validate_open_image(&installed, root, Pos(2), &announcement).is_err());
+        root_publication.fold = fold;
+        root_publication.t_through = Timestamp(43);
+        assert!(validate_open_image(&installed, root, Pos(2), &root_publication).is_err());
 
         let at = Pos(2);
         let incomplete = complete
@@ -961,17 +961,17 @@ mod tests {
         let (root, _) = crate::flush::write_root(&incomplete, &empty, at, &store)
             .await
             .unwrap();
-        announcement.through = at;
-        announcement.t_through = Timestamp(42);
-        announcement.root = root.digest;
+        root_publication.through = at;
+        root_publication.t_through = Timestamp(42);
+        root_publication.root = root.digest;
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
-        announcement.fold = installed.fold_digest().unwrap();
-        let error = validate_open_image(&installed, root, Pos(3), &announcement).unwrap_err();
+        root_publication.fold = installed.fold_digest().unwrap();
+        let error = validate_open_image(&installed, root, Pos(3), &root_publication).unwrap_err();
         assert_eq!(
             error.message.as_deref(),
-            Some("The catalog does not cover the announced cut")
+            Some("The catalog does not cover the published cut")
         );
     }
 }

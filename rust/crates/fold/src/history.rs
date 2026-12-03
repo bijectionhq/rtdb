@@ -47,7 +47,7 @@ impl<M> Folded<M> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
     Batch,
-    Announce,
+    RootPublish,
     Catalog,
     Writer,
     Reclamation,
@@ -57,7 +57,7 @@ pub enum Kind {
 pub fn kind<V>(entry: &Entry<V>) -> Kind {
     match entry {
         Entry::Batch(_) => Kind::Batch,
-        Entry::Announce(_) => Kind::Announce,
+        Entry::RootPublish(_) => Kind::RootPublish,
         Entry::Publish(_) | Entry::Removed(_) => Kind::Catalog,
         Entry::Claim(_) | Entry::Release(_) => Kind::Writer,
         Entry::Hold(_) => Kind::Reclamation,
@@ -91,11 +91,11 @@ impl<V> Delivery<V> {
             Self::Inert { at, stored } => cursor.decide_inert(at.0, *stored),
         };
         if decision == Decision::Apply
-            && let Some(Entry::Announce(announce)) = self.entry()
-            && (announce.through.0 > cursor.cut()
+            && let Some(Entry::RootPublish(root_publish)) = self.entry()
+            && (root_publish.through.0 > cursor.cut()
                 || cursor
-                    .retained_chain(announce.through.0)
-                    .is_some_and(|chain| chain != announce.chain))
+                    .retained_chain(root_publish.through.0)
+                    .is_some_and(|chain| chain != root_publish.chain))
         {
             return Decision::Regressed;
         }
@@ -106,7 +106,7 @@ impl<V> Delivery<V> {
         match self {
             Self::Admitted(frame) => cursor.advance(
                 Self::identity(frame),
-                kind(&frame.stored.entry) == Kind::Announce,
+                kind(&frame.stored.entry) == Kind::RootPublish,
             ),
             Self::Inert { at, stored } => cursor.advance_inert(at.0, *stored),
         }
@@ -294,11 +294,11 @@ mod tests {
         assert_eq!(state.intake().hw(&Src::Source), None);
     }
     #[test]
-    fn announcement_cannot_bind_a_future_or_rewritten_cut() {
-        use rtdb_types::kernel::Announce;
+    fn publication_cannot_bind_a_future_or_rewritten_cut() {
+        use rtdb_types::kernel::RootPublish;
 
         let state = Folded::start(Incarnation([1; 32]), Resolved::default());
-        let announce = |through, chain| {
+        let root_publish = |through, chain| {
             Delivery::Admitted(Framed {
                 at: Pos(1),
                 header: Header {
@@ -306,7 +306,7 @@ mod tests {
                     replay_from: None,
                 },
                 stored: StoredEntry {
-                    entry: Entry::<()>::Announce(Announce {
+                    entry: Entry::<()>::RootPublish(RootPublish {
                         through,
                         root: [2; 32],
                         codec: 4,
@@ -314,20 +314,20 @@ mod tests {
                         fold: [3; 32],
                         t_through: rtdb_types::Timestamp(0),
                     }),
-                    digest: stored_frame_digest(b"announce"),
+                    digest: stored_frame_digest(b"publish"),
                 },
             })
         };
         assert_eq!(
-            announce(Pos(0), state.cursor().chain()).decide(state.cursor()),
+            root_publish(Pos(0), state.cursor().chain()).decide(state.cursor()),
             Decision::Apply
         );
         assert_eq!(
-            announce(Pos(1), state.cursor().chain()).decide(state.cursor()),
+            root_publish(Pos(1), state.cursor().chain()).decide(state.cursor()),
             Decision::Regressed
         );
         assert_eq!(
-            announce(Pos(0), [9; 32]).decide(state.cursor()),
+            root_publish(Pos(0), [9; 32]).decide(state.cursor()),
             Decision::Regressed
         );
     }

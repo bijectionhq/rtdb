@@ -41,7 +41,7 @@ pub(crate) struct ReplicaFrameAttestation {
     pub authenticated: Option<rtdb_storage::log::AuthenticatedFrame>,
 }
 
-/// A chained kernel frame read back from the replica log: a `Publish`, `Announce` or `Removed`.
+/// A chained kernel frame read back from the replica log: a `Publish`, `RootPublish` or `Removed`.
 pub(crate) struct KernelRecord {
     pub metadata: ReplicaMetadata,
     pub frame: ChainedReplicaFrame,
@@ -276,7 +276,7 @@ impl PartitionLogs {
         shared.append_stored(payload, now).await
     }
 
-    /// A `Publish`, `Announce` or `Removed` frame, sequenced in the writer's term like any replica record.
+    /// A `Publish`, `RootPublish` or `Removed` frame, sequenced in the writer's term like any replica record.
     /// Durable on return, with the digest of the stored bytes the next kernel frame chains from.
     pub(crate) async fn append_kernel(&self, frame: ChainedReplicaFrame, now: Timestamp, memory: &Arc<MemoryBudget>) -> Result<(ReplicaMetadata, rtdb_types::kernel::Digest)> {
         let shared = self.replica.shared().ok_or_else(|| Anomaly::unsupported(
@@ -297,9 +297,9 @@ impl PartitionLogs {
         Ok((ReplicaMetadata { position, timestamp: stored.metadata.timestamp }, stored.digest))
     }
 
-    /// Keeps the two newest recovery roots: records before the previous announce are no longer replayed by any open.
-    pub(crate) async fn trim_replica_through(&self, previous_announce: ReplicaPosition) -> Result<()> {
-        let offset = previous_announce.after_offset(self.replica_epoch);
+    /// Keeps the two newest recovery roots: records before the previous publish are no longer replayed by any open.
+    pub(crate) async fn trim_replica_through(&self, previous_publish: ReplicaPosition) -> Result<()> {
+        let offset = previous_publish.after_offset(self.replica_epoch);
         if offset <= 0 { return Ok(()); }
         Ok(self.replica.trim_before(LogOffset(offset)).await?)
     }

@@ -52,7 +52,7 @@ fn seeded_checkpoint_envelopes() {
             drop_markers_below: (seed % 5 == 0).then_some(kernel::Pos(lower / 2)),
             absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)), horizon: None,
         }, files).unwrap();
-        let announce = Record::Announce(kernel::Announce {
+        let root_publish = Record::RootPublish(kernel::RootPublish {
             through: kernel::Pos(seed | 1),
             root: std::array::from_fn(|_| random(&mut state) as u8),
             codec: seed % 4,
@@ -61,7 +61,7 @@ fn seeded_checkpoint_envelopes() {
             t_through: rtdb_types::Timestamp(random(&mut state) as i64),
         });
         let removed = Record::Removed { names: inputs };
-        for record in [publish, announce, removed] {
+        for record in [publish, root_publish, removed] {
             let encoded = record.encode().unwrap();
             assert_eq!(Record::decode(&encoded).unwrap(), record, "seed {seed}");
             for end in 0..RECORD_HEADER.len() {

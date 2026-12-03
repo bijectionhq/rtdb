@@ -636,7 +636,7 @@ impl FoldMeta {
         self
     }
 
-    /// The window the history floor trails each announced root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
+    /// The window the history floor trails each published root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
     /// none is set.
     pub fn readable_window(&self) -> Duration {
         match self.history_window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }

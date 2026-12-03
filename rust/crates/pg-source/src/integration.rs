@@ -124,7 +124,7 @@ async fn native_source_reconnects_without_reapplying_or_confirming_beyond_the_ad
     let applied_token = || handle.progress().current().external_token.as_deref().and_then(|token| crate::ResumeToken::decode(token).ok());
     wait_for(|| applied_token().is_some_and(|token| token.snapshot_completed)).await;
     assert_eq!(partition.value().live().tables().get(&rtdb_types::TableRef::new("public", &table)).map(|table| table.row_count()), Some(1));
-    handle.flush().await.unwrap(); wait_for(|| handle.status().announced.is_some()).await;
+    handle.flush().await.unwrap(); wait_for(|| handle.status().root_published.is_some()).await;
     let term = handle.term().unwrap();
     let published = term.recoverable_external_checkpoint().await.unwrap().unwrap();
     let durable = crate::ResumeToken::decode(published.as_bytes()).unwrap().lsn;
@@ -165,7 +165,7 @@ async fn native_source_reconnects_without_reapplying_or_confirming_beyond_the_ad
 
 #[tokio::test]
 #[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
-async fn native_source_recovers_confirmed_local_journal_transactions_before_the_first_announcement() {
+async fn native_source_recovers_confirmed_local_journal_transactions_before_the_first_publication() {
     use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
     use rtdb_storage::{LocalStore, cache::BufferPool, log::{LocalLog, LocalLogOptions}};
     use rtdb_types::StorageEpoch;
@@ -227,7 +227,7 @@ async fn native_source_recovers_confirmed_local_journal_transactions_before_the_
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    assert!(handle.status().announced.is_none());
+    assert!(handle.status().root_published.is_none());
     cancel_source.cancel();
     source_job.await.unwrap().unwrap();
     handle.shutdown();
@@ -239,7 +239,7 @@ async fn native_source_recovers_confirmed_local_journal_transactions_before_the_
     let (handle, replication, partition, stop_logs, logs_jobs) = start_target().await;
     let after = handle.progress().current().external_token.unwrap();
     assert_eq!(crate::ResumeToken::decode(&after).unwrap().lsn, confirmed);
-    assert!(handle.status().announced.is_none());
+    assert!(handle.status().root_published.is_none());
     let table_ref = rtdb_types::TableRef::new("public", &table);
     let row_count = || partition.value().live().tables().get(&table_ref).map(|table| table.row_count());
     assert_eq!(row_count(), Some(2));

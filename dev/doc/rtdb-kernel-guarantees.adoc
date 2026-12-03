@@ -52,7 +52,7 @@ Multi's checkpoint export is a read lease over retained files.
 Multi restores in place within retained history and keeps longer snapshots as parked forks. link:https://github.com/bijectionhq/rtdb/commit/700b42196acc6fedc69d28e6bf6079ca8cc77aee[Administrative cutover] · link:../../allium/rtdb-multi.allium[Pin, restore and fork contract]
 
 G9 Declared loss::
-A surviving server cursor, checkpoint announcement or client token above the surviving head is evidence of regression.
+A surviving server cursor, checkpoint publication or client token above the surviving head is evidence of regression.
 After catch-up, a token above that head refuses with `rtdb/journal-regressed`.
 An overlapping frame that disagrees with a retained chain digest also reveals regression.
 Detection depends on surviving evidence outside the supported fault model.

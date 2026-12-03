@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_index::{catalog::{Limits, UnannouncedBudget}, fold_meta::EraseBy, store::StoreReads as _};
+use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store::StoreReads as _};
 use rtdb_query::ReadKey;
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
@@ -63,7 +63,7 @@ impl MultiDatabase {
     /// Refuses `UNKNOWN_TABLE` for a table not defined at the head, `NOT_ERASABLE` for one not declared erasable,
     /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, `Overloaded{erase}`
     /// while more than [`MultiOptions::erase_backlog`](crate::MultiOptions) of this database's erases wait for their
-    /// erase job, and `Overloaded{UnannouncedBytes}` for a predicate whose ranges hold more than
+    /// erase job, and `Overloaded{UnpublishedBytes}` for a predicate whose ranges hold more than
     /// [`PREDICATE_READ_BYTES`] at the latest cut.
     pub async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
         let EraseRows { table, key, permit_digest, selector, reach } = request;
@@ -142,7 +142,7 @@ impl MultiDatabase {
 }
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
-/// `Overloaded{UnannouncedBytes}`, and its caller erases the rows by keys in smaller ranges.
+/// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.
 pub const PREDICATE_READ_BYTES: u64 = 64 << 20;
 
 impl MultiDatabase {
@@ -185,7 +185,7 @@ impl MultiDatabase {
         let keys: BTreeSet<ReadKey> = ranges.into_iter()
             .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo, hi: hi.unwrap_or_default() })
             .collect();
-        let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
+        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
         let reads = rtdb_query::prefetch(&head, &self.buffers, &keys, cut, &mut admission).await?;
         let mut present = BTreeSet::new();

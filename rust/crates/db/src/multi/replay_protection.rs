@@ -8,7 +8,7 @@ use rtdb_types::Result;
 pub(super) mod decision;
 
 /// Protects the objects a record makes reachable before it is appended: a transaction's files and a publication's outputs.
-/// An `Announce` needs nothing here, since every page it names was written by the cut that also wrote its publications.
+/// An `RootPublish` needs nothing here, since every page it names was written by the cut that also wrote its publications.
 pub(super) async fn record(store: &dyn ObjectStore, record: &Record) -> Result<()> {
     if !store.protects_replay() { return Ok(()); }
     match record {

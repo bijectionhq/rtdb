@@ -335,7 +335,7 @@ pub trait AdapterHandoffHook: Debug + Send + Sync {
     async fn handed_off(&self, handed: HandedOff);
 }
 
-/// The handoff route over the attachment's own database: the departing epoch flushes and announces its head, fences its
+/// The handoff route over the attachment's own database: the departing epoch flushes and publishes its head, fences its
 /// segment and stops appending, so a submission still bound to it refuses `Fenced`. The reply names the departing
 /// writer's key and the successor's epoch, the head version the claim's seal installs. With a hook
 /// ([`NodeHandoff::with_adapter_handoff`]) the deployment places that claim before the reply.

@@ -13,7 +13,7 @@ pub mod successors;
 mod taint;
 
 pub use pages::{BoundedCatalog, CatalogChanges, CatalogDelta, FoldImage, PageCache, TableTries, page_key, root_name};
-pub use pressure::{Admission, Limits, OverloadCause, UnannouncedBudget, admit_bytes};
+pub use pressure::{Admission, Limits, OverloadCause, UnpublishedBudget, admit_bytes};
 pub use publish::{CatalogEvent, CatalogRefusal, Decision, DerivedPublisher, Leaf, Life, LiveFile, TableCat, TableRetirement};
 pub use successors::{NoSuccessors, Successors};
 pub use taint::{OwedNotice, Taint};
@@ -381,7 +381,7 @@ impl TableCatalog {
         }
         next
     }
-    /// The tables whose sketches a writer drops before it announces a root: each holding statistics that an erase in
+    /// The tables whose sketches a writer drops before it publishes a root: each holding statistics that an erase in
     /// `erased` another database of the lineage issued names after the table's last drop, with that erase's time.
     /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
     pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {

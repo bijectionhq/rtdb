@@ -396,13 +396,13 @@ async fn collection_keeps_a_patch_whose_tenure_ended_before_a_successor_named_it
 
 #[tokio::test]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
-    use rtdb_index::catalog::{Limits, UnannouncedBudget};
+    use rtdb_index::catalog::{Limits, UnpublishedBudget};
     use rtdb_query::{CountRange, ReadKey};
     let (_cell, _parent, mut child) = erased_in_a_family().await;
     child.refresh_ledgers().await.unwrap();
     let head = child.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
-    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let reads = rtdb_query::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
         .await.unwrap();
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
@@ -501,7 +501,7 @@ fn image_digest(db: &MultiDatabase) -> [u8; 32] {
 }
 
 #[tokio::test]
-async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_announce_one_image() {
+async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publish_one_image() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let mut before = cell.reader(CHILD).await;
     assert!(sketched(&child) && sketched(&before), "both read the child's stats page before the job");
@@ -516,7 +516,7 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_announ
     child.transact(&put(6, 7, "unrelated")).await.unwrap();
     child.flush().await.unwrap().expect("live rows are due");
     let dropped = child.head().catalog.table_catalog().metadata(&table()).and_then(|meta| meta.sketches_dropped);
-    assert!(dropped.is_some(), "the writer dropped the inherited erase's sketches before it announced");
+    assert!(dropped.is_some(), "the writer dropped the inherited erase's sketches before it published");
     assert!(!sketched(&child), "the root holds no sketch from before the drop");
 
     before.refresh().await.unwrap();
@@ -641,13 +641,13 @@ async fn a_parked_descendants_older_retained_roots_lose_their_erased_sketch_byte
 
     for root in roots {
         let opened = cell.logs.reader_from(CHILD, crate::multi::roots::ColdRoot::Root(root.clone())).await
-            .unwrap_or_else(|error| panic!("the root through {:?} no longer opens to its announced digest: {error:?}", root.announce.through));
+            .unwrap_or_else(|error| panic!("the root through {:?} no longer opens to its published digest: {error:?}", root.root_publish.through));
         assert!(!sketched(&opened), "a root whose sketch page is punctured opens with no sketch of the erased table");
     }
 }
 
 #[tokio::test]
-async fn a_replica_replaying_from_an_older_retained_root_through_an_announce_before_the_drop_reaches_the_writers_image() {
+async fn a_replica_replaying_from_an_older_retained_root_through_an_publish_before_the_drop_reaches_the_writers_image() {
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -668,7 +668,7 @@ async fn a_replica_replaying_from_an_older_retained_root_through_an_announce_bef
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.sketch_pages >= 2, "both of the child's pre-drop sketch pages are punctured: {outcome:?}");
 
-    let older = own_roots(&cell, CHILD).await.into_iter().find(|root| root.announce.root == older)
+    let older = own_roots(&cell, CHILD).await.into_iter().find(|root| root.root_publish.root == older)
         .expect("the older root is retained");
     let mut replayed = cell.logs.reader_from(CHILD, crate::multi::roots::ColdRoot::Root(older)).await.unwrap();
     assert_eq!(image_digest(&replayed), image_digest(&child),

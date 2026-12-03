@@ -315,12 +315,12 @@ async fn prepared_update_info_buffers_the_bound_operation_once() {
 }
 
 #[tokio::test]
-async fn query_info_pins_read_only_and_announced_schema_matches_redeemed_rows() {
+async fn query_info_pins_read_only_and_published_schema_matches_redeemed_rows() {
     let running = Running::start(None, FlightConfig::default()).await; let mut client = Client::connect(&running.server, None).await;
     client.update("INSERT INTO docs (_id,n) VALUES (1,10)", None).await;
     let transaction = client.begin().await; let info = client.info("SELECT * FROM docs", Some(transaction.clone())).await;
-    let announced = info.clone().try_decode_schema().unwrap(); let rows = client.redeem(&info).await;
-    assert_eq!(rows[0].schema().as_ref(), &announced);
+    let root_published = info.clone().try_decode_schema().unwrap(); let rows = client.redeem(&info).await;
+    assert_eq!(rows[0].schema().as_ref(), &root_published);
     let descriptor = FlightDescriptor::new_cmd(CommandStatementUpdate { query: "INSERT INTO docs (_id,n) VALUES (2,20)".into(), transaction_id: Some(transaction.clone()) }.as_any().encode_to_vec());
     let request = client.request(futures::stream::iter(vec![arrow_flight::FlightData { flight_descriptor: Some(descriptor), ..Default::default() }]));
     let result = match client.client.do_put(request).await { Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.map(|_| ()), Err(error) => Err(error) };
@@ -584,11 +584,11 @@ async fn prepared_query_projects_nullable_and_boolean_arrow_parameters() {
     let descriptor = FlightDescriptor::new_cmd(command.as_any().encode_to_vec());
     let request = client.request(descriptor);
     let info = client.client.get_flight_info(request).await.unwrap().into_inner();
-    let announced = info.clone().try_decode_schema().unwrap();
+    let root_published = info.clone().try_decode_schema().unwrap();
     let batches = client.redeem(&info).await;
 
     assert_eq!(batches.len(), 1);
-    assert_eq!(batches[0].schema().as_ref(), &announced);
+    assert_eq!(batches[0].schema().as_ref(), &root_published);
     assert_eq!(batches[0].num_rows(), 1);
     assert!(batches[0].column(0).as_boolean().value(0));
     assert_eq!(batches[0].column(1).data_type(), &DataType::Int64);
@@ -1296,10 +1296,10 @@ async fn uuid_and_fixed_size_binary_results_keep_their_arrow_storage_and_extensi
     ]).unwrap();
     client.upload(CommandStatementIngest { table: "docs".into(), ..Default::default() }, vec![batch]).await;
     let info = client.info("SELECT u, b, UUID 'f0f1f2f3-f4f5-f6f7-f8f9-fafbfcfdfeff' AS literal FROM docs ORDER BY _id", None).await;
-    let announced = info.clone().try_decode_schema().unwrap();
+    let root_published = info.clone().try_decode_schema().unwrap();
     let rows = client.redeem(&info).await;
-    assert_eq!(rows[0].schema().as_ref(), &announced);
-    let field = |name: &str| announced.field_with_name(name).unwrap().clone();
+    assert_eq!(rows[0].schema().as_ref(), &root_published);
+    let field = |name: &str| root_published.field_with_name(name).unwrap().clone();
     for name in ["u", "literal"] {
         assert_eq!(field(name).data_type(), &DataType::FixedSizeBinary(16));
         assert_eq!(field(name).metadata(), &uuid_metadata);

@@ -150,7 +150,7 @@ pub(crate) struct ReplicaAppender {
     next: Pos,
     queue: mpsc::UnboundedReceiver<AppendRequest>, assertion_interval: Duration, cancellation: CancellationToken, clock: ReplicationClock,
     heartbeat: bool,
-    /// Predecessor chain and latest durable announcement for the next kernel frame.
+    /// Predecessor chain and latest durable publication for the next kernel frame.
     header: Header,
     durable_commit_observer: Option<DurableCommitObserver>,
     execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
@@ -311,8 +311,8 @@ impl ReplicaAppender {
             });
             return match appended {
                 Ok((metadata, stored)) => {
-                    // `landed_at` has checked the announcement is at its reserved position, which later frames replay from.
-                    let replay_from = if matches!(body, ChainedBody::Announce(_)) { Some(pos) } else { self.header.replay_from };
+                    // `landed_at` has checked the publication is at its reserved position, which later frames replay from.
+                    let replay_from = if matches!(body, ChainedBody::RootPublish(_)) { Some(pos) } else { self.header.replay_from };
                     self.header = Header { prev: rtdb_fold::digest::chain_link(self.header.prev, stored), replay_from };
                     if let Some(durable) = request.durable { let _ = durable.send(Ok(metadata)); }
                     None
@@ -582,8 +582,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recovery_appender_carries_the_latest_durable_announcement_in_the_next_header() {
-        use rtdb_types::kernel::{Announce, Removed};
+    async fn recovery_appender_carries_the_latest_durable_publication_in_the_next_header() {
+        use rtdb_types::kernel::{RootPublish, Removed};
 
         let memory = MemoryBudget::new(1 << 20);
         let store = Arc::new(MemoryStore::default());
@@ -615,7 +615,7 @@ mod tests {
             replay_from: None,
         };
         let job = tokio::spawn(appender.chained_from(initial).with_heartbeat(false).run());
-        let announcement = ChainedBody::Announce(Announce {
+        let root_publication = ChainedBody::RootPublish(RootPublish {
             through: Pos(0),
             root: [0x63; 32],
             codec: 1,
@@ -624,7 +624,7 @@ mod tests {
             t_through: Timestamp(42),
         });
         let removal = ChainedBody::Removed(Removed { names: vec![] });
-        for body in [announcement, removal] {
+        for body in [root_publication, removal] {
             let pending = PendingWrite::new(WriteBody::Kernel(body), None, &memory).unwrap();
             handle.append_durable(handle.reserve().unwrap(), pending).await.unwrap();
         }
@@ -637,9 +637,9 @@ mod tests {
             .read_kafka_replica_at(Pos(2), Duration::ZERO)
             .await
             .unwrap();
-        let announced = ChainedReplicaFrame::decode(first.record.payload).unwrap();
+        let root_published = ChainedReplicaFrame::decode(first.record.payload).unwrap();
         let removed = ChainedReplicaFrame::decode(second.record.payload).unwrap();
-        assert_eq!(announced.header, initial);
+        assert_eq!(root_published.header, initial);
         assert_eq!(
             removed.header,
             Header {

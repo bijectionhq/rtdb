@@ -85,7 +85,7 @@ impl MultiDatabase {
         self.transact(&Transact::adapter(principal, submit)).await
     }
 
-    /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and announces
+    /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and publishes
     /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
     /// residence's writer so no submission bound to the departing epoch applies here again. The successor claims its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather

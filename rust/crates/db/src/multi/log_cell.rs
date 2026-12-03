@@ -99,7 +99,7 @@ impl LogCell {
         self.handle(OBSERVER).create(DbId(child), cold.root.clone()).await.map_err(log_anomaly)
     }
 
-    /// Creates `child` parked on `parent`'s root announced through `at` with top-page digest `root`, read as `cut`, one
+    /// Creates `child` parked on `parent`'s root published through `at` with top-page digest `root`, read as `cut`, one
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// a `RootBasis::Fork` naming the Logkeeper root `parent`'s head holds, when parked, or continues, when awake, which
     /// has to be at or below `at`.

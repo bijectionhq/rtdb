@@ -1,7 +1,7 @@
 use rtdb_types::{TableRef, kernel::{Entry, Incarnation}};
 
 use crate::{
-    admission_bounds::{SuffixVerdict, announced_in_evidence, fold_matches, suffix_verdict},
+    admission_bounds::{SuffixVerdict, published_in_evidence, fold_matches, suffix_verdict},
     codec::{Codec, Decoded, supported_codec},
     cursor::{ChainEntry, Cursor, Decision},
     digest::Digest,
@@ -43,7 +43,7 @@ pub fn capture(cursor: &Cursor) -> Capture {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Refusal {
     Unverified,
-    Unannounced,
+    Unpublished,
     IncarnationMismatch,
     RootMismatch,
     CodecUnsupported,
@@ -68,7 +68,7 @@ pub struct ImageTable {
     pub flushed: u64,
 }
 
-/// `image_complete`: every table's last write is flushed, and no flush runs past the announced cut.
+/// `image_complete`: every table's last write is flushed, and no flush runs past the published cut.
 pub fn image_complete(through: u64, tables: &[ImageTable]) -> Result<(), Refusal> {
     match tables.iter().find(|t| !(t.last_write <= t.flushed && t.flushed <= through)) {
         Some(t) => Err(Refusal::ImageIncomplete { table: t.table.clone() }),
@@ -95,8 +95,8 @@ pub struct Evidence {
 
 pub struct CandidateSummary<'a> {
     pub evidence: Option<Evidence>,
-    pub announce_at: u64,
-    pub announced: &'a ImageHeader,
+    pub publish_at: u64,
+    pub root_published: &'a ImageHeader,
     pub decoded: &'a ImageHeader,
     pub current_codec: u64,
     pub target: u64,
@@ -136,57 +136,57 @@ impl CutPlan {
 
 pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     let evidence = summary.evidence.ok_or(Refusal::Unverified)?;
-    let announced = summary.announced;
+    let root_published = summary.root_published;
     let decoded = summary.decoded;
-    if !announced_in_evidence(
+    if !published_in_evidence(
         evidence.floor,
         evidence.head,
-        summary.announce_at,
-        announced.through,
+        summary.publish_at,
+        root_published.through,
     ) {
-        return Err(Refusal::Unannounced);
+        return Err(Refusal::Unpublished);
     }
-    if evidence.incarnation != announced.incarnation || announced.incarnation != decoded.incarnation
+    if evidence.incarnation != root_published.incarnation || root_published.incarnation != decoded.incarnation
     {
         return Err(Refusal::IncarnationMismatch);
     }
-    if announced.root != decoded.root {
+    if root_published.root != decoded.root {
         return Err(Refusal::RootMismatch);
     }
-    if !supported_codec(summary.current_codec, announced.codec) {
+    if !supported_codec(summary.current_codec, root_published.codec) {
         return Err(Refusal::CodecUnsupported);
     }
-    if announced.through != decoded.through
-        || announced.chain != decoded.chain
-        || announced.codec != decoded.codec
+    if root_published.through != decoded.through
+        || root_published.chain != decoded.chain
+        || root_published.codec != decoded.codec
     {
         return Err(Refusal::HeaderMismatch);
     }
-    if !fold_matches(&announced.fold, &decoded.fold) {
+    if !fold_matches(&root_published.fold, &decoded.fold) {
         return Err(Refusal::FoldMismatch);
     }
-    image_complete(announced.through, summary.tables)?;
+    image_complete(root_published.through, summary.tables)?;
     let target = summary.target;
-    if target < announced.through || target > evidence.head {
+    if target < root_published.through || target > evidence.head {
         return Err(Refusal::Regressed);
     }
 
-    match suffix_verdict(announced.through, target, evidence.floor, summary.suffix) {
+    match suffix_verdict(root_published.through, target, evidence.floor, summary.suffix) {
         SuffixVerdict::Exact => {}
         SuffixVerdict::Trimmed => return Err(Refusal::Trimmed),
         SuffixVerdict::Inexact => return Err(Refusal::InexactSuffix),
     }
     Ok(CutPlan {
         evidence,
-        through: announced.through,
+        through: root_published.through,
         target,
     })
 }
 
 pub struct Candidate<V> {
     pub evidence: Option<Evidence>,
-    pub announce_at: u64,
-    pub announced: ImageHeader,
+    pub publish_at: u64,
+    pub root_published: ImageHeader,
     pub current_codec: u64,
     pub target: u64,
     pub target_chain: Digest,
@@ -264,18 +264,18 @@ fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader {
 /// Opens the authenticated image prefix for classification of subsequent deliveries.
 pub fn replay_cursor<M>(
     evidence: Evidence,
-    announce_at: u64,
-    announced: &ImageHeader,
+    publish_at: u64,
+    root_published: &ImageHeader,
     current_codec: u64,
     decoded: &Decoded<M>,
 ) -> Result<ReplayCursor, Refusal> {
     admit(&CandidateSummary {
         evidence: Some(evidence),
-        announce_at,
-        announced,
+        publish_at,
+        root_published,
         decoded: &decoded_header(decoded),
         current_codec,
-        target: announced.through,
+        target: root_published.through,
         suffix: None,
         tables: &decoded.tables,
     })?;
@@ -308,8 +308,8 @@ pub fn verify_cut<M: Machine>(
         .map(|(first, last)| (first.at().0, last.at().0));
     let plan = admit(&CandidateSummary {
         evidence: candidate.evidence,
-        announce_at: candidate.announce_at,
-        announced: &candidate.announced,
+        publish_at: candidate.publish_at,
+        root_published: &candidate.root_published,
         decoded: &decoded_header(&decoded),
         current_codec: candidate.current_codec,
         target: candidate.target,
@@ -321,18 +321,18 @@ pub fn verify_cut<M: Machine>(
     let base_cursor = verified_cursor.cursor().clone();
     for frame in &candidate.suffix {
         verified_cursor.advance(frame)?;
-        if frame.at().0 == candidate.announce_at {
-            let Some(Entry::Announce(announce)) = frame.entry() else {
-                return Err(Refusal::Unannounced);
+        if frame.at().0 == candidate.publish_at {
+            let Some(Entry::RootPublish(root_publish)) = frame.entry() else {
+                return Err(Refusal::Unpublished);
             };
-            let header = &candidate.announced;
-            if announce.through.0 != header.through
-                || announce.chain != header.chain
-                || announce.root != header.root
-                || announce.codec != header.codec
-                || announce.fold != header.fold
+            let header = &candidate.root_published;
+            if root_publish.through.0 != header.through
+                || root_publish.chain != header.chain
+                || root_publish.root != header.root
+                || root_publish.codec != header.codec
+                || root_publish.fold != header.fold
             {
-                return Err(Refusal::Unannounced);
+                return Err(Refusal::Unpublished);
             }
         }
     }
@@ -416,7 +416,7 @@ mod tests {
     }
 
     fn summary<'a>(
-        announced: &'a ImageHeader,
+        root_published: &'a ImageHeader,
         decoded: &'a ImageHeader,
     ) -> CandidateSummary<'a> {
         CandidateSummary {
@@ -426,8 +426,8 @@ mod tests {
                 floor: 6,
                 head: 8,
             }),
-            announce_at: 6,
-            announced,
+            publish_at: 6,
+            root_published,
             decoded,
             current_codec: 5,
             target: 8,
@@ -470,26 +470,26 @@ mod tests {
 
     #[test]
     fn admission_refuses_images_with_mismatched_metadata() {
-        let announced = header();
+        let root_published = header();
         let mismatched = ImageHeader {
             root: [8; 32],
             ..header()
         };
         assert_eq!(
-            admit(&summary(&announced, &mismatched)),
+            admit(&summary(&root_published, &mismatched)),
             Err(Refusal::RootMismatch)
         );
         let mut mismatched = header();
         mismatched.fold[31] ^= 1;
         assert_eq!(
-            admit(&summary(&announced, &mismatched)),
+            admit(&summary(&root_published, &mismatched)),
             Err(Refusal::FoldMismatch)
         );
         let mismatched = ImageHeader {
             ..header()
         };
         assert_eq!(
-            admit(&summary(&announced, &mismatched)),
+            admit(&summary(&root_published, &mismatched)),
             Err(Refusal::HeaderMismatch)
         );
     }
@@ -537,14 +537,14 @@ mod tests {
 
     #[test]
     fn install_replays_only_the_certified_suffix_from_the_decoded_image() {
-        use rtdb_types::kernel::{Announce, Pos};
+        use rtdb_types::kernel::{RootPublish, Pos};
 
         let incarnation = Incarnation([1; 32]);
         let folded = Folded::start(incarnation, Count(0));
         let first = framed(1, folded.cursor(), batch());
         let (folded, _) = step(folded, &first).ok().unwrap();
         let base = capture(folded.cursor()).into_anchor();
-        let announcement = Announce {
+        let root_publication = RootPublish {
             through: Pos(1),
             root: [2; 32],
             codec: 4,
@@ -552,10 +552,10 @@ mod tests {
             fold: [3; 32],
             t_through: rtdb_types::Timestamp(1),
         };
-        let second = framed(2, folded.cursor(), Entry::Announce(announcement));
-        let (after_announce, _) = step(folded, &second).ok().unwrap();
-        let third = framed(3, after_announce.cursor(), batch());
-        let (expected, _) = step(after_announce, &third).ok().unwrap();
+        let second = framed(2, folded.cursor(), Entry::RootPublish(root_publication));
+        let (after_publish, _) = step(folded, &second).ok().unwrap();
+        let third = framed(3, after_publish.cursor(), batch());
+        let (expected, _) = step(after_publish, &third).ok().unwrap();
 
         let candidate = Candidate {
             evidence: Some(Evidence {
@@ -564,8 +564,8 @@ mod tests {
                 floor: 2,
                 head: 3,
             }),
-            announce_at: 2,
-            announced: ImageHeader {
+            publish_at: 2,
+            root_published: ImageHeader {
                 incarnation,
                 through: 1,
                 chain: base.chain,
@@ -590,8 +590,8 @@ mod tests {
         let open = |decoded: &Decoded<Count>| {
             replay_cursor(
                 candidate.evidence.unwrap(),
-                candidate.announce_at,
-                &candidate.announced,
+                candidate.publish_at,
+                &candidate.root_published,
                 candidate.current_codec,
                 decoded,
             )
@@ -649,8 +649,8 @@ mod tests {
                         floor: 1,
                         head: 1,
                     }),
-                    announce_at: 1,
-                    announced: image,
+                    publish_at: 1,
+                    root_published: image,
                     current_codec: 5,
                     target: 0,
                     target_chain: cursor.chain(),

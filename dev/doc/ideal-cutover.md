@@ -20,10 +20,10 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 - `ObjectKey::new` refuses a first segment of `keys`, so no data-store path can name key material.
 
 - Every unit is sealed under a publication keyring (`storage/src/sealing/keyrings.rs`): one per flush `Publish` per table, per root's catalog pages, per job's outputs and per erasure notice with its pages.
-- A writer creates its publication's keyring, create-only, before the first object it covers is uploaded, assigns object ordinals in upload order, and records every object's name in the keyring in one update (`PublicationKeys::publish`) before it appends the `Publish` or `Announce` that names them; a keyring that fails to record them fails the publication with nothing appended.
+- A writer creates its publication's keyring, create-only, before the first object it covers is uploaded, assigns object ordinals in upload order, and records every object's name in the keyring in one update (`PublicationKeys::publish`) before it appends the `Publish` or `RootPublish` that names them; a keyring that fails to record them fails the publication with nothing appended.
 - Unit format 2: a unit's header names its fork family's `LineageId`, its keyring and its object ordinal, and each 64 KiB frame is a page of that object, sealed under `seal_key` of its page key and bound to the unit's name; a unit past 4 GiB is refused. Writer format 4 registers it.
 - `FoldMeta` carries its fork family's lineage; a fork child seals under its parent's lineage, in keyrings of its own, and `kernel::ForkEdge` names the fork's predecessor.
-- An `Announce` names no keys, and a reader finds each unit's keyring from the unit's header.
+- An `RootPublish` names no keys, and a reader finds each unit's keyring from the unit's header.
 - Tenure tags name the keyring their object is sealed under; collection retires a keyring once it has deleted every object the keyring covers, and a disposed eraser's notices go, with their keyrings, once their database is disposed and childless.
 - Export manifests list the keyrings their files are sealed under.
 - Plaintext caches expire with the keyring lease they were decrypted under.
@@ -32,7 +32,7 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 ### Deleted
 
 - `UnitKeys`, `unit-keys/` and per-generation unit sealing.
-- `Announce.keys`, the per-generation counts read out of file descriptors and the page generations a top page recorded.
+- `RootPublish.keys`, the per-generation counts read out of file descriptors and the page generations a top page recorded.
 - Catalog page re-sealing, `JobKind::Rewrite` and the catalog-only roots that drained a retired generation.
 - A job's key generation (`JobRoot.generation`) and the registry's per-root key list.
 
@@ -74,7 +74,7 @@ Part 4a3, unverified:
 - `MultiDatabase` caches the chain's ledgers (`LedgerReads`) and re-reads them at a fresh read and at each flush cut; the scan, point reads, ranked search verification and a transaction's read set skip what they hide.
 - A flush cut masks what they hide as payload-free erases (`FrozenLive::masking_erased`).
 - A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.
-- A root holding versions masked under an older ledger state is covered by its own writer at announce (`MultiDatabase::cover_unrooted`), in place of re-arming the issuer's timer.
+- A root holding versions masked under an older ledger state is covered by its own writer at publish (`MultiDatabase::cover_unrooted`), in place of re-arming the issuer's timer.
 - `LineageSuccessors::of`, and so `Catalogs::following`, follows declared losses.
 - keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_db::KeyHomeLineageSecrets` resolves a database to its fork family's founder through create-only `family/<db>` birth records and reads that family's secret from the key home.
 

@@ -56,7 +56,7 @@ The table must have been declared erasable; otherwise the erase refuses `NotEras
 `FAMILY` erases across the lineage from its root or the declared successor of a lost root.
 Other issuers receive `Forbidden` for a family erase.
 A byte-range predicate resolves to the keys visible in its ranges at the latest cut.
-If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnannouncedBytes}`.
+If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnpublishedBytes}`.
 The engine rejects reuse of a retry key with a different table or selector.
 
 The lifecycle actions `create`, `drop`, `fork` and `restore` are each idempotent under a retry key, and are served by the control plane rather than a database route.
@@ -78,7 +78,7 @@ A fold-backed reader can use `held_cut_evidence` to check the retained digest at
 A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
 The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_flight_sql::NodeErase` serves it through the database's single erase entry point.
 The router registers Hold with `hold_exchange` and a `HoldBackend`; `rtdb_flight_sql::NodeHold` records a feed hold as a history pin from the cursor's batch, named by the principal and the client's hold id, which expires once the folded keeper-witnessed lower bound reaches its `until`.
-The router registers Handoff with `handoff_exchange` and a `HandoffBackend`; `rtdb_flight_sql::NodeHandoff` flushes and announces the departing epoch's head and withdraws its writer, so a submission still bound to that epoch is fenced.
+The router registers Handoff with `handoff_exchange` and a `HandoffBackend`; `rtdb_flight_sql::NodeHandoff` flushes and publishes the departing epoch's head and withdraws its writer, so a submission still bound to that epoch is fenced.
 `rtdb_flight_sql::NodeSubmit` resolves each submission as one adapter operation in the database's ordered transaction pipeline, and `rtdb_flight_sql::NodeRead` reads every requested range at one admitted cut with the read's plaintext view as its delivery fence, the digest of the frame committed at the cut as its evidence, and each row's write position, with the ancestor's database id for a row a fork inherited, as its origin.
 The router registers Changes with `changes_exchange` and a `ChangesBackend`; `rtdb_flight_sql::NodeChanges` reads the requested ranges' touches after the cursor at the head, selects them with `select_changes`, and returns a restore's marker for a cursor inside its undone interval.
 The server registers Read, Submit, Changes, Handoff, Erase and Hold in production.

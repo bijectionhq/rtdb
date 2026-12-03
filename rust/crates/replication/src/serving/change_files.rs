@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{
-    catalog::{Limits, UnannouncedBudget},
+    catalog::{Limits, UnpublishedBudget},
     head::{Cut, HeadState},
 };
 use rtdb_query::{ReadKey, prefetch, visit_full_trie_events};
@@ -50,7 +50,7 @@ async fn batches(
         return Err(Anomaly::incorrect("rtdb/change-feed-unflushed",
             format!("Changes through {} reach past the flushed batches at {}", to.0, flushed.0)));
     }
-    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let mut rows = BTreeMap::<u64, Timestamp>::new();
     if let Some(entry) = head.snapshot.table_entry(&table) {
         let cancellation = CancellationToken::new();

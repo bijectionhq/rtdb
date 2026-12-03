@@ -438,9 +438,9 @@ impl DomainStorage {
         for database in databases {
             let (root, through, born_of) = match newest_cold(self.store.as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(crate::head::incarnation(database), root.announce.through),
-                    digest: root.announce.root,
-                }, root.announce.through.0, None),
+                    name: rtdb_index::catalog::root_name(crate::head::incarnation(database), root.root_publish.through),
+                    digest: root.root_publish.root,
+                }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
                     name: rtdb_index::catalog::root_name(crate::head::incarnation(fork.parent), Pos(fork.at)),
                     digest: fork.root,
@@ -788,7 +788,7 @@ impl DomainStorage {
     /// Punctures each sketch page a retained root of the subtree names that may hold an erased value, the older
     /// retained roots of an idle or parked database included, where no root outside the subtree names it.
     /// Nothing else a root names changes: the root commits to the page by its digest alone, so a replica installing the
-    /// root still reaches its announced digest, holding no sketch for the table, and one replaying from it takes each
+    /// root still reaches its published digest, holding no sketch for the table, and one replaying from it takes each
     /// later page its writer named from the root that names it.
     async fn erase_sketch_pages(
         &self, erased: &Erased<'_>, members: &[&Member], outside: &BTreeSet<ObjectKey>,

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{ObjectKey, ObjectStore, objects::require_kind};
 
-/// The retained storage closure captured by the current writer or leader: the catalog objects under the retained `Announce` roots, the objects named by retained `Tx` records, and held objects.
+/// The retained storage closure captured by the current writer or leader: the catalog objects under the retained `RootPublish` roots, the objects named by retained `Tx` records, and held objects.
 /// Catalog objects are named by the catalog, not by an `ObjectId`, so the caller walks the pages under each retained root and passes their keys in.
 pub struct Reachability {
     database: Uuid,
@@ -38,7 +38,7 @@ impl Reachability {
     }
 
     /// Resolve the records retained from the floor through a committed head after sealing.
-    /// `catalog` holds the keys of every page and file under the retained `Announce` roots; `held` the objects a hold keeps from before the floor.
+    /// `catalog` holds the keys of every page and file under the retained `RootPublish` roots; `held` the objects a hold keeps from before the floor.
     pub fn from_records(
         database: Uuid,
         epoch: u64,

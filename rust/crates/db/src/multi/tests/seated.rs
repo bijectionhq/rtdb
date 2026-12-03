@@ -677,7 +677,7 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let sealed = parked_with_two_rows(&cell, &handle, cold).await;
     let Head::Cold { root, through, last_masking, .. } = sealed.head.clone() else { panic!("parked") };
     let ColdRoot::Root(parked) = (ColdImage { root, through, last_masking }).decode().unwrap() else { panic!("a parked root") };
-    let newest = Some((parked.announce.through.0, parked.announce.root));
+    let newest = Some((parked.root_publish.through.0, parked.root_publish.root));
     crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, newest).await.unwrap();
     let pending = &crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()[&CHILD.to_string()];
     assert!(pending.roots.is_empty(), "the edge is pending");
@@ -722,7 +722,7 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
     first.flush().await.unwrap();
     first.transact(&put(2, 2, "above the root")).await.unwrap();
 
-    // The root object names the flush's `FlushCut`; its `Publish` and `Announce` follow it in the tail.
+    // The root object names the flush's `FlushCut`; its `Publish` and `RootPublish` follow it in the tail.
     let (mut second, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert!(matches!(won.root.decode().unwrap(), ColdRoot::Root(_)));
     assert_eq!(super::visible_docs(&second).await, 2);
@@ -890,26 +890,26 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
 }
 
 #[tokio::test]
-async fn a_root_written_whose_announce_never_commits_does_not_advance_the_trim() {
+async fn a_root_written_whose_publish_never_commits_does_not_advance_the_trim() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     for key in 1..=2 {
-        writer.transact(&put(key, i64::from(key), "announced")).await.unwrap();
+        writer.transact(&put(key, i64::from(key), "published")).await.unwrap();
         writer.flush().await.unwrap().expect("live rows are due");
     }
-    let newest = writer.state().announces.clone().unwrap().1;
-    let announced = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
+    let newest = writer.state().root_publishes.clone().unwrap().1;
+    let root_published = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
 
-    writer.transact(&put(3, 3, "unannounced")).await.unwrap();
+    writer.transact(&put(3, 3, "unpublished")).await.unwrap();
     log.limit_appends(KEY, 2);
-    writer.flush().await.expect_err("the crash: the cut's FlushCut and Publish records commit, its Announce does not");
+    writer.flush().await.expect_err("the crash: the cut's FlushCut and Publish records commit, its RootPublish does not");
     let orphan = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
-    assert!(orphan > announced, "the root object was written ahead of its Announce");
+    assert!(orphan > root_published, "the root object was written ahead of its RootPublish");
 
     let page = handle.read(&segment(&handle).await, newest.at, 1).await
-        .expect("the newest committed Announce is still in the log: no trim went past it");
+        .expect("the newest committed RootPublish is still in the log: no trim went past it");
     assert_eq!(page.records.first().map(|(at, _)| *at), Some(newest.at));
 }
 

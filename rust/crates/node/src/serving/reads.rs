@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_index::{
-    catalog::{Admission, Limits, UnannouncedBudget},
+    catalog::{Admission, Limits, UnpublishedBudget},
     head::{Cut, HeadState},
 };
 use rtdb_query::{ReadKey, ReadSet, prefetch, projected_basis};
@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb
 /// A serving read is not an admitted batch, so it does not draw on the holder's `U`.
 /// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.
 pub(super) fn admission(bytes: u64) -> Result<Admission> {
-    UnannouncedBudget::new(Limits { unannounced_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)
+    UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)
 }
 
 pub(crate) async fn read(

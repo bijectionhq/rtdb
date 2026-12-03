@@ -742,7 +742,7 @@ mod tests {
     fn open_restart(
         base: &KafkaFold<AppliedCounter>,
         head: u64,
-        announcement: rtdb_types::kernel::Announce,
+        root_publication: rtdb_types::kernel::RootPublish,
         anchor: KafkaReplayAnchor,
         external_checkpoint: &[u8],
     ) -> std::result::Result<
@@ -763,22 +763,22 @@ mod tests {
                 available: Rc::new(Cell::new(true)),
             },
             intake: base.history().intake().clone(),
-            version: announcement.codec,
+            version: root_publication.codec,
             root: BASE_IMAGE_ROOT,
-            fold: announcement.fold,
+            fold: root_publication.fold,
             tables: vec![],
         };
-        let announce_at = Pos(announcement.through.0.checked_add(1).unwrap());
+        let publish_at = Pos(root_publication.through.0.checked_add(1).unwrap());
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
             incarnation: cursor.incarnation(),
-            floor: announce_at.0,
+            floor: publish_at.0,
             head,
         };
         KafkaRestart::open(
             evidence,
-            announce_at,
-            announcement,
+            publish_at,
+            root_publication,
             1,
             image,
             anchor,
@@ -789,16 +789,16 @@ mod tests {
     fn restart_from(
         base: &KafkaFold<AppliedCounter>,
         head: u64,
-        announcement: rtdb_types::kernel::Announce,
+        root_publication: rtdb_types::kernel::RootPublish,
     ) -> super::super::recovery::KafkaRestart<AppliedCounter> {
-        open_restart(base, head, announcement, base.anchor(), &[])
+        open_restart(base, head, root_publication, base.anchor(), &[])
             .ok()
             .unwrap()
     }
 
-    fn announcement(base: &KafkaFold<AppliedCounter>) -> rtdb_types::kernel::Announce {
+    fn root_publication(base: &KafkaFold<AppliedCounter>) -> rtdb_types::kernel::RootPublish {
         let checkpoint = base.external_checkpoint().unwrap();
-        rtdb_types::kernel::Announce {
+        rtdb_types::kernel::RootPublish {
             through: base.anchor().raw,
             chain: base.history().cursor().chain(),
             root: super::super::recovery::kafka_image_root(
@@ -815,12 +815,12 @@ mod tests {
     #[test]
     fn recovery_kafka_installs_the_exact_suffix_through_an_inert_barrier() {
         let base = start();
-        let announcement = announcement(&base);
-        let mut restart = restart_from(&base, 4, announcement.clone());
+        let root_publication = root_publication(&base);
+        let mut restart = restart_from(&base, 4, root_publication.clone());
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let announce = record(&base, 1, 1, ChainedBody::Announce(announcement));
-        restart.push(&announce, &memory, project).ok().unwrap();
-        let (live, _) = base.apply(&announce, project).ok().unwrap();
+        let root_publish = record(&base, 1, 1, ChainedBody::RootPublish(root_publication));
+        restart.push(&root_publish, &memory, project).ok().unwrap();
+        let (live, _) = base.apply(&root_publish, project).ok().unwrap();
         let write = record(
             &live,
             2,
@@ -944,21 +944,21 @@ mod tests {
         events
             .push(json!({"ack": {"atPosition": raw.0, "durable": raw.0, "readbackMatches": true}}));
 
-        let announce = announcement(&base);
+        let root_publish = root_publication(&base);
         assert!(matches!(
-            open_restart(&base, head, announce.clone(), base.anchor(), &[]),
-            Err(RecoveryError::Refused(Refusal::Unannounced))
+            open_restart(&base, head, root_publish.clone(), base.anchor(), &[]),
+            Err(RecoveryError::Refused(Refusal::Unpublished))
         ));
-        let frame = record(&base, 2, 2, ChainedBody::Announce(announce.clone()));
+        let frame = record(&base, 2, 2, ChainedBody::RootPublish(root_publish.clone()));
         let receipt = log
             .append_stored(frame.record.payload, Timestamp(22))
             .await
             .unwrap();
-        let announce_at = Pos::from_zero_based_offset(receipt.metadata.offset.0)
+        let publish_at = Pos::from_zero_based_offset(receipt.metadata.offset.0)
             .unwrap()
             .0;
         events
-            .push(json!({"announce": {"atPosition": announce_at, "through": announce.through.0}}));
+            .push(json!({"publish": {"atPosition": publish_at, "through": root_publish.through.0}}));
         log.truncate_before(receipt.metadata.offset).unwrap();
         assert!(matches!(
             log.read_after(LogOffset(-1)).await,
@@ -975,7 +975,7 @@ mod tests {
         let head = Pos::from_zero_based_offset(SharedLog::latest(&log).unwrap().0)
             .unwrap()
             .0;
-        let mut restart = restart_from(&base, head, announce);
+        let mut restart = restart_from(&base, head, root_publish);
         let (live, applied) = base
             .apply(&read(tail.as_mut(), &memory).await, project)
             .ok()
@@ -996,7 +996,7 @@ mod tests {
             reopened.history().machine().count
         );
         let installed = reopened.anchor().raw.0;
-        events.push(json!({"install": {"announceAt": announce_at, "target": installed}}));
+        events.push(json!({"install": {"publishAt": publish_at, "target": installed}}));
         assert_eq!(
             readiness(installed, head, true, None, floor, false),
             Readiness::Fresh(head)
@@ -1033,16 +1033,16 @@ mod tests {
         let applied = record(&fresh, 1, 1, external(Pos(2), first, vec![1]));
         let (base, _) = fresh.apply(&applied, project).ok().unwrap();
         let bytes = base.external_checkpoint().unwrap();
-        let announced = announcement(&base);
+        let root_published = root_publication(&base);
         let mut substituted = bytes.clone();
         *substituted.last_mut().unwrap() ^= 1;
         assert!(matches!(
-            open_restart(&base, 5, announced.clone(), base.anchor(), &substituted),
+            open_restart(&base, 5, root_published.clone(), base.anchor(), &substituted),
             Err(RecoveryError::Refused(Refusal::RootMismatch))
         ));
-        let missing = rtdb_types::kernel::Announce {
+        let missing = rtdb_types::kernel::RootPublish {
             root: kafka_image_root(BASE_IMAGE_ROOT, base.anchor(), &[]),
-            ..announced.clone()
+            ..root_published.clone()
         };
         let Err(RecoveryError::Fault(mismatch)) =
             open_restart(&base, 5, missing, base.anchor(), &[])
@@ -1051,13 +1051,13 @@ mod tests {
         };
         assert_eq!(mismatch.code, "rtdb.replication/external-resume-mismatch");
 
-        let mut restart = open_restart(&base, 5, announced.clone(), base.anchor(), &bytes)
+        let mut restart = open_restart(&base, 5, root_published.clone(), base.anchor(), &bytes)
             .ok()
             .unwrap();
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let announce = record(&base, 2, 2, ChainedBody::Announce(announced));
-        restart.push(&announce, &memory, project).ok().unwrap();
-        let (live, _) = base.apply(&announce, project).ok().unwrap();
+        let root_publish = record(&base, 2, 2, ChainedBody::RootPublish(root_published));
+        restart.push(&root_publish, &memory, project).ok().unwrap();
+        let (live, _) = base.apply(&root_publish, project).ok().unwrap();
         let apply = record(&live, 3, 3, external(Pos(4), next, vec![2]));
         restart.push(&apply, &memory, project).ok().unwrap();
         let (live, _) = live.apply(&apply, project).ok().unwrap();
@@ -1080,20 +1080,20 @@ mod tests {
     }
 
     #[test]
-    fn recovery_kafka_refuses_an_image_without_its_own_in_band_announcement() {
+    fn recovery_kafka_refuses_an_image_without_its_own_in_band_publication() {
         use super::super::recovery::RecoveryError;
         use rtdb_fold::install::Refusal;
 
         let base = start();
-        let mut announced = announcement(&base);
-        let mut restart = restart_from(&base, 2, announced.clone());
+        let mut root_published = root_publication(&base);
+        let mut restart = restart_from(&base, 2, root_published.clone());
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        announced.root = [9; 32];
-        let substituted = record(&base, 1, 1, ChainedBody::Announce(announced));
+        root_published.root = [9; 32];
+        let substituted = record(&base, 1, 1, ChainedBody::RootPublish(root_published));
         restart.push(&substituted, &memory, project).ok().unwrap();
         assert!(matches!(
             restart.install(),
-            Err(RecoveryError::Refused(Refusal::Unannounced))
+            Err(RecoveryError::Refused(Refusal::Unpublished))
         ));
     }
 
@@ -1115,7 +1115,7 @@ mod tests {
             },
         ] {
             assert!(matches!(
-                open_restart(&base, 2, announcement(&base), changed, &[]),
+                open_restart(&base, 2, root_publication(&base), changed, &[]),
                 Err(RecoveryError::Refused(Refusal::RootMismatch)),
             ));
         }

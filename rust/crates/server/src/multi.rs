@@ -18,7 +18,7 @@ mod storage {
     use crate::config::NodeConfiguration;
 
     const CLOCK_DRIFT_MICROS: i64 = 250_000;
-    const LIMITS: Limits = Limits { unannounced_bytes: 256 << 20, l0_files_per_table: 16 };
+    const LIMITS: Limits = Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 };
     const FLUSH_MAX_AGE: Duration = Duration::from_secs(60);
     const NOTICE_CADENCE: Duration = Duration::from_secs(60 * 60);
     const DATABASE_CACHE_BYTES: u64 = 64 << 20;

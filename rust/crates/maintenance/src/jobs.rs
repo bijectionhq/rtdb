@@ -1,6 +1,6 @@
 //! The job protocol between a database's holder and a domain's workers.
 //!
-//! The holder plans a job against a root it announced and sends it to a worker. The worker builds the job against
+//! The holder plans a job against a root it published and sends it to a worker. The worker builds the job against
 //! that root, read-only, writes its outputs under fresh object names, and answers with the job's `Publish`. The holder
 //! decides that record and appends it through its own write pipeline; a worker never writes a log.
 //!
@@ -25,7 +25,7 @@ use crate::{ArtefactDefinition, ArtefactJob, CompactionJob};
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 
-/// The announced root a job was planned at.
+/// The published root a job was planned at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRoot {
     pub through: u64,

@@ -20,7 +20,7 @@ Each entry records what differs, why RTDB diverges, what a user or operator sees
 
 **What differs.**
 RTDB and XTDB do not share a log or storage format.
-RTDB records its catalog as paged roots announced on its replica log, where XTDB writes `Block` and `TableBlock` files, and RTDB reads no XTDB block or table-block file.
+RTDB records its catalog as paged roots published on its replica log, where XTDB writes `Block` and `TableBlock` files, and RTDB reads no XTDB block or table-block file.
 Source records using RTDB-only features still take header byte `4`, and replica records still start their protobuf payload with a leading zero byte, so an XTDB node pointed at an RTDB log stops at the first such record rather than misapplying it.
 Every field RTDB adds to a shared XTDB protobuf message is numbered from `1000` upwards.
 

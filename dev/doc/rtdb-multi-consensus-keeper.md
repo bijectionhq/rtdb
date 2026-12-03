@@ -55,8 +55,8 @@ Seal binds that session to the exact committed head, and subsequent appends and 
 Followers request pages that cover their observed head and resume at the next LSN.
 On a cluster with atomic checkpoint installation finalized, Multi installs an authenticated checkpoint and advances the logical floor through its cut in one keeper decision.
 The decision retains the checkpoint position for replay and preserves every record after its cut, including writes made while a deferred checkpoint was built.
-A key rotation can stage a clean checkpoint and select it once the provider has armed retirement. Multi verifies the exact committed announcement and the keeper checks its position, cut and digest under the current writer fence.
-Older clusters use the same verified selection after appending the announcement. A cold reader uses the keeper's selected checkpoint when available, including when an earlier retained announcement covers the same cut.
+A key rotation can stage a clean checkpoint and select it once the provider has armed retirement. Multi verifies the exact committed publication and the keeper checks its position, cut and digest under the current writer fence.
+Older clusters use the same verified selection after appending the publication. A cold reader uses the keeper's selected checkpoint when available, including when an earlier retained publication covers the same cut.
 A history change under the same ID faults the residence.
 The keeper manages replica replacement for immutable streams.
 To adopt this mode for existing databases, restore a verified application cut into a fresh database incarnation and stream before changing the database route.
@@ -106,7 +106,7 @@ Hosted journal and object custody still require their own provider evidence.
 ## Recovery journal custody
 
 For a stopped destination on Logkeeper cluster level 11, give `attest` the destination custodian's `--journal-custodian-tls-dir` in addition to the activation reader credentials.
-The verifier reads the selected checkpoint, checks the staged installation, and asks the keeper quorum to retain the exact announcement before emitting the proof.
+The verifier reads the selected checkpoint, checks the staged installation, and asks the keeper quorum to retain the exact publication before emitting the proof.
 The journal attestation authenticates that hold together with the installation's key evidence.
 Configure the broker's `destination_journal_readers` map by cell UUID, with `journal_url` and `journal_tls_dir` for each original destination.
 The broker reads the committed hold with that cell's journal reader before recording the installation.
@@ -407,7 +407,7 @@ Pass it back with `--readback FILE` and the same archive and destination setting
 The command checks the complete inventory and journal cut against the saved readback and obtains fresh legal-hold status from S3.
 On Unix, run `rtdb multi-backup attest` with the same archive and destination arguments, the saved readback and stage receipt, and the destination cell's protected Ed25519 PKCS8 signing key and its `--journal-custodian-tls-dir`.
 An installation with a durable staging record requires its exact saved acquisition plan before attestation.
-The hosted attestor matches the selected keeper checkpoint's announcement position, covered position and ciphertext digest to the authenticated replay checkpoint.
+The hosted attestor matches the selected keeper checkpoint's publication position, covered position and ciphertext digest to the authenticated replay checkpoint.
 The attestor checks that the journal head still matches the object readback before asking the quorum to retain the checkpoint.
 The original journal quorum must retain that checkpoint before the attestor issues the combined proof.
 Register the destination's journal reader with the broker and set `require_object_custody` for the cell.
@@ -432,7 +432,7 @@ The pinned verifier always supplies the recorded version ID.
 Journal retention, hosted provider enrollment and permission to publish require their own authority.
 
 For operation-exclusive holds, use `rtdb multi-backup release-object-holds` with the saved readback, signed installation proof, protected activation broker socket and original S3 settings.
-A published candidate can release its staged object holds after the original journal quorum confirms that its staged hold was released and a later serving checkpoint covers the staged announcement.
+A published candidate can release its staged object holds after the original journal quorum confirms that its staged hold was released and a later serving checkpoint covers the staged publication.
 Release the journal hold first and let the successor commit that checkpoint through its ordinary checkpoint path.
 The broker checks the published installation digests and the replacement checkpoint through the registered journal reader before authorizing removal of the temporary object holds.
 An authorized object release retry accepts the provider’s exact version-absence result after the version has been removed.

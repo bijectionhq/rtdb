@@ -11,7 +11,7 @@ use rtdb_index::{
 };
 use rtdb_types::{
     ReplicaPosition, Result, SourcePosition, TableRef, TermSequence, Timestamp, TransactionKey,
-    kernel::{Announce, Digest, Header, ObjectRef, Pos, Removed},
+    kernel::{RootPublish, Digest, Header, ObjectRef, Pos, Removed},
     rtdb_v1::Basis,
 };
 
@@ -19,9 +19,9 @@ use super::{LeaderState, ReplicationDriver, invalid, term_ended};
 use crate::appender::{Applied, PendingWrite, WriteBody};
 use crate::flush::{flush_cut, write_root};
 use crate::logs::KernelRecord;
-use crate::open::{Announced, CATALOG_CODEC, RecoveredPartition, kernel_position, link_header, link_stored_frame, require_catalog_codec};
+use crate::open::{RootPublished, CATALOG_CODEC, RecoveredPartition, kernel_position, link_header, link_stored_frame, require_catalog_codec};
 
-/// What every node folds from the kernel frames it reads back: the catalog and its file view, the newest announced
+/// What every node folds from the kernel frames it reads back: the catalog and its file view, the newest published
 /// root, the kernel chain, and the live transactions a flush tail can end at.
 /// Only the writer moves `root`, the image its next delta is written against.
 ///
@@ -29,7 +29,7 @@ use crate::open::{Announced, CATALOG_CODEC, RecoveredPartition, kernel_position,
 /// is taken over them, so a publication that completes a flush tail absorbs its rows as it lands.
 pub(super) struct CatalogFold {
     head: HeadState,
-    announced: Option<Announced>,
+    root_published: Option<RootPublished>,
     root: Arc<BoundedCatalog>,
     /// The next kernel header at the read frontier, including prepared records.
     header: Option<Header>,
@@ -44,7 +44,7 @@ impl CatalogFold {
     pub(super) fn open(recovered: &RecoveredPartition) -> Result<Self> {
         Ok(Self {
             head: recovered.partition.value().head()?,
-            announced: recovered.announced.clone(),
+            root_published: recovered.root_published.clone(),
             root: Arc::clone(&recovered.catalog),
             header: recovered.replica_header(),
             live: BTreeMap::new(),
@@ -67,7 +67,7 @@ impl CatalogFold {
         self.head.meta = Arc::new(self.head.meta.apply(super::db_op::fold_effect(operation)?)?);
         Ok(())
     }
-    pub(super) fn announced(&self) -> Option<&Announced> { self.announced.as_ref() }
+    pub(super) fn root_published(&self) -> Option<&RootPublished> { self.root_published.as_ref() }
 
     pub(super) fn header(&self) -> Header {
         self.header.unwrap_or_else(|| Header {
@@ -170,49 +170,49 @@ impl FrozenCut {
     }
 }
 
-/// A leader's flush cut, from writing its files to reading back its `Announce`.
+/// A leader's flush cut, from writing its files to reading back its `RootPublish`.
 /// Admission keeps running throughout: rows above the cut stay in the live index.
 pub(super) enum Flushing {
     Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
     Publishing { cut: FrozenCut, pending: Vec<Arc<PendingWrite>> },
     /// The head holds a sketch page this writer cannot read, so no root can be written over it: a `SketchesDropped`
-    /// for those tables is appended, and the cut is announced once it is read back.
+    /// for those tables is appended, and the cut is published once it is read back.
     Dropping { cut: FrozenCut, pending: Arc<PendingWrite> },
     /// The root's pages are being written, its sketch pages first: the root's digest commits to each sketch page by the
-    /// digest storing it gives, so the `Announce` is built only once they are stored.
+    /// digest storing it gives, so the `RootPublish` is built only once they are stored.
     Rooting {
-        announce: UnrootedAnnounce,
+        root_publish: UnrootedPublish,
         written: BoxFuture<'static, Result<(ObjectRef, BoundedCatalog)>>,
     },
-    Announcing {
-        expected: PendingAnnouncement,
+    RootPublishing {
+        expected: PendingPublication,
         durable: BoxFuture<'static, Result<()>>,
     },
-    AwaitingReadback(PendingAnnouncement),
+    AwaitingReadback(PendingPublication),
 }
 
-/// What a cut's `Announce` names besides its root, and the log position held for it while the root is written.
-pub(super) struct UnrootedAnnounce {
+/// What a cut's `RootPublish` names besides its root, and the log position held for it while the root is written.
+pub(super) struct UnrootedPublish {
     through: Pos,
     chain: Digest,
     t_through: Timestamp,
     reservation: crate::sequencer::Reservation,
 }
 
-pub(super) struct PendingAnnouncement {
+pub(super) struct PendingPublication {
     at: Pos,
-    body: Announce,
+    body: RootPublish,
     image: Arc<BoundedCatalog>,
 }
 
-impl PendingAnnouncement {
+impl PendingPublication {
     fn check(&self, at: Pos, body: &ChainedBody) -> Result<()> {
         if self.at != at
-            || !matches!(body, ChainedBody::Announce(announce) if announce == &self.body)
+            || !matches!(body, ChainedBody::RootPublish(root_publish) if root_publish == &self.body)
         {
             return Err(invalid(
-                "Flush read-back differs from the queued announcement",
+                "Flush read-back differs from the queued publication",
             ));
         }
         Ok(())
@@ -220,9 +220,9 @@ impl PendingAnnouncement {
 }
 
 impl Flushing {
-    fn announcement(&self) -> Option<&PendingAnnouncement> {
+    fn root_publication(&self) -> Option<&PendingPublication> {
         match self {
-            Self::Announcing { expected, .. } | Self::AwaitingReadback(expected) => Some(expected),
+            Self::RootPublishing { expected, .. } | Self::AwaitingReadback(expected) => Some(expected),
             Self::Writing { .. } | Self::Publishing { .. } | Self::Dropping { .. } | Self::Rooting { .. } => None,
         }
     }
@@ -256,14 +256,14 @@ impl Flushing {
 pub(super) enum FlushEvent {
     Written(Result<Vec<PublishRecord>>),
     Rooted(Result<(ObjectRef, BoundedCatalog)>),
-    Announced(Result<()>),
+    RootPublished(Result<()>),
 }
 
 pub(super) async fn pending_flush(flushing: &mut Option<Flushing>) -> FlushEvent {
     match flushing {
         Some(Flushing::Writing { files, .. }) => FlushEvent::Written(files.as_mut().await),
         Some(Flushing::Rooting { written, .. }) => FlushEvent::Rooted(written.as_mut().await),
-        Some(Flushing::Announcing { durable, .. }) => FlushEvent::Announced(durable.as_mut().await),
+        Some(Flushing::RootPublishing { durable, .. }) => FlushEvent::RootPublished(durable.as_mut().await),
         Some(Flushing::Publishing { .. } | Flushing::Dropping { .. } | Flushing::AwaitingReadback(_)) | None => futures::future::pending().await,
     }
 }
@@ -326,17 +326,17 @@ impl ReplicationDriver {
                 leader.flushing = Some(Flushing::Publishing { cut, pending });
             }
             FlushEvent::Rooted(result) => {
-                let Some(Flushing::Rooting { announce, .. }) = leader.flushing.take() else {
+                let Some(Flushing::Rooting { root_publish, .. }) = leader.flushing.take() else {
                     return Err(invalid("A flush wrote a root it did not start"));
                 };
                 let (root, image) = result?;
-                self.announce_root(announce, root, image)?;
+                self.publish_root(root_publish, root, image)?;
             }
-            FlushEvent::Announced(result) => {
+            FlushEvent::RootPublished(result) => {
                 result?;
-                let Some(Flushing::Announcing { expected, .. }) = leader.flushing.take()
+                let Some(Flushing::RootPublishing { expected, .. }) = leader.flushing.take()
                 else {
-                    return Err(invalid("A flush announced a root it did not write"));
+                    return Err(invalid("A flush published a root it did not write"));
                 };
                 leader.flushing = Some(Flushing::AwaitingReadback(expected));
             }
@@ -345,12 +345,12 @@ impl ReplicationDriver {
     }
 
     /// The cut's last publication is read back: the writer records the cut in the fold image, holds the log position
-    /// its `Announce` goes at, and starts writing the pages named since the previous root.
+    /// its `RootPublish` goes at, and starts writing the pages named since the previous root.
     ///
     /// Where the head holds a sketch page an erase punctured, the writer first drops those tables' sketches through a
     /// `SketchesDropped` every replica folds at the same position, as the database writer does, and comes back here
     /// once it is read back. This writer reads no other database's erase ledger, so it drops only what it cannot read.
-    fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
+    fn publish_cut(&mut self, cut: FrozenCut) -> Result<()> {
         let drops = self.fold.head.catalog.sketch_drops(&LineageErasures::default());
         if !drops.is_empty() {
             let memory = Arc::clone(&self.resolve.memory);
@@ -375,7 +375,7 @@ impl ReplicationDriver {
                 .with_fold_meta(&cut.meta)?,
         );
         if !catalog.image_complete(through) {
-            return Err(invalid("The flush publications do not cover the announced cut"));
+            return Err(invalid("The flush publications do not cover the published cut"));
         }
         let since = Arc::clone(&self.fold.root);
         let live_schema = Arc::clone(self.partition.value().table_catalog());
@@ -383,34 +383,34 @@ impl ReplicationDriver {
         let store = Arc::clone(self.logs.store());
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let reservation = leader.appender.reserve()?;
-        let announce = UnrootedAnnounce { through, chain: cut.chain, t_through: hi.system_time, reservation };
+        let root_publish = UnrootedPublish { through, chain: cut.chain, t_through: hi.system_time, reservation };
         let written = Box::pin(async move { write_root(&catalog, &since, through, &store).await });
-        leader.flushing = Some(Flushing::Rooting { announce, written });
+        leader.flushing = Some(Flushing::Rooting { root_publish, written });
         Ok(())
     }
 
-    /// The cut's root is written: the head takes the sketch pages it stored, and the writer appends the `Announce` that
+    /// The cut's root is written: the head takes the sketch pages it stored, and the writer appends the `RootPublish` that
     /// names the root at the position it held for it.
-    fn announce_root(&mut self, announce: UnrootedAnnounce, root: ObjectRef, image: BoundedCatalog) -> Result<()> {
-        let UnrootedAnnounce { through, chain, t_through, reservation } = announce;
-        let body = Announce { through, root: image.top_digest()?, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
+    fn publish_root(&mut self, root_publish: UnrootedPublish, root: ObjectRef, image: BoundedCatalog) -> Result<()> {
+        let UnrootedPublish { through, chain, t_through, reservation } = root_publish;
+        let body = RootPublish { through, root: image.top_digest()?, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
         if root.digest != body.root {
-            return Err(invalid("The written catalog root differs from its announcement"));
+            return Err(invalid("The written catalog root differs from its publication"));
         }
         self.fold.head.catalog = Arc::new(self.fold.head.catalog.with_sealed_sketches_of(&image));
         let memory = Arc::clone(&self.resolve.memory);
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let appender = leader.appender.clone();
-        let expected = PendingAnnouncement { at: reservation.pos(), body: body.clone(), image: Arc::new(image) };
+        let expected = PendingPublication { at: reservation.pos(), body: body.clone(), image: Arc::new(image) };
         let durable = Box::pin(async move {
-            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(body)), None, &memory)?;
+            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::RootPublish(body)), None, &memory)?;
             appender.append_durable(reservation, write).await.map(|_| ())
         });
-        leader.flushing = Some(Flushing::Announcing { expected, durable });
+        leader.flushing = Some(Flushing::RootPublishing { expected, durable });
         Ok(())
     }
 
-    /// Every node folds a read-back kernel frame into its catalog; only the writer announces and trims.
+    /// Every node folds a read-back kernel frame into its catalog; only the writer publishes and trims.
     pub(super) async fn apply_kernel(&mut self, record: KernelRecord) -> Result<()> {
         let KernelRecord { metadata, frame, .. } = record;
         match &frame.body {
@@ -440,15 +440,15 @@ impl ReplicationDriver {
             if leader.pending_retirement_at(frame.sequence) != observed_retirement {
                 return Err(invalid("Read-back changed the writer's table retirement"));
             }
-            let expected = leader.flushing.as_ref().and_then(Flushing::announcement);
-            if matches!(&frame.body, ChainedBody::Announce(_))
+            let expected = leader.flushing.as_ref().and_then(Flushing::root_publication);
+            if matches!(&frame.body, ChainedBody::RootPublish(_))
                 || expected.is_some_and(|expected| expected.at == at)
             {
                 let expected =
-                    expected.ok_or_else(|| invalid("The writer has no queued announcement"))?;
+                    expected.ok_or_else(|| invalid("The writer has no queued publication"))?;
                 expected.check(at, &frame.body)?;
                 if at <= self.fold.head.catalog.at() {
-                    return Err(invalid("The queued announcement precedes the live catalog"));
+                    return Err(invalid("The queued publication precedes the live catalog"));
                 }
                 own_root = Some(Arc::clone(&expected.image));
             }
@@ -490,7 +490,7 @@ impl ReplicationDriver {
                         pending.remove(index);
                         if pending.is_empty() {
                             let cut = cut.clone();
-                            self.announce_cut(cut)?;
+                            self.publish_cut(cut)?;
                         }
                     }
                     Ok(Applied::Publication(decision))
@@ -523,17 +523,17 @@ impl ReplicationDriver {
                         if !self.fold.head.catalog.sketch_drops(&LineageErasures::default()).is_empty() {
                             return Err(invalid("A sketch drop left a sketch page the writer cannot read"));
                         }
-                        self.announce_cut(cut)?;
+                        self.publish_cut(cut)?;
                     }
                     Ok(Applied::Control)
                 }
-                ChainedBody::Announce(_) if self.fold.announced().is_some_and(|root| root.at > metadata.position) => {
+                ChainedBody::RootPublish(_) if self.fold.root_published().is_some_and(|root| root.at > metadata.position) => {
                     Ok(Applied::Control)
                 }
-                ChainedBody::Announce(announce) => {
-                    require_catalog_codec(announce.codec)?;
+                ChainedBody::RootPublish(root_publish) => {
+                    require_catalog_codec(root_publish.codec)?;
                     self.pressure.set_live(self.partition.value().live().live_batch_bytes());
-                    let previous = self.fold.announced.replace(Announced { at: metadata.position, term, announce });
+                    let previous = self.fold.root_published.replace(RootPublished { at: metadata.position, term, root_publish });
                     if let Some(root) = own_root {
                         self.fold.root = root;
                         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
@@ -613,7 +613,7 @@ mod tests {
         let mut fold = CatalogFold {
             root: Arc::clone(&head.catalog),
             head,
-            announced: None,
+            root_published: None,
             header: None,
             live: BTreeMap::new(),
         };
@@ -643,7 +643,7 @@ mod tests {
         let mut fold = CatalogFold {
             root: Arc::clone(&head.catalog),
             head,
-            announced: None,
+            root_published: None,
             header: Some(expected),
             live: BTreeMap::new(),
         };
@@ -763,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_flush_authenticates_the_announcement_in_both_waiting_phases() {
+    fn recovery_flush_authenticates_the_publication_in_both_waiting_phases() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(
             Incarnation([3; 32]),
@@ -773,7 +773,7 @@ mod tests {
             TrieConfig::default(),
             rtdb_types::LineageKeys::for_tests(),
         );
-        let body = Announce {
+        let body = RootPublish {
             through: Pos(5),
             root: head.catalog.top_digest().unwrap(),
             codec: CATALOG_CODEC,
@@ -781,24 +781,24 @@ mod tests {
             fold: head.catalog.fold_digest().unwrap(),
             t_through: Timestamp(42),
         };
-        let expected = || PendingAnnouncement {
+        let expected = || PendingPublication {
             at: Pos(7),
             body: body.clone(),
             image: Arc::clone(&head.catalog),
         };
-        let frame = ChainedBody::Announce(body.clone());
-        let substituted = ChainedBody::Announce(Announce {
+        let frame = ChainedBody::RootPublish(body.clone());
+        let substituted = ChainedBody::RootPublish(RootPublish {
             root: [0x17; 32],
             ..body.clone()
         });
         for phase in [
-            Flushing::Announcing {
+            Flushing::RootPublishing {
                 expected: expected(),
                 durable: Box::pin(async { Ok(()) }),
             },
             Flushing::AwaitingReadback(expected()),
         ] {
-            let pending = phase.announcement().unwrap();
+            let pending = phase.root_publication().unwrap();
             assert!(pending.check(Pos(7), &frame).is_ok());
             assert!(Arc::ptr_eq(&pending.image, &head.catalog));
             assert!(pending.check(Pos(8), &frame).is_err());

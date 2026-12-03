@@ -103,7 +103,7 @@ Paired Flight SQL diagnostic execution remains pending.
 DoGet revalidates the redeeming session, waits its visibility barrier, then opens the captured basis on the session's connection for the ticket's database through `NativeSession::query_context_at`, re-preparing the SQL as the reference's `getStreamStatement` does.
 Each redemption reads the current indexed state capped at the captured cut, so one ticket can be redeemed repeatedly with the same result.
 Erased rows are no longer visible, as in the reference, and a cut that cannot be opened, such as one past the database's current head or under an SQL snapshot token that is no longer retained, fails the redemption with the query error.
-The SQL is re-prepared against the current catalog, so a table or column created after issue can make the redeemed schema differ from the announced one, as in the reference.
+The SQL is re-prepared against the current catalog, so a table or column created after issue can make the redeemed schema differ from the published one, as in the reference.
 A `SHOW` inspection executes again on each redemption, as the reference executes every ticket again, so it reports its values and errors at redemption rather than at GetFlightInfo.
 The reference redeems on the session's connection for the ticket's database; a native inspection issued in a transaction redeems on that transaction's connection, and fails as not found once the transaction has ended.
 RTDB accepts the reference's run tickets for session `SHOW` commands and evaluates them on the redeeming connection.

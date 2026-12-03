@@ -232,7 +232,7 @@ impl WritePipeline {
         self.request(|reply| Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory, reply }).await
     }
 
-    /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `Announce`.
+    /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<JournalPosition>> {
         self.request(Command::Flush).await
     }
@@ -395,7 +395,7 @@ pub(super) struct Append {
     pub(super) at: Lsn,
     pub(super) entry: Entry,
     pub(super) admit_before: Option<Timestamp>,
-    /// The unannounced bytes this batch reserved at admission, released once it applies.
+    /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(super) admission: Option<Admission>,
     /// What a `Settle` takes hold of, which its record doesn't name; `None` for every other record.
     pub(super) settled: Option<Vec<Effect>>,
@@ -465,7 +465,7 @@ impl Authority {
         } else {
             use rtdb_format::journal::StoreHoldChange;
             match &writes[0].entry.record {
-                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. }
+                Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
                 | Record::SketchesDropped { .. } => JournalAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
@@ -735,7 +735,7 @@ async fn run(
     }
 }
 
-/// Begins a flush cut if policy calls for one, or resumes an unannounced one, between append groups, and spawns its
+/// Begins a flush cut if policy calls for one, or resumes an unpublished one, between append groups, and spawns its
 /// upload: the database is not held while the files are written.
 async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()>) -> Option<JoinHandle<Result<UploadedCut>>> {
     let _settlement = append_settlement.lock().await;
@@ -753,7 +753,7 @@ async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()
     }
 }
 
-/// Appends an uploaded cut's publications and its `Announce` between append groups, then admits what waited for it:
+/// Appends an uploaded cut's publications and its `RootPublish` between append groups, then admits what waited for it:
 /// erasure rewrites, then a catalog-only root, then the other derived publications.
 async fn finish_cut(
     database: &Mutex<MultiDatabase>,
@@ -778,22 +778,22 @@ async fn finish_cut(
     for (class, record, reply) in waiting.drain() {
         if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
             && let Ok(tenure) = database.authority()
-            && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
+            && let Err(error) = Box::pin(database.publish_catalog(tenure)).await
         {
-            tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not announced; the next gap retries it");
+            tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
         let result = Box::pin(database.publish_derived(*record)).await;
         let _ = reply.send(result);
     }
     if !resealed
         && let Ok(tenure) = database.authority()
-        && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
+        && let Err(error) = Box::pin(database.publish_catalog(tenure)).await
     {
-        tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not announced; the next gap retries it");
+        tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
 }
 
-/// Which derived publications a flush cut admits first once it is announced: by deadline, so a backlog of compactions
+/// Which derived publications a flush cut admits first once it is published: by deadline, so a backlog of compactions
 /// never holds an erasure past its δ_e, then the cap rewrites that give a fork's accelerators back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum DerivedClass {
@@ -849,7 +849,7 @@ pub(super) struct Waiting {
 }
 
 impl Waiting {
-    /// Holds `record` until the cut is announced, or hands it back when the slot is full.
+    /// Holds `record` until the cut is published, or hands it back when the slot is full.
     pub(super) fn offer(&mut self, class: DerivedClass, record: Box<PublishRecord>, reply: Reply<CatalogDecision>)
         -> std::result::Result<(), (Box<PublishRecord>, Reply<CatalogDecision>)>
     {
@@ -1349,7 +1349,7 @@ impl MultiDatabase {
         }
         let head = self.durable_transactions().head();
         let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
-        self.unannounced.admit(request.admission_bytes()?, max_l0)
+        self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 
     async fn decide_group(

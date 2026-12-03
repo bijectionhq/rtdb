@@ -151,8 +151,8 @@ async fn run_standalone(
 }
 
 async fn run_started(handle: &ServerHandle, driver: ServerDriver) -> Result<()> {
-    let announced = write_report(std::io::stderr().lock(), |output| writeln!(output, "RTDB listeners bound: {:?}", handle.addresses()));
-    if let Err(error) = announced { return close_unstarted(driver, Err(error)).await; }
+    let root_published = write_report(std::io::stderr().lock(), |output| writeln!(output, "RTDB listeners bound: {:?}", handle.addresses()));
+    if let Err(error) = root_published { return close_unstarted(driver, Err(error)).await; }
     run_server(handle, driver, shutdown_signal()).await
 }
 
@@ -262,7 +262,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn announcement_errors_close_unstarted_resources() {
+    async fn publication_errors_close_unstarted_resources() {
         let directory = tempfile::tempdir().unwrap();
         let (handle, driver) = unopened(directory.path()).await;
         let error = write_report(BrokenOutput, |output| writeln!(output, "listeners bound")).unwrap_err();

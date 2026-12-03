@@ -7,7 +7,7 @@ use rtdb_types::{
     kernel::{Digest, KeyName, ObjectName},
 };
 
-/// A generation change at the LSN of the `Announce` re-appended under the next generation.
+/// A generation change at the LSN of the `RootPublish` re-appended under the next generation.
 /// That root covers the preceding LSN, so the journal trims through it once the rotation commits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ErasurePlan {
@@ -41,7 +41,7 @@ impl ErasurePlan {
         self.next
     }
 
-    pub fn announce_lsn(self) -> u64 {
+    pub fn publish_lsn(self) -> u64 {
         self.cut
     }
 

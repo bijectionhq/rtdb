@@ -14,7 +14,7 @@ Holder memory is bounded by configuration, never by data size or history length.
 
 | Holder state | Bound |
 | --- | --- |
-| Live index (unflushed rows) and replay tail | `U` = `Limits::unannounced_bytes` |
+| Live index (unflushed rows) and replay tail | `U` = `Limits::unpublished_bytes` |
 | Rows prefetched for one decision (`ReadSet`) | reserved from `U` at admission, released at apply |
 | In-flight pipeline | batch size × pipeline depth (existing `CAPACITY`) |
 | Catalog top page and leaf page cache | the database's share of node `cache_bytes` |
@@ -26,24 +26,24 @@ Nothing may hold every row, every version, every receipt or every batch time of 
 
 ## 2. One engine
 
-Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `Announce`.
+Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `RootPublish`.
 Default mode (`rtdb-replication` driver) and the Multi holder (`rtdb-db`) share the flush, the catalog, admission and open.
 
 ### 2.1 Admission (`rust/crates/index/src/catalog/pressure.rs`)
 
 ```rust
-pub struct Limits { pub unannounced_bytes: u64, pub l0_files_per_table: u32 }
-pub enum OverloadCause { UnannouncedBytes, CompactionBacklog }
-/// Err(UnannouncedBytes) iff unannounced + batch > l.unannounced_bytes;
+pub struct Limits { pub unpublished_bytes: u64, pub l0_files_per_table: u32 }
+pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }
+/// Err(UnpublishedBytes) iff unpublished + batch > l.unpublished_bytes;
 /// Err(CompactionBacklog) iff max_l0 >= l.l0_files_per_table (max over the tables the batch touches).
-pub fn admit_bytes(unannounced: u64, batch: u64, max_l0: u32, l: &Limits) -> Result<(), OverloadCause>;
+pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> Result<(), OverloadCause>;
 ```
 
 * `admit_bytes` runs before time assignment, any prefetch, any append, any ledger write and any charge.
-* A refusal is `Anomaly::overloaded(cause)` (§3.1): category `Busy`, code `rtdb/overloaded-unannounced-bytes` or `rtdb/overloaded-compaction-backlog`.
+* A refusal is `Anomaly::overloaded(cause)` (§3.1): category `Busy`, code `rtdb/overloaded-unpublished-bytes` or `rtdb/overloaded-compaction-backlog`.
   State is unchanged: no journal record, no receipt, no charge.
 * On `Ok` the caller takes an `Admission` (§2.5) that reserves the batch's bytes from the database's `U` budget; a committed batch never fails for memory.
-* `unannounced` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
+* `unpublished` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
 
 ### 2.2 Live index (`rust/crates/index/src/live.rs`)
 
@@ -75,7 +75,7 @@ The block-numbered model (`BlockIndex`, `seal_block`, `next_block`, `sealed`) is
 
 ```rust
 pub struct FlushPolicy { pub bytes: u64, pub max_age: Duration }
-pub struct FlushOutputs { pub publications: Vec<Publication>, pub announce: Announce, pub pages: CatalogDelta }
+pub struct FlushOutputs { pub publications: Vec<Publication>, pub publish: RootPublish, pub pages: CatalogDelta }
 /// Writes L0 files for each table with lastWrite > flushed, equal to the rows of (flushed, hi].
 pub async fn flush_cut(frozen: &FrozenLive, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
                        memory: &Arc<MemoryBudget>) -> Result<FlushOutputs>;
@@ -85,13 +85,13 @@ A flush cut:
 1. freezes the live index at `hi`;
 2. for each table with `lastWrite > flushed`, writes L0 trie files (the code moved out of `BlockStore::produce_with_search`) and the `rtdb$batches` rows of the tail;
 3. appends one `Publish{inputs = [], tail = Some((flushed, hi)), outputs}` per table, in table order;
-4. writes the changed catalog pages and appends one `Announce{through = hi, root = top page digest, fold = σ_cat, t_through, ..}`;
+4. writes the changed catalog pages and appends one `RootPublish{through = hi, root = top page digest, fold = σ_cat, t_through, ..}`;
 5. once every table with live rows at or below `hi` has folded its `Publish`, absorbs the live index at `hi` (absorbing at the first table's `Publish` would hide the other tables' rows until theirs folds);
-6. trims the log through the previous `Announce` (K = 2 recovery roots).
+6. trims the log through the previous `RootPublish` (K = 2 recovery roots).
 
 Policy triggers a cut when live bytes reach `FlushPolicy::bytes` (default `U / 2`), when the oldest live batch is older than `max_age`, and on park or fork.
 `admit_bytes` refuses only when flushing falls behind.
-`image_complete`: an `Announce` is admitted only if `∀ t, lastWrite_t ≤ flushed_t ≤ through`; otherwise it is refused at `admit` (`rtdb-fold`).
+`image_complete`: an `RootPublish` is admitted only if `∀ t, lastWrite_t ≤ flushed_t ≤ through`; otherwise it is refused at `admit` (`rtdb-fold`).
 
 ### 2.4 Bounded catalog (`rust/crates/index/src/catalog/{publish,pages}.rs`)
 
@@ -149,7 +149,7 @@ pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admis
 ```
 
 * Point reads go live index → the L0 files whose iid prefixes admit the iid → one Current file per level, all through the scan's own pruning.
-* A read set that would exceed its reservation refuses `Overloaded{UnannouncedBytes}` before any effect; a request's read set is a stated per-transaction limit.
+* A read set that would exceed its reservation refuses `Overloaded{UnpublishedBytes}` before any effect; a request's read set is a stated per-transaction limit.
 * Requests whose reads depend on earlier reads (derives, address-close folds) resolve in rounds: resolve reports `NeedReads(keys)`, the holder prefetches and re-runs; each round is charged to the same admission.
 * Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
 
@@ -200,13 +200,13 @@ pub enum Resolved { Decided(Resolution, Arc<StagedWrite>), NeedReads(BTreeSet<Re
 
 ### 2.9 Open
 
-Every open, follower catch-up and promotion is: read the newest `Announce` at or below the head, `BoundedCatalog::install(root)`, then replay the log from `through + 1`.
+Every open, follower catch-up and promotion is: read the newest `RootPublish` at or below the head, `BoundedCatalog::install(root)`, then replay the log from `through + 1`.
 The replay tail is at most `U` bytes (TB-1), so open time and memory do not depend on data size.
 
 ### 2.10 Journal records (`rust/crates/format/src/journal.rs`)
 
 `Record::Checkpoint` and `Record::RankedCatalog` are deleted.
-`Record::Publish(PublishRecord)` (the `proto::Publication` with full `File` descriptors, built by `Record::publish(&kernel::Publication, Vec<publication::File>)` and read back with `PublishRecord::into_parts() -> (kernel::Publication, Vec<FileMeta>)`; `ChainedBody::Publication` carries the same record), `Record::Announce(kernel::Announce)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
+`Record::Publish(PublishRecord)` (the `proto::Publication` with full `File` descriptors, built by `Record::publish(&kernel::Publication, Vec<publication::File>)` and read back with `PublishRecord::into_parts() -> (kernel::Publication, Vec<FileMeta>)`; `ChainedBody::Publication` carries the same record), `Record::RootPublish(kernel::RootPublish)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
 Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the catalog root replaces them.
 
 ## 3. Shared types
@@ -214,14 +214,14 @@ Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the 
 ### 3.1 Errors (`rust/crates/types`)
 
 ```rust
-pub enum OverloadCause { UnannouncedBytes, CompactionBacklog }   // re-exported by rtdb-index::catalog::pressure
+pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-index::catalog::pressure
 impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_cause(&self) -> Option<OverloadCause>; }
 ```
 
 ### 3.2 Kernel (`rust/crates/types/src/kernel.rs`)
 
 * `Entry::Removed(Removed { names: Vec<ObjectName> })`, a non-batch entry folded only by the catalog.
-* `Announce` gains `t_through: Time`.
+* `RootPublish` gains `t_through: Time`.
 * `format` gains `TryFrom` both ways between `kernel::Publication` and `proto::Publication`, and a proto `Removed`.
 
 ### 3.3 Point lookup (`rust/crates/trie/src/metadata.rs`, `rust/crates/format/src/bloom.rs`)
@@ -267,10 +267,10 @@ Every lane uses these paths; the catalog lane creates them.
 Other lanes call storage only through these names on `MultiDatabase` (`rust/crates/db`).
 
 ```rust
-/// Runs flush cuts until image_complete holds at the head, then appends a second Announce at the same `through`.
+/// Runs flush cuts until image_complete holds at the head, then appends a second RootPublish at the same `through`.
 /// Admission refuses new batches with `Busy rtdb/parking` while it runs.
 pub async fn park(&mut self) -> Result<Parked>;
-pub struct Parked { pub through: Pos, pub root: ObjectRef, pub announce_at: Pos }
+pub struct Parked { pub through: Pos, pub root: ObjectRef, pub publish_at: Pos }
 /// Wake and failover go through `open_writer` (§6.1): install the root the seal won, then replay the segments above it.
 ```
 
@@ -305,7 +305,7 @@ pub fn read_fresh(&mut self, probe: FreshProbe);
 `Log` is `rtdb_journal_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
 A writer appends only to the segment of the head it observed its own CAS install.
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
-Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `Announce` that names it, and `newest_root(store, db)` finds the newest by one listing.
+Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.
 A fork child's `ForkRoot` is its object at position zero, so `newest_cold` finds every root a head ever held, which a genesis names by digest alone.
 `due` kinds are `rtdb_directory::registers::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
 A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
@@ -320,14 +320,14 @@ No second counter (serving position, source position, block index) orders writes
 ## 8. Fold metadata is part of the root
 
 `FoldMeta` is persisted in the catalog's top page (a metadata subtree under it when large), its definitions, attached databases and pin names in the schema page, and restored by `BoundedCatalog::install`, so every open, wake and follower catch-up resumes the same custody, store-writer, scoped-hold, lineage and definition state.
-`Announce.fold` is `σ_cat` over the top page digest and the fold metadata (intake high-water mark, history floor, armed keys), never the bare root digest.
+`RootPublish.fold` is `σ_cat` over the top page digest and the fold metadata (intake high-water mark, history floor, armed keys), never the bare root digest.
 The flush writes the `rtdb$batches` rows `{pos, t, labels}` of its tail from `FrozenLive::batches()`.
 Reads never take an admission from `U`: a serving read reserves from its own read budget.
 
 ### 7.1 Reserving the position
 
 The leader is the only sequencer of its database's log.
-Every record it appends (a resolved batch, a NoOp, a `Publish`, a `Removed`, an `Announce`, a control record) takes its position from one `Sequencer::reserve() -> Reservation { pos }` before the work that depends on that position starts.
+Every record it appends (a resolved batch, a NoOp, a `Publish`, a `Removed`, an `RootPublish`, a control record) takes its position from one `Sequencer::reserve() -> Reservation { pos }` before the work that depends on that position starts.
 A batch reserves when its resolution starts, so its staged rows carry `tx_id = pos` from the beginning.
 The appender writes reservations strictly in `pos` order through a reorder buffer: a completed reservation waits until every lower position is completed or abandoned.
 An abandoned reservation (a refused, failed or cancelled resolution) is completed as a NoOp at its position, so the log never has a gap and never reorders.
@@ -366,22 +366,22 @@ Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
 
 A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { inc, name }> }` calls.
-It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and announces the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
 `keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
 A retry of a restore that landed reads the kept fork from `last_restored`.
 The holder refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
 It needs the writer, so the agent seals the tenure after it.
 A restore cannot be undone; the kept fork can be read.
 Folding it applies `FoldMeta::restored`: definitions as set by the cap, custody groups created after the cap dropped unless revoked or released, every revocation, transfer, release and grant kept, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
-Folding it also advances the catalog to the record's position, so the root announced after it plans from there, and the holder refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
-`restore_to` appends the record only from a `FlushedPoint`, the head `flushed_point` leaves flushed into its announced root with the database held, so replay's `rtdb/restore-unflushed` refusal never meets a record the holder wrote.
+Folding it also advances the catalog to the record's position, so the root published after it plans from there, and the holder refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
+`restore_to` appends the record only from a `FlushedPoint`, the head `flushed_point` leaves flushed into its published root with the database held, so replay's `rtdb/restore-unflushed` refusal never meets a record the holder wrote.
 The feeds mark the first batch above a restore with it (`ChangedBatch.restored`, `AppliedBatch.restored`, `ChangeGroup.restored`), and refuse `rtdb/feed-restored`, carrying the cap, to a consumer resuming inside what it undid.
 Over Flight, a metadata-only frame whose `app_metadata` is `ChangesFrame { restored: ChangesRestored { position, cap_micros, at } }` precedes that group's rows, and is sent for a progress-only request too.
 The lifecycle's `RestoreAt` and `Restore` requests are the control plane's, over `Holding::restore_to`.
 
 `MultiDatabase::pin_time(name, time, expires)` appends `HistoryPin { name, time, expires }` (wire tag 33), folded into `FoldMeta.pins`, and `release_pin(name)` appends `HistoryPinReleased` (tag 34).
 `expires` is brought within 35 days of `time`, a pin stops holding once the folded head reaches it, and `FoldMetaLimits.pins` (64) bounds the map.
-A pin holds the read floor (`fold_announce` lowers its target to the oldest pin), the compaction horizon and the Store purge floor, so `fork_point(pin time)` works while it holds.
+A pin holds the read floor (`fold_publish` lowers its target to the oldest pin), the compaction horizon and the Store purge floor, so `fork_point(pin time)` works while it holds.
 `export_pin(name)` returns an `ExportManifest` naming the current files, the pin's time as cap, the definitions then, the key generations and `erased_through`.
 `open_export(ticket)` refuses `rtdb/export-superseded` (Unavailable) once a named file is superseded, and `rtdb/pin-unknown` once the pin is gone.
 The Multi serving driver's `export_checkpoint` pins at the basis's batch time until `retain_until` under the request's pin id and hands the manifest out as a CBOR ticket, and `release_checkpoint_export` releases the pin.
@@ -472,7 +472,7 @@ The register of formats:
 | --- | --- |
 | 1 | iids derived without a key; refused. |
 | 2 | keyed iids; refused. |
-| 3 | tagged sealing handles, roots written before their `Announce` and carrying the fork depth, journal entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids; refused. |
+| 3 | tagged sealing handles, roots written before their `RootPublish` and carrying the fork depth, journal entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids; refused. |
 | 4 | meta-file value blooms and stats-page column sketches hashed under the lineage's stats seed (`StatsSeed`, HKDF label `rtdb/stats/v1`) rather than the unkeyed JVM seed; refused. |
 | 5 | fold metadata naming custody placements, custody reservations and scoped holds by table oid and keyed iid, and their commitments binding the row by its iid; journal entries whose signed header folds every not yet folded append's keeper-witnessed interval and acks, each named by the last position its append committed; the `Beacon` journal record (wire tag 36); and timed Store effects that are pending until their terminal; refused. |
 | 6 | catalog top pages stored as `catalog/<incarnation>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
@@ -483,13 +483,13 @@ The register of formats:
 | 11 | catalog page format 5, whose schema page records the oid allocator's high-water mark, and oids that follow transaction order and are renewed when a dropped table is redeclared; refused. |
 | 12 | stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded; refused. |
 | 13 | stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase; refused. |
-| 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet announced, and tenure-tagged root objects (§11.13); refused. |
+| 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet published, and tenure-tagged root objects (§11.13); refused. |
 | 15 | `Publish` records whose publication names its table by the oid the table registry gave it (`table_oid`, field 11), never by name; refused. |
 | 16 | sealed meta files whose byte-column statistics carry, beside the bloom, the least and greatest 64-byte prefix of the column's values on each page (`bytes.min`, `bytes.max`); refused. |
 | 17 | `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them; refused. |
 | 18 | table slugs, and so every keyed object path under `tables/<slug>/`, that are the decimal oid the table was first registered under, never its name; refused. |
 | 19 | root objects and `Cold` root bytes in root format 4, whose root of the database's own carries the Logkeeper log's chain digest at its `through` when a `Cold` head names it (a park's or a cold restore's) and none when a flush cut it; refused. |
-| 20 | units sealed per page under their publication's keyring, whose header names the fork family's lineage, the keyring and the unit's object in it in place of a key generation; catalog page format 6, whose top page names no key generation; announcements naming no keys; catalog pages written once under their publication's keyring; keyrings carrying per-page successors and punctures, patch objects holding replacement file descriptors, and the erase ledger's entries and pages in place of erasure notices; journal records sealed under the keepers' epoch key of the appending pool, narrowed to the database, in place of a key generation; an erase armed by an `EraseRecorded` record (field 37) in place of `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey`, whose fields 6, 9 and 27 are retired; fold metadata whose fork ancestors carry no erasure-notice cursors and which keeps no successor cursors or grants; `σ_cat` as `rtdb.fold.catalog.v2`, without the armed key generations; refused. |
+| 20 | units sealed per page under their publication's keyring, whose header names the fork family's lineage, the keyring and the unit's object in it in place of a key generation; catalog page format 6, whose top page names no key generation; publications naming no keys; catalog pages written once under their publication's keyring; keyrings carrying per-page successors and punctures, patch objects holding replacement file descriptors, and the erase ledger's entries and pages in place of erasure notices; journal records sealed under the keepers' epoch key of the appending pool, narrowed to the database, in place of a key generation; an erase armed by an `EraseRecorded` record (field 37) in place of `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey`, whose fields 6, 9 and 27 are retired; fold metadata whose fork ancestors carry no erasure-notice cursors and which keeps no successor cursors or grants; `σ_cat` as `rtdb.fold.catalog.v2`, without the armed key generations; refused. |
 | 21 | compaction and rewrite outputs' sealed meta files whose schema metadata carries the union of their pages' column sketches (`rtdb.column_sketches`), and stats pages whose table regains, when a rewrite absorbing an erase is folded, the sketches its outputs carry; refused. |
 | 22 | transaction records of version 16, which carry an adapter submission's submit frame beside the transaction, and receipts carrying the adapter outcome the frame records; refused. |
 | 23 | derived-file records, search runs, term directories and derived retirements that name a definition by the ordinal its catalog row took from the oid allocator and an encoding (fields `definition_ordinal`, `encoding`), never by the index's name, whose `definition_id` field is reserved; artefact object keys `…/<kind>/<ordinal>~<encoding>-v<version>.bin`; ranked declarations carrying their ordinal; refused. |
@@ -510,6 +510,7 @@ The register of formats:
 | 38 | replica logs whose writer may append a `SketchesDropped` kernel record (`SequencedKernelRecord` field 11) naming each table by oid with the erase time the drop covers, before it cuts a root over a sketch page it cannot read; a format 37 reader has no such record; refused. |
 | 39 | catalog page format 10, whose schema page records with each definition version the catalog row that put it, by relation and IID, and the system time a later event on the row ended it, and holds no version ended at or below the root's history floor; format 38 schema pages record ordinals alone; refused. |
 | 40 | written: lineage manifests whose `born_of` names the parent and how the database was born of it (`Fork` or `DeclaredLoss`), in place of a bare `parent`; with the parent's `children`, that record is the only loss link, so a declared-loss successor's birth `ForkRoot` retires like any other birth root. |
+| 41 | the IDEAL §12 vocabulary on the wire and in error codes: a root's publication is `RootPublish` (`Record::RootPublish`, `ChainedBody::RootPublish`, proto `CheckpointPublish`), its errors `rtdb/publish-*` and its admission limit `unpublished_bytes` (`rtdb/overloaded-unpublished-bytes`, `OVERLOAD_DIMENSION_UNPUBLISHED_BYTES`); refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -541,7 +542,7 @@ An object written and superseded between two passes while its tenure lives keeps
 
 A pass counts each lineage member's newest root object among its current roots beside its registered roots, and an unrooted publication settles against the newer of the two.
 A fork child whose newest root object is still its birth `ForkRoot` has the parent's root it names walked, so a child that has not flushed keeps its state after the parent's edge closes and the parent retires that root.
-Root objects are tagged for their tenure, and once announced collection retires them by their own rule (§11.13).
+Root objects are tagged for their tenure, and once published collection retires them by their own rule (§11.13).
 Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
 
 ### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)
@@ -583,10 +584,10 @@ The segment's orphan timers stay on the expired segment, not on its successor; t
 
 Collection no longer marks the domain: `DomainStorage::collect()` is gone, and `DomainStorage::collect_db(db)` collects one database on the events that retire its files.
 
-A holder records, before each `Announce`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
+A holder records, before each `RootPublish`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
 `BoundedCatalog::changes_to` computes both from the two images, loading only the tables whose table page changed.
 `retired` holds the catalog pages, published objects and unit keys the predecessor reaches and the root does not, and the predecessor's top page; `added` holds the pages, published objects, top page and root object the root brings.
-A record is computed from the holder's committed catalog, so it is true whether or not its `Announce` lands.
+A record is computed from the holder's committed catalog, so it is true whether or not its `RootPublish` lands.
 
 The lineage manifest `lineage/<db>` records the database's `parent` and `children` beside its fork edges, written by `put_birth_root` before a child's birth root.
 A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) or `MAX_FORK_FANOUT` (256) children of one database rather than read an unbounded family.
@@ -594,7 +595,7 @@ Each member's current roots are its registered and pinned roots, the roots its o
 
 A pass over `db`:
 
-* untags what each record's root adds, once the registry records that root as announced;
+* untags what each record's root adds, once the registry records that root as published;
 * carries out each record in root order: it waits while `db` still has a current root before the record's position, since a root at or past that position reaches nothing the record retires; otherwise it deletes each retired object that no other member's current root reaches, re-reading the members' registries and manifests before each deletion, and deletes the record once nothing it retires is left;
 * deletes a unit key only if its generation is already destroyed, and otherwise leaves it to the keyring step without holding the record;
 * deletes what `db` uploaded under an ended tenure (a tag under an epoch below the registry's, or any tag of a disposed database) that no current root reaches and no `Publish` beyond `db`'s newest root names;
@@ -603,9 +604,9 @@ A pass over `db`:
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
-Root objects are retired by `rtdb_db::multi::roots::retired`, ranked by the roots the registry records as announced: the registry marks the root a cut registers before its `Announce` as pending.
-It keeps the newest announced root's object and the one before it, every object above the newest announced, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any announced after the restore floor, and the newest announced at or below it.
-A root object is tagged for its tenure before it is written, so one whose `Announce` never landed leaves once that tenure has ended, like any other unpublished upload.
+Root objects are retired by `rtdb_db::multi::roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
+It keeps the newest published root's object and the one before it, every object above the newest published, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any published after the restore floor, and the newest published at or below it.
+A root object is tagged for its tenure before it is written, so one whose `RootPublish` never landed leaves once that tenure has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.
 
 Disposal writes one more record, at position `u64::MAX`, retiring everything the ended database's roots reached and every object its log names beyond them, before its roots are deregistered.

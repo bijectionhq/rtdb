@@ -1,7 +1,7 @@
 //! The holder's flush cut (bounded-holder-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
-//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `Announce` through the `FlushCut`, and trims the journal through the previous `Announce`.
+//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and trims the journal through the previous `RootPublish`.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -19,7 +19,7 @@ use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     TableRef,
-    kernel::{Announce, ObjectName, ObjectRef, Pos},
+    kernel::{RootPublish, ObjectName, ObjectRef, Pos},
 };
 
 use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
@@ -32,7 +32,7 @@ const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
 /// How long keepers seal records under one at-rest key (SPEC r4 §2.9): a writer trims at least this often.
 pub const EPOCH: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The catalog page codec an `Announce` names.
+/// The catalog page codec an `RootPublish` names.
 const CATALOG_CODEC: u64 = 1;
 
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
@@ -46,7 +46,7 @@ pub(super) enum RootCut {
 }
 
 /// Passive: when to cut and the bounded resources a cut runs in.
-/// It holds no journal state; the applied `Announce` positions live on `Committed`, where followers fold them too.
+/// It holds no journal state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
     policy: FlushPolicy,
     memory: Arc<MemoryBudget>,
@@ -59,19 +59,19 @@ pub(crate) enum Trigger {
     Park,
 }
 
-/// A parked image with no live rows, named by an `Announce` that covers its predecessor.
+/// A parked image with no live rows, named by an `RootPublish` that covers its predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parked {
     pub through: Pos,
     pub root: ObjectRef,
-    pub announce_at: Pos,
+    pub publish_at: Pos,
     /// What the control plane must wake the database for while it is parked.
     pub obligations: super::ObligationSet,
 }
 
 impl FlushCut {
     pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
-        Self { policy: FlushPolicy::for_budget(limits.unannounced_bytes, max_age), memory }
+        Self { policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory }
     }
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
@@ -85,18 +85,18 @@ impl FlushCut {
     }
 
     /// Writes the pages of `catalog`, the head's image, named since the previous root, sealed as the root's own
-    /// publication, and returns the `Announce` that names the new one by the position `through` it covers and the system
+    /// publication, and returns the `RootPublish` that names the new one by the position `through` it covers and the system
     /// time of the newest transaction folded into it, with the image the root is of: `catalog` holding its sketch pages
     /// as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
-    /// `Announce` at once.
-    pub(crate) async fn announce(
+    /// `RootPublish` at once.
+    pub(crate) async fn root_publish(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
         publication: &Publication,
-    ) -> Result<(Announce, BoundedCatalog)> {
+    ) -> Result<(RootPublish, BoundedCatalog)> {
         let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        let announce = Announce { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
-        Ok((announce, image))
+        let root_publish = RootPublish { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
+        Ok((root_publish, image))
     }
 }
 
@@ -168,7 +168,7 @@ impl CutUpload {
     }
 
     /// Writes one L0 file per table with frozen rows, each sealed under a keyring of its own, and returns one `Publish`
-    /// per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes reachable.
+    /// per table. Nothing is appended: the files are durable objects that only an applied `RootPublish` makes reachable.
     pub(crate) async fn upload(self) -> Result<UploadedCut> {
         #[cfg(test)]
         if let Some(gate) = &self.gate {
@@ -190,7 +190,7 @@ impl CutUpload {
 }
 
 impl MultiDatabase {
-    /// Runs one flush cut if policy calls for it, and reports the journal position of its `Announce`.
+    /// Runs one flush cut if policy calls for it, and reports the journal position of its `RootPublish`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
         let tenure = self.authority()?;
@@ -215,7 +215,7 @@ impl MultiDatabase {
         }
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
         for _ in 0..2 {
-            self.announce_current_root(tenure).await?;
+            self.publish_current_root(tenure).await?;
             self.trim_to_recovery_roots(tenure).await?;
         }
         self.register_roots(tenure, None).await?;
@@ -236,7 +236,7 @@ impl MultiDatabase {
         }).await
     }
 
-    /// Begins a flush cut if policy calls for one, or resumes the one a `FlushCut` left unannounced, and returns its
+    /// Begins a flush cut if policy calls for one, or resumes the one a `FlushCut` left unpublished, and returns its
     /// upload. A new cut appends `FlushCut` through the newest completed transaction, which seals the live index there:
     /// later writes apply to a new segment while the upload runs. Only an undecided timed write holds a cut back.
     pub(crate) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
@@ -279,8 +279,8 @@ impl MultiDatabase {
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
-    /// live index absorbs at the last of them, then its `Announce` through the `FlushCut`. A keyring that fails to
-    /// record its names fails the cut with nothing appended. An upload for a cut another path already announced
+    /// live index absorbs at the last of them, then its `RootPublish` through the `FlushCut`. A keyring that fails to
+    /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(crate) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
@@ -290,28 +290,28 @@ impl MultiDatabase {
         if !uploaded.publications.is_empty() {
             self.append_group(tenure, uploaded.publications).await?;
         }
-        let announced = self.announce_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
+        let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
-        Ok(Some(announced))
+        Ok(Some(root_published))
     }
 
-    /// Announces the head's catalog as a root through what `cut` covers, with the fold metadata there.
+    /// Publishes the head's catalog as a root through what `cut` covers, with the fold metadata there.
     /// A root claims every row at or below `through`, so none may still be live.
     ///
     /// The catalog first drops the column sketches of every table an inherited erase names past its last drop, and of
     /// every table whose sketch page this writer cannot read, by a `SketchesDropped` every replica folds at the same
     /// position: no sketch page the root names was taken from an erased value, and every page it names is one this
     /// writer encoded. The ledgers are read once more after the root object is written, so that a root an entry
-    /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than announced.
-    pub(super) async fn announce_root(&mut self, tenure: Tenure, cut: RootCut) -> Result<Lsn> {
+    /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than published.
+    pub(super) async fn publish_root(&mut self, tenure: Tenure, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
             let dropped = self.drop_inherited_sketches(tenure).await?;
-            if let Some(announced) = self.announce_root_once(tenure, &cut).await? {
+            if let Some(root_published) = self.publish_root_once(tenure, &cut).await? {
                 if dropped {
                     self.rerun_erasures().await;
                 }
-                return Ok(announced);
+                return Ok(root_published);
             }
         }
         Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/root-overtaken",
@@ -341,8 +341,8 @@ impl MultiDatabase {
         }
     }
 
-    /// Writes and announces the root once, unless an erase entry overtook it, in which case nothing is appended.
-    async fn announce_root_once(&mut self, tenure: Tenure, cut: &RootCut) -> Result<Option<Lsn>> {
+    /// Writes and publishes the root once, unless an erase entry overtook it, in which case nothing is appended.
+    async fn publish_root_once(&mut self, tenure: Tenure, cut: &RootCut) -> Result<Option<Lsn>> {
         let state = self.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
@@ -355,7 +355,7 @@ impl MultiDatabase {
         };
         let head = state.transactions.head();
         let covered = i64::try_from(through.0).map(TxId)
-            .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
+            .map_err(|_| Anomaly::fault("rtdb/flush", "A published position exceeds the transaction id range"))?;
         if !head.live().tables_through(covered).is_empty()
             || head.live().batch_times().range(..=through.0).next().is_some()
         {
@@ -367,20 +367,20 @@ impl MultiDatabase {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
-        let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
+        let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.chain_at(through).await?;
         let publication = self.publications().publication();
-        let (announce, catalog) = self.flush_cut.announce(&catalog, &since, through, t_through, chain, &publication).await?;
-        let retires = self.record_retirement(&since, &catalog, previous, &announce).await?;
-        self.register_roots(tenure, Some(&announce)).await?;
-        self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
+        let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, t_through, chain, &publication).await?;
+        let retires = self.record_retirement(&since, &catalog, previous, &root_publish).await?;
+        self.register_roots(tenure, Some(&root_publish)).await?;
+        self.put_root_object(tenure, root_publish.clone(), meta.fork_depth()).await?;
         self.refresh_ledgers().await?;
         if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
-        let announced = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
-        // The root is registered and announced; an erase it escaped is run for it here. A failure re-arms the issuer's
-        // job as a due item, so it does not fail the announce.
+        let root_published = self.append_group(tenure, vec![Record::RootPublish(root_publish)]).await?;
+        // The root is registered and published; an erase it escaped is run for it here. A failure re-arms the issuer's
+        // job as a due item, so it does not fail the publish.
         if let Err(error) = self.cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -388,15 +388,15 @@ impl MultiDatabase {
         if retires {
             self.arm_collect().await;
         }
-        Ok(Some(announced))
+        Ok(Some(root_published))
     }
 
-    /// Records what the root `announce` names retires relative to `since`, the image of `previous`, the root it
-    /// supersedes, and what it adds, before the `Announce` (IDEAL §5 GC step 1). Answers whether it retires anything.
+    /// Records what the root `publish` names retires relative to `since`, the image of `previous`, the root it
+    /// supersedes, and what it adds, before the `RootPublish` (IDEAL §5 GC step 1). Answers whether it retires anything.
     pub(super) async fn record_retirement(
-        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, announce: &Announce,
+        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
-        let root = crate::head::root(self.options.database, announce);
+        let root = crate::head::root(self.options.database, root_publish);
         let changes = since.changes_to(catalog).await?;
         let published = |names: BTreeSet<ObjectName>| names.into_iter()
             .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
@@ -409,14 +409,14 @@ impl MultiDatabase {
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
         added.insert(root_key(&root)?);
-        added.insert(super::roots::root_key(self.options.database, self.state().coordinates.lsn(announce.through.0)?)?);
+        added.insert(super::roots::root_key(self.options.database, self.state().coordinates.lsn(root_publish.through.0)?)?);
         let retires = !retired.is_empty();
-        let retirement = Retirement::new(announce.through.0, root.digest, retired, added);
+        let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
         record_retirement(self.store.as_ref(), self.options.database, &retirement).await?;
         Ok(retires)
     }
 
-    /// Arms this database's `Collect` due item, so that a pass deletes what the root just announced retired whether or
+    /// Arms this database's `Collect` due item, so that a pass deletes what the root just published retired whether or
     /// not the writer is still running then. Its time is rounded up to a whole `COLLECT_ROUNDING`, so every root cut
     /// within one window arms the same create-only marker. A failure leaves the record for the next event that collects.
     pub(super) async fn arm_collect(&self) {
@@ -437,24 +437,24 @@ impl MultiDatabase {
         }
     }
 
-    /// Writes the root `announce` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
-    /// newest masking position at or below it and the fork depth the fold carries, before the `Announce` is appended.
-    async fn put_root_object(&self, tenure: Tenure, announce: Announce, depth: u32) -> Result<()> {
-        let through = self.state().coordinates.lsn(announce.through.0)?;
+    /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
+    /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
+    async fn put_root_object(&self, tenure: Tenure, root_publish: RootPublish, depth: u32) -> Result<()> {
+        let through = self.state().coordinates.lsn(root_publish.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
-        let root = super::roots::RootRef { announce, through, last_masking, depth };
+        let root = super::roots::RootRef { root_publish, through, last_masking, depth };
         super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await
     }
 
-    async fn announce_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
+    async fn publish_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }
-        self.announce_root(tenure, RootCut::Head).await
+        self.publish_root(tenure, RootCut::Head).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
-    /// announces the catalog alone if no rows wait to flush.
+    /// publishes the catalog alone if no rows wait to flush.
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
     pub async fn publish_derived(&mut self, record: PublishRecord) -> Result<Decision> {
         self.refresh().await?;
@@ -482,14 +482,14 @@ impl MultiDatabase {
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
             // With no rows to flush, nothing else would name the publication in a root.
-            if let Err(error) = self.announce_catalog(tenure).await {
-                tracing::warn!(code = %error.code, "The catalog-only announce after a publication did not finish; key reclamation retries it");
+            if let Err(error) = self.publish_catalog(tenure).await {
+                tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");
             }
         }
         Ok(decision)
     }
 
-    /// Flushes until `image_complete` holds, then announces a root covering the first announcement.
+    /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
@@ -502,49 +502,49 @@ impl MultiDatabase {
 
     async fn park_as(&mut self, tenure: Tenure) -> Result<Parked> {
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-        if self.state().announces.is_none() {
-            self.announce_current_root(tenure).await?;
+        if self.state().root_publishes.is_none() {
+            self.publish_current_root(tenure).await?;
         } else {
-            self.announce_catalog(tenure).await?;
+            self.publish_catalog(tenure).await?;
         }
         let state = self.state();
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() || state.cut.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Batches remain unflushed at the parked head"));
         }
-        let (_, newest) = state.announces.as_ref()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
-        if !head.catalog.image_complete(newest.announce.through) || !state.names_newest_root()? {
+        let (_, newest) = state.root_publishes.as_ref()
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no published root to park on"))?;
+        if !head.catalog.image_complete(newest.root_publish.through) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
-        let at = self.announce_current_root(tenure).await?;
-        let (_, newest) = self.state().announces.as_ref().filter(|(_, newest)| newest.at == at)
+        let at = self.publish_current_root(tenure).await?;
+        let (_, newest) = self.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
-        let (through, root) = (newest.announce.through, newest.root);
+        let (through, root) = (newest.root_publish.through, newest.root);
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
-        let announce_at = Pos(self.state().coordinates.position(at)?);
-        Ok(Parked { through, root, announce_at, obligations: self.obligations().await? })
+        let publish_at = Pos(self.state().coordinates.position(at)?);
+        Ok(Parked { through, root, publish_at, obligations: self.obligations().await? })
     }
 
-    /// Announces the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
+    /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
     /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
-    pub(super) async fn announce_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
+    pub(super) async fn publish_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
         let state = self.state();
-        let Some((_, newest)) = state.announces.clone() else { return Ok(None) };
+        let Some((_, newest)) = state.root_publishes.clone() else { return Ok(None) };
         let head = state.transactions.head();
         if !self.settled_for_flush(tenure)?
             || state.cut.is_some()
             || !head.live().last_writes().is_empty()
             || !head.live().batch_times().is_empty()
-            || !head.catalog.image_complete(newest.announce.through)
+            || !head.catalog.image_complete(newest.root_publish.through)
         {
             return Ok(None);
         }
         if state.names_newest_root()? {
             return Ok(None);
         }
-        let at = self.announce_current_root(tenure).await?;
+        let at = self.publish_current_root(tenure).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))
@@ -575,15 +575,15 @@ impl MultiDatabase {
             && state.transactions.recover_pending().is_none())
     }
 
-    /// Trims through the previous `Announce`, keeping two recovery roots, unless a hold or a Store watch retains it.
+    /// Trims through the previous `RootPublish`, keeping two recovery roots, unless a hold or a Store watch retains it.
     pub(super) async fn trim_to_recovery_roots(&mut self, tenure: Tenure) -> Result<()> {
-        let Some((Some(previous), newest)) = self.state().announces.clone() else { return Ok(()) };
-        let covered = self.state().coordinates.lsn(newest.announce.through.0)?;
+        let Some((Some(previous), newest)) = self.state().root_publishes.clone() else { return Ok(()) };
+        let covered = self.state().coordinates.lsn(newest.root_publish.through.0)?;
         if previous.at > covered || previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
         let durable = super::roots::durable_root(self.store.as_ref(), self.options.database, covered).await?;
-        let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head, &durable).await?;
+        let certified = self.stream.certify_publish(previous.at, newest.at, self.state().head, &durable).await?;
         self.require_authority(tenure)?;
         self.stream.trim(tenure.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await
@@ -598,16 +598,16 @@ impl MultiDatabase {
         if target > state.head {
             return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
         }
-        let (mut chain, mut from) = match state.announces.as_ref() {
-            Some((_, newest)) if newest.announce.through <= through => {
-                (newest.announce.chain, next(state.coordinates.lsn(newest.announce.through.0)?)?)
+        let (mut chain, mut from) = match state.root_publishes.as_ref() {
+            Some((_, newest)) if newest.root_publish.through <= through => {
+                (newest.root_publish.chain, next(state.coordinates.lsn(newest.root_publish.through.0)?)?)
             }
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.journal_floor == Lsn(1) || state.forked.is_some() => {
                 (chain_seed(crate::head::incarnation(self.options.database)), state.journal_floor)
             }
-            None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no announced root")),
+            None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no published root")),
         };
         while from <= target {
             let page = self.stream.read(from).await.map_err(crate::journal::journal_error)?;
@@ -634,7 +634,7 @@ pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCach
 }
 
 pub(crate) fn cut_in_progress() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be announced")
+    Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be published")
 }
 
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.

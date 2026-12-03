@@ -146,7 +146,7 @@ RUST_SUMMARY = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) fail
 
 
 def parse_libtest(raw, target):
-    cases, summaries, announced = [], [], []
+    cases, summaries, published = [], [], []
     for line in raw.decode("utf-8", errors="strict").splitlines():
         if match := RUST_CASE.fullmatch(line):
             name, state = match.groups()
@@ -156,8 +156,8 @@ def parse_libtest(raw, target):
         elif match := RUST_SUMMARY.fullmatch(line):
             summaries.append(match.groups())
         elif match := re.fullmatch(r"running (\d+) tests?", line):
-            announced.append(int(match.group(1)))
-    if len(summaries) != 1 or announced != [len(cases)]:
+            published.append(int(match.group(1)))
+    if len(summaries) != 1 or published != [len(cases)]:
         raise ValueError("libtest report has no single complete test interval")
     state, passed, failed, skipped, measured, filtered = summaries[0]
     actual = collections.Counter(case["outcome"] for case in cases)

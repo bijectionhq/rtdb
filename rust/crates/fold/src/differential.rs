@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt::Write};
 use rtdb_types::{
     Timestamp,
     kernel::{
-        Announce, Batch, Coord, Entry, Framed, Header, Incarnation, Pos, Src,
+        RootPublish, Batch, Coord, Entry, Framed, Header, Incarnation, Pos, Src,
         StoredEntry,
     },
 };
@@ -34,7 +34,7 @@ fn cursor_verdict(decision: Decision) -> &'static str {
 fn install_verdict(error: Refusal) -> &'static str {
     match error {
         Refusal::Unverified => "unverified",
-        Refusal::Unannounced => "unannounced",
+        Refusal::Unpublished => "unpublished",
         Refusal::IncarnationMismatch => "incarnation-mismatch",
         Refusal::RootMismatch => "root-mismatch",
         Refusal::CodecUnsupported => "codec-unsupported",
@@ -129,7 +129,7 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         folded = step(folded, &delivery).ok().unwrap().0;
     }
     let base = capture(folded.cursor()).into_anchor();
-    let announcement = Announce {
+    let root_publication = RootPublish {
         through: Pos(through),
         root: [21; 32],
         codec: 4,
@@ -139,9 +139,9 @@ fn install_sum(through: u64, tail: u64) -> u64 {
     };
     let mut cursor = folded.cursor().clone();
     let mut suffix = Vec::new();
-    let announce = next(&cursor, Entry::Announce(announcement));
-    announce.advance(&mut cursor);
-    suffix.push(announce);
+    let root_publish = next(&cursor, Entry::RootPublish(root_publication));
+    root_publish.advance(&mut cursor);
+    suffix.push(root_publish);
     for _ in 1..tail {
         let delivery = next_batch(&cursor);
         delivery.advance(&mut cursor);
@@ -155,8 +155,8 @@ fn install_sum(through: u64, tail: u64) -> u64 {
             floor: through + 1,
             head: target,
         }),
-        announce_at: through + 1,
-        announced: ImageHeader {
+        publish_at: through + 1,
+        root_published: ImageHeader {
             incarnation,
             through,
             chain: base.chain,
@@ -217,7 +217,7 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
         );
         let head = through + 5;
         let incarnation = Incarnation([7; 32]);
-        let announced = ImageHeader {
+        let root_published = ImageHeader {
             incarnation,
             through,
             chain: [8; 32],
@@ -226,23 +226,23 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
             fold: [15; 32],
         };
         let decoded = ImageHeader {
-            chain: if variant == 5 { [11; 32] } else { announced.chain },
+            chain: if variant == 5 { [11; 32] } else { root_published.chain },
             root: if variant == 3 {
                 [10; 32]
             } else {
-                announced.root
+                root_published.root
             },
             fold: if variant == 6 {
                 [14; 32]
             } else {
-                announced.fold
+                root_published.fold
             },
             incarnation: if variant == 2 {
                 Incarnation([8; 32])
             } else {
                 incarnation
             },
-            ..announced
+            ..root_published
         };
         let floor = if variant == 8 {
             through + 2
@@ -261,8 +261,8 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
                 floor,
                 head,
             }),
-            announce_at: if variant == 1 { head + 1 } else { through + 2 },
-            announced: &announced,
+            publish_at: if variant == 1 { head + 1 } else { through + 2 },
+            root_published: &root_published,
             decoded: &decoded,
             current_codec: if variant == 4 { 6 } else { 5 },
             target,

@@ -37,10 +37,10 @@ pub struct FlushPolicy {
 }
 
 impl FlushPolicy {
-    /// Half the unannounced budget, so that admission keeps accepting while one cut is in flight.
-    pub fn for_budget(unannounced_bytes: u64, max_age: Duration) -> Self {
+    /// Half the unpublished budget, so that admission keeps accepting while one cut is in flight.
+    pub fn for_budget(unpublished_bytes: u64, max_age: Duration) -> Self {
         Self {
-            bytes: (unannounced_bytes / 2).max(1),
+            bytes: (unpublished_bytes / 2).max(1),
             max_age,
         }
     }
@@ -189,7 +189,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
 }
 
 /// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
-/// `through`, and returns the root an `Announce` with that `through` names with the image it is the root of: `catalog`
+/// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
 pub async fn write_root(
     catalog: &BoundedCatalog,

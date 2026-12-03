@@ -145,7 +145,7 @@ impl StoreReads for ReadSet {
 fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a key its read set does not hold") }
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
-/// A read set the admission cannot grow to hold refuses `Overloaded{UnannouncedBytes}` before any effect.
+/// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
 /// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.
 pub async fn prefetch(
     head: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
@@ -209,9 +209,9 @@ impl Charge<'_> {
     fn event(&mut self, event: &StoredEvent) -> Result<()> {
         let more = event_bytes(event)?;
         let reservation = self.admission.reservation_mut();
-        let target = reservation.bytes().checked_add(more).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnannouncedBytes))?;
+        let target = reservation.bytes().checked_add(more).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
         reservation.grow_to(target).map_err(|error| {
-            if error.is(AnomalyKind::ResourceExhausted) { Anomaly::overloaded(OverloadCause::UnannouncedBytes) } else { error }
+            if error.is(AnomalyKind::ResourceExhausted) { Anomaly::overloaded(OverloadCause::UnpublishedBytes) } else { error }
         })?;
         self.bytes = self.bytes.saturating_add(more);
         Ok(())

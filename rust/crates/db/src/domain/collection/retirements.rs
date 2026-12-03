@@ -1,13 +1,13 @@
 //! Retirement records (IDEAL §5 GC step 1): what a root retires relative to the root it supersedes, written by the
-//! holder that cuts it before the `Announce` that names it, under `collection/retired/<db>/<at>-<root>`.
+//! holder that cuts it before the `RootPublish` that names it, under `collection/retired/<db>/<at>-<root>`.
 //!
 //! - `retired` lists the catalog pages, published objects and unit keys the predecessor reaches and the root does not.
 //!   No later root of the same database reaches one again: page names only grow, a published name is never admitted
 //!   twice, and a restore hides history rather than reinstating files.
 //! - `added` lists the pages, published objects and root object the root reaches and its predecessor does not, whose
-//!   tenure tags collection removes once the root is registered as announced, since reachability governs them from then
-//!   on. A root whose `Announce` never landed leaves its uploads tagged, for its tenure's end to settle.
-//! - A record is written only from the holder's committed catalog, so it is true whether or not its `Announce` lands.
+//!   tenure tags collection removes once the root is registered as published, since reachability governs them from then
+//!   on. A root whose `RootPublish` never landed leaves its uploads tagged, for its tenure's end to settle.
+//! - A record is written only from the holder's committed catalog, so it is true whether or not its `RootPublish` lands.
 //! - Disposal writes one more at position `u64::MAX`, retiring everything the ended database's roots reached.
 //! - Collection deletes a record once every object it retires is gone; until then a retry re-deletes, which a missing
 //!   object makes a no-op.
@@ -33,7 +33,7 @@ pub(crate) const DISPOSED_AT: u64 = u64::MAX;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Retirement {
     format: u8,
-    /// The position the retiring root announces: no root of the database at or past it reaches anything in `retired`.
+    /// The position the retiring root publishes: no root of the database at or past it reaches anything in `retired`.
     pub(crate) at: u64,
     /// The retiring root's top digest; zero in the record disposal writes.
     pub(crate) root: [u8; 32],

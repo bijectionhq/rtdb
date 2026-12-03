@@ -116,7 +116,7 @@ mod tests {
     use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord};
     use rtdb_types::{
         Timestamp,
-        kernel::{Announce, Batch, Coord, Cut, Intake, Src},
+        kernel::{RootPublish, Batch, Coord, Cut, Intake, Src},
     };
 
     use super::*;
@@ -269,7 +269,7 @@ mod tests {
         let (snapshot, _) = history::step(parent_with_source, &external_batch)
             .ok()
             .unwrap();
-        let announced = Announce {
+        let root_published = RootPublish {
             through: Pos(2),
             root: [6; 32],
             codec: 1,
@@ -277,7 +277,7 @@ mod tests {
             fold: [7; 32],
             t_through: Timestamp(6),
         };
-        let parent_chain = chain_link(announced.chain, [8; 32]);
+        let parent_chain = chain_link(root_published.chain, [8; 32]);
         let verified_parent = || {
             verify_cut(
                 Candidate {
@@ -287,14 +287,14 @@ mod tests {
                         floor: 3,
                         head: 3,
                     }),
-                    announce_at: 3,
-                    announced: ImageHeader {
+                    publish_at: 3,
+                    root_published: ImageHeader {
                         incarnation: parent,
-                        through: announced.through.0,
-                        chain: announced.chain,
-                        root: announced.root,
-                        codec: announced.codec,
-                        fold: announced.fold,
+                        through: root_published.through.0,
+                        chain: root_published.chain,
+                        root: root_published.root,
+                        codec: root_published.codec,
+                        fold: root_published.fold,
                     },
                     current_codec: 1,
                     target: 3,
@@ -302,7 +302,7 @@ mod tests {
                     suffix: vec![delivery(
                         &snapshot,
                         Pos(3),
-                        Entry::Announce(announced.clone()),
+                        Entry::RootPublish(root_published.clone()),
                         [8; 32],
                     )],
                 },
@@ -311,8 +311,8 @@ mod tests {
                     machine: snapshot.machine().clone(),
                     intake: snapshot.intake().clone(),
                     version: 1,
-                    root: announced.root,
-                    fold: announced.fold,
+                    root: root_published.root,
+                    fold: root_published.fold,
                     tables: vec![],
                 },
             )

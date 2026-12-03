@@ -1,7 +1,7 @@
 = Replication
 
 The default-mode driver resolves transactions from the source journal, appends the resolved effects to the replica journal and applies the admitted read-back.
-The replica journal also orders catalog publications, checkpoint announcements and writer claims.
+The replica journal also orders catalog publications, checkpoint publications and writer claims.
 Default mode uses the source and replica positions in distinct roles.
 A resolved transaction's ID names its reserved replica position and its source coordinate records the intake it consumed.
 
@@ -19,7 +19,7 @@ Source-derived transactions use the timestamps recorded by their journal provide
 
 `ProgressMonitor` publishes applied source and transaction progress, the newest result and the last nonempty external token together.
 A previously satisfied progress wait remains available after the driver stops.
-`DriverStatus` reports role, highest term, consumed replica position, installed prefix, newest announcement and promotion failure.
+`DriverStatus` reports role, highest term, consumed replica position, installed prefix, newest publication and promotion failure.
 The installed prefix advances when every admitted effect through that position has applied.
 
 == Source processing and writer terms
@@ -49,18 +49,18 @@ A diagnostic write failure preserves the original ingestion error.
 
 The writer freezes a cut at the newest applied transaction and writes L0 files with positions and times recorded by the journal.
 It appends their catalog publications and checks each admitted read-back against the queued descriptor and sequence.
-After those publications apply, the writer stores the catalog pages and appends the announcement at its reserved position.
-It advances the delta base and offers trim after reading back that exact announcement.
+After those publications apply, the writer stores the catalog pages and appends the publication at its reserved position.
+It advances the delta base and offers trim after reading back that exact publication.
 The flush policy uses retained live bytes and the age of the oldest unflushed batch.
 
-`open_from_root` observes the required replica bound and searches the retained journal for the newest admitted announcement through that bound.
-The first retained announcement seeds admission when the provider has trimmed the prefix.
-The driver verifies the named catalog's digest, announced cut time and full flush coverage before attaching the replay cursor.
+`open_from_root` observes the required replica bound and searches the retained journal for the newest admitted publication through that bound.
+The first retained publication seeds admission when the provider has trimmed the prefix.
+The driver verifies the named catalog's digest, published cut time and full flush coverage before attaching the replay cursor.
 A `Replay::Through` open requires the exact target position and returns a regression when the observed journal head is behind it.
 
 For chained records, read-back checks the predecessor and replay pointer, then links the digest of the bytes the provider stored.
 An authenticated selector must agree with the decoded term and sequence.
-The replay pointer advances when the announcement itself is durably ordered.
+The replay pointer advances when the publication itself is durably ordered.
 A Kafka barrier occupies a replica position without changing the writer term or transaction state.
 
 See `dev/doc/db.allium` for the database contract and `verification/kernel/1-logfold.md` for the kernel laws and recovery controls.

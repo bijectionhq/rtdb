@@ -402,7 +402,7 @@ async fn replica_summary(
                     "source_position":tx.src_msg_id,"committed":tx.committed,"external_source_token":tx.external_source_token})
             }
             ChainedBody::Publication(record) => json!({"kind":"publication","base":record.publication().base.0}),
-            ChainedBody::Announce(root) => json!({"kind":"announcement","through":root.through.0,"root":root.root}),
+            ChainedBody::RootPublish(root) => json!({"kind":"publication","through":root.through.0,"root":root.root}),
             ChainedBody::Removed(removed) => json!({"kind":"removed","names":removed.names.len()}),
             _ => return Err("unexpected message in native refused-claim replay".into()),
         };

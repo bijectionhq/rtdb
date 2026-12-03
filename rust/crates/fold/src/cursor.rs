@@ -140,7 +140,7 @@ impl Cursor {
         )
     }
 
-    pub(crate) fn advance(&mut self, frame: FrameIdentity, announce: bool) {
+    pub(crate) fn advance(&mut self, frame: FrameIdentity, root_publish: bool) {
         self.record(
             frame.at,
             ChainEntry {
@@ -148,7 +148,7 @@ impl Cursor {
                 inert_frame: None,
             },
         );
-        if announce {
+        if root_publish {
             self.replay_from = Some(frame.at);
         }
     }
@@ -295,12 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn cursor_requires_the_latest_announce_strictly_before_the_record() {
+    fn cursor_requires_the_latest_publish_strictly_before_the_record() {
         let mut cursor = Cursor::new(Incarnation([1; 32]));
-        let announce = frame(&cursor, b"announce");
-        assert_eq!(cursor.decide(announce), Decision::Apply);
-        cursor.advance(announce, true);
-        let next = frame(&cursor, b"after announce");
+        let root_publish = frame(&cursor, b"publish");
+        assert_eq!(cursor.decide(root_publish), Decision::Apply);
+        cursor.advance(root_publish, true);
+        let next = frame(&cursor, b"after publish");
         assert_eq!(next.replay_from, Some(1));
         assert_eq!(cursor.decide(next), Decision::Apply);
         assert_eq!(
@@ -310,7 +310,7 @@ mod tests {
             }),
             Decision::Regressed
         );
-        assert_eq!(cursor.decide(announce), Decision::Skip);
+        assert_eq!(cursor.decide(root_publish), Decision::Skip);
     }
 
     #[test]

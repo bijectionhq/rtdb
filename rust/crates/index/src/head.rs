@@ -37,7 +37,7 @@ pub enum CatalogApplyOutcome {
 }
 
 impl HeadState {
-    /// The head of a database no flush has announced yet: a catalog named under `incarnation` and an empty live index.
+    /// The head of a database no flush has published yet: a catalog named under `incarnation` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
         incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
@@ -63,7 +63,7 @@ impl HeadState {
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
     }
 
-    /// The head of an announced image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
+    /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store, lineage_keys.object_names().clone(), cache).await?;
         let meta = catalog.fold_meta()?
@@ -90,7 +90,7 @@ impl HeadState {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
     }
 
-    /// This head taking from `root`, which the `Announce` it is about to fold names, each sketch page it does not hold
+    /// This head taking from `root`, which the `RootPublish` it is about to fold names, each sketch page it does not hold
     /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
     pub async fn with_adopted_sketches(&self, root: rtdb_types::kernel::ObjectRef) -> Result<Self> {
         if !self.catalog.adopts_sketches() { return Ok(self.clone()); }
@@ -118,7 +118,7 @@ impl HeadState {
         Self { meta: Arc::new(self.meta.as_ref().clone().with_limits(limits)), ..self.clone() }
     }
 
-    /// The catalog image a flush writes and announces: the folded catalog recording this head's fold metadata.
+    /// The catalog image a flush writes and publishes: the folded catalog recording this head's fold metadata.
     pub fn image(&self) -> Result<BoundedCatalog> { self.catalog.with_fold_meta(&self.meta) }
 
     pub fn cut(&self) -> Cut { self.meta.head() }

@@ -22,7 +22,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::promotion::{replica_read_is_empty, should_start_claim};
 use crate::{FlushPolicy, PartitionLogs, ProgressMonitor, RecoveredPartition, ReplicaMetadata, ReplicaRecord, TermFence, Verdict};
-use crate::open::Announced;
+use crate::open::RootPublished;
 use crate::admission::AdmittedReplica;
 use crate::sequencer::Reservation;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
@@ -103,7 +103,7 @@ pub struct ReplicationConfig {
 }
 impl ReplicationConfig {
     pub const DEFAULT_FLUSH_MAX_AGE: Duration = Duration::from_secs(15 * 60);
-    pub const DEFAULT_LIMITS: Limits = Limits { unannounced_bytes: 256 * 1024 * 1024, l0_files_per_table: 32 };
+    pub const DEFAULT_LIMITS: Limits = Limits { unpublished_bytes: 256 * 1024 * 1024, l0_files_per_table: 32 };
 
     /// The reference's node identity default without `XTDB_NODE_ID`, which the server configuration reads: the first group of a random UUID.
     pub fn default_node_id() -> String {
@@ -140,7 +140,7 @@ pub struct DriverStatus {
     /// Last position through which every recognized effect was installed before this status was published.
     pub installed: Option<InstalledPrefix>,
     /// The newest recovery root this node has read back.
-    pub announced: Option<Announced>,
+    pub root_published: Option<RootPublished>,
     pub first_erasure: Option<CommittedErasure>,
     pub promotion_failure: Option<Anomaly>,
     pub last_flush_epoch_seconds: i64,
@@ -167,7 +167,7 @@ impl ReplicationHandle {
     pub fn term(&self) -> Option<TermHandle> {
         match self.status.borrow().role { Role::Leading(term) => Some(TermHandle { handle: self.clone(), term }), _ => None }
     }
-    /// The admission point: a request the unannounced budget or the compaction backlog cannot take is refused here,
+    /// The admission point: a request the unpublished budget or the compaction backlog cannot take is refused here,
     /// before it reaches the source log, so it leaves no record, receipt or charge.
     fn admit(&self, batch: usize) -> Result<Admission> {
         if self.replay_through.is_some() {
@@ -259,10 +259,10 @@ impl TermHandle {
             None
         }
     }
-    /// The applied source token once this term has read back an announced root: every open replays from a root.
+    /// The applied source token once this term has read back a published root: every open replays from a root.
     pub async fn recoverable_external_checkpoint(&self) -> Result<Option<RecoverableExternalToken>> {
         let status = self.handle.status.borrow();
-        if status.role != Role::Leading(self.term) || status.announced.is_none() { return Ok(None); }
+        if status.role != Role::Leading(self.term) || status.root_published.is_none() { return Ok(None); }
         Ok(self.handle.progress.current().external_token.map(RecoverableExternalToken))
     }
 
@@ -636,7 +636,7 @@ impl ReplicationDriver {
         logs.validate_source_boundary(&resolve.database, recovered.progress.source_position)?;
         let track_catalog_cut = config.enabled;
         let initial = DriverStatus { role: Role::Following, highest_term: recovered.fence.highest_term(), replica_position: read_position,
-            installed: None, first_erasure: None, announced: recovered.announced.clone(), promotion_failure: None,
+            installed: None, first_erasure: None, root_published: recovered.root_published.clone(), promotion_failure: None,
             last_flush_epoch_seconds: 0, flush_cuts: 0, interactive_ready: false, replay_held: false };
         let (status, receiver) = watch::channel(initial);
         let (sender, commands) = mpsc::channel(128);
@@ -645,7 +645,7 @@ impl ReplicationDriver {
         pressure.observe(&recovered.catalog);
         pressure.set_live(recovered.partition.value().live().live_batch_bytes());
         let handle = ReplicationHandle { logs: Arc::clone(&logs), progress: Arc::clone(&progress), status: receiver, commands: sender, cancellation: cancellation.clone(), clock: Arc::clone(&clock), partition: Arc::clone(&recovered.partition), pressure: Arc::clone(&pressure), replay_through };
-        let flush_policy = FlushPolicy::for_budget(config.limits.unannounced_bytes, config.flush_max_age);
+        let flush_policy = FlushPolicy::for_budget(config.limits.unpublished_bytes, config.flush_max_age);
         let replica_tail = recovered.take_replay_tail(&logs, read_position)?;
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
@@ -918,7 +918,7 @@ impl ReplicationDriver {
             self.required_append_bytes = None;
             self.logs.suspend_data(false);
         } else {
-            // A flush cut's announce lets the journal trim, which is what frees the room.
+            // A flush cut's publish lets the journal trim, which is what frees the room.
             self.start_flush()?;
         }
         Ok(())
@@ -960,7 +960,7 @@ impl ReplicationDriver {
                 .map_or(previous_interactive_ready, TxResolver::receipt_clock_ready);
         self.status.send_replace(DriverStatus { role, highest_term: self.fence.highest_term(), replica_position: self.read_position,
             interactive_ready, installed: self.installed, first_erasure: self.first_erasure,
-            announced: self.fold.announced().cloned(), promotion_failure, last_flush_epoch_seconds, flush_cuts,
+            root_published: self.fold.root_published().cloned(), promotion_failure, last_flush_epoch_seconds, flush_cuts,
             replay_held: self.replay_held });
     }
     #[cfg(test)]

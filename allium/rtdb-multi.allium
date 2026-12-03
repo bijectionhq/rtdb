@@ -48,7 +48,7 @@ entity Installation {
 }
 
 value Checkpoint {
-    announcement: Integer
+    publication: Integer
     through: Integer
     manifest: String
 }
@@ -71,8 +71,8 @@ config {
 contract DomainCollection {
     -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
 
-    @invariant RootsRegisteredBeforeAnnounced
-        -- Each holder registers its retained roots under its incarnation before it announces a new one.
+    @invariant RootsRegisteredBeforePublished
+        -- Each holder registers its retained roots under its incarnation before it publishes a new one.
 
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
@@ -98,7 +98,7 @@ contract DomainCollection {
 
     @invariant HistoryWindowIsNotCollection
         -- historyWindow is a compaction rule about which versions the current files keep.
-        -- The holder sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root announced after it carries the window and every follower reads the same one.
+        -- The holder sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root published after it carries the window and every follower reads the same one.
         -- A window past 35 days is refused before its record is appended.
         -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
@@ -109,7 +109,7 @@ contract DomainCollection {
 
     @invariant ForkBasisInTheGenesis
         -- A fork child's log genesis commits to its basis, the parent's root and position, and a log whose genesis names a basis is a fork child.
-        -- The child's first holder appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first announce.
+        -- The child's first holder appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first publish.
 
     @invariant ForkAnywhereInTheWindow
         -- A database can be forked or restored at any system time in its restorable range, through its head system time, from the later of its history floor and the time of its first batch at or above its Store history floor; reading that range takes no flush and no hold, and a restore at its start never refuses its own point.
@@ -154,7 +154,7 @@ contract DomainCollection {
         -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
         -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
         -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the holder refuses the result once any ledger holds a newer entry.
-        -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is announced.
+        -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is published.
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
         -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a replica included, no longer opens.
@@ -172,23 +172,23 @@ contract DomainCollection {
 
     @invariant RestoreInPlace
         -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
-        -- The holder runs it under its own tenure: it flushes and announces its head, then appends `Restored { cap, position, at, root, kept }`.
+        -- The holder runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The holder refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
         -- Every state that removes access carries through as well: custody revocations, transfers out, and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
-        -- The holder appends `Restored` only from a head it has flushed into the root it announced, with the database held, so folding the record never meets live rows.
+        -- The holder appends `Restored` only from a head it has flushed into the root it published, with the database held, so folding the record never meets live rows.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
-        -- The catalog advances to the record's position, so a root announced after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.
+        -- The catalog advances to the record's position, so a root published after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.
         -- A change feed reading across the restore reports it on the first batch above it, with c and the record's position, and one resuming after a batch the restore undid is refused `rtdb/feed-restored` and rebuilds from c.
         -- Over Flight, the report is a metadata-only `ChangesFrame { restored }` frame ahead of that batch's rows.
 
     @invariant ForkPinsReleased
-        -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
+        -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent publishes after it.
         -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
-        -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent announces again.
+        -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent publishes again.
         -- Disposing a parent deregisters its registered roots but keeps each pin whose child is neither disposed nor registered, and collection deregisters a kept pin once its child is either.
 
     @invariant ForkBasisPinIsTheChildsReference
@@ -519,7 +519,7 @@ contract HostedMulti {
         -- A fresh handshake needs the current mounted certificate for its incarnation.
 
     @invariant CheckpointRecovery
-        -- The journal retains the announcement that exactly covers its retained floor minus one.
+        -- The journal retains the publication that exactly covers its retained floor minus one.
         -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.
         -- A writer can index a newer committed checkpoint while a hold retains an earlier prefix.
         -- A verified checkpoint carries unsettled journal and Store retention promises at its captured cut.
@@ -608,7 +608,7 @@ contract HostedMulti {
         -- Only collection, GC and the domain's maintenance jobs read through the domain-wide store, which opens every family's units.
 
     @invariant NativeSqlCheckpointReads
-        -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
+        -- An eligible checkpoint publishes a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
         -- A holder can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
         -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
@@ -855,7 +855,7 @@ rule OpenExistingApplication {
 
     ensures:
         OpenActivationSelectedStream(installation)
-        ReadRetainedFloorAndCheckpointAnnouncement(installation.stream)
+        ReadRetainedFloorAndCheckpointPublication(installation.stream)
         LoadVerifiedCheckpointAndReplaySuffix(installation.stream)
 }
 
@@ -903,7 +903,7 @@ rule PublishCheckpoint {
     ensures:
         CaptureCommittedCut(installation.stream)
         UploadAndVerifyManifest(installation.stream)
-        AppendCheckpointAnnouncement(installation.stream)
+        AppendCheckpointPublication(installation.stream)
         PublishReplayBookmarkOrAdvanceFloorBehindHolds(installation.stream)
 }
 
@@ -1061,4 +1061,4 @@ deferred PageKeysFromGgmSeed
   -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
-  -- Every unit is sealed under its publication's keyring in the key home, and an Announce names no keys; no engine path punctures a seed yet.
+  -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys; no engine path punctures a seed yet.

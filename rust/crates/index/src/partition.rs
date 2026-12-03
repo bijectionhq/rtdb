@@ -385,7 +385,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_published_snapshot_keeps_its_announced_checkpoint() {
+    fn the_published_snapshot_keeps_its_published_checkpoint() {
         use rtdb_types::{StorageEpoch, StorageVersion};
 
         let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();

@@ -10,7 +10,7 @@
 //! and changes, none of which a value derives. A table's per-column HLL sketches, which values do derive, live only in
 //! the table's own sketch page, a unit of its own that an erase punctures without touching anything else the root
 //! names. The top page commits to a sketch page by its digest alone, so a root whose sketch page is punctured still
-//! installs to its announced digest, reading no sketch for the table.
+//! installs to its published digest, reading no sketch for the table.
 //! That digest is of the page's bytes as stored, sealed under a key the puncture destroys, as a catalog records a
 //! data file's: a digest of the plaintext would let anyone holding a guessed register state confirm it once the page
 //! is punctured. Only the writer that stores a page learns its digest, so every replica takes it from the root that
@@ -19,11 +19,11 @@
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
 //! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the incarnation's names and top pages `TOP_PAGE_SEQ`'s, keyed
-//! by the `through` of the `Announce` that names them ([`root_name`]); data files must not be named in either.
-//! A top page is stored under its digest as well ([`root_key`]), since a catalog-only announce names a second root at
+//! by the `through` of the `RootPublish` that names them ([`root_name`]); data files must not be named in either.
+//! A top page is stored under its digest as well ([`root_key`]), since a catalog-only publish names a second root at
 //! the same `through`; the name carries the digest keyed by the lineage's [`ObjectNameKey`], so it confirms no guess at
 //! the page's plaintext.
-//! Every page an announce writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
+//! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, sync::{Arc, Weak}};
 
@@ -75,7 +75,7 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if is_top(&page.name) { root_key(&ObjectRef { name: page.name, digest: page.digest }, names) } else { page_key(&page.name) }
 }
 
-/// The name of the top page an `Announce` with `through` names: the root's transaction id is its cut.
+/// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
 pub fn root_name(incarnation: Incarnation, through: Pos) -> ObjectName { ObjectName { incarnation, seq: TOP_PAGE_SEQ | through.0 } }
 
 /// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
@@ -111,7 +111,7 @@ pub struct CatalogDelta {
 }
 
 impl CatalogDelta {
-    /// The reference an `Announce` names as its root.
+    /// The reference an `RootPublish` names as its root.
     pub fn root(&self) -> Option<ObjectRef> { self.pages.last().map(|(name, _)| ObjectRef { name: *name, digest: self.top }) }
 
     /// Each page with the object key it is stored under.
@@ -182,7 +182,7 @@ pub struct FoldImage {
     pub t_through: i64,
     /// The high-water coordinate `(t, ord)` of each external intake source, by its id.
     pub external_intake: BTreeMap<String, (i64, u64)>,
-    /// The history floor folded from the roots announced before this image, in microseconds; `None` before any.
+    /// The history floor folded from the roots published before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
     pub readable_from: Option<i64>,
@@ -191,16 +191,16 @@ pub struct FoldImage {
 impl FoldImage {
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
-    /// This is the only place the floor is read, and [`FoldImage::fold_announce`] the only place it moves.
-    /// It is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained
+    /// This is the only place the floor is read, and [`FoldImage::fold_publish`] the only place it moves.
+    /// It is a function of `RootPublish` and `HistoryWindow` records alone, never of a clock or a replica's retained
     /// journal, so holder, followers and roots agree on it. Compaction's drop test is to read it too.
     pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
-    /// Folds the `Announce` of a root through `t_through` under the history window `window` and the oldest pin `pin`
+    /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
     /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
     /// widening the window cannot reach back below a definition already evicted, and a pin stops it rising past the
     /// pin's time.
-    pub fn fold_announce(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
+    pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
         let floor = t_through.0.saturating_sub(window).min(pin.map_or(i64::MAX, |pin| pin.0));
         self.readable_from = Some(self.readable_from.map_or(floor, |previous| previous.max(floor)));
@@ -242,7 +242,7 @@ enum SketchImage {
     Punctured(PageRef),
     /// A page named since the root this replica last folded, not yet stored, so no replica knows its digest: the
     /// writer learns it as it stores the page, and every replica takes it from the root that names the page when it
-    /// folds that root's `Announce`. `bytes` is the plaintext, or `None` where this replica cannot read the sketches.
+    /// folds that root's `RootPublish`. `bytes` is the plaintext, or `None` where this replica cannot read the sketches.
     Unsealed { name: ObjectName, bytes: Option<Bytes> },
 }
 
@@ -322,7 +322,7 @@ impl std::fmt::Debug for PageStore {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("PageStore") }
 }
 
-/// The catalog root a holder installs, folds and announces. Scalars stay in memory for every table; leaves are resident
+/// The catalog root a holder installs, folds and publishes. Scalars stay in memory for every table; leaves are resident
 /// only for tables changed since install or loaded through [`BoundedCatalog::tries`], and are otherwise read through the
 /// [`PageCache`].
 #[derive(Clone, Debug)]
@@ -424,7 +424,7 @@ impl BoundedCatalog {
             successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
 
-    /// Installs the image an `Announce` names: `root` is `root_name(incarnation, announce.through)` and the announced digest.
+    /// Installs the image an `RootPublish` names: `root` is `root_name(incarnation, publish.through)` and the published digest.
     /// `names` is the key of the lineage `root` belongs to.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
         let store = PageStore { objects: Arc::clone(store), names };
@@ -635,7 +635,7 @@ impl BoundedCatalog {
     /// names them before it is compared with that root ([`BoundedCatalog::with_adopted_sketches`]).
     pub fn adopts_sketches(&self) -> bool { self.sketches.values().any(|image| !matches!(image, SketchImage::Held { .. })) }
 
-    /// The tables whose sketches a writer drops before it announces a root: those `erased` names past their last drop,
+    /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
     pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(erased);
@@ -737,13 +737,13 @@ impl BoundedCatalog {
         }).collect()
     }
 
-    /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window` and
+    /// The catalog after the `RootPublish` of a root through `t_through` is folded under the history window `window` and
     /// the oldest pin `pin`.
-    /// This catalog folding an `Announce`: the history floor raised, and the definitions ended at or below the floor
+    /// This catalog folding an `RootPublish`: the history floor raised, and the definitions ended at or below the floor
     /// pruned from the registry and its schema page.
-    pub fn with_announced(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
+    pub fn with_published(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
         let mut fold = self.fold.clone();
-        fold.fold_announce(t_through, window, pin);
+        fold.fold_publish(t_through, window, pin);
         let mut next = self.with_fold(fold);
         if let Some(schema) = next.schema.without_definitions_ended_by(next.fold.read_floor()) {
             next.schema = Arc::new(schema);
@@ -812,7 +812,7 @@ impl BoundedCatalog {
         Ok(Some(meta.with_named(named)))
     }
 
-    /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks and the history
+    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the intake high-water marks and the history
     /// floor, so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self) -> Result<Digest> {
@@ -1100,7 +1100,7 @@ impl BoundedCatalog {
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
     }
 
-    /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `Announce`
+    /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
@@ -2204,7 +2204,7 @@ mod tests {
         };
         let (first, second) = (delta(&one), delta(&two));
         let root = first.root().unwrap();
-        assert_eq!(second.root(), Some(root), "both lineages announce the same root and σ_cat");
+        assert_eq!(second.root(), Some(root), "both lineages publish the same root and σ_cat");
         let keys = |delta: &CatalogDelta| delta.objects().unwrap().into_iter().map(|(key, _)| key).collect::<Vec<_>>();
         let (first_keys, second_keys) = (keys(&first), keys(&second));
         assert_eq!(first_keys.split_last().unwrap().1, second_keys.split_last().unwrap().1, "pages below the top are named by sequence alone");
@@ -2339,7 +2339,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_root_is_named_by_the_cut_its_announce_names() {
+    async fn a_root_is_named_by_the_cut_its_publish_names() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
@@ -2354,16 +2354,16 @@ mod tests {
     }
 
     #[test]
-    fn the_history_floor_trails_each_announced_root_by_the_window_and_never_falls() {
+    fn the_history_floor_trails_each_published_root_by_the_window_and_never_falls() {
         let day = std::time::Duration::from_secs(24 * 60 * 60);
         let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
         let mut fold = FoldImage::default();
         assert_eq!(fold.read_floor(), Timestamp::MIN, "before any root, every version is live");
-        fold.fold_announce(Timestamp(micros(10)), 7 * day, None);
+        fold.fold_publish(Timestamp(micros(10)), 7 * day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(3)));
-        fold.fold_announce(Timestamp(micros(11)), 35 * day, None);
+        fold.fold_publish(Timestamp(micros(11)), 35 * day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(3)), "widening the window does not lower the floor");
-        fold.fold_announce(Timestamp(micros(12)), day, None);
+        fold.fold_publish(Timestamp(micros(12)), day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(11)), "narrowing it raises the floor");
     }
 
@@ -2372,11 +2372,11 @@ mod tests {
         let day = std::time::Duration::from_secs(24 * 60 * 60);
         let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
         let mut fold = FoldImage::default();
-        fold.fold_announce(Timestamp(micros(10)), day, Some(Timestamp(micros(4))));
+        fold.fold_publish(Timestamp(micros(10)), day, Some(Timestamp(micros(4))));
         assert_eq!(fold.read_floor(), Timestamp(micros(4)), "the pin holds the floor below the window");
-        fold.fold_announce(Timestamp(micros(20)), day, Some(Timestamp(micros(4))));
+        fold.fold_publish(Timestamp(micros(20)), day, Some(Timestamp(micros(4))));
         assert_eq!(fold.read_floor(), Timestamp(micros(4)), "the floor stays at the pin while it holds");
-        fold.fold_announce(Timestamp(micros(21)), day, None);
+        fold.fold_publish(Timestamp(micros(21)), day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(20)), "once released, the floor rises to the window");
     }
 
@@ -2701,7 +2701,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_definition_ended_below_the_announced_floor_is_pruned_alike_on_writer_and_follower() {
+    async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_and_follower() {
         use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
@@ -2714,15 +2714,15 @@ mod tests {
         assert_eq!(held.table_catalog().definition_ordinal(&key(1)), Some(first), "no floor passes the end yet");
 
         let window = std::time::Duration::ZERO;
-        let below = held.with_announced(Timestamp(19), window, None);
+        let below = held.with_published(Timestamp(19), window, None);
         assert_eq!(below.table_catalog().definition_ordinal(&key(1)), Some(first), "a read at 19 still resolves the first version");
-        let writer = held.with_announced(Timestamp(20), window, None);
-        let follower = held.clone().with_announced(Timestamp(20), window, None);
+        let writer = held.with_published(Timestamp(20), window, None);
+        let follower = held.clone().with_published(Timestamp(20), window, None);
         assert_eq!(writer.table_catalog().definition_ordinal(&key(1)), None, "the floor passed the version's end");
         assert_eq!(writer.table_catalog().definition_of(first), None);
         assert!(writer.table_catalog().definition_ordinal(&key(2)).is_some());
         assert_ne!(writer.schema_page.page, held.schema_page.page, "the pruned schema page is renamed");
-        assert_eq!(follower.top_digest().unwrap(), writer.top_digest().unwrap(), "a follower folding the same announce folds the same image");
+        assert_eq!(follower.top_digest().unwrap(), writer.top_digest().unwrap(), "a follower folding the same publish folds the same image");
 
         let stale = follower.with_allocations_of(&staged).unwrap();
         assert_eq!(stale.top_digest().unwrap(), writer.top_digest().unwrap(),

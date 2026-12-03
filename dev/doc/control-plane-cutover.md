@@ -66,7 +66,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   One race is left for storage: a driver that read the intent before the abort can run `fork` after the child's disposal and write the marker again.
   That marker keeps the parent's root from collection for good. It is a leak, not a safety problem.
   Storage should refuse `fork` for a child that has a `disposed/<child>` tombstone, or `collect` should ignore such markers.
-- **`retained_root` stays.** `fork` pins only a root announced exactly at its `at`.
+- **`retained_root` stays.** `fork` pins only a root published exactly at its `at`.
   Only `retained_root` makes that root at the head (it flushes) or finds the newest retained one at or below `cut`.
   It also refuses `rtdb/basis-retired` before any write, which `Restore{cut}` uses (through `Holding::cut_time`) to refuse a retired cut before any effect.
   Its hold lasts 15 minutes. An intent that records a basis therefore arms its lifecycle item within `BASIS_HOLD`, which is 12 minutes (15 minutes less a 3-minute margin).
@@ -645,9 +645,9 @@ pub async fn basis_time(&self, basis: rtdb_types::rtdb_v1::Basis) -> Result<Time
 pub async fn restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<Restored>;   // new (seams round 32): in place, appends Restored with the masking bit
 pub fn last_restored(&self) -> Option<Restored>;                              // new (seams round 32): the head's last Restored, for idempotence
 pub struct Restored { pub cap: Timestamp, pub at: u64, pub root: rtdb_lineage::Digest, pub kept: Option<Uuid> }   // new: kept = the keep_undone fork
-pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            // new: read only, newest first, the set newest_retained_announce chooses from
+pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            // new: read only, newest first, the set newest_retained_publish chooses from
 pub struct RetainedRoot { pub through: u64, pub root: rtdb_lineage::Digest, pub t_through: Timestamp, pub kind: RetainedKind }   // new
-pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest Announce, a recovery root, kept only by a Hold
+pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest RootPublish, a recovery root, kept only by a Hold
 
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;

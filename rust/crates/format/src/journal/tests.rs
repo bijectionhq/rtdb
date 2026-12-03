@@ -52,7 +52,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Unhold { id: [6; 16] },
         Record::HoldingRelease { hold: [8; 16], lease_until: i64::MAX },
         Record::publish(&publication(), files()).unwrap(),
-        Record::Announce(announce()),
+        Record::RootPublish(root_publish()),
         Record::Removed { names: vec![name(1), name(2)] },
         Record::Fork { child: Uuid::from_u128(7), at: u64::MAX, root: [7; 32] },
         Record::Forked { parent: Uuid::from_u128(8), at: 1, root: [8; 32], cap: None },
@@ -108,8 +108,8 @@ fn files() -> Vec<crate::log::proto::publication::File> {
     }]
 }
 
-fn announce() -> kernel::Announce {
-    kernel::Announce {
+fn root_publish() -> kernel::RootPublish {
+    kernel::RootPublish {
         through: Pos(8),
         root: [1; 32],
         codec: 2,

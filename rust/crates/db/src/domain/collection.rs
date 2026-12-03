@@ -1,8 +1,8 @@
 //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
 //! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion.
 //!
-//! - Each holder registers its retained roots under `roots/<inc>`, before it announces a new one, and records what
-//!   each root retires under `collection/retired/<inc>` ([`retirements`]) before its `Announce`.
+//! - Each holder registers its retained roots under `roots/<inc>`, before it publishes a new one, and records what
+//!   each root retires under `collection/retired/<inc>` ([`retirements`]) before its `RootPublish`.
 //! - A pass over database `D` reads `D`'s retirement records and tenure tags, and deletes a retired or orphaned
 //!   object only once no current root of `D`'s lineage reaches it: `D`'s ancestors and every descendant, ended ones
 //!   included, found through the lineage manifests and bounded by fork depth and fan-out.
@@ -99,8 +99,8 @@ pub(crate) struct RegisteredPin {
 }
 
 /// One incarnation's registry: the tenure that wrote it, its registered roots and the roots its fork children pin.
-/// `pending` names the registered root, if any, whose `Announce` was not yet appended when it was registered; every
-/// other root in `live` is announced.
+/// `pending` names the registered root, if any, whose `RootPublish` was not yet appended when it was registered; every
+/// other root in `live` is published.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Registry {
     epoch: u64,
@@ -117,18 +117,18 @@ fn registry(inc: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", inc.simple()))
 }
 
-/// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first: `roots` are announced, and
+/// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first: `roots` are published, and
 /// `pending` is about to be.
 pub(crate) async fn register_roots(
     store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
     pending: Option<RegisteredRoot>, pins: Vec<RegisteredPin>,
 ) -> Result<()> {
     let mut roots: Vec<RegisteredRoot> = roots.into_iter().collect();
-    let mut unannounced = Vec::new();
+    let mut unpublished = Vec::new();
     if let Some(pending) = pending
         && !roots.contains(&pending)
     {
-        unannounced.push((pending.0, pending.1));
+        unpublished.push((pending.0, pending.1));
         roots.push(pending);
     }
     let registry = registry(inc);
@@ -138,7 +138,7 @@ pub(crate) async fn register_roots(
         if observed.bytes.is_some() && current.epoch > epoch.0 {
             return Ok(());
         }
-        let next = Registry { epoch: epoch.0, live: roots.clone(), pins: pins.clone(), pending: unannounced.clone() };
+        let next = Registry { epoch: epoch.0, live: roots.clone(), pins: pins.clone(), pending: unpublished.clone() };
         if registry.swap(store, &observed, encode_registry(&next)?).await? {
             return Ok(());
         }
@@ -151,8 +151,8 @@ impl Registry {
         self.live.iter().chain(self.pins.iter().map(|pin| &pin.root))
     }
 
-    /// The registered roots whose `Announce` was appended before they were registered.
-    fn announced(&self) -> impl Iterator<Item = (u64, [u8; 32])> + '_ {
+    /// The registered roots whose `RootPublish` was appended before they were registered.
+    fn root_published(&self) -> impl Iterator<Item = (u64, [u8; 32])> + '_ {
         self.live.iter().copied().filter(|root| !self.pending.contains(root))
     }
 }
@@ -299,7 +299,7 @@ struct DbRoot {
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
 
-/// A current root of a lineage member: the database whose root it is, its announced position and its top digest.
+/// A current root of a lineage member: the database whose root it is, its published position and its top digest.
 type Root = (Uuid, u64, [u8; 32]);
 
 /// The lineage a pass over one database protects: the database's ancestors and every descendant, ended ones included,
@@ -393,7 +393,7 @@ async fn current_roots(
     if !births.contains_key(&member) {
         let birth = match crate::multi::roots::newest_cold(store, member).await? {
             Some(crate::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
-            Some(crate::ColdRoot::Root(root)) => Some((member, root.announce.through.0, root.announce.root)),
+            Some(crate::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
             Some(crate::ColdRoot::Empty { .. }) | None => None,
         };
         births.insert(member, birth);
@@ -432,16 +432,16 @@ impl DomainStorage {
 
     /// Carries out `db`'s retirement records: for each, in root order, deletes every object it retires that no current
     /// root of the lineage reaches, then the record once none is left. Untags first what a root of `db` that was
-    /// announced adds, since reachability governs it from then on.
+    /// published adds, since reachability governs it from then on.
     async fn settle_records(&self, family: &mut Family<'_>, db: Uuid) -> Result<Collected> {
         let store = self.store.as_ref();
         let records = retirements::pending(store, db).await?;
         if records.is_empty() {
             return Ok(Collected::default());
         }
-        let announced: BTreeSet<(u64, [u8; 32])> = read_registry(store, db).await?.iter().flat_map(Registry::announced).collect();
+        let root_published: BTreeSet<(u64, [u8; 32])> = read_registry(store, db).await?.iter().flat_map(Registry::root_published).collect();
         let tags = super::tags::of(store, db).await?;
-        for (_, record) in records.iter().filter(|(_, record)| announced.contains(&(record.at, record.root))) {
+        for (_, record) in records.iter().filter(|(_, record)| root_published.contains(&(record.at, record.root))) {
             for key in record.added()? {
                 if let Some(tags) = tags.get(&key) { super::tags::untag(store, tags).await?; }
             }
@@ -676,7 +676,7 @@ impl DomainStorage {
             Err(error) => return Err(error.into()),
         };
         Ok(match crate::ColdRoot::decode(&bytes)? {
-            crate::ColdRoot::Root(root) => family.roots.contains(&(db, root.announce.through.0, root.announce.root)),
+            crate::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
             crate::ColdRoot::Fork(_) | crate::ColdRoot::Empty { .. } => true,
         })
     }
@@ -686,7 +686,7 @@ impl DomainStorage {
         let store = self.store.as_ref();
         let registered = read_registry(store, db).await?
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
-        let cut = crate::multi::roots::newest_root(store, db).await?.map(|root| root.announce.through.0);
+        let cut = crate::multi::roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
         let entries = super::unrooted::entries(store, db).await?;
         if let Some(through) = newest && entries.iter().any(|entry| entry.at <= through) {
@@ -770,7 +770,7 @@ impl DomainStorage {
             roots.extend(registry.live.iter().copied());
         }
         if let Some(root) = crate::multi::roots::newest_root(store, inc).await? {
-            roots.insert((root.announce.through.0, root.announce.root));
+            roots.insert((root.root_publish.through.0, root.root_publish.root));
         }
         let mut retired = BTreeSet::new();
         let refs: Vec<DbRoot> = roots.iter().map(|(through, digest)| db_root(inc, *through, *digest)).collect();

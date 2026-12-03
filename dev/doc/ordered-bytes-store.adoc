@@ -30,7 +30,7 @@ A row's value is a Binary cell `v`, or for a counter an I64 cell `n`.
 A submission resolves in the ordered transaction pipeline as one adapter operation, its receipt keyed by the principal and the retry key, and its record carries the submit frame that replay folds.
 Its receipt answers a retry for 24 hours, or for the database's history window when that is shorter, measured by the folded keeper-witnessed lower bound on now; a later retry refuses `KeyExpired`.
 The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.
-It flushes and announces the departing writer's head and withdraws that writer, so a submission still bound to its epoch refuses `Fenced`.
+It flushes and publishes the departing writer's head and withdraws that writer, so a submission still bound to its epoch refuses `Fenced`.
 The successor claims the next epoch through the cell lifecycle's planned move, which seals the head register at the version the handoff names.
 A read delivers the digest of the frame committed at its cut and each row's write position, with the ancestor's database id for a row a fork inherited.
 The adapter feed admits a label-scoped reader only to the touches the rtdb.v1 feed would show it.

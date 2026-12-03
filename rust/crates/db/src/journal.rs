@@ -67,10 +67,10 @@ impl StreamHead {
     }
 }
 
-/// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root, whose root
-/// object is durably written and covers the trim: every trimmed position is in a root that a committed `Announce`
+/// A trim through one committed `RootPublish` that keeps a newer committed `RootPublish` as the replay root, whose root
+/// object is durably written and covers the trim: every trimmed position is in a root that a committed `RootPublish`
 /// names, which a keeper's `Feed::History { floor }` relies on.
-pub(crate) struct CertifiedAnnounce {
+pub(crate) struct CertifiedPublish {
     stream_id: StreamId,
     through: Lsn,
 }
@@ -262,12 +262,12 @@ impl Stream {
         }
     }
 
-    /// Certifies a trim through the `Announce` at `through` that keeps the newer `Announce` at `root` retained, where
-    /// the committed `Announce` at `root` names `durable`, read back from the store, and `durable` covers `through`.
-    pub(crate) async fn certify_announce(&self, through: Lsn, root: Lsn, minimum_head: Lsn, durable: &crate::multi::roots::DurableRoot)
-        -> Result<CertifiedAnnounce>
+    /// Certifies a trim through the `RootPublish` at `through` that keeps the newer `RootPublish` at `root` retained, where
+    /// the committed `RootPublish` at `root` names `durable`, read back from the store, and `durable` covers `through`.
+    pub(crate) async fn certify_publish(&self, through: Lsn, root: Lsn, minimum_head: Lsn, durable: &crate::multi::roots::DurableRoot)
+        -> Result<CertifiedPublish>
     {
-        let invalid = || Anomaly::fault("rtdb/announce-trim-proof", "The trim does not name two committed announcements");
+        let invalid = || Anomaly::fault("rtdb/publish-trim-proof", "The trim does not name two committed publications");
         if through >= root || root > minimum_head || through > durable.through() {
             return Err(invalid());
         }
@@ -277,16 +277,16 @@ impl Stream {
                 return Err(journal_error(JournalError::Unavailable));
             }
             let [(read, bytes)] = page.records.as_slice() else { return Err(invalid()); };
-            let Record::Announce(announce) = self.decode(at, bytes).await?.record else { return Err(invalid()) };
-            if *read != at || page.floor > at || (at == root && announce != *durable.announce()) {
+            let Record::RootPublish(root_publish) = self.decode(at, bytes).await?.record else { return Err(invalid()) };
+            if *read != at || page.floor > at || (at == root && root_publish != *durable.root_publish()) {
                 return Err(invalid());
             }
         }
-        Ok(CertifiedAnnounce { stream_id: self.id, through })
+        Ok(CertifiedPublish { stream_id: self.id, through })
     }
 
     /// Discards records through the certified position, under the tenure at `epoch`.
-    pub(crate) async fn trim(&self, epoch: Epoch, certified: CertifiedAnnounce) -> JournalResult<()> {
+    pub(crate) async fn trim(&self, epoch: Epoch, certified: CertifiedPublish) -> JournalResult<()> {
         if certified.stream_id != self.id {
             return Err(JournalError::Corrupted);
         }
@@ -532,7 +532,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::EraseRecorded { .. } => false,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
-        Record::Announce(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
+        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
@@ -683,7 +683,7 @@ mod tests {
         }
 
         for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
-            Record::Removed { names: Vec::new() }, announce(), Record::HistoryWindow { micros: 5 },
+            Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }]
         {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
@@ -713,7 +713,7 @@ mod tests {
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
-        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11 }, announce()];
+        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11 }, root_publish()];
         let head = crate::multi::QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
@@ -722,8 +722,8 @@ mod tests {
         assert!(!head.agrees_through(committed).unwrap());
     }
 
-    fn announce() -> Record {
-        Record::Announce(rtdb_types::kernel::Announce {
+    fn root_publish() -> Record {
+        Record::RootPublish(rtdb_types::kernel::RootPublish {
             through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_types::Timestamp(4),
         })

@@ -3,7 +3,7 @@
 -- db.allium
 --
 -- The processing model of a single database within an XTDB node: transaction submission → log processing → block flushing → query.
--- RTDB replaces block flushing with flush cuts that announce catalog roots in one position space; see the section "RTDB: one position space, flush cuts and catalog roots".
+-- RTDB replaces block flushing with flush cuts that publish catalog roots in one position space; see the section "RTDB: one position space, flush cuts and catalog roots".
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).
@@ -69,22 +69,22 @@
 -- The writer refuses a retirement request before append if any named table lacks a registry entry at the applied cut.
 -- Source resolution after a queued table retirement waits for the retirement's ordered application.
 -- The writer acknowledges a table-drop request after reading back the exact batch in its term and installing that retirement.
--- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
+-- Each chained kernel record names the most recent preceding durable publication as its replay pointer.
 -- A format floor frame carries an explicit version.
 -- A writer appends a format floor above its log's only once the pool's format gate admits it: every unexpired member of the pool advertises that it reads up to that format (IDEAL L8, T10).
 -- Until the gate admits it, the writer's tenure is refused `rtdb.fold/format-gate-closed`, so a node that reads the log's floor holds the database.
--- A flush writes its catalog pages before appending the announcement at the reserved replica position.
--- The writer advances its catalog delta base after reading back that exact announcement at its reserved position.
--- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.
--- The first retained record can carry the announcement for the preceding cut.
--- Opening a trimmed replica starts with the recovery announcement at the provider's retained floor and uses its term and sequence to seed admission.
--- The recovery scan selects announcements and format floor records from the admitted writer sequence.
--- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's announcement.
+-- A flush writes its catalog pages before appending the publication at the reserved replica position.
+-- The writer advances its catalog delta base after reading back that exact publication at its reserved position.
+-- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band publication scan.
+-- The first retained record can carry the publication for the preceding cut.
+-- Opening a trimmed replica starts with the recovery publication at the provider's retained floor and uses its term and sequence to seed admission.
+-- The recovery scan selects publications and format floor records from the admitted writer sequence.
+-- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's publication.
 -- Recovery from an untrimmed journal requires a supported format floor before its first applied record that changes database state or source progress.
 -- A log that reached no root and has no fork basis is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
 -- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
--- Opening an announcement with an unsupported catalog image codec returns a typed refusal before opening its pages.
--- The installed catalog's canonical top page matches the announced root, and the certified cut precedes the announcement's replica position.
+-- Opening a publication with an unsupported catalog image codec returns a typed refusal before opening its pages.
+-- The installed catalog's canonical top page matches the published root, and the certified cut precedes the publication's replica position.
 -- The scan verifies each admitted chained frame against the preceding admitted chained frame's stored digest and replay pointer.
 -- Opening through an exact replica position reports journal regression when the observed head is behind that position.
 -- The recovery scan must reach that exact retained record, and restores the root's recorded time without a clock sample.
@@ -104,19 +104,19 @@
 -- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.
--- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
--- The announcement also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
+-- Opening a catalog image requires its authenticated time and complete flush coverage at the published cut.
+-- The publication also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
 -- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
--- Recovery requires the Fold metadata's transaction position to match the announced cut exactly.
+-- Recovery requires the Fold metadata's transaction position to match the published cut exactly.
 -- A default checkpoint carries the table registry captured at its frozen cut.
 -- Applying a flush publication preserves table identities already registered by later live transactions.
--- A default checkpoint announcement records the full domain and generation of its key.
+-- A default checkpoint publication records the full domain and generation of its key.
 -- It also records the generations the catalog still reaches through live files or pages, including shared pages inherited by a fork.
 -- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
 -- The writer orders a cut's batch-time file publication before its user row-file publications.
--- The writer announces a flush cut after its exact queued publications have applied and the catalog covers the cut.
--- The announcement carries the chain at the frozen transaction position.
+-- The writer publishes a flush cut after its exact queued publications have applied and the catalog covers the cut.
+-- The publication carries the chain at the frozen transaction position.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.
@@ -1131,9 +1131,9 @@ config {
 -- A selected unsequenced boundary requires the same unsequenced term in its witness.
 -- Ordinary replica replay uses the fence seeded from the selected checkpoint.
 -- The check observes confirmations while keeping the restored partition and applied progress in place.
--- After an elected term observes the retained prefix through its claim, it announces each still-missing confirmation in block order.
--- Each announcement describes the L0 tries recorded for that block in its table blocks.
--- The node waits for each admitted read-back before appending the next announcement.
+-- After an elected term observes the retained prefix through its claim, it publishes each still-missing confirmation in block order.
+-- Each publication describes the L0 tries recorded for that block in its table blocks.
+-- The node waits for each admitted read-back before appending the next publication.
 -- A term taking over an open checkpoint becomes ready only after it applies the read-back of its durable upload for that checkpoint.
 -- The term confirms the missing uploads before producing a later pending block or resuming ordinary source and external-source processing.
 -- Followers still holding a matching boundary adopt and drain on the admitted upload.
@@ -1871,7 +1871,7 @@ rule LeaderAdoptsOwnBlock {
         AdoptBlock(record)
 
         -- The block is durable and this node is on it.
-        -- Announcing that as its own event is what lets an external source confirm its upstream position without reaching into the block cycle.
+        -- Publishing that as its own event is what lets an external source confirm its upstream position without reaching into the block cycle.
         BlockBecameDurable(database, record.external_source_token)
 
         watchers.notifyMsg(record.latest_processed_msg_id)
@@ -2346,7 +2346,7 @@ contract TableEntries {
         -- A write whose definition row sets `ordinal` is refused as incorrect.
         -- Derived-file records and object keys name a definition by its ordinal and encoding alone, so no index name reaches the log or an object key.
         -- The registry records with each version the catalog row that put it, and the system time a later event on that row ended it: a put of another version, a delete or an erase, whose valid time runs from that system time or earlier to the end of time.
-        -- Folding an `Announce` prunes from the registry and its schema page every version ended at or below the history floor it raises.
+        -- Folding an `RootPublish` prunes from the registry and its schema page every version ended at or below the history floor it raises.
         -- No read is served below the floor, and a read resolves definitions at a valid time no earlier than its system time, so no read resolves a pruned version.
         -- A registry adopted from a head's transactions is pruned at the catalog's floor as it is adopted, so writer and follower fold the same image whichever registry they adopt.
         -- A pruned version's ordinal stays below the allocator's high-water mark, so it is never given again.
@@ -3153,7 +3153,7 @@ surface QueryAccess {
 -- RTDB has no blocks.
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB holder runs the flush cut below instead.
 -- Journal records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
--- A catalog root is named by the cut it announces, so there is no separate block index to allocate, persist or fence on.
+-- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
 -- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
 value Bytes {
@@ -3168,7 +3168,7 @@ value FoldMeta {
     -- Custody placements, custody reservations and scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
     -- A custody commitment binds the row by its iid alone.
     -- The rest is stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
-    -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
+    -- Either way the top page's digest covers it, so the Fold digest an RootPublish names binds it.
     -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.
     -- A read at a cut below the head resolves its tables' definitions and the custody groups it reads as they stood at the cut's system time, never as they stand at the head.
     -- A custody key that a read finds missing is explained by its group's revocation wherever the fold state records one, whatever the read's cut, and the rows read as absent.
@@ -3211,14 +3211,14 @@ value CatalogRoot {
     -- The top page of one catalog image, named `root_name(incarnation, through)` and stored under that name and its digest keyed by the lineage's object-name key.
     -- Only a holder of the lineage secret can name the stored object, so installing or walking a root takes the key of the lineage the root belongs to.
     -- A root is the state at its `through`, where its fold metadata and its rows are both exact: its image folds every transaction and control record at or below it, and every row at or below it is in a file it names.
-    -- A data root's `through` is its cut's `FlushCut` record, and its image is the catalog with that cut's publications and the fold metadata at the `FlushCut`; a catalog-only root's is the record before its Announce, with the head's fold metadata.
+    -- A data root's `through` is its cut's `FlushCut` record, and its image is the catalog with that cut's publications and the fold metadata at the `FlushCut`; a catalog-only root's is the record before its RootPublish, with the head's fold metadata.
     -- A root is identified by its `through` and its digest together, in the root registry, leases and fork pins alike.
     -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta's value-free part, references to the schema and stats pages, per table oid with sketches a reference to its sketch page, and per table oid its scalars and one reference to its table page.
     -- Names are values, since a schemaless document's keys become column names, so the top, table, leaf and meta pages hold positions, times, counts, digests and IID prefixes, and no name.
     -- The schema page holds names: each table's oid with its name, slug, column types and declared columns, and FoldMeta's name-bearing part.
     -- The stats page holds, per table oid, its row count, its last sketch drop and its sketch generation, none of which a value derives.
     -- A table's per-column HLL sketches, keyed by column name, live only in that table's sketch page, a sealed unit of its own; no other catalog page holds a sketch.
-    -- The top page commits to a sketch page by its digest alone, so puncturing a sketch page changes no digest any root announced.
+    -- The top page commits to a sketch page by its digest alone, so puncturing a sketch page changes no digest any root published.
     -- That digest is of the page's bytes as stored, sealed under the key the puncture destroys, so once the page is punctured nothing a retained root holds confirms a guessed register state.
     -- Only the writer that stores a sketch page learns its digest: it stores the root's sketch pages before it encodes the top page, and a root with a sketch page not yet stored has no digest, never a substitute.
     -- Folding a flush's `Publish` folds the statistics of the rows its tail moves out of the live index: their count, column types and sketches, under the lineage's stats seed.
@@ -3232,18 +3232,18 @@ value CatalogRoot {
     -- A flush whose tail began before the erase is admitted after it, so it is neither tainted nor rewritten, and the rows it holds stay out of the rebuilt sketch.
     -- A rebuilt sketch can therefore miss values the table holds, and its distinct estimate come out low, but it never holds an erased value.
     -- An erase another database of the lineage issued folds no `Erase` into this database's log; its writer drops the sketches instead, by a `SketchesDropped` record naming each table by oid with the latest such erase's time.
-    -- Before it announces any root, the writer re-reads its lineage chain's erase ledgers and appends one for every table holding statistics that an inherited erase names past the table's last drop, whether or not its own image still holds a sketch of it.
+    -- Before it publishes any root, the writer re-reads its lineage chain's erase ledgers and appends one for every table holding statistics that an inherited erase names past the table's last drop, whether or not its own image still holds a sketch of it.
     -- Folding a `SketchesDropped` drops every sketch of each table it names and records the drop, its position and the erase time it covers, on the table's entry in the stats page; a flush whose tail began before the drop adds none.
     -- Writer and follower fold it at the same position, so the image stays a function of the log, and `top_digest` of the log and the sketch pages' stored digests.
-    -- The writer reads the ledgers again after it writes the root object and before it appends the `Announce`, and cuts the root again, after another drop, where an entry has landed since.
+    -- The writer reads the ledgers again after it writes the root object and before it appends the `RootPublish`, and cuts the root again, after another drop, where an entry has landed since.
     -- Planning reads no sketch of a table an inherited erase names past the table's last drop.
     -- The issuer's erase job punctures every sketch page of an erased table that a retained root of the issuer or a descendant names, from before that database dropped the table's sketches, where no root outside the issuer's subtree names it.
     -- It punctures an older retained root's page as it does the newest's, whether its database is live, idle or parked, so no erased-derived register outlives `erase_by` while the roots that name it wait out the history window.
     -- A replica that installs a root whose sketch page is punctured still reaches the root's digest, and holds no sketch of the table.
-    -- Every replica, the writer included, folds a change of a table's sketches by naming the page its writer names, without its digest, and takes the digest from the root that names the page when it folds that root's `Announce`, reading the page where it still opens.
+    -- Every replica, the writer included, folds a change of a table's sketches by naming the page its writer names, without its digest, and takes the digest from the root that names the page when it folds that root's `RootPublish`, reading the page where it still opens.
     -- It takes the page only where the root names it by the name the replica gave it and, where the replica reads the table's sketches, the page opens to the plaintext it folded; it folds and compares the rest of the image itself, so a root it disagrees with is still refused.
     -- A replica that cannot read the table's sketches takes them from the page.
-    -- A writer holding a sketch page it cannot read drops that table's sketches by a `SketchesDropped` before it announces any root, and a root cut with no record appended clears itself the sketches of each table whose page it cannot encode.
+    -- A writer holding a sketch page it cannot read drops that table's sketches by a `SketchesDropped` before it publishes any root, and a root cut with no record appended clears itself the sketches of each table whose page it cannot encode.
     -- The replication driver's writer does the same: once a cut's last publication is read back and its head holds a sketch page it cannot read, it appends a `SketchesDropped` kernel record to the replica log and cuts the root only once that record is read back and folded.
     -- The writer reserves space for the complete table list while the sketch drop is pending and before it encodes the replica frame.
     -- It reads no other database's erase ledger, so it drops only the sketches it cannot read.
@@ -3266,15 +3266,15 @@ value CatalogRoot {
     fold_meta: FoldMeta
 }
 
-value Announce {
+value RootPublish {
     -- The record that makes a root durable: appended after the root's pages are written and its registration is stored (gc.allium: HolderRegistersRoots).
     -- The fold image carries the history floor, the start of time before any root.
-    -- Applying an `Announce` raises the floor to the announced `t_through` less the history window the announced image folded, or to the oldest pin still holding when that is lower, and never lowers it.
+    -- Applying an `RootPublish` raises the floor to the published `t_through` less the history window the published image folded, or to the oldest pin still holding when that is lower, and never lowers it.
     -- A database's fold starts with the window its birth root names, so its first root's floor already trails by it; a `HistoryWindow` record changes it from then on.
     -- A pin, folded from a `HistoryPin` record and dropped by its `HistoryPinReleased`, holds from a time at or above the floor when it was taken until its folded expiry, at most 35 days after that time; it stops holding once the folded head's system time reaches its expiry, so every replica drops it alike.
     -- Widening the window therefore cannot bring back history below the floor, nor a definition already evicted against it; narrowing it raises the floor at the next root.
-    -- A replica that opens from a root folds that root's own announcement as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's announcement folded.
-    -- The floor is a function of `Announce`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
+    -- A replica that opens from a root folds that root's own publication as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's publication folded.
+    -- The floor is a function of `RootPublish`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
     -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied, and to the oldest pin still holding.
     -- Both kinds of hold are folded into the fold metadata, which every root carries, so a residence opened from a root computes the horizon its holder had; a Store hold record at or below the root's `through` is not folded again.
@@ -3283,8 +3283,8 @@ value Announce {
     -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.
     -- Fork-basis holds are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
     -- The holder plans each compaction job under its current horizon, the job's `Publish` records it, and the holder and replay refuse a `Publish` whose horizon is above their own.
-    -- A new data root's `through` is the position of its pending cut's `FlushCut`, a catalog-only root's the position of the record before its Announce, and a re-announcement keeps the original's; replay refuses any other, and any root that covers a live row.
-    -- A re-announcement names the newest root's `through` and digest together, and its `t_through` too; an equal image announced at a later `through` is a new root.
+    -- A new data root's `through` is the position of its pending cut's `FlushCut`, a catalog-only root's the position of the record before its RootPublish, and a re-publication keeps the original's; replay refuses any other, and any root that covers a live row.
+    -- A re-publication names the newest root's `through` and digest together, and its `t_through` too; an equal image published at a later `through` is a new root.
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer
@@ -3303,7 +3303,7 @@ surface CatalogExecution {
     provides:
         FlushDue(hi) when processor.mode = Leader
         FoldPublish(at, record)
-        ReaderInstallsAnnouncedRoot(announce)
+        ReaderInstallsPublishedRoot(publish)
         ForkReincarnatesCatalog(parent_root, child)
 }
 
@@ -3311,22 +3311,22 @@ rule HolderFlushCut {
     -- A cut begins between append groups by appending `FlushCut` through the newest completed transaction `hi`; every node folding it seals the live index there and keeps the fold metadata at the record, so writes after it apply to a new live segment.
     -- Only an undecided timed write holds a cut back; in-flight groups above `hi` do not.
     -- The holder uploads one L0 file per table with frozen rows off the writer, without holding the database, while later groups go on committing.
-    -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an Announce names it.
+    -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an RootPublish names it.
     -- Once the upload completes, the holder appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
-    -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce through the `FlushCut`, trims the journal through its recovery roots and registers what it retains.
-    -- A trim reaches at most the `through` of a root whose object it read back from the store and whose Announce it read back committed, so every trimmed position is in a durable, announced root, as a keeper's `Feed::History { floor }` assumes; a root written whose Announce never committed holds nothing back and lets nothing go.
+    -- The holder then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the journal through its recovery roots and registers what it retains.
+    -- A trim reaches at most the `through` of a root whose object it read back from the store and whose RootPublish it read back committed, so every trimmed position is in a durable, published root, as a keeper's `Feed::History { floor }` assumes; a root written whose RootPublish never committed holds nothing back and lets nothing go.
     -- Every trim, the epoch trim's included, goes through that certificate; it is the only way to name a trim's position.
-    -- From `FlushCut` to its Announce the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
-    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
+    -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
+    -- In the gap after each RootPublish, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
     -- A cap rewrite is a publication that replaces one capped file under a new trie key.
-    -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unannounced budget with the rows written since.
-    -- A writer that stops between `FlushCut` and its Announce leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and announces it.
+    -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unpublished budget with the rows written since.
+    -- A writer that stops between `FlushCut` and its RootPublish leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and publishes it.
     -- Every publication is sealed under a keyring of its own in its database's fork family's lineage: a cut's L0 files for each table, a root's pages, a job's outputs and an erasure notice with its pages.
     -- Each unit's header names its lineage, its keyring and its object ordinal in that keyring, and the unit opens only under the name it was written at.
-    -- Before it appends the Publish or Announce that names a publication's objects, its writer records their names in the publication's keyring; a keyring that fails to record them fails the publication, and nothing is appended.
-    -- An Announce names no keys: a reader finds each unit's keyring from the unit's header.
-    -- A root writes only the pages changed since the previous root, each once under its own keyring, and no page is ever sealed again; replay adopts an announced catalog as written.
-    -- A holder with no rows to flush announces a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it.
+    -- Before it appends the Publish or RootPublish that names a publication's objects, its writer records their names in the publication's keyring; a keyring that fails to record them fails the publication, and nothing is appended.
+    -- An RootPublish names no keys: a reader finds each unit's keyring from the unit's header.
+    -- A root writes only the pages changed since the previous root, each once under its own keyring, and no page is ever sealed again; replay adopts a published catalog as written.
+    -- A holder with no rows to flush publishes a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it.
     -- A root claims every row at or below its `through`, so one that would cover a live row there is a fault (`rtdb/root-covers-unflushed`); a catalog-only root is cut only at a settled head with no live rows and no cut pending.
     -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
     -- So an erase's footprint is every file admitted before it, data and metadata alike: the rewrite writes its metadata file afresh from the rows that remain, so a page's min, max and value blooms no longer reflect an erased row.
@@ -3338,7 +3338,7 @@ rule HolderFlushCut {
     ensures:
         for table in live_index.tables_written_since_flush:
             PublishL0(table, trie_cat/TrieKey.l0(hi.tx_id))
-        Announce.created(through: cut.position, root: write_root(cut.position).digest)
+        RootPublish.created(through: cut.position, root: write_root(cut.position).digest)
 }
 
 rule FoldPublish {
@@ -3356,17 +3356,17 @@ rule FoldPublish {
         table_catalog.publish(at, record)
 }
 
-rule ReaderInstallsAnnouncedRoot {
-    -- Opening, recovery and a reader that does not fold the journal all install a root an Announce names, then replay the records after its `through`, so none the image already folds is folded twice.
-    -- Transaction and control records after `through` apply, those between a data root's `FlushCut` and its Announce included; catalog records at or before the Announce are in the image and are skipped.
+rule ReaderInstallsPublishedRoot {
+    -- Opening, recovery and a reader that does not fold the journal all install a root an RootPublish names, then replay the records after its `through`, so none the image already folds is folded twice.
+    -- Transaction and control records after `through` apply, those between a data root's `FlushCut` and its RootPublish included; catalog records at or before the RootPublish are in the image and are skipped.
     -- Installation checks the codec, the top page's digest against `root`, and σ_cat of the installed image against `fold`, and restores FoldMeta before replay.
     -- An image whose flush coverage falls short of `through`, or whose FoldMeta runs past it, is refused.
-    when: ReaderInstallsAnnouncedRoot(announce)
+    when: ReaderInstallsPublishedRoot(publish)
 
-    let root = CatalogRoot{through: announce.through, digest: announce.root}
+    let root = CatalogRoot{through: publish.through, digest: publish.root}
 
-    requires: root.complete_through(announce.through)
-    requires: sigma_cat(root) = announce.fold
+    requires: root.complete_through(publish.through)
+    requires: sigma_cat(root) = publish.fold
 
     ensures:
         table_catalog.install(root)
@@ -3410,7 +3410,7 @@ rule ForkReincarnatesCatalog {
 }
 
 rule RestoreInPlace {
-    -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the holder over a head flushed and announced through it.
+    -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the holder over a head flushed and published through it.
     -- Folding it rolls the definitions and custody groups back to those set by c and adds a cap at the record's position, so every file admitted before it is read under c, as a fork reads its parent's; erases are never capped.
     -- Everything else in the fold, erase deadlines, ancestors, holds, pins and the Store floors, carries through, and the journal and its descendants go on.
     -- The holder refuses a compaction planned at or before the record, compaction rewrites the capped files in the background, and `ForkMaterialized` drops the cap once none remains.
@@ -3426,14 +3426,14 @@ value RootObject {
     -- Its `through` is the position its image is exact at: a data root's `FlushCut`, or for a root a writer cuts with nothing appended, the end the log recovered.
     -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
     -- `depth` is the database's fork depth as its fold carries it, copied forward by every root: once a fork child cuts a root of its own, no other record keeps it.
-    -- A writer writes the root object before the Announce that names it, so an announced root always has its object.
+    -- A writer writes the root object before the RootPublish that names it, so a published root always has its object.
     -- Collection never lists root objects, so they carry no tenure tag; they leave with their database's disposal.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live tenure stay until a root reaches them.
-    -- A flush root's `through` is its FlushCut, and the flush's publications and its Announce follow it: replay opened from the object skips each publication and each removal the root already folds, and that Announce, until the next FlushCut or Announce.
+    -- A flush root's `through` is its FlushCut, and the flush's publications and its RootPublish follow it: replay opened from the object skips each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
     -- A root carries no Logkeeper chain digest and no basis: a `Cold` head's `chain` and `RootBasis` are the one copy of what the root is exact over.
     -- A writer opens from a root only when its digest and `through` are the ones its head or genesis names and that `RootBasis` admits the `through` and chain named beside it, under the cell CA's keeper identities; otherwise it refuses `rtdb/root-mismatch` or `rtdb/fence-certificate`.
     -- See: db/src/multi/roots.rs
-    announce: Announce
+    publish: RootPublish
     through: trie_cat/Position
     last_masking: trie_cat/Position
     depth: Integer
@@ -3546,7 +3546,7 @@ deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
   -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (MultiDatabase::restore_to)
 
 deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
-  -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an Announce names.
+  -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
   -- See: replication/src/flush.rs (write_root), index/src/catalog/pages.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/index/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).

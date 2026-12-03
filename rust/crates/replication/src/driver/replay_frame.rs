@@ -215,7 +215,7 @@ fn project_entry<V>(
             }),
             None,
         )),
-        ChainedBody::Announce(announce) => Ok((Entry::Announce(announce), None)),
+        ChainedBody::RootPublish(root_publish) => Ok((Entry::RootPublish(root_publish), None)),
         ChainedBody::Control(ref control) => {
             let time = control.system_time();
             let source = control.source_position();
@@ -315,7 +315,7 @@ fn project_entry<V>(
             }
         }
         _ => match project(frame)? {
-            Entry::Claim(_) | Entry::Announce(_) | Entry::Publish(_) | Entry::Removed(_) => {
+            Entry::Claim(_) | Entry::RootPublish(_) | Entry::Publish(_) | Entry::Removed(_) => {
                 Err(regressed())
             }
             Entry::Batch(batch)

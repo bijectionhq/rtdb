@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::FoldMeta;
 
-/// The parent root a fork child starts from: the position its `Announce` covers, and its top-page digest.
+/// The parent root a fork child starts from: the position its `RootPublish` covers, and its top-page digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedRoot {
     pub at: u64,

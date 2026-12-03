@@ -190,7 +190,7 @@ impl Snapshot {
     /// Callers must also bind the opened database and residence before comparing cuts across nodes.
     pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_publication.map(|publication| publication.cut) }
 
-    /// The announced checkpoint captured with the installed replica prefix.
+    /// The published checkpoint captured with the installed replica prefix.
     pub fn catalog_checkpoint(&self) -> Option<CatalogCheckpoint> {
         self.catalog_publication.map(|publication| publication.checkpoint)
     }

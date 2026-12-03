@@ -8,8 +8,8 @@
 //!
 //! The writer may call `trim(epoch, T)` only when all of these hold:
 //! - T0: it is still the writer under the tenure it was opened with (`require_authority`);
-//! - T1: `T` is a read-back `Announce` and a newer read-back `Announce` stays retained, naming a root object read back
-//!   from the store whose `through` reaches `T` (`certify_announce`);
+//! - T1: `T` is a read-back `RootPublish` and a newer read-back `RootPublish` stays retained, naming a root object read back
+//!   from the store whose `through` reaches `T` (`certify_publish`);
 //! - T2: no active hold has `from <= T` (`Holds::blocks`);
 //! - T3: Store watch history is preserved through `T` (`preserves_store_watch_history`).
 //!

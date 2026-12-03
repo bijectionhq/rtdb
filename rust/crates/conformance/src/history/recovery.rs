@@ -134,7 +134,7 @@ async fn recovered(node: &Node, manifest: &Json, capture: bool) -> Result<Json, 
     }).await??;
     let actual = checkpoint(node).await?;
     if actual["tx_key"] != manifest["checkpoint"]["tx_key"] || (!capture && (actual["source_position"] != manifest["checkpoint"]["source_position"]
-        || actual["announcement"] != manifest["checkpoint"]["announcement"])) {
+        || actual["publication"] != manifest["checkpoint"]["publication"])) {
         return Err(format!("recovered checkpoint differs from protected boundary: {actual}").into());
     }
     Ok(actual)

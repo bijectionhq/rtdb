@@ -44,9 +44,9 @@ async fn recovery_after_a_flush_without_a_block_index_restores_attachment_and_fo
     running.stop().await;
 
     let reopened = harness.open().await.unwrap();
-    let announced = reopened.announced.as_ref().unwrap();
-    assert!(announced.announce.through.0 >= u64::try_from(last.tx_id.0).unwrap());
-    let announcement_at = announced.at;
+    let root_published = reopened.root_published.as_ref().unwrap();
+    assert!(root_published.root_publish.through.0 >= u64::try_from(last.tx_id.0).unwrap());
+    let publication_at = root_published.at;
     let head = reopened.partition.value().head().unwrap();
     assert_eq!(attached(&head.meta), ["secondary"], "the root carries the fold's metadata");
     assert_eq!(head.meta.format_floor(), flushed.meta.format_floor());
@@ -56,26 +56,26 @@ async fn recovery_after_a_flush_without_a_block_index_restores_attachment_and_fo
     drop(reopened);
 
     let serving = harness.start_with(true).await;
-    assert!(serving.handle.status().installed.is_some_and(|prefix| prefix.replica >= announcement_at));
+    assert!(serving.handle.status().installed.is_some_and(|prefix| prefix.replica >= publication_at));
     assert_eq!(attached(&serving.head().meta), ["secondary"], "serving rebases onto the reopened metadata");
     serving.stop().await;
 }
 
 #[tokio::test]
-async fn a_flush_cut_ending_at_an_interactive_transaction_is_announced_and_reopens_from_its_root() {
+async fn a_flush_cut_ending_at_an_interactive_transaction_is_published_and_reopens_from_its_root() {
     let harness = Harness::new().interactive();
     let running = harness.start().await;
     running.write_interactive(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'first')").await.unwrap();
     let last = running.write_interactive(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'second')").await.unwrap();
     running.flush(&harness, last).await;
-    let announced = running.handle.status().announced.unwrap();
-    assert_eq!(announced.announce.through, Pos(u64::try_from(last.tx_id.0).unwrap()), "the cut ends at the interactive transaction");
+    let root_published = running.handle.status().root_published.unwrap();
+    assert_eq!(root_published.root_publish.through, Pos(u64::try_from(last.tx_id.0).unwrap()), "the cut ends at the interactive transaction");
     let rows = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
     assert_eq!(rows.len(), 2);
     running.stop().await;
 
     let reopened = harness.open().await.unwrap();
-    assert_eq!(reopened.announced.unwrap().announce.through, announced.announce.through);
+    assert_eq!(reopened.root_published.unwrap().root_publish.through, root_published.root_publish.through);
     let value = reopened.partition.value();
     assert_eq!(value.live_row_count(), 0, "both rows were read from the root's files");
     assert_eq!(documents(&value.head().unwrap(), &harness.storage(), &harness.memory, &docs()).await, rows);
@@ -187,19 +187,19 @@ async fn a_bounded_open_over_a_byte_offset_log_serves_through_the_last_record_be
 }
 
 #[tokio::test]
-async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_announcement_on_reopen() {
+async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_publication_on_reopen() {
     let harness = Harness::new();
     let running = harness.start().await;
     let last = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'poisoned')").await.unwrap();
     let before = harness.object_keys().await;
     running.flush(&harness, last).await;
-    let announced = running.handle.status().announced.unwrap();
+    let root_published = running.handle.status().root_published.unwrap();
     running.stop().await;
 
     harness.corrupt_objects_except(&before).await;
     let refused = harness.open().await.err().expect("the root is refused");
     assert_eq!(refused.code, INSTALL_REFUSED);
-    assert_eq!(refused.context["position"], serde_json::json!(announced.at.offset() + 1), "the refusal names the announcement");
+    assert_eq!(refused.context["position"], serde_json::json!(root_published.at.offset() + 1), "the refusal names the publication");
     assert!(refused.context.contains_key("reason"));
 }
 
@@ -218,7 +218,7 @@ fn within_budget(harness: &Harness) {
 
 #[tokio::test]
 async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
-    let config = ReplicationConfig { limits: Limits { unannounced_bytes: BOUNDED_U, l0_files_per_table: 4096 }, ..Default::default() };
+    let config = ReplicationConfig { limits: Limits { unpublished_bytes: BOUNDED_U, l0_files_per_table: 4096 }, ..Default::default() };
     let harness = Harness::with(config, BOUNDED_MEMORY, BOUNDED_CACHE, BOUNDED_PAGES);
     let running = harness.start().await;
     let text = "x".repeat(32 << 10);
@@ -231,7 +231,7 @@ async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
         loop {
             match running.write(&harness, &sql).await {
                 Ok(key) => { last = Some(key); written += sql.len(); break; }
-                Err(error) if error.overload_cause() == Some(OverloadCause::UnannouncedBytes) => {
+                Err(error) if error.overload_cause() == Some(OverloadCause::UnpublishedBytes) => {
                     running.flush(&harness, last.expect("a budget that admits one row")).await;
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
@@ -253,8 +253,8 @@ async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
 }
 
 #[tokio::test]
-async fn a_write_over_the_unannounced_budget_is_refused_overloaded_before_any_effect() {
-    let config = ReplicationConfig { limits: Limits { unannounced_bytes: 64 << 10, l0_files_per_table: 4096 }, ..Default::default() };
+async fn a_write_over_the_unpublished_budget_is_refused_overloaded_before_any_effect() {
+    let config = ReplicationConfig { limits: Limits { unpublished_bytes: 64 << 10, l0_files_per_table: 4096 }, ..Default::default() };
     let harness = Harness::with(config, BOUNDED_MEMORY, BOUNDED_CACHE, BOUNDED_PAGES);
     let running = harness.start().await;
     running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'small')").await.unwrap();
@@ -270,7 +270,7 @@ async fn a_write_over_the_unannounced_budget_is_refused_overloaded_before_any_ef
     let sql = format!("INSERT INTO docs (_id, text) VALUES (2, '{}')", "x".repeat(128 << 10));
     let transaction = SourceTransaction::new(vec![TxOp::Sql { sql, args: None }], SubmitOptions::default(), &harness.memory).unwrap();
     let refused = running.handle.submit_source_encoded(transaction.encode().unwrap().into_bytes(), harness.tick()).await.unwrap_err();
-    assert_eq!(refused.overload_cause(), Some(OverloadCause::UnannouncedBytes));
+    assert_eq!(refused.overload_cause(), Some(OverloadCause::UnpublishedBytes));
     harness.quiesce().await;
 
     assert_eq!(harness.source.latest().unwrap(), source, "no source record");
@@ -339,7 +339,7 @@ impl ObjectStore for Puncturing {
 }
 
 #[tokio::test]
-async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_keeps_announcing() {
+async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_keeps_publishing() {
     let harness = Harness::new();
     let objects = Arc::new(Puncturing { inner: Arc::clone(&harness.store), punctured: Default::default() });
     let mut harness = harness.over(Arc::clone(&objects) as Arc<dyn ObjectStore>);
@@ -357,7 +357,7 @@ async fn a_writer_whose_sketch_page_an_erase_punctured_drops_its_sketches_and_ke
     assert!(running.head().catalog.sketches_unavailable(), "the reopened root names a sketch page the writer cannot read");
     let second = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'other')").await.unwrap();
     running.flush(&harness, second).await;
-    assert!(!running.head().catalog.sketches_unavailable(), "the announced root names only sketch pages the writer encoded");
+    assert!(!running.head().catalog.sketches_unavailable(), "the published root names only sketch pages the writer encoded");
     let drops = harness.replica_records().await.into_iter()
         .filter_map(|record| ChainedReplicaFrame::decode(record.payload).ok())
         .filter(|frame| matches!(&frame.body, ChainedBody::SketchesDropped(tables) if tables.iter().any(|table| table.oid == oid)))

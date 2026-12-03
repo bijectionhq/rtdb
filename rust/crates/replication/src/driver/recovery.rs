@@ -6,13 +6,13 @@ use rtdb_fold::{
     history::{Delivery, Machine},
     install::{self, Candidate, Evidence, ImageHeader, InstallError, Refusal, ReplayCursor},
     kafka::TermFence,
-    select::{AnnouncePosition, bases},
+    select::{PublishPosition, bases},
 };
 use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
 use rtdb_storage::log::StoredLogRecord;
 use rtdb_types::{
     Anomaly, Result,
-    kernel::{Announce, Digest, Entry, Pos},
+    kernel::{RootPublish, Digest, Entry, Pos},
 };
 use sha2::{Digest as _, Sha256};
 
@@ -24,35 +24,35 @@ use super::{
     replay_frame::{KafkaFrame, KafkaReplay, KafkaReplayFrame},
 };
 
-pub(super) struct AnnouncedCut {
+pub(super) struct PublishedCut {
     pub at: Pos,
-    pub announcement: Announce,
+    pub root_publication: RootPublish,
     _reservation: Arc<MemoryReservation>,
 }
 
-enum AnnouncementRecord {
+enum PublicationRecord {
     Barrier,
     Hint(Option<Pos>),
-    Announced(AnnouncedCut),
+    RootPublished(PublishedCut),
 }
 
 /// Looks up an in-band candidate. `KafkaRestart::install` certifies its membership through replay.
-pub(super) async fn read_announcement(
+pub(super) async fn read_publication(
     logs: &PartitionLogs,
     evidence: Evidence,
     timeout: Duration,
-) -> Result<Option<AnnouncedCut>> {
-    find_announcement(evidence, logs.memory(), |at| {
+) -> Result<Option<PublishedCut>> {
+    find_publication(evidence, logs.memory(), |at| {
         logs.read_kafka_replica_at(at, timeout)
     })
     .await
 }
 
-async fn find_announcement<Read>(
+async fn find_publication<Read>(
     evidence: Evidence,
     memory: &Arc<MemoryBudget>,
     mut fetch: impl FnMut(Pos) -> Read,
-) -> Result<Option<AnnouncedCut>>
+) -> Result<Option<PublishedCut>>
 where
     Read: Future<Output = Result<StoredLogRecord>>,
 {
@@ -63,67 +63,67 @@ where
     let mut try_hint = true;
     for coordinate in retained.clone().rev() {
         let at = Pos(coordinate);
-        match classify_announcement(evidence, at, fetch(at).await?, memory)? {
-            AnnouncementRecord::Announced(announcement) => return Ok(Some(announcement)),
+        match classify_publication(evidence, at, fetch(at).await?, memory)? {
+            PublicationRecord::RootPublished(root_publication) => return Ok(Some(root_publication)),
             // The head may be a losing writer's entry. A hint still needs the in-band record.
-            AnnouncementRecord::Hint(Some(pointed))
+            PublicationRecord::Hint(Some(pointed))
                 if std::mem::take(&mut try_hint)
                     && retained.contains(&pointed.0)
                     && pointed < at =>
             {
-                if let AnnouncementRecord::Announced(announcement) =
-                    classify_announcement(evidence, pointed, fetch(pointed).await?, memory)?
+                if let PublicationRecord::RootPublished(root_publication) =
+                    classify_publication(evidence, pointed, fetch(pointed).await?, memory)?
                 {
-                    return Ok(Some(announcement));
+                    return Ok(Some(root_publication));
                 }
             }
-            AnnouncementRecord::Hint(None) => try_hint = false,
-            AnnouncementRecord::Hint(_) | AnnouncementRecord::Barrier => {}
+            PublicationRecord::Hint(None) => try_hint = false,
+            PublicationRecord::Hint(_) | PublicationRecord::Barrier => {}
         }
     }
     Ok(None)
 }
 
-fn classify_announcement(
+fn classify_publication(
     evidence: Evidence,
     at: Pos,
     record: StoredLogRecord,
     memory: &Arc<MemoryBudget>,
-) -> Result<AnnouncementRecord> {
+) -> Result<PublicationRecord> {
     let bound = crate::logs::replica_decode_bound(record.record.payload.len())?;
     let reservation = memory.reserve(bound)?;
     let frame = KafkaReplayFrame::decode(&record)?;
     if frame.at != at {
-        return Err(invalid_announcement());
+        return Err(invalid_publication());
     }
     Ok(match frame.frame {
-        KafkaFrame::Barrier(_) => AnnouncementRecord::Barrier,
+        KafkaFrame::Barrier(_) => PublicationRecord::Barrier,
         KafkaFrame::Entry(ChainedReplicaFrame {
-            body: ChainedBody::Announce(announcement),
+            body: ChainedBody::RootPublish(root_publication),
             ..
-        }) if is_candidate(evidence, at, &announcement) => {
-            AnnouncementRecord::Announced(AnnouncedCut {
+        }) if is_candidate(evidence, at, &root_publication) => {
+            PublicationRecord::RootPublished(PublishedCut {
                 at,
-                announcement,
+                root_publication,
                 _reservation: reservation,
             })
         }
-        KafkaFrame::Entry(entry) => AnnouncementRecord::Hint(entry.header.replay_from),
+        KafkaFrame::Entry(entry) => PublicationRecord::Hint(entry.header.replay_from),
     })
 }
 
-fn is_candidate(evidence: Evidence, at: Pos, announcement: &Announce) -> bool {
-    let position = AnnouncePosition {
+fn is_candidate(evidence: Evidence, at: Pos, root_publication: &RootPublish) -> bool {
+    let position = PublishPosition {
         at: at.0,
-        through: announcement.through.0,
+        through: root_publication.through.0,
     };
     !bases(evidence.floor, evidence.head, &[position]).is_empty()
 }
 
-fn invalid_announcement() -> Anomaly {
+fn invalid_publication() -> Anomaly {
     Anomaly::fault(
         "rtdb/journal-regressed",
-        "Kafka returned a different position during announcement discovery",
+        "Kafka returned a different position during publication discovery",
     )
 }
 
@@ -152,8 +152,8 @@ pub(super) fn kafka_image_root(
 
 pub(super) struct KafkaRestart<M: Machine> {
     evidence: Evidence,
-    announcement_at: Pos,
-    announcement: Announce,
+    publication_at: Pos,
+    root_publication: RootPublish,
     codec: u64,
     image: Decoded<M>,
     cursor: ReplayCursor,
@@ -168,19 +168,19 @@ pub(super) struct KafkaRestart<M: Machine> {
 impl<M: Machine> KafkaRestart<M> {
     pub(super) fn open(
         evidence: Evidence,
-        announcement_at: Pos,
-        announcement: Announce,
+        publication_at: Pos,
+        root_publication: RootPublish,
         codec: u64,
         mut image: Decoded<M>,
         anchor: KafkaReplayAnchor,
         external_checkpoint: &[u8],
     ) -> std::result::Result<Self, RecoveryError<M>> {
-        if !is_candidate(evidence, announcement_at, &announcement) {
-            return Err(RecoveryError::Refused(Refusal::Unannounced));
+        if !is_candidate(evidence, publication_at, &root_publication) {
+            return Err(RecoveryError::Refused(Refusal::Unpublished));
         }
         image.root = kafka_image_root(image.root, anchor, external_checkpoint);
-        let header = announced(&evidence, &announcement);
-        let cursor = install::replay_cursor(evidence, announcement_at.0, &header, codec, &image)
+        let header = root_published(&evidence, &root_publication);
+        let cursor = install::replay_cursor(evidence, publication_at.0, &header, codec, &image)
             .map_err(RecoveryError::Refused)?;
         let fence = anchor
             .reopen(cursor.cursor())
@@ -189,8 +189,8 @@ impl<M: Machine> KafkaRestart<M> {
             .map_err(RecoveryError::Fault)?;
         Ok(Self {
             evidence,
-            announcement_at,
-            announcement,
+            publication_at,
+            root_publication,
             codec,
             image,
             cursor,
@@ -250,8 +250,8 @@ impl<M: Machine> KafkaRestart<M> {
         let verified = install::verify_cut(
             Candidate {
                 evidence: Some(self.evidence),
-                announce_at: self.announcement_at.0,
-                announced: announced(&self.evidence, &self.announcement),
+                publish_at: self.publication_at.0,
+                root_published: root_published(&self.evidence, &self.root_publication),
                 current_codec: self.codec,
                 target: self.evidence.head,
                 target_chain,
@@ -265,14 +265,14 @@ impl<M: Machine> KafkaRestart<M> {
     }
 }
 
-fn announced(evidence: &Evidence, announce: &Announce) -> ImageHeader {
+fn root_published(evidence: &Evidence, root_publish: &RootPublish) -> ImageHeader {
     ImageHeader {
         incarnation: evidence.incarnation,
-        through: announce.through.0,
-        chain: announce.chain,
-        root: announce.root,
-        codec: announce.codec,
-        fold: announce.fold,
+        through: root_publish.through.0,
+        chain: root_publish.chain,
+        root: root_publish.root,
+        codec: root_publish.codec,
+        fold: root_publish.fold,
     }
 }
 
@@ -319,8 +319,8 @@ mod tests {
         stored(at, bytes.into())
     }
 
-    fn announce() -> Announce {
-        Announce {
+    fn root_publish() -> RootPublish {
+        RootPublish {
             through: Pos(2),
             root: [1; 32],
             codec: 1,
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recovery_announcement_follows_the_retained_pointer_past_barriers() {
+    async fn recovery_publication_follows_the_retained_pointer_past_barriers() {
         let mut requested = Vec::new();
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
@@ -340,7 +340,7 @@ mod tests {
             head: 8,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let announced = find_announcement(evidence, &memory, |at| {
+        let root_published = find_publication(evidence, &memory, |at| {
             requested.push(at);
             let record = match at.0 {
                 8 => stored(
@@ -352,8 +352,8 @@ mod tests {
                     ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
                     Some(Pos(3)),
                 ),
-                3 => message(3, ChainedBody::Announce(announce()), None),
-                _ => panic!("the replay pointer must jump to the announcement"),
+                3 => message(3, ChainedBody::RootPublish(root_publish()), None),
+                _ => panic!("the replay pointer must jump to the publication"),
             };
             ready(Ok(record))
         })
@@ -361,15 +361,15 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(requested, [Pos(8), Pos(7), Pos(3)]);
-        assert_eq!(announced.at, Pos(3));
-        assert_eq!(announced.announcement, announce());
+        assert_eq!(root_published.at, Pos(3));
+        assert_eq!(root_published.root_publication, root_publish());
         assert!(memory.used_bytes() > 0);
-        drop(announced);
+        drop(root_published);
         assert_eq!(memory.used_bytes(), 0);
     }
 
     #[tokio::test]
-    async fn recovery_announcement_scans_the_retained_log_after_an_invalid_hint() {
+    async fn recovery_publication_scans_the_retained_log_after_an_invalid_hint() {
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
             incarnation: Incarnation([5; 32]),
@@ -378,28 +378,28 @@ mod tests {
         };
         let memory = MemoryBudget::new(1 << 20);
         for pointed in [Pos(2), Pos(3), Pos(9)] {
-            let announced = find_announcement(evidence, &memory, |at| {
+            let root_published = find_publication(evidence, &memory, |at| {
                 let record = match at.0 {
-                    7 => message(7, ChainedBody::Announce(announce()), None),
+                    7 => message(7, ChainedBody::RootPublish(root_publish()), None),
                     8 | 3 => message(
                         at.0,
                         ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
                         Some(pointed),
                     ),
-                    _ => panic!("the retained announcement must end candidate discovery"),
+                    _ => panic!("the retained publication must end candidate discovery"),
                 };
                 ready(Ok(record))
             })
             .await
             .unwrap()
             .unwrap();
-            assert_eq!(announced.at, Pos(7));
-            assert_eq!(announced.announcement, announce());
+            assert_eq!(root_published.at, Pos(7));
+            assert_eq!(root_published.root_publication, root_publish());
         }
     }
 
     #[tokio::test]
-    async fn recovery_announcement_scans_the_first_retained_record_after_an_unusable_announcement()
+    async fn recovery_publication_scans_the_first_retained_record_after_an_unusable_publication()
     {
         let mut requested = Vec::new();
         let evidence = Evidence {
@@ -409,14 +409,14 @@ mod tests {
             head: 5,
         };
         let memory = MemoryBudget::new(1 << 20);
-        let announced = find_announcement(evidence, &memory, |at| {
+        let root_published = find_publication(evidence, &memory, |at| {
             requested.push(at);
             let record = match at.0 {
                 5 => message(
                     at.0,
-                    ChainedBody::Announce(Announce {
+                    ChainedBody::RootPublish(RootPublish {
                         through: Pos(1),
-                        ..announce()
+                        ..root_publish()
                     }),
                     None,
                 ),
@@ -425,7 +425,7 @@ mod tests {
                     ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
                     None,
                 ),
-                3 => message(at.0, ChainedBody::Announce(announce()), None),
+                3 => message(at.0, ChainedBody::RootPublish(root_publish()), None),
                 _ => panic!("candidate discovery must stay in the retained log"),
             };
             ready(Ok(record))
@@ -434,7 +434,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(requested, [Pos(5), Pos(4), Pos(3)]);
-        assert_eq!(announced.at, Pos(3));
-        assert_eq!(announced.announcement, announce());
+        assert_eq!(root_published.at, Pos(3));
+        assert_eq!(root_published.root_publication, root_publish());
     }
 }

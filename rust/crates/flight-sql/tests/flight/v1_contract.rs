@@ -3160,8 +3160,8 @@ impl AppliedState {
 
     async fn read(&self, head: &rtdb_index::head::HeadState, keys: &std::collections::BTreeSet<rtdb_query::ReadKey>,
         at: rtdb_index::head::Cut) -> Result<rtdb_query::ReadSet> {
-        use rtdb_index::catalog::{Limits, UnannouncedBudget};
-        let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 24, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+        use rtdb_index::catalog::{Limits, UnpublishedBudget};
+        let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 24, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
         rtdb_query::prefetch(head, &self.storage, keys, at, &mut admission).await
     }
 }

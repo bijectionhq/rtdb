@@ -18,8 +18,8 @@ pub enum OverloadCause {
     Connections,
     ShareStreams,
     ShareBytes,
-    /// The database's unannounced bytes (`U`) are full.
-    UnannouncedBytes,
+    /// The database's unpublished bytes (`U`) are full.
+    UnpublishedBytes,
     /// A table's level-0 backlog is full.
     CompactionBacklog,
     IoLane,
@@ -31,7 +31,7 @@ pub enum OverloadCause {
 
 impl OverloadCause {
     pub const ALL: [Self; 11] = [Self::AwakeState, Self::WakesInFlight, Self::Forks, Self::Connections, Self::ShareStreams,
-        Self::ShareBytes, Self::UnannouncedBytes, Self::CompactionBacklog, Self::IoLane, Self::Erase, Self::Pins];
+        Self::ShareBytes, Self::UnpublishedBytes, Self::CompactionBacklog, Self::IoLane, Self::Erase, Self::Pins];
 
     /// The dimension's kebab-case name, as the activation verdict and the code carry it.
     pub const fn dimension(self) -> &'static str {
@@ -42,7 +42,7 @@ impl OverloadCause {
             Self::Connections => "connections",
             Self::ShareStreams => "share-streams",
             Self::ShareBytes => "share-bytes",
-            Self::UnannouncedBytes => "unannounced-bytes",
+            Self::UnpublishedBytes => "unpublished-bytes",
             Self::CompactionBacklog => "compaction-backlog",
             Self::IoLane => "io-lane",
             Self::Erase => "erase",
@@ -58,7 +58,7 @@ impl OverloadCause {
             Self::Connections => "rtdb/overloaded-connections",
             Self::ShareStreams => "rtdb/overloaded-share-streams",
             Self::ShareBytes => "rtdb/overloaded-share-bytes",
-            Self::UnannouncedBytes => "rtdb/overloaded-unannounced-bytes",
+            Self::UnpublishedBytes => "rtdb/overloaded-unpublished-bytes",
             Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
             Self::IoLane => "rtdb/overloaded-io-lane",
             Self::Erase => "rtdb/overloaded-erase",
@@ -272,7 +272,7 @@ impl Anomaly {
 
     pub fn overloaded(cause: OverloadCause) -> Self {
         let message = match cause {
-            OverloadCause::UnannouncedBytes => "the database's unannounced bytes are at their limit; retry once a flush completes",
+            OverloadCause::UnpublishedBytes => "the database's unpublished bytes are at their limit; retry once a flush completes",
             OverloadCause::CompactionBacklog => "a table's level-0 file count is at its limit; retry once compaction catches up",
             OverloadCause::AwakeState => "this node's awake state is at its limit; retry",
             OverloadCause::WakesInFlight => "this node has its limit of activations in flight; retry",
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn an_overload_round_trips_its_cause_through_category_and_code() {
-        for (cause, code) in [(OverloadCause::UnannouncedBytes, "rtdb/overloaded-unannounced-bytes"),
+        for (cause, code) in [(OverloadCause::UnpublishedBytes, "rtdb/overloaded-unpublished-bytes"),
             (OverloadCause::CompactionBacklog, "rtdb/overloaded-compaction-backlog"),
             (OverloadCause::AwakeState, "rtdb/overloaded-awake-state"),
             (OverloadCause::WakesInFlight, "rtdb/overloaded-wakes-in-flight"),
@@ -438,7 +438,7 @@ mod tests {
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");
         assert!(!Anomaly::new(AnomalyCategory::Busy, GONE, "").is_gone());
-        assert_eq!(Anomaly::fault("rtdb/overloaded-unannounced-bytes", "").overload_cause(), None);
+        assert_eq!(Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").overload_cause(), None);
         assert_eq!(Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").overload_cause(), None);
     }
 

@@ -20,8 +20,8 @@ flowchart LR
   %% ---------- holder: serial work only ----------
   subgraph H["Holder: one writer per database (tenure fenced by the log epoch)"]
     direction LR
-    ADM{"admit_bytes<br/>unannounced + batch ≤ U<br/>max_l0 &lt; l0_files_per_table"}
-    ADM -->|"refuse Overloaded<br/>no effect"| X([Busy: UnannouncedBytes /<br/>CompactionBacklog])
+    ADM{"admit_bytes<br/>unpublished + batch ≤ U<br/>max_l0 &lt; l0_files_per_table"}
+    ADM -->|"refuse Overloaded<br/>no effect"| X([Busy: UnpublishedBytes /<br/>CompactionBacklog])
     ADM -->|Admission reserves bytes| T[Assign time t]
     T --> K["read_keys(request)<br/>Point · Range · Count · Receipt · BatchTime"]
     K --> P["prefetch → ReadSet<br/>live → L0 → one Current file per level"]
@@ -42,7 +42,7 @@ flowchart LR
     direction TB
     B1[["Batch @p"]]
     PUB[["Publish{tail=(flushed,hi], outputs} per table"]]
-    ANN[["Announce{through=hi, root, σ_cat, t_through}"]]
+    ANN[["RootPublish{through=hi, root, σ_cat, t_through}"]]
     REM[["Removed{names}"]]
   end
   AP --> B1
@@ -62,7 +62,7 @@ flowchart LR
   PUB -->|"Applied: absorb(hi)"| LIVE
   PUB -->|"decide / step"| CAT
   ANN -->|"image_complete:<br/>last_write ≤ flushed ≤ through"| CAT
-  ANN -.->|"trim through previous Announce (K=2)"| LOG
+  ANN -.->|"trim through previous RootPublish (K=2)"| LOG
 
   %% ---------- object storage ----------
   subgraph OS["Object storage: create-only, fresh names"]
@@ -110,8 +110,8 @@ flowchart LR
   %% ---------- open / wake / park ----------
   subgraph LC["Lifecycle"]
     direction TB
-    OPEN["open_from_root / wake:<br/>newest Announce ≤ head<br/>→ install(root) → replay ≤ U bytes"]
-    PARK["park: flush until image_complete<br/>→ second Announce → trim"]
+    OPEN["open_from_root / wake:<br/>newest RootPublish ≤ head<br/>→ install(root) → replay ≤ U bytes"]
+    PARK["park: flush until image_complete<br/>→ second RootPublish → trim"]
   end
   ANN -.-> OPEN
   PG -.-> OPEN
@@ -130,7 +130,7 @@ flowchart LR
 
 | Holder state | Bound |
 | --- | --- |
-| Live index and replay tail | `U` unannounced bytes |
+| Live index and replay tail | `U` unpublished bytes |
 | Prefetched read set | reserved from `U` at admission |
 | In-flight pipeline | batch size × pipeline depth |
 | Catalog top page and leaf cache | the database's share of node `cache_bytes` |
@@ -145,4 +145,4 @@ flowchart LR
 | `RunPack::build`, `JOURNAL_CHECKPOINT_RECORDS` | flush cuts |
 | `hydrate_cold_sql` and the cold SQL writer | open from the root plus the tail |
 | `branch_snapshot`, `SnapshotCache` | scans at a cut |
-| `BlockBoundary`, `BlockUploaded`, `TriesAdded` | `Publish`, `Announce`, `Removed` |
+| `BlockBoundary`, `BlockUploaded`, `TriesAdded` | `Publish`, `RootPublish`, `Removed` |

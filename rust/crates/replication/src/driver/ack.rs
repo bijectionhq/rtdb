@@ -9,9 +9,9 @@ impl ReplicationDriver {
         }
         let through = self.applied_position;
         let cut = crate::open::kernel_prefix(through, &self.logs)?.0;
-        let announced = self.fold.announced();
+        let root_published = self.fold.root_published();
         let head = crate::open::kernel_prefix(self.read_position, &self.logs)?.0;
-        let required = announced.map_or(self.read_position, |root| root.at.max(self.read_position));
+        let required = root_published.map_or(self.read_position, |root| root.at.max(self.read_position));
         let target = crate::open::kernel_prefix(required, &self.logs)?.0;
         if !matches!(readiness(cut, head, false, None, target, false), Readiness::AtCut(at) if at == target)
         {
@@ -25,10 +25,10 @@ impl ReplicationDriver {
                 replica_epoch: self.logs.replica_epoch,
                 through,
             };
-            let checkpoint = match announced {
-                Some(announced) => CatalogCheckpoint {
-                    boundary: self.logs.replica_position(announced.announce.through)?,
-                    root: announced.announce.root,
+            let checkpoint = match root_published {
+                Some(root_published) => CatalogCheckpoint {
+                    boundary: self.logs.replica_position(root_published.root_publish.through)?,
+                    root: root_published.root_publish.root,
                 },
                 None => CatalogCheckpoint { boundary: self.logs.replica_floor()?, root: [0; 32] },
             };

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_format::journal::Record;
 use rtdb_index::{
-    catalog::pressure::{Limits, UnannouncedBudget},
+    catalog::pressure::{Limits, UnpublishedBudget},
     fold_meta::FoldMetaEffect,
     head::{Cut, HeadState},
     store::{KeyRange, StoreWriterHandoff},
@@ -383,8 +383,8 @@ pub struct MultiDatabase {
     row_custody: bool,
     catalogs: Catalogs,
     flush_cut: FlushCut,
-    /// The unannounced bytes admitted and not yet absorbed into a flush (§2.1).
-    unannounced: Arc<UnannouncedBudget>,
+    /// The unpublished bytes admitted and not yet absorbed into a flush (§2.1).
+    unpublished: Arc<UnpublishedBudget>,
     /// Set while `park` runs: admission refuses new batches.
     parking: bool,
     committed: Option<Committed>,
@@ -392,7 +392,7 @@ pub struct MultiDatabase {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: crate::domain::erase_ledger::LedgerReads,
     /// The oldest erase-ledger state that a version written into this database's files since its newest root was
-    /// masked under: the next root's announce covers every erase newer than it.
+    /// masked under: the next root's publish covers every erase newer than it.
     unrooted: Option<rtdb_maintenance::jobs::LedgerMark>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
@@ -434,7 +434,7 @@ impl MultiDatabase {
             adapter_receipt_retention: options.adapter_receipt_retention,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
-        let unannounced = UnannouncedBudget::new(options.limits)?;
+        let unpublished = UnpublishedBudget::new(options.limits)?;
         let witnessed = Arc::new(crate::WitnessedTime::default());
         let stamps = options.stamps.clone().unwrap_or_else(|| Arc::clone(&witnessed) as Arc<dyn crate::StampSource>);
         let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&stamps), *options.database.as_bytes()));
@@ -455,7 +455,7 @@ impl MultiDatabase {
             row_custody: false,
             catalogs,
             flush_cut,
-            unannounced,
+            unpublished,
             parking: false,
             committed: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
@@ -693,7 +693,7 @@ impl MultiDatabase {
         head.with_lineage_erasures(self.ledger_reads.current())
     }
 
-    /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next announce.
+    /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
     pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
         self.unrooted = Some(match self.unrooted.take() {
             Some(unrooted) => unrooted.earliest(mark),
@@ -901,10 +901,10 @@ impl MultiDatabase {
     }
 
     /// The bytes written and not yet in a flushed root: the live set, the frozen set a flush is uploading included,
-    /// and what admission reserved for batches still applying. The quantity admission counts against the unannounced
+    /// and what admission reserved for batches still applying. The quantity admission counts against the unpublished
     /// budget.
     pub fn unflushed_bytes(&self) -> u64 {
-        self.unannounced.unannounced()
+        self.unpublished.unpublished()
     }
 
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
@@ -916,7 +916,7 @@ impl MultiDatabase {
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
-        self.unannounced.set_live(state.transactions.head().live().live_batch_bytes());
+        self.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.committed = Some(state);
         self.publish_exact_mirror();
     }

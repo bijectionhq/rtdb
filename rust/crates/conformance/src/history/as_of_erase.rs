@@ -31,7 +31,7 @@ struct Query {
 async fn require_layout(node: &Node, session: &mut NativeSession, table: &TableRef, tx: TransactionKey, live: bool) -> Result<Pos, Error> {
     let database = node.catalog().database("xtdb")?;
     let status = database.status();
-    let root = status.announced.ok_or("erase fixture has no announced root")?.announce;
+    let root = status.root_published.ok_or("erase fixture has no published root")?.root_publish;
     let context = session.query_context().await?;
     let snapshot = &context.catalog.database("xtdb")?.partitions[0];
     let has_live_docs = !snapshot.segments(table).is_empty();
@@ -106,7 +106,7 @@ async fn observe_node(node: &Node, clock: &FixtureClock, fixture: &Fixture, put_
 
     flush(node).await?;
     if require_layout(node, &mut session, &table, erase.tx_key(), false).await? <= put_cut {
-        return Err("erase fixture did not announce a new cut after flushing the erase".into());
+        return Err("erase fixture did not publish a new cut after flushing the erase".into());
     }
     for sql in &fixture.queries {
         observations.push(query(&mut session, sql, false).await?);

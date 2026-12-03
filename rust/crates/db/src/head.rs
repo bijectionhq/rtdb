@@ -1,11 +1,11 @@
-//! The holder's glue around `HeadState` (bounded-holder-cutover §2.3, §2.9): how a database names its catalog, opens a head from an announced root, and folds a journal catalog record.
+//! The holder's glue around `HeadState` (bounded-holder-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a journal catalog record.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::journal::Record;
 use rtdb_index::{
     LiveIndex,
-    catalog::{BoundedCatalog, CatalogEvent, Limits, UnannouncedBudget, root_name},
+    catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name},
     fold_meta::FoldMeta,
     head::{Cut, HeadState},
 };
@@ -14,7 +14,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
-    kernel::{Announce, Cut as KernelCut, Incarnation, ForkEdge, ObjectRef, Pos},
+    kernel::{RootPublish, Cut as KernelCut, Incarnation, ForkEdge, ObjectRef, Pos},
     rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
@@ -30,13 +30,13 @@ pub(crate) fn incarnation(database: Uuid) -> Incarnation {
     Incarnation(hash.finalize().into())
 }
 
-/// The head of a database no flush has announced yet.
+/// The head of a database no flush has published yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
     HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
         Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone())
 }
 
-/// Why an announced root could not be installed, for the caller to act on: a deterministic refusal quarantines the
+/// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the
 /// incarnation, an unsupported format redirects it to a node that reads it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallRefusal {
@@ -66,7 +66,7 @@ impl InstallRefusal {
 
     pub(crate) fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
         match self {
-            Self::Refused => Anomaly::fault(Self::REFUSED, format!("The announced root cannot be installed: {detail}")),
+            Self::Refused => Anomaly::fault(Self::REFUSED, format!("The published root cannot be installed: {detail}")),
             Self::FormatUnsupported { floor } => Anomaly::unsupported(Self::FORMAT_UNSUPPORTED,
                 format!("The root needs page codec {detail}, above this node's {}", floor.v)),
         }
@@ -74,7 +74,7 @@ impl InstallRefusal {
 }
 
 /// The highest format this node reads: the writer format a journal's `FormatFloor` names, and the page codec an
-/// `Announce` names.
+/// `RootPublish` names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct FormatFloor {
     pub v: u64,
@@ -92,17 +92,17 @@ impl FormatFloor {
     }
 }
 
-/// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, the state after the
+/// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
 /// record at `through`, with an empty live index above it.
 /// Every failure but unavailable storage is an `InstallRefusal`.
-pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalogs) -> Result<HeadState> {
-    if !FormatFloor::READ.admits(announce.codec) {
-        return Err(InstallRefusal::FormatUnsupported { floor: FormatFloor::READ }.anomaly(announce.codec));
+pub(crate) async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
+    if !FormatFloor::READ.admits(root_publish.codec) {
+        return Err(InstallRefusal::FormatUnsupported { floor: FormatFloor::READ }.anomaly(root_publish.codec));
     }
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
-    let tx_id = i64::try_from(announce.through.0).map(TxId)
-        .map_err(|_| refused(&"an announced position exceeds the transaction id range"))?;
-    let flushed = TransactionKey { tx_id, system_time: announce.t_through };
+    let tx_id = i64::try_from(root_publish.through.0).map(TxId)
+        .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
+    let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
     let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
         LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone()).await
         .map_err(|error| match error.category {
@@ -112,12 +112,12 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
         })?
         .with_limits(catalogs.fold_meta_limits);
     FormatFloor::require(head.meta.format_floor().into())?;
-    if head.catalog.top_digest().map_err(|error| refused(&error))? != announce.root
-        || head.catalog.fold_digest().map_err(|error| refused(&error))? != announce.fold
+    if head.catalog.top_digest().map_err(|error| refused(&error))? != root_publish.root
+        || head.catalog.fold_digest().map_err(|error| refused(&error))? != root_publish.fold
     {
-        return Err(refused(&"the installed catalog does not match its announcement"));
+        return Err(refused(&"the installed catalog does not match its publication"));
     }
-    if head.meta.head().basis.position() > announce.through.0 {
+    if head.meta.head().basis.position() > root_publish.through.0 {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
     Ok(catalogs.following(head))
@@ -128,7 +128,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
 /// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
-/// Its history floor is the parent's once the pinned root's `Announce` is folded.
+/// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(incarnation(parent), Pos(pin.at));
@@ -147,7 +147,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         None => None,
     };
     let catalog = catalog.reincarnate(incarnation(database))
-        .with_announced(parent_meta.head().system_time, parent_meta.readable_window(), None);
+        .with_published(parent_meta.head().system_time, parent_meta.readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
     let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
@@ -184,7 +184,7 @@ async fn capped_cut(
 
 /// The system time of `head`'s batch at `position`.
 pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: BATCH_TIME_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: BATCH_TIME_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
     reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
         AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
@@ -222,9 +222,9 @@ pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: 
     Ok(low)
 }
 
-/// The root an `Announce` names: the top page named for its cut `through`.
-pub(crate) fn root(database: Uuid, announce: &Announce) -> ObjectRef {
-    ObjectRef { name: root_name(incarnation(database), announce.through), digest: announce.root }
+/// The root an `RootPublish` names: the top page named for its cut `through`.
+pub(crate) fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
+    ObjectRef { name: root_name(incarnation(database), root_publish.through), digest: root_publish.root }
 }
 
 /// The catalog event a journal record folds, if any.
@@ -281,7 +281,7 @@ mod tests {
             .apply(define(2)).unwrap()
     }
 
-    /// The parent's root at its fold's head, as a flush announces it.
+    /// The parent's root at its fold's head, as a flush publishes it.
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));

@@ -570,7 +570,7 @@
         "replica_recovery"
       ],
       "requirement": "Complete recovery for a surviving follower waiting for an older missing block upload after a newer catalog already superseded that block on disk. Preserve retained replica replay, the boundary fence and the original L0 notification identity where the required history remains available. The selected recovered checkpoint is confirmed through the elected term and covered by a native local crash-window regression source.",
-      "resolution": "The writer uses the oldest usable retained catalog and an admitted replica witness through the selected boundary. It checks original files at the provider and reannounces missing uploads in block order through the elected term. A missing or failed proof preserves selected-checkpoint startup. The local crash, retained range, legacy and stale-cache regressions await execution. Real backend and cross-engine qualification remain open."
+      "resolution": "The writer uses the oldest usable retained catalog and an admitted replica witness through the selected boundary. It checks original files at the provider and republishes missing uploads in block order through the elected term. A missing or failed proof preserves selected-checkpoint startup. The local crash, retained range, legacy and stale-cache regressions await execution. Real backend and cross-engine qualification remain open."
     },
     {
       "id": "final-design-closure",

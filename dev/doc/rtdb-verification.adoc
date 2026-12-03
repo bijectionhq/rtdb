@@ -178,7 +178,7 @@ The production checkpoint writer persists L0 data, trie metadata and per-table b
 Recovery selects a root from the provider listing and opens its referenced table blocks.
 The replica tail supplies subsequent admitted records.
 An interruption before the root is written leaves log replay responsible for the committed prefix.
-An interruption after its durable write may leave a usable checkpoint even before the writer receives a reply or announces the block on the replica log.
+An interruption after its durable write may leave a usable checkpoint even before the writer receives a reply or publishes the block on the replica log.
 
 The finite model separates durable writes from the receipts the writer sees.
 It starts with one admitted log prefix and allows listing to omit the new root.

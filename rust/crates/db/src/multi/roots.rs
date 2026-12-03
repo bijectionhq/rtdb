@@ -21,7 +21,7 @@ use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Lsn, log::{Digest32, Next}};
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::Announce};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
 /// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut;
@@ -34,11 +34,11 @@ const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
 const FORK: u8 = 2;
 
-/// A root: the catalog its `announce` names, exact at `through`, with `last_masking` the newest masking position at or
+/// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
-    pub announce: Announce,
+    pub root_publish: RootPublish,
     pub through: Lsn,
     pub last_masking: Lsn,
     pub depth: u32,
@@ -53,7 +53,7 @@ pub enum ForkCut {
     DeclaredLoss,
 }
 
-/// A fork child's root: `parent`'s announcement at `at` with top-page digest `root`, which the child inherits, read as of
+/// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
 /// its `cut`.
 /// The child's log continues the parent's after `log_through`, from the parent root object whose
 /// [`root_digest`](rtdb_stream_journal::log::root_digest) is `parent_root`: the root the child head's `RootBasis::Fork`
@@ -267,12 +267,12 @@ impl ColdRoot {
 
 impl RootRef {
     fn encode(&self) -> Result<Vec<u8>> {
-        let announce = Record::Announce(self.announce.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(53 + announce.len());
+        let root_publish = Record::RootPublish(self.root_publish.clone()).encode()?;
+        let mut bytes = Vec::with_capacity(53 + root_publish.len());
         bytes.extend_from_slice(&self.through.0.to_be_bytes());
         bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
         bytes.extend_from_slice(&self.depth.to_be_bytes());
-        bytes.extend_from_slice(&announce);
+        bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
 
@@ -283,13 +283,13 @@ impl RootRef {
         let through = Lsn(bytes.get_u64());
         let last_masking = Lsn(bytes.get_u64());
         let depth = bytes.get_u32();
-        let Record::Announce(announce) = Record::decode(bytes)? else {
-            return Err(malformed("a root names no announcement"));
+        let Record::RootPublish(root_publish) = Record::decode(bytes)? else {
+            return Err(malformed("a root names no publication"));
         };
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
-        Ok(Self { announce, through, last_masking, depth })
+        Ok(Self { root_publish, through, last_masking, depth })
     }
 }
 
@@ -302,16 +302,16 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
 }
 
-/// A root object read back from the store at `through`: durably written, whatever its `Announce` has done since.
-/// Only [`durable_root`] builds one, and a trim is certified only over one whose `Announce` has committed.
+/// A root object read back from the store at `through`: durably written, whatever its `RootPublish` has done since.
+/// Only [`durable_root`] builds one, and a trim is certified only over one whose `RootPublish` has committed.
 pub(crate) struct DurableRoot {
     through: Lsn,
-    announce: Announce,
+    root_publish: RootPublish,
 }
 
 impl DurableRoot {
     pub(crate) fn through(&self) -> Lsn { self.through }
-    pub(crate) fn announce(&self) -> &Announce { &self.announce }
+    pub(crate) fn root_publish(&self) -> &RootPublish { &self.root_publish }
 }
 
 /// Reads back `db`'s root object at `through`. Refuses one that is missing, a birth root, or named for another position.
@@ -322,12 +322,12 @@ pub(crate) async fn durable_root(store: &dyn ObjectStore, db: Uuid, through: Lsn
     if root.through != through {
         return Err(malformed("a root object is named for another position"));
     }
-    Ok(DurableRoot { through, announce: root.announce })
+    Ok(DurableRoot { through, root_publish: root.root_publish })
 }
 
-/// Writes `root` as `db`'s root object at its `through`, before the `Announce` that names it, so an announced root
-/// always has its object. It is tagged for the writing tenure `epoch` first: once its root is registered as announced,
-/// collection retires it by [`retired`], and one whose `Announce` never landed leaves when that tenure has ended.
+/// Writes `root` as `db`'s root object at its `through`, before the `RootPublish` that names it, so a published root
+/// always has its object. It is tagged for the writing tenure `epoch` first: once its root is registered as published,
+/// collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that tenure has ended.
 /// A repeat with the same bytes is a completed retry.
 pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root: &RootRef) -> Result<()> {
     let key = root_key(db, root.through)?;
@@ -398,22 +398,22 @@ pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Ve
 }
 
 /// The root objects of one database, `objects` oldest first, that nothing still needs:
-/// - none above the newest of `announced`, the roots the registry records as announced, since an object written for an
-///   `Announce` that never landed may sit there;
-/// - neither the newest announced root's nor the one before it, which a failover and an epoch trim open from;
-/// - no root `protected` names by its announced position and top digest: a registered or pinned root, a fork edge's,
+/// - none above the newest of `published`, the roots the registry records as published, since an object written for an
+///   `RootPublish` that never landed may sit there;
+/// - neither the newest published root's nor the one before it, which a failover and an epoch trim open from;
+/// - no root `protected` names by its published position and top digest: a registered or pinned root, a fork edge's,
 ///   or one a fork child's `ForkRoot` is born on;
 /// - none still `tagged` for its tenure, which leaves through that tenure's tags;
-/// - not announced after `floor`, the database's read floor lowered by its holds and pins, nor the newest announced
+/// - not published after `floor`, the database's read floor lowered by its holds and pins, nor the newest published
 ///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
-///   object counts as announced once its tag is gone, which happens only after the registry recorded it announced.
+///   object counts as published once its tag is gone, which happens only after the registry recorded it published.
 ///   A `ForkRoot` stands at or below every floor.
 pub(crate) fn retired(
-    objects: &[(ObjectKey, ColdRoot)], announced: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,
+    objects: &[(ObjectKey, ColdRoot)], root_published: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,
     tagged: &BTreeSet<ObjectKey>, floor: Timestamp,
 ) -> Vec<ObjectKey> {
     let registered = |root: &ColdRoot| match root {
-        ColdRoot::Root(root) => announced.contains(&(root.announce.through.0, root.announce.root)),
+        ColdRoot::Root(root) => root_published.contains(&(root.root_publish.through.0, root.root_publish.root)),
         ColdRoot::Empty { .. } | ColdRoot::Fork(_) => false,
     };
     let ranked: Vec<usize> = objects.iter().enumerate().filter(|(_, (_, root))| registered(root)).map(|(index, _)| index).collect();
@@ -424,7 +424,7 @@ pub(crate) fn retired(
     };
     let oldest = ranked[0];
     let below_floor = |root: &ColdRoot| match root {
-        ColdRoot::Root(root) => root.announce.t_through <= floor,
+        ColdRoot::Root(root) => root.root_publish.t_through <= floor,
         ColdRoot::Empty { .. } | ColdRoot::Fork(_) => true,
     };
     let floor_root = objects[..=newest].iter().enumerate().rev()
@@ -435,7 +435,7 @@ pub(crate) fn retired(
         .map(|(index, _)| index);
     objects[..kept].iter().enumerate()
         .filter(|(index, (key, root))| Some(*index) != floor_root && below_floor(root) && !tagged.contains(key) && match root {
-            ColdRoot::Root(root) => !protected.contains(&(root.announce.through.0, root.announce.root)),
+            ColdRoot::Root(root) => !protected.contains(&(root.root_publish.through.0, root.root_publish.root)),
             ColdRoot::Fork(_) | ColdRoot::Empty { .. } => true,
         })
         .map(|(_, (key, _))| key.clone())
@@ -510,8 +510,8 @@ mod tests {
 
     use super::*;
 
-    fn announce(through: u64) -> Announce {
-        Announce {
+    fn root_publish(through: u64) -> RootPublish {
+        RootPublish {
             through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
         }
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
-        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
+        let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(6), cut: ForkCut::Head,
             depth: 4, window: DAY,
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn a_head_parks_on_the_chain_and_leaves_its_caller_names() {
         let rooted = ColdImage::of(&ColdRoot::Root(RootRef {
-            announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 0,
+            root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0,
         })).unwrap();
         assert!(matches!(rooted.next([6; 32], vec![[7; 32]]), Next::Cold { chain: [6, ..], through: Lsn(10), leaves, .. }
             if leaves == vec![[7; 32]]));
@@ -581,15 +581,15 @@ mod tests {
     }
 
     fn object(db: Uuid, through: u64, t_through: i64) -> (ObjectKey, ColdRoot) {
-        let root = RootRef { announce: Announce { t_through: Timestamp(t_through), ..announce(through - 1) }, through: Lsn(through),
+        let root = RootRef { root_publish: RootPublish { t_through: Timestamp(t_through), ..root_publish(through - 1) }, through: Lsn(through),
             last_masking: Lsn(0), depth: 0 };
         (root_key(db, Lsn(through)).unwrap(), ColdRoot::Root(root))
     }
 
-    /// Every root among `objects`, as the registry records announced roots.
-    fn all_announced(objects: &[(ObjectKey, ColdRoot)]) -> BTreeSet<(u64, Digest)> {
+    /// Every root among `objects`, as the registry records published roots.
+    fn all_published(objects: &[(ObjectKey, ColdRoot)]) -> BTreeSet<(u64, Digest)> {
         objects.iter().filter_map(|(_, root)| match root {
-            ColdRoot::Root(root) => Some((root.announce.through.0, root.announce.root)),
+            ColdRoot::Root(root) => Some((root.root_publish.through.0, root.root_publish.root)),
             ColdRoot::Empty { .. } | ColdRoot::Fork(_) => None,
         }).collect()
     }
@@ -598,8 +598,8 @@ mod tests {
     fn superseded_roots_are_retired_while_protected_floor_and_newest_roots_survive() {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=8).map(|n| object(db, n * 10, n as i64 * 100)).collect();
-        let pinned = match &objects[1].1 { ColdRoot::Root(root) => (root.announce.through.0, root.announce.root), _ => unreachable!() };
-        let retired = retired(&objects, &all_announced(&objects), &BTreeSet::from([pinned]), &BTreeSet::new(), Timestamp(450));
+        let pinned = match &objects[1].1 { ColdRoot::Root(root) => (root.root_publish.through.0, root.root_publish.root), _ => unreachable!() };
+        let retired = retired(&objects, &all_published(&objects), &BTreeSet::from([pinned]), &BTreeSet::new(), Timestamp(450));
         // 20 is pinned, 40 is the newest root at or below the floor, 50 and later are above it, 70 and 80 the newest.
         assert_eq!(retired, vec![objects[0].0.clone(), objects[2].0.clone()]);
     }
@@ -609,9 +609,9 @@ mod tests {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
         let floor = Timestamp(300);
-        let retired = retired(&objects, &all_announced(&objects), &Default::default(), &BTreeSet::new(), floor);
+        let retired = retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), floor);
         let kept: Vec<_> = objects.iter().filter(|(key, _)| !retired.contains(key)).collect();
-        let at_or_below = kept.iter().filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.announce.t_through), _ => None })
+        let at_or_below = kept.iter().filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.root_publish.t_through), _ => None })
             .filter(|time| *time <= floor).max();
         assert_eq!(at_or_below, Some(floor), "the newest root at or below the floor survives");
         assert_eq!(retired, vec![objects[0].0.clone(), objects[1].0.clone()]);
@@ -626,9 +626,9 @@ mod tests {
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
-        let announced = all_announced(&objects);
-        assert!(retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");
-        assert_eq!(retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(100)), vec![objects[0].0.clone()]);
+        let root_published = all_published(&objects);
+        assert!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");
+        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(100)), vec![objects[0].0.clone()]);
     }
 
     #[test]
@@ -640,24 +640,24 @@ mod tests {
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
-        assert_eq!(retired(&objects, &all_announced(&objects), &Default::default(), &BTreeSet::new(), Timestamp(1_000)),
+        assert_eq!(retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), Timestamp(1_000)),
             vec![objects[0].0.clone(), objects[1].0.clone()], "the lineage manifests carry the loss link, so the birth root goes with the superseded root");
     }
 
     #[test]
-    fn two_unannounced_root_objects_above_the_newest_announced_root_do_not_retire_it() {
+    fn two_unpublished_root_objects_above_the_newest_published_root_do_not_retire_it() {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
-        let announced = all_announced(&objects[..4]);
-        let retired = retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(1_000));
+        let root_published = all_published(&objects[..4]);
+        let retired = retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(1_000));
         for kept in &objects[2..] {
-            assert!(!retired.contains(&kept.0), "{} survives: the newest announced root, the one before it, or an orphan above them", kept.0);
+            assert!(!retired.contains(&kept.0), "{} survives: the newest published root, the one before it, or an orphan above them", kept.0);
         }
         assert_eq!(retired, vec![objects[0].0.clone(), objects[1].0.clone()]);
     }
 
     #[test]
-    fn no_root_object_is_retired_while_the_registry_records_none_as_announced() {
+    fn no_root_object_is_retired_while_the_registry_records_none_as_published() {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=4).map(|n| object(db, n * 10, n as i64 * 100)).collect();
         assert!(retired(&objects, &BTreeSet::new(), &Default::default(), &BTreeSet::new(), Timestamp(1_000)).is_empty());
@@ -667,12 +667,12 @@ mod tests {
     fn a_tagged_root_object_below_the_registrys_oldest_root_is_never_the_floor_root() {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
-        let announced = all_announced(&objects[3..]);
+        let root_published = all_published(&objects[3..]);
         let orphan = BTreeSet::from([objects[1].0.clone()]);
-        assert!(retired(&objects, &announced, &Default::default(), &orphan, Timestamp(250)).is_empty(),
+        assert!(retired(&objects, &root_published, &Default::default(), &orphan, Timestamp(250)).is_empty(),
             "the untagged root below the floor is the floor root, and the orphan is left to its tenure's tags");
-        assert_eq!(retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(250)), vec![objects[0].0.clone()],
-            "an untagged root below the registry's oldest counts as announced");
+        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(250)), vec![objects[0].0.clone()],
+            "an untagged root below the registry's oldest counts as published");
     }
 
     #[tokio::test]
@@ -680,7 +680,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
-            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
+            let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
             put_root(store.as_ref(), db, 1, &root).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));

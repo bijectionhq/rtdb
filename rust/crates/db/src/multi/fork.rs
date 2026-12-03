@@ -138,7 +138,7 @@ impl MultiDatabase {
         }).await
     }
 
-    /// The newest announced root at or before `at` (the head, flushed, when `None`) that is still retained, and its
+    /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {
         Box::pin(async move {
@@ -150,46 +150,46 @@ impl MultiDatabase {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
                 }
                 // A definition or control record since the newest root is in no root until one is cut through it.
-                self.announce_catalog(tenure).await?;
+                self.publish_catalog(tenure).await?;
             }
-            let (_, through, root) = self.newest_retained_announce(at).ok_or_else(basis_retired)?;
+            let (_, through, root) = self.newest_retained_publish(at).ok_or_else(basis_retired)?;
             Ok((through, root))
         }).await
     }
 
-    pub(super) fn newest_retained_announce(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
-        self.newest_retained(at).map(|(lsn, announce)| (lsn, announce.through.0, announce.root))
+    pub(super) fn newest_retained_publish(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
+        self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
     }
 
-    /// The newest retained `Announce` at or before `at`, and where it is in the journal.
-    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &rtdb_format::journal::Announce)> {
+    /// The newest retained `RootPublish` at or before `at`, and where it is in the journal.
+    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &rtdb_format::journal::RootPublish)> {
         let state = self.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
         let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
-            Record::Announce(announce) => Some((Lsn(state.floor.0 + offset as u64), announce)),
+            Record::RootPublish(root_publish) => Some((Lsn(state.floor.0 + offset as u64), root_publish)),
             _ => None,
         });
-        let recovery = state.announces.iter()
+        let recovery = state.root_publishes.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|announced| (announced.at, &announced.announce));
+            .map(|root_published| (root_published.at, &root_published.root_publish));
         retained.chain(recovery)
-            .filter(|(lsn, announce)| *lsn >= state.journal_floor && fits(announce.through.0))
-            .max_by_key(|(lsn, announce)| (announce.through.0, *lsn))
+            .filter(|(lsn, root_publish)| *lsn >= state.journal_floor && fits(root_publish.through.0))
+            .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 
     /// Registers every retained root and every root a fork child pins with the domain's collector, and `extra` with
-    /// them: a cut registers its root before appending its `Announce`, so no collection pass sees the root's objects
+    /// them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's objects
     /// unregistered.
-    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&rtdb_format::journal::Announce>) -> Result<()> {
+    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&rtdb_format::journal::RootPublish>) -> Result<()> {
         let state = self.state();
-        let registered = |announce: &rtdb_format::journal::Announce| (announce.through.0, announce.root);
+        let registered = |root_publish: &rtdb_format::journal::RootPublish| (root_publish.through.0, root_publish.root);
         let retained = state.records.iter().filter_map(|record| match record {
-            Record::Announce(announce) => Some(registered(announce)),
+            Record::RootPublish(root_publish) => Some(registered(root_publish)),
             _ => None,
         });
-        let recovery = state.announces.iter()
+        let recovery = state.root_publishes.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|announced| registered(&announced.announce));
+            .map(|root_published| registered(&root_published.root_publish));
         let roots: BTreeSet<_> = retained.chain(recovery).collect();
         let pending = extra.map(registered);
         let pins = state.transactions.head().meta.fork_pins()
@@ -210,7 +210,7 @@ impl MultiDatabase {
         Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
     }
 
-    /// Where a fork or restore at system time `time` starts: the newest root, flushed and announced through the head
+    /// Where a fork or restore at system time `time` starts: the newest root, flushed and published through the head
     /// and held as [`MultiDatabase::retained_root`] holds it, read as of `time` when `time` is below the root's head.
     /// A restore reads it to find the root it goes back over. Refuses `rtdb/history-window` below
     /// [`MultiDatabase::restorable_range`].
@@ -260,7 +260,7 @@ impl MultiDatabase {
             if let Some(pin) = self.state().transactions.head().meta.fork_pin(child.0.as_bytes()) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
-            let (through, root) = match self.newest_retained_announce(Some(at)) {
+            let (through, root) = match self.newest_retained_publish(Some(at)) {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
@@ -341,19 +341,19 @@ impl MultiDatabase {
             self.forks_itself(parent)?;
             let depth = child_depth(&self.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
-            let newest = self.newest_retained_announce(None).map(|(_, through, root)| (through, root));
+            let newest = self.newest_retained_publish(None).map(|(_, through, root)| (through, root));
             crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, newest).await?;
             let reaching = self.newest_retained(None)
-                .filter(|(_, announce)| cap.is_some_and(|cap| cap <= announce.t_through))
-                .map(|(_, announce)| (announce.through.0, announce.root));
+                .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
+                .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
             let (at, root) = match reaching {
                 Some(reaching) => reaching,
                 None => self.retained_root(None).await?,
             };
-            let (lsn, announce) = self.newest_retained(Some(at))
-                .filter(|(_, announce)| (announce.through.0, announce.root) == (at, root))
+            let (lsn, root_publish) = self.newest_retained(Some(at))
+                .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
-            let t_through = announce.t_through;
+            let t_through = root_publish.t_through;
             let id = edge_hold_id(child, at);
             if !self.state().holds.contains(id) {
                 self.append_control(tenure, Record::Hold(Hold { id, from: lsn.0, until: None })).await?;
@@ -414,7 +414,7 @@ impl MultiDatabase {
     async fn fork_over(&mut self, root: RootRef, child: &str, from: ForkFrom) -> Result<ForkPoint> {
         let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
             .ok_or_else(rtdb_index::fold_meta::fork_too_deep)?;
-        let point = (root.announce.through.0, root.announce.root);
+        let point = (root.root_publish.through.0, root.root_publish.root);
         crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, Some(point)).await?;
         crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.0, point.1).await?;
         let state = crate::replay::Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(root)).await?;
@@ -462,7 +462,7 @@ pub(crate) fn before_history(floor: Timestamp) -> Anomaly {
         .with_context("earliest-system-time", floor.0.into())
 }
 
-/// What a fork or restore at a system time pins: the root announced at `at`, whose top-page digest is `root`, read as of
+/// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of
 /// `cap` when the time is below the root's head. `depth` is the child's: the parent's plus one. `window` is the
 /// parent's history window in effect, from which the child's creator resolves the child's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

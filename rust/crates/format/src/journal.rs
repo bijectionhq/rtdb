@@ -168,7 +168,7 @@ pub enum Record {
     /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.
     Publish(PublishRecord),
     /// A catalog root covering every position through `through`.
-    Announce(kernel::Announce),
+    RootPublish(kernel::RootPublish),
     /// Files garbage collection deleted.
     Removed {
         names: Vec<kernel::ObjectName>,
@@ -222,7 +222,7 @@ pub enum Record {
     Unhold {
         id: [u8; 16],
     },
-    /// A sharing fork: the incarnation `child` starts from this incarnation's catalog root announced at `at`, whose top
+    /// A sharing fork: the incarnation `child` starts from this incarnation's catalog root published at `at`, whose top
     /// page digest is `root`.
     Fork {
         child: Uuid,
@@ -233,7 +233,7 @@ pub enum Record {
     ForkReleased {
         child: Uuid,
     },
-    /// A fork child's first record: its basis is `parent`'s catalog root announced at `at`, pinned by its digest `root`,
+    /// A fork child's first record: its basis is `parent`'s catalog root published at `at`, pinned by its digest `root`,
     /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
     Forked {
         parent: Uuid,
@@ -284,7 +284,7 @@ pub enum Record {
         micros: u64,
     },
     /// A flush cut froze the live rows through the transaction at `tx_lsn`: later rows go to a new live segment, and
-    /// the cut's `Publish` records and its `Announce`, through this record, follow.
+    /// the cut's `Publish` records and its `RootPublish`, through this record, follow.
     FlushCut {
         tx_lsn: u64,
     },

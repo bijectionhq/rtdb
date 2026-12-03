@@ -29,7 +29,7 @@ pub fn verify_archived_transaction(
 }
 pub use flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
 pub use admission_step::{Admission, TermFence, TermPosition, Verdict};
-pub use open::{Announced, RecoveredPartition, Replay, open_from_root};
+pub use open::{RootPublished, RecoveredPartition, Replay, open_from_root};
 pub use driver::{CommittedErasure, ExternalReceipt, DatabaseEffects, DriverStatus, InstalledPrefix, RecoverableExternalToken, ReplicationClock, ReplicationConfig, REPLAY_BOUNDED, ReplicationDriver, ReplicationHandle, Role, ServingSearchBuilder, TermHandle};
 pub use logs::{PartitionLogs, ReplicaMetadata, ReplicaReceipt, ReplicaRecord};
 pub use quarantine::{DEFAULT_QUARANTINE_TTL, INSTALL_REFUSED, MAX_QUARANTINE_TTL, QUARANTINED, Quarantines};
