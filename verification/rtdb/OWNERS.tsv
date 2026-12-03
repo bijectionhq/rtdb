@@ -366,14 +366,10 @@ verification/lean/BasisTokens.lean	r-w4-temporal
 verification/lean/BranchIndexStorePut.lean.in	r-w9-retire-docs
 verification/lean/BranchIndexStorePutDelete.lean.in	r-w9-retire-docs
 verification/lean/BranchIndexTableGeneration.lean.in	r-w9-retire-docs
-verification/lean/CatalogAdmissionFloor.lean	r-w3-reclaim
 verification/lean/CatalogRecovery.lean	r-w5-compaction
 verification/lean/Ceiling.lean	r-w4-temporal
 verification/lean/CheckpointCopyEvidence.lean	r-w9-retire-docs
 verification/lean/CheckpointDiscovery.lean	r-w9-retire-docs
-verification/lean/CheckpointMetadataRetention.lean	r-w3-reclaim
-verification/lean/CheckpointReplayClosure.lean	r-w3-reclaim
-verification/lean/CheckpointSourceHandoff.lean	r-w3-reclaim
 verification/lean/CheckpointTableManifest.lean	r-w5-compaction
 verification/lean/Compaction.lean	r-w5-compaction
 verification/lean/CompactionIntervals.lean	r-w5-compaction
@@ -383,10 +379,8 @@ verification/lean/DelegatedScan.lean	r-w4-query
 verification/lean/ExactTemporalCut.lean	r-w4-temporal
 verification/lean/ExplicitSession.lean	r-w4-query
 verification/lean/FactClosePolicyJson.lean.in	r-w9-retire-docs
-verification/lean/GenerationRetention.lean	r-w3-reclaim
 verification/lean/GroupPublication.lean	r-w9-retire-docs
 verification/lean/History.lean	r-w4-temporal
-verification/lean/HostedTrieRelease.lean	r-w3-reclaim
 verification/lean/IidByteOrder.lean	r-w1-core
 verification/lean/JvmTriePendingLogs.lean	r-w9-retire-docs
 verification/lean/LeafRuns.lean	r-w5-compaction
@@ -425,9 +419,7 @@ verification/lean/ReferenceDisposalPublication.lean	r-w7-erase
 verification/lean/ReferenceReadDisposal.lean	r-w7-erase
 verification/lean/RepairAnchorRetention.lean	r-w9-retire-docs
 verification/lean/RepairArchiveCustody.lean	r-w9-retire-docs
-verification/lean/ReplicaHoldClose.lean	r-w3-reclaim
 verification/lean/ReplicaPrefix.lean	r-w1-log-link
-verification/lean/ReplicaTrimAdmission.lean	r-w3-reclaim
 verification/lean/RetirementCertificate.lean	r-w3-reclaim
 verification/lean/RetirementIdentity.lean	r-w3-reclaim
 verification/lean/RunEncoding.lean	r-w5-compaction
@@ -435,7 +427,6 @@ verification/lean/SearchMemberBounds.lean	r-w4-query
 verification/lean/SearchWindows.lean	r-w4-query
 verification/lean/SharedPlans.lean	r-w4-query
 verification/lean/SharedReferenceRevision.lean	r-w3-reclaim
-verification/lean/SnapshotOwnership.lean	r-w3-reclaim
 verification/lean/StagedPrefix.lean	r-w1-core
 verification/lean/SystemTime.lean	r-w4-temporal
 verification/lean/TableSlugs.lean	r-w4-query

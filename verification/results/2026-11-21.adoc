@@ -888,7 +888,7 @@ Its input manifest SHA-256 is `6ae698322fe3f1d27e4b0758d498df2142bc8c1f4e3535d82
 
 == Coordinated generation retention
 
-The link:../lean/GenerationRetention.lean[Lean model] proves an availability invariant for the current generation, every open reader, and every in-flight operation.
+The link:https://github.com/bijectionhq/rtdb/blob/621022aada187b818ee99fd4d1edb6e47105e090/verification/lean/GenerationRetention.lean[Lean model] proves an availability invariant for the current generation, every open reader, and every in-flight operation.
 The invariant holds for all finite histories from a safe initial state, with arbitrary generation and object identities and overlapping dependencies.
 An object required by any protected generation is present and has no outstanding collection authorization.
 Closing a reader preserves its in-flight references, and completing one read removes exactly one reference while preserving all other counts.
@@ -1148,7 +1148,7 @@ A fourth case reaches a physical trim after an owner's stop is confirmed and the
 
 Lean proves `close_consumes_only_its_hold`, `close_fences_prior_admissions`, and `a_missing_hold_still_fences_its_ambiguous_admission` for arbitrary reader identities with decidable equality.
 The proofs use `propext` and `Quot.sound` and assume a monotone directory revision and a successful atomic close.
-The controls keep the revision unchanged and drop another reader's hold. link:../lean/ReplicaHoldClose.lean[Close and fencing laws]
+The controls keep the revision unchanged and drop another reader's hold. link:https://github.com/bijectionhq/rtdb/blob/1dd4b2a420ea0d9123113e1ddfaab9a03398dfc6/verification/lean/ReplicaHoldClose.lean[Close and fencing laws]
 
 The admission check covers trims authorized before the directory read.
 A later trim is still possible because the production cursor does not register a durable hold.
@@ -1224,7 +1224,7 @@ The axiom audit reports `propext` and `Quot.sound` only.
 Replay the positive proof with `lean verification/lean/CheckpointMetadataRetention.lean` on Lean 4.36.0.
 The standard local Lean run reached its wall-clock timeout during host contention.
 A focused rerun with `lean -j 1` and the default proof budgets verified the same baseline and rejected all three controls at `plans_survive_interleavings`.
-The registered runner cases specify the bounded witnesses, mutations, and expected failure sites. link:../lean/CheckpointMetadataRetention.lean[Lean laws] · link:https://github.com/bijectionhq/rtdb/blob/ae095767838d8efffeb7fb0b75e3a2e54698ba27/verification/tla/CheckpointMetadataRetention.tla[TLA+ model]
+The registered runner cases specify the bounded witnesses, mutations, and expected failure sites. link:https://github.com/bijectionhq/rtdb/blob/9104176e62bc57a9205d1db33e3c70ca4e93df44/verification/lean/CheckpointMetadataRetention.lean[Lean laws] · link:https://github.com/bijectionhq/rtdb/blob/ae095767838d8efffeb7fb0b75e3a2e54698ba27/verification/tla/CheckpointMetadataRetention.tla[TLA+ model]
 
 === Cross-node serving snapshot retention
 
@@ -1477,7 +1477,7 @@ It verifies that the vault refuses the destroyed deployment key on reopening, wh
 
 The verification branch advanced to `4fea3fad1` with the JVM snapshot-ownership model and a block-adoption regression.
 Lean 4.36.0 checked seven theorems and rejected all three ownership mutations.
-The model covers local reference ownership and final release, with the locking and Arrow lifetime refinement listed in the engine ledger. link:../lean/SnapshotOwnership.lean[JVM snapshot ownership]
+The model covers local reference ownership and final release, with the locking and Arrow lifetime refinement listed in the engine ledger. link:https://github.com/bijectionhq/rtdb/blob/4fea3fad114e85f4b96ec415bbb29009ccb69117/verification/lean/SnapshotOwnership.lean[JVM snapshot ownership]
 All 25 JVM live-index cases passed, including reads through a retained snapshot after block adoption.
 The JVM pinning-cache fixture also passed after replacing its assumption about the identity of the evicted entry with checks of the retained pins and the weight limit.
 
@@ -1869,7 +1869,7 @@ The model assumes a linearizable directory CAS and a receipt from an installed r
 Lean checked four theorems over arbitrary finite lists of registered readers and finite histories of atomic changes.
 Three negative controls removed registration validation, removed held-reader validation, or permitted a rewind.
 Verus checked eleven functions in the exact Rust reader admission module and its laws.
-Fourteen controls failed at their expected proof sites, including six that change the floor boundary or admit an opaque capture. link:../lean/CatalogAdmissionFloor.lean[Ledger invariants] · link:../verus/catalog_reader_admission/area.json[Rust admission contracts]
+Fourteen controls failed at their expected proof sites, including six that change the floor boundary or admit an opaque capture. link:https://github.com/bijectionhq/rtdb/blob/6f616f40a02e1d7486e03e4b81fef5f5bafe0222/verification/lean/CatalogAdmissionFloor.lean[Ledger invariants] · link:../verus/catalog_reader_admission/area.json[Rust admission contracts]
 
 The epoch-qualified compaction branch on main made physical names distinct across resets.
 The trie catalog now checks a publication against the current naming epoch and requires full trie identity when removing a garbage entry.
@@ -2121,7 +2121,7 @@ The run records are under `/private/tmp/rtdb-formal.QMjPSJsX/hosted-trie-release
 Lean 4.36.0 audited four theorems covering release authority, retention of unfinished plans and file accounting for arbitrary lists and finite histories.
 Each corresponding step law rejected its control, which queues before the floor, discards an unfinished plan, or silently loses an unreleased file.
 The Lean model takes the installed receipt and floor as abstract transitions. It does not prove the hosted floor implementation or provider actions.
-The run records are under `/private/tmp/rtdb-formal.QMjPSJsX/hosted-trie-release-lean-1kfnxzyx/`. link:../lean/HostedTrieRelease.lean[Unbounded handoff laws]
+The run records are under `/private/tmp/rtdb-formal.QMjPSJsX/hosted-trie-release-lean-1kfnxzyx/`. link:https://github.com/bijectionhq/rtdb/blob/dadbcaecf8ec2f4bc6336e1f819412edbe1dc00f/verification/lean/HostedTrieRelease.lean[Unbounded handoff laws]
 
 The Rust storage, maintenance and Multi suite selections passed 252 cases on parent `5f41a7d13` with this change.
 They include the local restart replay, classic GC tests, and hosted directory and cell tests.
@@ -2489,7 +2489,7 @@ Apalache 0.63.0 confirmed the bounded baseline through ten transitions and found
 The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-models-fdmx96rb/`. link:https://github.com/bijectionhq/rtdb/blob/3c0868e23d0a003aaa1be08eb92a64ad7c9510e1/verification/tla/CheckpointReplayClosure.tla[State machine]
 Lean 4.36.0 checked four theorems about the required inventory over arbitrary finite lists of normalized trie entries.
 Removing retained input or artefact inclusion failed at the corresponding membership law.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-lean-vcxsi_kl/`. link:../lean/CheckpointReplayClosure.lean[Membership theorems]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-lean-vcxsi_kl/`. link:https://github.com/bijectionhq/rtdb/blob/3c0868e23d0a003aaa1be08eb92a64ad7c9510e1/verification/lean/CheckpointReplayClosure.lean[Membership theorems]
 
 On parent `4ff84793f` with these changes, the affected Rust selections passed 317 cases, including 96 hosted cell cases.
 One optional test was ignored.
@@ -2520,11 +2520,11 @@ The full 36-area run matched all 185 controls.
 The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-verus-z9v7apwk/`. link:../verus/checkpoint_metadata/proof.rs[Exact production guard]
 Lean 4.36.0 checked four theorems about metadata admission, overlap, plan preservation and deletion over arbitrary finite histories.
 Three controls fail when admission accepts an unheld past root, the collector ignores existing holds, or publication moves backwards.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-lean-hij5fje6/`. link:../lean/CheckpointMetadataRetention.lean[Metadata proof]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-lean-hij5fje6/`. link:https://github.com/bijectionhq/rtdb/blob/9104176e62bc57a9205d1db33e3c70ca4e93df44/verification/lean/CheckpointMetadataRetention.lean[Metadata proof]
 A second Lean model checked four theorems for arbitrary exact physical dependency sets and finite schedules.
 It establishes that an outstanding read retains its required publications and that an unrelated publication can be authorized.
 Three controls remove the check for pending removal, the protection of held dependencies or the drain witness.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-physical-handoff-lean-8731pdzz/`. link:../lean/CheckpointSourceHandoff.lean[Exact dependency model]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-physical-handoff-lean-8731pdzz/`. link:https://github.com/bijectionhq/rtdb/blob/a6cf6d73024327e4c1f0bfe0804f607310d6005c/verification/lean/CheckpointSourceHandoff.lean[Exact dependency model]
 
 TLC revision `bc1b506` explored 765 exact-hold and 423 residence-hold states for two checkpoint roots, one copy and six physical publications.
 Both preserved the safety invariant. Only the exact design reached collection of the unrelated publication during an admitted provider read.

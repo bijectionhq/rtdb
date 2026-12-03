@@ -320,14 +320,14 @@ verification/lean/BasisTokens.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.
 verification/lean/BranchIndexStorePut.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/BranchIndexStorePutDelete.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/BranchIndexTableGeneration.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/CatalogAdmissionFloor.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
+verification/lean/CatalogAdmissionFloor.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/lean/CatalogRecovery.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
 verification/lean/Ceiling.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Ceiling	design	active
 verification/lean/CheckpointCopyEvidence.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
 verification/lean/CheckpointDiscovery.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/lean/CheckpointMetadataRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	active
-verification/lean/CheckpointReplayClosure.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	active
-verification/lean/CheckpointSourceHandoff.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	active
+verification/lean/CheckpointMetadataRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
+verification/lean/CheckpointReplayClosure.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
+verification/lean/CheckpointSourceHandoff.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/CheckpointTableManifest.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
 verification/lean/Compaction.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/CompactionIntervals.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
@@ -338,10 +338,10 @@ verification/lean/ExactRetirementRetry.lean	-	lean	retire	r-w3-reclaim	RTDB.Recl
 verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Fold / Refusal	design	active
 verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/FactClosePolicyJson.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/GenerationRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/GenerationRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/GroupPublication.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/History.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Recency (with W5)	design	active
-verification/lean/HostedTrieRelease.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	design	active
+verification/lean/HostedTrieRelease.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	design	retired
 verification/lean/IidByteOrder.lean	-	lean	port	r-w1-core	RTDB.Core.Values	design	retired
 verification/lean/JvmTriePendingLogs.lean	-	lean	retire	r-w9-retire-docs	E27 and OD-20; archived JVM laws 59e70e3f53; native layout laws 568f84e532	design	retired
 verification/lean/LeafRuns.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
@@ -382,9 +382,9 @@ verification/lean/ReferenceDisposalPublication.lean	-	lean	port	r-w7-erase	RTDB.
 verification/lean/ReferenceReadDisposal.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active
 verification/lean/RepairAnchorRetention.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/RepairArchiveCustody.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/ReplicaPrefix.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active
-verification/lean/ReplicaTrimAdmission.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	active
+verification/lean/ReplicaTrimAdmission.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/ResidenceReaderRetention.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.ReaderRetention and the six checked case routes at 48d0b30be3	design	retired
 verification/lean/RetirementCertificate.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
 verification/lean/RetirementIdentity.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	active
@@ -393,7 +393,7 @@ verification/lean/SearchMemberBounds.lean	-	lean	keep	r-w4-query	RTDB.Query	infe
 verification/lean/SearchWindows.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/SharedPlans.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/SharedReferenceRevision.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
-verification/lean/SnapshotOwnership.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/SnapshotOwnership.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/StagedPrefix.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time (f31c593176)	design	retired
 verification/lean/TableSlugs.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
