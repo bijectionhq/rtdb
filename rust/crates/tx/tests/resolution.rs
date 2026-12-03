@@ -2388,3 +2388,76 @@ async fn empty_delete_docs_skips_valid_time_validation_while_still_forbidding_sy
     let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(2), Timestamp(102), request(vec![non_empty_inverted], &context), &context).await.unwrap();
     assert!(!resolved.result().committed(), "non-empty DeleteDocs with inverted valid time must abort");
 }
+
+#[tokio::test]
+async fn resolver_refuses_empty_valid_spans() {
+    let context = context();
+    let state = PartitionState::empty(Default::default()).unwrap();
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
+    let source = request(vec![put(&context, 1, 200, 200)], &context);
+    let resolved = resolver
+        .resolve_source(
+            state.value().snapshot(),
+            SourcePosition(0),
+            Timestamp(100),
+            source,
+            &context,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        resolved.result().error().unwrap().code,
+        "xtdb.indexer/invalid-valid-times"
+    );
+    assert!(!resolved.writes().tables().contains_key(&table()));
+}
+
+#[tokio::test]
+async fn resolver_stages_erase_docs_as_one_event_per_iid() {
+    let context = context();
+    let state = PartitionState::empty(Default::default()).unwrap();
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
+    let ids = [
+        rtdb_types::EntityId::Integer(1),
+        rtdb_types::EntityId::Integer(2),
+    ];
+    let expected = ids
+        .iter()
+        .map(rtdb_types::EntityId::iid)
+        .collect::<std::collections::BTreeSet<_>>();
+    let source = request(
+        vec![TxOp::EraseDocs {
+            table: table(),
+            ids: EntityIds::new(ids.to_vec(), &context.memory).unwrap(),
+        }],
+        &context,
+    );
+    let resolved = resolver
+        .resolve_source(
+            state.value().snapshot(),
+            SourcePosition(0),
+            Timestamp(100),
+            source,
+            &context,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        resolved.result().committed(),
+        "{:?}",
+        resolved.result().error()
+    );
+    let batch = resolved.writes().tables()[&table()].batch().unwrap();
+    assert_eq!(batch.len(), expected.len());
+    let actual = (0..batch.len())
+        .map(|row| {
+            let event = batch.view().read_event(row).unwrap();
+            assert_eq!(event.valid_time, Interval::ALL);
+            assert!(matches!(event.operation, StoredOperation::Erase));
+            event.iid
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(actual, expected);
+}
