@@ -153,6 +153,17 @@ impl Index {
         (end, ReadSource::Missing)
     }
 
+    /// The extent holding byte `at` of `key` in memory or on disk, without counting a hit.
+    pub fn held(&self, key: &ObjectKey, at: u64) -> Option<ReadSource> {
+        let object = self.objects.get(key)?;
+        let (&first, extent) = object.extents.range(..=at).next_back().filter(|(_, extent)| extent.end > at)?;
+        match &extent.state {
+            State::Buffered(buffered) => Some(ReadSource::Memory { first, bytes: buffered.bytes.share() }),
+            State::Stored(stored) => Some(ReadSource::Disk { first, end: extent.end, stored: stored.clone() }),
+            State::Fetching(_) | State::Pending(_) => None,
+        }
+    }
+
     pub fn claim_scan(&mut self, key: &ObjectKey, size: u64, range: Range<u64>, fetch: &Arc<Fetch>) -> Result<(), usize> {
         let new_object = !self.objects.contains_key(key);
         let mut cost = self.extent_cost(range.end - range.start);

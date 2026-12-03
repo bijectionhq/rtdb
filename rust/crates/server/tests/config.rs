@@ -147,6 +147,17 @@ fn flight_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
 }
 
 #[test]
+fn the_peer_cache_is_on_with_a_tight_timeout_unless_configured() {
+    let defaults = decode("{}").unwrap().peer_cache;
+    assert!(defaults.enabled);
+    assert_eq!(defaults.timeout, Duration::from_millis(50));
+    let configured = decode("peerCache: {enabled: false, timeout: PT0.02S}").unwrap().peer_cache;
+    assert!(!configured.enabled);
+    assert_eq!(configured.timeout, Duration::from_millis(20));
+    assert!(decode("peerCache: {timeout: PT0S}").is_err());
+}
+
+#[test]
 fn retired_classic_checkpoint_options_are_removed() {
     let error = decode("multiCheckpoints: {deferred: true}").unwrap_err();
     assert!(error.message.as_deref().is_some_and(|message| message.contains("multiCheckpoints")));

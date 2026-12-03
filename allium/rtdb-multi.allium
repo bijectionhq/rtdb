@@ -532,6 +532,15 @@ contract HostedMulti {
         -- An admitted operation retains its credits until its provider task ends.
         -- Cached ciphertext remains subject to each application's existing read authority and verification.
 
+    @invariant PeerCacheIsAHint
+        -- On a local cache miss a node may ask the zone peer that the object's rendezvous rank prefers for the missing range before it asks the provider.
+        -- The peer cache is a hint and never an authority: a refusal, error, miss, timeout or mismatch sends the read to the provider, and no read waits on a peer for longer than its timeout.
+        -- A peer answers only from its own memory and disk caches and never reads the provider on another node's behalf.
+        -- Objects are immutable and create-only, so any copy of a range that matches the object's published digests is the range.
+        -- A node keeps a peer's bytes only after they match the published digests of the range: data frames by their frame digests, and pages again by their plaintext digest after AEAD open.
+        -- Peers exchange sealed envelopes over mutually authenticated TLS between zone members, so a peer holds no keys and sees no plaintext.
+        -- Peer requests in flight are bounded in number and bytes and charged to the requesting node's memory budget.
+
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.

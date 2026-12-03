@@ -10,6 +10,7 @@ pub mod metric_export;
 mod runtime;
 mod custody_provider;
 mod resources;
+pub mod peer_cache;
 #[cfg(feature = "multi")]
 pub mod multi;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};

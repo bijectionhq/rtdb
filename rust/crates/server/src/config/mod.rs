@@ -52,6 +52,11 @@ pub struct MemoryCacheSettings { pub maximum_bytes: Option<usize>, pub maximum_r
 impl Default for MemoryCacheSettings { fn default() -> Self { Self { maximum_bytes: None, maximum_ratio: 0.5 } } }
 #[derive(Clone, Debug)]
 pub struct DiskCacheSettings { pub path: PathBuf, pub maximum_bytes: Option<u64>, pub maximum_ratio: f64 }
+/// `peerCache`: whether the disk cache asks its zone's peers before the provider once the node is given its zone, and how
+/// long a peer has to answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerCacheSettings { pub enabled: bool, pub timeout: Duration }
+impl Default for PeerCacheSettings { fn default() -> Self { Self { enabled: true, timeout: Duration::from_millis(50) } } }
 #[derive(Clone, Debug)]
 /// `optimistic_conflict_limit` (`indexer.optimisticConflictLimit`, an RTDB extension) is the credits a work key's durable
 /// footprint grant debit starts from when its operation names none.
@@ -109,6 +114,7 @@ pub struct NodeConfiguration {
     pub fixed_databases: Option<BTreeMap<String, DatabaseConfig>>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
+    pub peer_cache: PeerCacheSettings,
     /// The configured node time zone; PostgreSQL sessions do not start in it.
     pub default_timezone: Option<String>,
     /// The host's zone, from the startup environment's `TZ` or `/etc/localtime`; PostgreSQL sessions start in it.
@@ -191,6 +197,7 @@ impl NodeConfiguration {
         let remotes = remotes::decode_maps(fields.take("logClusters"), fields.take("remotes"))?;
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
+        let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
         let health = fields.take_nullable("healthz").map(health).transpose()?;
         let indexer = indexer(fields.take("indexer"), environment)?;
         let node_id = fields.string("nodeId")?.or_else(|| environment("XTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::new_v4().to_string().split('-').next().unwrap_or("rtdb").into());
@@ -218,7 +225,7 @@ impl NodeConfiguration {
                 deployment_admin: None,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory: None,
-                health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache,
+                health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
@@ -258,7 +265,7 @@ impl NodeConfiguration {
                 deployment_admin,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory,
-                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
+                health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
                 #[cfg(feature = "multi")]
                 domain_storage }
         };
@@ -410,6 +417,15 @@ fn disk_cache(value: Yaml) -> Result<DiskCacheSettings> {
     let maximum_ratio = ratio(&mut fields, "maxSizeRatio", 0.75)?;
     fields.finish()?;
     Ok(DiskCacheSettings { path, maximum_bytes, maximum_ratio })
+}
+fn peer_cache(value: Yaml) -> Result<PeerCacheSettings> {
+    let mut fields = YamlFields::new(value, "peerCache")?;
+    let defaults = PeerCacheSettings::default();
+    let enabled = fields.boolean("enabled")?.unwrap_or(defaults.enabled);
+    let timeout = fields.string("timeout")?.map(|value| parse_duration(&value)).transpose()?.unwrap_or(defaults.timeout);
+    if timeout.is_zero() { return Err(invalid("peerCache.timeout must be positive")); }
+    fields.finish()?;
+    Ok(PeerCacheSettings { enabled, timeout })
 }
 fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<IndexerSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "indexer")?;

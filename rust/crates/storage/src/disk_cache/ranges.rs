@@ -121,6 +121,26 @@ impl VerifyFrames {
         }
         Ok(())
     }
+
+    /// Publishes `bytes`, the whole of `range`, in chunks ending at `ends`, when the published frames cover the range
+    /// exactly and every one matches its digest; otherwise publishes nothing.
+    fn accept_whole(&mut self, range: &Range<u64>, ends: &[u64], bytes: &RetainedBytes) -> Result<bool> {
+        let mut next = range.start;
+        for frame in &self.frames {
+            if frame.range.start != next { return Ok(false); }
+            let within = (frame.range.start - range.start) as usize..(frame.range.end - range.start) as usize;
+            if rtdb_format::page_directory::frame_digest([&bytes.as_slice()[within]]) != frame.digest { return Ok(false); }
+            next = frame.range.end;
+        }
+        if next != range.end || self.frames.is_empty() { return Ok(false); }
+        self.frames.clear();
+        let mut start = range.start;
+        for &end in ends {
+            self.completion.publish(start..end, bytes.slice((start - range.start) as usize..(end - range.start) as usize))?;
+            start = end;
+        }
+        Ok(true)
+    }
 }
 
 impl DiskCache {
@@ -281,6 +301,7 @@ impl DiskCache {
         &self, object: &ScanObject, fetch: &Arc<Fetch>, range: Range<u64>, ends: Vec<u64>, mut verifier: VerifyFrames,
     ) -> Result<()> {
         let length = (range.end - range.start) as usize;
+        if self.served_by_peer(object, fetch, &range, &ends, &mut verifier).await? { return Ok(()); }
         let provider_admits = object.remote.has_provider_admission();
         let queued_at = (!provider_admits && rtdb_types::residence_trace::enabled()).then(Instant::now);
         let permit = if provider_admits {
@@ -315,6 +336,22 @@ impl DiskCache {
         self.fetch_cost.observe(length, started.elapsed());
         self.fetched(length as u64);
         Ok(())
+    }
+
+    /// Whether the preferred zone peer answered `range` with bytes matching every published frame, which are then
+    /// published as a provider's would be. A refusal, error, timeout, miss or mismatch leaves the range to the provider.
+    async fn served_by_peer(&self, object: &ScanObject, fetch: &Arc<Fetch>, range: &Range<u64>, ends: &[u64], verifier: &mut VerifyFrames)
+        -> Result<bool> {
+        let Some(peers) = self.peers.get() else { return Ok(false) };
+        if !object.has_frames() { return Ok(false); }
+        let Some(answer) = fetch.idle.run_until_cancelled(peers.fetch(&object.key, range.clone())).await.flatten() else { return Ok(false) };
+        let length = answer.bytes.len();
+        let bytes = ReadReservation::new(length, self.reserve(length)?).finish(answer.bytes.clone())?;
+        drop(answer);
+        if verifier.accept_whole(range, ends, &bytes)? { return Ok(true); }
+        tracing::warn!("A zone peer answered {} bytes {}..{} that differ from their published digests; reading the provider",
+            object.key, range.start, range.end);
+        Ok(false)
     }
 
     pub(super) async fn read_scan_range(self: &Arc<Self>, object: Arc<ScanObject>, range: Range<u64>, reservation: ReadReservation,

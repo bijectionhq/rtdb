@@ -6013,6 +6013,7 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "ring",
+ "rtdb-affinity",
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-format",

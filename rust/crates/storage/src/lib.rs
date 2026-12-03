@@ -9,6 +9,7 @@ pub mod io_region;
 pub mod log;
 pub mod object_store;
 pub mod pack;
+pub mod peer_cache;
 pub mod read_lease;
 pub mod reclaim;
 pub mod release;

@@ -15,7 +15,7 @@ mod store;
 mod tombstones;
 mod writer;
 
-use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, ops::Range, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, ops::Range, path::{Path, PathBuf}, sync::{Arc, OnceLock, atomic::{AtomicU64, Ordering}}};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
@@ -26,7 +26,8 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::{Error, IoRegion, ObjectKey, ObjectStore, ReadPriority, ReadReservation, Result, RetainedBytes};
-use index::{Index, Piece, Stored};
+use index::{Index, Piece, ReadSource, Stored};
+use crate::peer_cache::PeerFetch;
 use region::Region;
 use scheduler::Scheduler;
 use tombstones::Tombstones;
@@ -145,6 +146,8 @@ pub struct DiskCache {
     fetches: Arc<Scheduler>,
     fetch_cost: ranges::FetchCost,
     traffic: Traffic,
+    /// Set once, when the node joins a zone whose peers serve their caches.
+    peers: OnceLock<Arc<PeerFetch>>,
     _lock: File,
 }
 
@@ -201,7 +204,7 @@ impl DiskCache {
         let transfer_bytes = memory.limit_bytes().max(scan_bytes.saturating_add(minimum_fetch_bytes));
         let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, transfer_bytes, scan_bytes);
         Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
-            fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), _lock: lock }))
+            fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), peers: OnceLock::new(), _lock: lock }))
     }
 
     fn reopen(root: &Path, regions: PathBuf, geometry: Geometry, region_bytes: u64, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Result<Keeping> {
@@ -279,6 +282,42 @@ impl DiskCache {
     }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> { reserve(&self.memory, bytes) }
+
+    /// Asks `peers` for a missing range before the provider, wherever the cache can verify what they answer.
+    pub fn consult_peers(&self, peers: Arc<PeerFetch>) -> Result<()> {
+        self.peers.set(peers).map_err(|_| Error::Task("The disk cache already consults its zone's peers".into()))
+    }
+
+    /// The bytes of `range` of the cached object `key` this cache holds in memory or on disk, charged to its budget.
+    /// Never waits on or starts a fetch.
+    pub fn cached(&self, key: &ObjectKey, range: Range<u64>) -> Option<RetainedBytes> {
+        let keeping = self.keeping.as_ref()?;
+        let geometry = keeping.shared.geometry;
+        let length = usize::try_from(range.end.checked_sub(range.start)?).ok()?;
+        let charge = self.reserve(length).ok()?;
+        let mut output = Vec::with_capacity(length);
+        while output.len() < length {
+            let at = range.start + output.len() as u64;
+            let source = keeping.shared.index.lock().held(key, at)?;
+            match source {
+                ReadSource::Memory { first, bytes } => {
+                    let to = range.end.min(first + bytes.len() as u64);
+                    output.extend_from_slice(&bytes.as_slice()[(at - first) as usize..(to - first) as usize]);
+                }
+                ReadSource::Disk { first, end, stored } => {
+                    let to = range.end.min(end);
+                    let within = geometry.checksum_window(first..end, at..to);
+                    let checksums = &stored.checksums[((within.start - first) / geometry.block_bytes) as usize
+                        ..(within.end - first).div_ceil(geometry.block_bytes) as usize];
+                    let offset = stored.payload_offset + within.start - first;
+                    let bytes = stored.region.read(offset, (within.end - within.start) as usize, geometry.block_bytes, checksums).ok()??;
+                    output.extend_from_slice(&bytes[(at - within.start) as usize..(to - within.start) as usize]);
+                }
+                ReadSource::Pending(_) | ReadSource::Legacy(_) | ReadSource::Missing => return None,
+            }
+        }
+        ReadReservation::new(length, charge).finish(Bytes::from(output)).ok()
+    }
 
     /// The size of an object: from the index, or else from the provider.
     /// A ranged provider is asked for the object's last extent, which answers the size and keeps the footer readers fetch next.
