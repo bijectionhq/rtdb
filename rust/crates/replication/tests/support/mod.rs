@@ -61,6 +61,8 @@ pub struct Harness {
     /// The replica log as the driver appends to it: `replica`, or `replica` taking timed originals.
     replica_log: Arc<dyn Log>,
     decision_clock: Option<Arc<dyn DecisionClock>>,
+    /// The store the driver reads and writes through: `store`, or a store over it.
+    objects: Option<Arc<dyn ObjectStore>>,
 }
 
 /// One driver over the harness's logs, leading its partition.
@@ -95,6 +97,7 @@ impl Harness {
             replica_log: Arc::clone(&replica) as Arc<dyn Log>,
             replica,
             decision_clock: None,
+            objects: None,
         }
     }
 
@@ -123,13 +126,23 @@ impl Harness {
         self
     }
 
+    /// Reads and writes `store` through `objects`.
+    pub fn over(mut self, objects: Arc<dyn ObjectStore>) -> Self {
+        self.objects = Some(objects);
+        self
+    }
+
+    fn objects(&self) -> Arc<dyn ObjectStore> {
+        self.objects.clone().unwrap_or_else(|| Arc::clone(&self.store) as Arc<dyn ObjectStore>)
+    }
+
     pub fn storage(&self) -> Arc<BufferPool> {
-        Arc::new(BufferPool::new(Arc::clone(&self.store) as Arc<dyn ObjectStore>, self.cache_bytes))
+        Arc::new(BufferPool::new(self.objects(), self.cache_bytes))
     }
 
     pub fn logs(&self) -> Arc<PartitionLogs> {
         PartitionLogs::new(Arc::clone(&self.source), Arc::clone(&self.replica_log), StorageEpoch(0), StorageEpoch(0),
-            CURRENT_STORAGE_VERSION, StorageEpoch(0), Arc::clone(&self.store) as Arc<dyn ObjectStore>, self.storage(),
+            CURRENT_STORAGE_VERSION, StorageEpoch(0), self.objects(), self.storage(),
             Arc::clone(&self.memory)).unwrap()
     }
 

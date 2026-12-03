@@ -3237,6 +3237,8 @@ value CatalogRoot {
     -- It takes the page only where the root names it by the name the replica gave it and, where the replica reads the table's sketches, the page opens to the plaintext it folded; it folds and compares the rest of the image itself, so a root it disagrees with is still refused.
     -- A replica that cannot read the table's sketches takes them from the page.
     -- A writer holding a sketch page it cannot read drops that table's sketches by a `SketchesDropped` before it announces any root, and a root cut with no record appended clears itself the sketches of each table whose page it cannot encode.
+    -- The replication driver's writer does the same: once a cut's last publication is read back and its head holds a sketch page it cannot read, it appends a `SketchesDropped` kernel record to the replica log and cuts the root only once that record is read back and folded.
+    -- It reads no other database's erase ledger, so it drops only the sketches it cannot read.
     -- Nothing replays a log to such a root and compares: a reader opens from it.
     -- A clear of a table's sketches, by an erase, a drop or a Classic erase's tail, leaves every replica holding the same sketches again.
     -- A table's row count and column types derive from no value and stay.

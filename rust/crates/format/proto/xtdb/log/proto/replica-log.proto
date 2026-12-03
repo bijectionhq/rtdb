@@ -134,7 +134,17 @@ message SequencedKernelRecord {
         Removed removed = 8;
         FormatFloor format_floor = 9;
         DropTableBatch drop_tables = 10;
+        SketchesDropped sketches_dropped = 11;
     }
+}
+
+message SketchesDropped {
+    repeated DroppedSketches tables = 1;
+}
+
+message DroppedSketches {
+    uint32 oid = 1;
+    sfixed64 through_micros = 2;
 }
 
 message DropTableBatch {

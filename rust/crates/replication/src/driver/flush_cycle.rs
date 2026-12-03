@@ -4,7 +4,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame, DropTableBatch}, log::proto::resolved_tx::DbOp};
 use rtdb_index::{
-    Cut, PartitionState, Snapshot, TableCatalog,
+    Cut, LineageErasures, PartitionState, Snapshot, TableCatalog,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
     fold_meta::FoldMeta,
     head::{CatalogApplyOutcome, HeadState},
@@ -176,6 +176,9 @@ pub(super) enum Flushing {
     Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
     Publishing { cut: FrozenCut, pending: Vec<Arc<PendingWrite>> },
+    /// The head holds a sketch page this writer cannot read, so no root can be written over it: a `SketchesDropped`
+    /// for those tables is appended, and the cut is announced once it is read back.
+    Dropping { cut: FrozenCut, pending: Arc<PendingWrite> },
     /// The root's pages are being written, its sketch pages first: the root's digest commits to each sketch page by the
     /// digest storing it gives, so the `Announce` is built only once they are stored.
     Rooting {
@@ -220,7 +223,7 @@ impl Flushing {
     fn announcement(&self) -> Option<&PendingAnnouncement> {
         match self {
             Self::Announcing { expected, .. } | Self::AwaitingReadback(expected) => Some(expected),
-            Self::Writing { .. } | Self::Publishing { .. } | Self::Rooting { .. } => None,
+            Self::Writing { .. } | Self::Publishing { .. } | Self::Dropping { .. } | Self::Rooting { .. } => None,
         }
     }
 
@@ -261,7 +264,7 @@ pub(super) async fn pending_flush(flushing: &mut Option<Flushing>) -> FlushEvent
         Some(Flushing::Writing { files, .. }) => FlushEvent::Written(files.as_mut().await),
         Some(Flushing::Rooting { written, .. }) => FlushEvent::Rooted(written.as_mut().await),
         Some(Flushing::Announcing { durable, .. }) => FlushEvent::Announced(durable.as_mut().await),
-        Some(Flushing::Publishing { .. } | Flushing::AwaitingReadback(_)) | None => futures::future::pending().await,
+        Some(Flushing::Publishing { .. } | Flushing::Dropping { .. } | Flushing::AwaitingReadback(_)) | None => futures::future::pending().await,
     }
 }
 
@@ -343,7 +346,19 @@ impl ReplicationDriver {
 
     /// The cut's last publication is read back: the writer records the cut in the fold image, holds the log position
     /// its `Announce` goes at, and starts writing the pages named since the previous root.
+    ///
+    /// Where the head holds a sketch page an erase punctured, the writer first drops those tables' sketches through a
+    /// `SketchesDropped` every replica folds at the same position, as the database writer does, and comes back here
+    /// once it is read back. This writer reads no other database's erase ledger, so it drops only what it cannot read.
     fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
+        let drops = self.fold.head.catalog.sketch_drops(&LineageErasures::default());
+        if !drops.is_empty() {
+            let memory = Arc::clone(&self.resolve.memory);
+            let leader = self.leader.as_mut().ok_or_else(term_ended)?;
+            let pending = leader.enqueue_kernel(ChainedBody::SketchesDropped(drops), None, &memory)?;
+            leader.flushing = Some(Flushing::Dropping { cut, pending });
+            return Ok(());
+        }
         let hi = cut.hi;
         let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
         let intake_hw = u64::try_from(cut.source.0).map_err(|_| invalid("A flushed transaction precedes the source log"))?;
@@ -490,6 +505,26 @@ impl ReplicationDriver {
                 }
                 ChainedBody::DropTables(batch) => {
                     self.apply_table_retirements(at, batch).await?;
+                    Ok(Applied::Control)
+                }
+                ChainedBody::SketchesDropped(tables) => {
+                    let decision = self.fold.step(at, &CatalogEvent::DropSketches(tables), &self.partition).await?;
+                    if decision != Decision::Applied {
+                        return Err(invalid(format!("The catalog refused an ordered sketch drop: {decision:?}")));
+                    }
+                    self.rebase_serving()?;
+                    let leader = self.leader.as_mut().filter(|_| own);
+                    if let Some(leader) = leader
+                        && matches!(&leader.flushing, Some(Flushing::Dropping { pending, .. }) if pending.sequence() == Some(sequence))
+                    {
+                        let Some(Flushing::Dropping { cut, .. }) = leader.flushing.take() else {
+                            return Err(invalid("Flush read-back has no pending sketch drop"));
+                        };
+                        if !self.fold.head.catalog.sketch_drops(&LineageErasures::default()).is_empty() {
+                            return Err(invalid("A sketch drop left a sketch page the writer cannot read"));
+                        }
+                        self.announce_cut(cut)?;
+                    }
                     Ok(Applied::Control)
                 }
                 ChainedBody::Announce(_) if self.fold.announced().is_some_and(|root| root.at > metadata.position) => {

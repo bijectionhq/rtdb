@@ -65,6 +65,9 @@ pub enum ChainedBody {
     FormatFloor {
         version: u32,
     },
+    /// Each table's column sketches are dropped here: from this position every replica's catalog holds none of the
+    /// sketches it held before, so the writer's next root names no sketch page it cannot read. Never empty.
+    SketchesDropped(Vec<crate::journal::DroppedSketches>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -159,6 +162,18 @@ impl ChainedReplicaFrame {
                     version: Some(version),
                 })
             }
+            ChainedBody::SketchesDropped(tables) => {
+                require_writer_sequence(Some(sequence))?;
+                if tables.is_empty() {
+                    return Err(super::invalid("A chained sketch drop names no table"));
+                }
+                Record::SketchesDropped(proto::SketchesDropped {
+                    tables: tables.into_iter().map(|table| proto::DroppedSketches {
+                        oid: Some(table.oid),
+                        through_micros: Some(table.through),
+                    }).collect(),
+                })
+            }
         };
         let record = proto::SequencedKernelRecord {
             term_id: Some(term.0),
@@ -222,6 +237,10 @@ impl ChainedReplicaFrame {
                             })?,
                         },
                     ),
+                    Some(Record::SketchesDropped(dropped)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::SketchesDropped(decode_sketch_drops(dropped)?),
+                    ),
                     None => return Err(super::invalid("Chained kernel frame is missing its body")),
                 };
             return Ok(Self {
@@ -247,6 +266,16 @@ impl ChainedReplicaFrame {
             body: ChainedBody::Replica(body),
         })
     }
+}
+
+fn decode_sketch_drops(dropped: proto::SketchesDropped) -> Result<Vec<crate::journal::DroppedSketches>> {
+    if dropped.tables.is_empty() {
+        return Err(super::invalid("A chained sketch drop names no table"));
+    }
+    dropped.tables.into_iter().map(|table| Ok(crate::journal::DroppedSketches {
+        oid: table.oid.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's oid"))?,
+        through: table.through_micros.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's erase time"))?,
+    })).collect()
 }
 
 fn encode_ordinary_body(
@@ -402,6 +431,33 @@ mod tests {
             .encode()
             .is_err()
         );
+    }
+
+    #[test]
+    fn envelope_chained_sketch_drop_round_trips_and_names_a_table() {
+        let frame = ChainedReplicaFrame {
+            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Pos(9)) },
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::SketchesDropped(vec![
+                crate::journal::DroppedSketches { oid: 3, through: 0 },
+                crate::journal::DroppedSketches { oid: 9, through: i64::MAX },
+            ]),
+        };
+        let encoded = frame.clone().encode().unwrap();
+        assert_eq!(ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(), frame);
+        assert!(ChainedReplicaFrame { body: ChainedBody::SketchesDropped(vec![]), ..frame.clone() }.encode().is_err());
+        let mut encoded = Vec::new();
+        encode_header(frame.header, &mut encoded).unwrap();
+        encoded.push(KERNEL_TAG);
+        proto::SequencedKernelRecord {
+            term_id: Some(frame.term.0),
+            term_seq: Some(frame.sequence.0),
+            record: Some(proto::sequenced_kernel_record::Record::SketchesDropped(proto::SketchesDropped { tables: vec![] })),
+        }
+        .encode(&mut encoded)
+        .unwrap();
+        assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err(), "an empty drop is refused on read");
     }
 
     #[test]

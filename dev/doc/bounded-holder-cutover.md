@@ -506,7 +506,8 @@ The register of formats:
 | 34 | run index records (`RunIndex`) carrying the point prefix length alone, whose prefix and whole-file plaintext digests (fields 2 and 3) are reserved; a meta file is authenticated by its sealed frames and its publication's digest of its sealed bytes; refused. |
 | 35 | publication summaries and trie details whose `TemporalMetadata` valid-time bounds are widened outward to a 35-day grain (`rtdb_format::catalog_time`), system-time bounds exact; summaries without `recency_upper` (field 4 reserved); search artefact stats carrying one lifespan section over the file's, widened to the same grain; refused. |
 | 36 | column sketches whose cells register under SipHash-2-4, keyed by the 128-bit HLL key of the lineage's stats seed, of the cell's canonical unkeyed hash, and value blooms seeded from that seed's `rtdb/stats/v2` derivation; sketch pages and meta files of format 35 hold other registers and bits; refused. |
-| 37 | written: `store.group_counts` rows and `CountGroup` effects naming each group by HMAC-SHA256, under the lineage's `rtdb/counted-group/v1` key, of its table, constraint and group key; format 36 rows held the group key itself. |
+| 37 | `store.group_counts` rows and `CountGroup` effects naming each group by HMAC-SHA256, under the lineage's `rtdb/counted-group/v1` key, of its table, constraint and group key; format 36 rows held the group key itself; refused. |
+| 38 | written: replica logs whose writer may append a `SketchesDropped` kernel record (`SequencedKernelRecord` field 11) naming each table by oid with the erase time the drop covers, before it cuts a root over a sketch page it cannot read; a format 37 reader has no such record. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
