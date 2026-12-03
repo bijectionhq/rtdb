@@ -93,7 +93,7 @@ impl Storage for FakeStorage {
         ok(!successor || named)
     }
 
-    fn cold_restore(&self, _db: Db, from: Rooted, _as_of: i64) -> Fut<'_, Rooted> { ok(from) }
+    fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, ()> { ok(()) }
 
     fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> {
         ok(ForkPoint { fork_root: Bytes::from_static(b"fork") })

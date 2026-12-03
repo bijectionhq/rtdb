@@ -74,9 +74,9 @@ pub trait Storage: Send + Sync {
     /// Whether `db`, whose head root is `root`, may serve. False only for a declared-loss successor whose
     /// `lost/<parent>` record does not name it yet.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
-    /// Cold restore (step 1c): a catalog-only root equal to `from` plus the folded `Restored{cap: as_of}` at
-    /// `from.through + 1`.
-    fn cold_restore(&self, db: Db, from: Rooted, as_of_micros: i64) -> Fut<'_, Rooted>;
+    /// Cold restore (step 1c, storage's `restore_cold`): on a residence with no writer, fold `Restored{cap: as_of}`
+    /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
+    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, ()>;
     /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
     fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
     /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked

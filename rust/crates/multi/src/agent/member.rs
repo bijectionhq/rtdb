@@ -1,4 +1,4 @@
-//! The node's member item (SPEC §2 P4, `member#<pool>#<node-id>`): one writer, this node, keyed by its node id.
+//! The node's member record (`member/<pool>/<ring>/<node>`, SPEC r4 §5.1) and, during the cutover, its P4 member item.
 //! It is a hint for `rank`: readers filter on `Serving` and on `expires_at` by their own clock, so a node that stops
 //! refreshing drops out of every candidate list without anyone marking it dead.
 
@@ -36,8 +36,13 @@ impl Agent {
         loop {
             // A draining node's item is written by the drain and then withdrawn; refreshing it would resurrect it.
             if self.exit.is_cancelled() || self.is_draining() { return; }
+            // The member record on the registers: what `rank`, redirects and the format gate read.
+            if let Err(error) = self.registers.advertise_member(&self.pool, &self.member, &self.member_record()).await {
+                tracing::warn!(code = %error.code, "Could not refresh the member record");
+            }
+            // The P4 member item, while the pre-draft-4 ingress and worker roster still read it.
             if let Err(error) = self.table.advertise_member(&self.pool, &self.member, self.member_item()).await {
-                tracing::warn!(code = %error.code, "Could not refresh the member item");
+                tracing::debug!(code = %error.code, "Could not refresh the table's member item");
             }
             tokio::select! {
                 _ = cancellation.cancelled() => return,

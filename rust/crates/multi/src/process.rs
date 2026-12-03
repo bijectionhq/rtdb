@@ -19,7 +19,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, AgentOptions, OwedSink, Residences};
+use crate::agent::{Agent, AgentOptions, AgentParts, Residences};
 use crate::ingress::{Ingress, IngressOptions};
 use crate::peer::Dialer;
 use crate::reconcile::{LifecycleHandler, ReconcileSettings, Reconciler, RequestActs};
@@ -32,6 +32,10 @@ const PEER_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct NodeSettings {
     pub identity: NodeIdentity,
     pub table: Arc<dyn Table>,
+    /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
+    pub registers: rtdb_directory::Registers,
+    /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
+    pub logs: Arc<dyn crate::cell::Logs>,
     pub keepers: Keepers,
     /// The storage domain this node's pool belongs to: the lifecycle arms its due items there.
     pub domain: rtdb_directory::Domain,
@@ -83,11 +87,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
-    let fence = Arc::new(FenceSlot::default());
     let vouches = Arc::new(Vouches::default());
     let placed = PlacedOptions {
         decision_clock: None,
-        read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
+        // No read fence: a fresh read at any node asks the keepers for the head's segment (`cell::fresh`).
+        read_fence: None,
         capabilities: Some(vouches.clone() as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: None,
         exact_replicas: None,
@@ -95,13 +99,14 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
-    // The holders' residences are built once the node is open, so that a forced erasure reaches the node's
-    // `ErasureObserver` (the metric `Node::metrics_provider` publishes). Their commit-time arms go through the agent,
-    // which needs the residences: the sink is bound to it once it exists, and fails each arm before then.
-    let owed_sink = OwedSink::new();
+    // The writers' residences are built once the node is open, so that a forced erasure reaches the node's
+    // `ErasureObserver` (the metric `Node::metrics_provider` publishes). Their commit-time obligations become `due/`
+    // timers before the commit is acknowledged (`cell::timers::TimerSink`).
+    let pool = crate::candidates::own_pool(&settings.identity.scope())?;
+    let timer_sink = Agent::timer_sink(settings.registers.clone(), pool, &settings.identity.node().to_string());
     let residences = match crate::application::residences(
         &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, Arc::clone(&settings.table),
-        server.node().erasure_observer(), server.disk_cache(), Arc::clone(&owed_sink) as Arc<dyn rtdb_db::ObligationSink>,
+        server.node().erasure_observer(), server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>,
     ).await {
         Ok(residences) => residences,
         Err(error) => {
@@ -130,13 +135,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
             agent_options.peer_cache = crate::zone_peers::join(peer, cancellation.clone(), &mut tasks).await?;
         }
     }
-    let agent = Agent::new(
-        settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), residences,
-        server.node().clone(), addr, settings.standing, agent_options,
-    )?;
+    let agent = Agent::new(AgentParts {
+        identity: settings.identity.clone(), table: Arc::clone(&settings.table), registers: settings.registers,
+        logs: settings.logs, residences, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
+    })?;
     let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);
-    let _ = fence.agent.set(Arc::downgrade(&agent));
-    owed_sink.bind(&agent);
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), lifecycle, listeners, vouches });
@@ -167,26 +170,6 @@ impl RunningNode {
             }
         }
         failure.map_or(Ok(()), Err)
-    }
-}
-
-/// The read fence, filled once the agent that answers it exists.
-#[derive(Default)]
-struct FenceSlot { agent: std::sync::OnceLock<std::sync::Weak<Agent>> }
-
-impl std::fmt::Debug for FenceSlot {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("FenceSlot") }
-}
-
-#[async_trait::async_trait]
-impl rtdb_node::ReadFence for FenceSlot {
-    async fn confirm(&self, database: &str) -> Result<()> {
-        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(crate::agent::not_held)?;
-        rtdb_node::ReadFence::confirm(agent.as_ref(), database).await
-    }
-
-    fn hold_active_call(&self, database: &rtdb_node::Database) -> Option<Box<dyn Send + Sync>> {
-        rtdb_node::ReadFence::hold_active_call(self.agent.get()?.upgrade()?.as_ref(), database)
     }
 }
 

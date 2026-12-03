@@ -104,6 +104,9 @@ impl CellLifecycle {
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &Arc<dyn Log> { &self.own }
 
+    /// The head version this node's CAS installed for `db`, if it writes it.
+    pub fn version(&self, db: Db) -> Option<HeadVersion> { self.held.lock().get(&db).map(|held| held.version) }
+
     /// The databases this node writes.
     pub fn writing(&self) -> Vec<Db> { self.held.lock().keys().copied().collect() }
 
@@ -316,7 +319,16 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         if !self.held.lock().contains_key(&db) { return Ok(Outcome::Done); }
-        self.park_locked(db).await?;
+        match self.park_locked(db).await {
+            Ok(_) => {}
+            // The segment is fenced with a timed write that has no terminal record: only a writer can append it, so
+            // seal onto a new segment of this node (`Hot → Hot{me}`) instead of retrying the park.
+            Err(error) if error.code == "rtdb/park-unsettled" => {
+                self.wake_locked(db, true).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        }
         // Hygiene: the awake timers of this wake. A crash leaves them; they find `Cold` and clear.
         for marker in self.registers.markers_of(&self.options.pool, &db.to_string()).await.unwrap_or_default() {
             if marker.kind == DueKind::Awake { self.clear(&marker).await; }
@@ -375,6 +387,17 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
+        match self.end(db).await? {
+            Outcome::Done => {}
+            other => return Ok(other),
+        }
+        // Step 3: a request that finds `End` before this answers `Gone`.
+        self.unbind(name, db).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// Drop steps 1 and 2 for `db`, whatever names it: the `dispose` timer, then `seal(End)`.
+    pub async fn end(&self, db: Db) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         // Step 1: before the decision; it also drives disposal.
@@ -393,8 +416,6 @@ impl CellLifecycle {
                 ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false }).await)?;
             }
         }
-        // Step 3: a request that finds `End` before this answers `Gone`.
-        self.unbind(name, db).await?;
         Ok(Outcome::Done)
     }
 
@@ -409,6 +430,12 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
+        self.move_db_out(db, to).await
+    }
+
+    /// [`CellLifecycle::move_out`] for `db`, whatever names it.
+    pub async fn move_db_out(&self, db: Db, to: &Pool) -> Result<Outcome> {
+        if *to == self.options.pool { return Ok(Outcome::Done); }
         let successor = Some((pool_id(to)?, db_id(db)));
         let turn = self.turn(db);
         let _turn = turn.lock().await;
@@ -550,17 +577,8 @@ impl CellLifecycle {
                 let writer = self.writer(db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restore", "The writer is not here"))?;
                 writer.restore_to(as_of_micros).await?;
             }
-            Head::Cold { root, through } => {
-                let restored = self.storage.cold_restore(db, Rooted { root, through }, as_of_micros).await?;
-                // TODO(r4-api): Logkeeper's seal must admit `Cold{R} → Cold{R′}` with `R′.through = R.through + 1`
-                // (SPEC r4 §3.3 restore step 1c: the folded `Restored` takes that position).
-                match self.own.seal(db_id(db), current.version, Next::Cold { root: restored.root, through: restored.through }).await {
-                    Ok(_) => {}
-                    // A repeat or a concurrent wake moved the head: the caller retries, and a repeat is idempotent.
-                    Err(LogError::Moved { .. }) => return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name} changed during the restore; retry"))),
-                    Err(error) => return Err(log_error(error)),
-                }
-            }
+            // One CAS to a catalog-only root, done by storage on a residence with no writer (step 1c).
+            Head::Cold { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
         }
         Ok((Outcome::Done, kept))
     }

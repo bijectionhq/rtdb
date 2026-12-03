@@ -53,3 +53,33 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
 }
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
+
+/// The production head registers, through Logkeeper. TODO(r4-api): Logkeeper does not ship `head`/`seal`/`query`
+/// yet; until its adapter passes the mirrored `Log` straight through, every head-register act answers `Unavailable`,
+/// so a node starts and serves nothing it would need a head for.
+pub fn logkeeper_logs() -> Arc<dyn Logs> { Arc::new(Unshipped) }
+
+struct Unshipped;
+
+impl Logs for Unshipped {
+    fn of(&self, _pool: &Pool) -> Result<Arc<dyn Log>> { Ok(Arc::new(Unshipped)) }
+}
+
+mod unshipped {
+    use bytes::Bytes;
+    use rtdb_journal_logkeeper::log::{BoxFuture, DbId, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned};
+
+    fn unavailable<'a, T: Send + 'a>() -> BoxFuture<'a, LogResult<T>> { Box::pin(async { Err(LogError::Unavailable) }) }
+
+    impl Log for super::Unshipped {
+        fn head(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn create(&self, _: DbId, _: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn adopt(&self, _: DbId, _: Bytes, _: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn append(&self, _: SegmentId, _: Lsn, _: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }
+        fn query(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Query>> { unavailable() }
+        fn read(&self, _: SegmentId, _: Lsn, _: usize) -> BoxFuture<'_, LogResult<Page>> { unavailable() }
+        fn trim(&self, _: SegmentId, _: Lsn) -> BoxFuture<'_, LogResult<()>> { unavailable() }
+        fn fence(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }
+    }
+}

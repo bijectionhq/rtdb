@@ -103,11 +103,22 @@ impl DomainResidences {
 
 #[async_trait::async_trait]
 impl Residences for DomainResidences {
-    async fn residence(&self, inc: Inc, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase> {
+    async fn residence(&self, inc: Inc) -> Result<MultiDatabase> {
         let signer = self.signer.clone().ok_or_else(|| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/no-signer", "A scratch residence cannot open a writer")
         })?;
-        self.storage.residence(inc.0, log, epoch, signer).await
+        let log = self.log(inc).ok_or_else(|| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/no-keepers", "A scratch residence cannot open a writer")
+        })?;
+        // TODO(r4-api): `DomainStorage::residence` still takes a keepers `LogHandle` and an epoch; the writer's seat
+        // comes from `MultiDatabase::open_writer(Won)`, so epoch 0, as storage's seated tests do.
+        self.storage.residence(inc.0, log, Epoch(0), signer).await
+    }
+
+    async fn newest_root(&self, inc: Inc) -> Result<Option<rtdb_db::ColdImage>> {
+        // TODO(r4-api): `rtdb_db::newest_root(store, db)` needs the domain's object store, which `DomainStorage` does
+        // not expose; storage to add `DomainStorage::newest_root(db) -> Option<ColdImage>`.
+        Err(rtdb_types::Anomaly::unsupported("rtdb.multi/r4-api", format!("{inc}: the newest root is not readable through DomainStorage yet")))
     }
 
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase> {

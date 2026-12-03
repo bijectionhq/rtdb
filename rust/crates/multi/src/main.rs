@@ -32,11 +32,11 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --table TABLE [--domain DOMAIN] --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+       rtdb-multi node IDENTITY --table TABLE --registers REGISTERS [--domain DOMAIN] --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
-                  [--zone ZONE] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
+                  [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--fork-depth N] [--history-window SECONDS] [--peer-cache-port PORT]\n\
+                  [--history-window SECONDS] [--peer-cache-port PORT]\n\
        rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
        rtdb-multi ingress IDENTITY --table TABLE --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
@@ -103,6 +103,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 async fn node(arguments: &Arguments) -> Result<()> {
     let (identity, standing, renewal) = identity(arguments).await?;
     let table = table(arguments.required("table")?).await?;
+    let registers = registers(arguments.required("registers")?).await?;
     let configuration = configuration(arguments)?;
     let limits = CellLimits {
         q_cell_ms: arguments.required_number("q-cell-ms")?,
@@ -136,7 +137,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
             Some(_) => Some(Duration::from_secs(arguments.required_number("park-after")?)).filter(|after| !after.is_zero()),
             None => defaults.park_after,
         },
-        w_serve: seconds(arguments, "w-serve", defaults.w_serve)?,
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
         collection_every: configuration.domain_storage.as_ref().map_or(defaults.collection_every, |settings| settings.collection_interval),
@@ -152,16 +152,12 @@ async fn node(arguments: &Arguments) -> Result<()> {
                 .domain.as_str(),
         ),
     };
-    // `D_fork` (SPEC §8 limit 18): `--fork-depth`, else 8.
-    let lifecycle_defaults = LifecycleOptions::default();
-    let lifecycle = LifecycleOptions {
-        fork_depth: arguments.number("fork-depth", lifecycle_defaults.fork_depth)?,
-        history_window,
-        ..lifecycle_defaults
-    };
+    // The fork depth limit is storage's (`fork_cold` refuses `rtdb/fork-depth`); the control plane keeps none.
+    let lifecycle = LifecycleOptions { history_window, ..LifecycleOptions::default() };
     let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
-        identity, table, keepers, standing, configuration, allocation_limit_bytes, memory,
+        identity, table, registers, logs: rtdb_multi::cell::logkeeper_logs(), keepers, standing, configuration,
+        allocation_limit_bytes, memory,
         domain,
         peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -356,6 +352,29 @@ fn client_tls(identity: &NodeIdentity, certificate: &str, private_key: &str) -> 
     Ok(Arc::new(config))
 }
 
+/// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
+async fn registers(spec: &str) -> Result<rtdb_directory::Registers> {
+    if let Some(path) = spec.strip_prefix("file:") {
+        return Ok(rtdb_directory::Registers::new(Arc::new(rtdb_directory::FileStore::open(Path::new(path))?)));
+    }
+    if let Some(location) = spec.strip_prefix("s3://") {
+        let (bucket, root) = location.split_once('/').unwrap_or((location, ""));
+        return s3_registers(bucket, root).await;
+    }
+    Err(usage(format!("{spec} is not a registers location: use file:PATH or s3://BUCKET/PREFIX")))
+}
+
+#[cfg(feature = "s3")]
+async fn s3_registers(bucket: &str, root: &str) -> Result<rtdb_directory::Registers> {
+    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    Ok(rtdb_directory::Registers::new(Arc::new(rtdb_directory::S3Store::from_sdk_config(&config, bucket, root))))
+}
+
+#[cfg(not(feature = "s3"))]
+async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
+    Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
+}
+
 async fn table(spec: &str) -> Result<Arc<dyn Table>> {
     if let Some(path) = spec.strip_prefix("file:") { return Ok(Arc::new(FileTable::open(Path::new(path))?)); }
     if let Some(name) = spec.strip_prefix("dynamodb:") { return dynamodb(name).await; }
@@ -433,8 +452,8 @@ impl Arguments {
             "help" | "--help" | "-h" => &[],
             "node" => &[
                 "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
-                "max-batch-bytes", "zone", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit", "fork-depth", "history-window", "peer-cache-port",
+                "max-batch-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
+                "drain-per-second", "no-local-compaction", "memory-limit", "history-window", "peer-cache-port", "registers",
             ],
             "worker" => &["table", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[
