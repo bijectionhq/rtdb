@@ -488,7 +488,7 @@ An edge whose bind or abort could not reach the parent's holder stays open, with
 The holder's store tags with its tenure; a worker's with the tenure in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
 A pass removes the tag of an object a root reaches, and deletes an unreachable object only once every tenure its tags name has ended: the database is disposed, or a later tenure registered roots.
 The candidate ledger and its grace are gone, and an untagged unreachable object goes in the pass that finds it.
-`collection_grace` remains for tombstone walks, disposal pacing and notice cadence, which wait on readers restarting on a missing file (T3).
+`collection_grace` remained for tombstone walks, disposal pacing and notice cadence until readers restarted on a missing file (§11.10).
 An object written and superseded between two passes while its tenure lives keeps its tag until the tenure ends.
 
 ### 11.8 Collection walks root objects (SPEC r4 §6.1)
