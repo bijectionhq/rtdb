@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, OriginalCarrierObservations};
 
 pub(super) mod page;
-use page::{completes_epoch_route_roster, confirms_retirement_page, page_end};
+use page::{admits_retirement_inventory, completes_epoch_route_roster, confirms_retirement_page, page_end};
 mod retired_cut;
 use retired_cut::{retired_cut_covers, retirement_presenter_cut_matches, successor_close_covers};
 
@@ -468,12 +468,12 @@ impl RouteRetirement {
             seal.0,
             page.exhausted,
         )?;
+        let mut after = self.request.after_reader_key;
+        let mut inventory = self.inventory.clone();
+        let mut disposition = self.disposition.clone();
         for key in &page.keys {
             let next = key.generation.reader_key_sha256;
-            if self
-                .request
-                .after_reader_key
-                .is_some_and(|prior| next <= prior)
+            if after.is_some_and(|prior| next <= prior)
                 || !key.confirms(
                     self.closed_ns,
                     self.hold_cutoff_ns,
@@ -483,22 +483,25 @@ impl RouteRetirement {
                 return None;
             }
             let publication = key.generation.publication_sha256;
-            self.inventory.update(next);
-            self.inventory.update(publication);
-            self.disposition.update(next);
-            self.disposition.update(publication);
-            key.commit_terminal(&mut self.disposition);
-            self.request.after_reader_key = Some(next);
+            inventory.update(next);
+            inventory.update(publication);
+            disposition.update(next);
+            disposition.update(publication);
+            key.commit_terminal(&mut disposition);
+            after = Some(next);
         }
-        self.seal = Some(seal);
-        self.seen = end;
-        if !page.exhausted {
-            return Some(RouteAdvance::More);
-        }
-        let inventory_sha256: [u8; 32] = self.inventory.clone().finalize().into();
-        if inventory_sha256 != seal.1 {
+        let observed: Option<[u8; 32]> = page.exhausted.then(|| inventory.clone().finalize().into());
+        if !admits_retirement_inventory(page.exhausted, observed == Some(seal.1)) {
             return None;
         }
+        self.request.after_reader_key = after;
+        self.inventory = inventory;
+        self.disposition = disposition;
+        self.seal = Some(seal);
+        self.seen = end;
+        let Some(inventory_sha256) = observed else {
+            return Some(RouteAdvance::More);
+        };
         Some(RouteAdvance::Completed(CompletedRoute {
             route: self.request.route,
             generation_count: end,
@@ -795,6 +798,11 @@ mod tests {
                 scan.advance(&page(&scan, &[1, 2], vec![replacement], true))
                     .is_none()
             );
+            assert_eq!(scan.request.after_reader_key, Some([1; 32]));
+            assert!(matches!(
+                scan.advance(&page(&scan, &[1, 2], vec![key(2)], true)),
+                Some(RouteAdvance::Completed(_))
+            ));
         }
     }
 

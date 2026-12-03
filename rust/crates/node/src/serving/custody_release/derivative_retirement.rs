@@ -1,10 +1,16 @@
+use std::{mem::size_of, sync::Arc};
+
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, OriginalFactClose};
-use rtdb_types::rtdb_v1::Basis;
+use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{CustodyCarrierAuthority, RetiredEpochSource};
-use super::epoch_retirement::{has_retirement_presenter, page::{advances_retirement_reader_key, completes_retirement_census, confirms_retirement_page, page_end}};
+use super::epoch_retirement::{
+    has_retirement_presenter,
+    page::{admits_retirement_inventory, advances_retirement_reader_key, completes_retirement_census, confirms_retirement_page, page_end},
+};
 
 const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-inventory-by-reader-key\0";
 const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-disposition-by-reader-key\0";
@@ -93,6 +99,12 @@ pub struct FactDerivativePage {
     pub exhausted: bool,
 }
 
+impl FactDerivativePage {
+    pub(super) fn reserve_retention(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+        memory.reserve(self.keys.capacity().saturating_mul(size_of::<DerivativeKeyDisposition>()))
+    }
+}
+
 #[derive(Serialize)]
 pub struct FactDerivativeRetirement {
     presenter: [u8; 16],
@@ -108,7 +120,11 @@ pub struct FactDerivativeRetirement {
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum FactRetirementFrame {
-    Page { keys: Vec<DerivativeKeyDisposition> },
+    Page {
+        keys: Vec<DerivativeKeyDisposition>,
+        #[serde(skip)]
+        _backing: Arc<MemoryReservation>,
+    },
     Retired { receipt: FactDerivativeRetirement },
     Pending,
 }
@@ -166,22 +182,32 @@ impl FactRetirementScan {
             return None;
         }
         let seen = page_end(self.seen, u64::try_from(page.keys.len()).ok()?, seal.0, page.exhausted)?;
+        let mut after = self.request.after_reader_key;
+        let mut inventory = self.inventory.clone();
+        let mut disposition = self.disposition.clone();
         for terminal in &page.keys {
             let publication = terminal.generation.publication_sha256;
             let reader_key = terminal.generation.reader_key_sha256;
-            let prior = self.request.after_reader_key.as_ref().unwrap_or(&[0; 32]);
+            let prior = after.as_ref().unwrap_or(&[0; 32]);
             if !advances_retirement_reader_key(prior, &reader_key)
                 || !terminal.confirms(self.closed_ns, self.hold_cutoff_ns, self.request.close.retire_ns)
             {
                 return None;
             }
-            self.inventory.update(reader_key);
-            self.inventory.update(publication);
-            self.disposition.update(reader_key);
-            self.disposition.update(publication);
-            terminal.commit_terminal(&mut self.disposition);
-            self.request.after_reader_key = Some(reader_key);
+            inventory.update(reader_key);
+            inventory.update(publication);
+            disposition.update(reader_key);
+            disposition.update(publication);
+            terminal.commit_terminal(&mut disposition);
+            after = Some(reader_key);
         }
+        let observed: Option<[u8; 32]> = page.exhausted.then(|| inventory.clone().finalize().into());
+        if !admits_retirement_inventory(page.exhausted, observed == Some(seal.1)) {
+            return None;
+        }
+        self.request.after_reader_key = after;
+        self.inventory = inventory;
+        self.disposition = disposition;
         self.seal = Some(seal);
         self.seen = seen;
         self.exhausted = page.exhausted;
@@ -335,8 +361,10 @@ mod tests {
         assert!(held.advance(&page(&held, &[8, 11], vec![key(11)], true)).is_none());
 
         let mut held = scan();
-        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8), key(11)], true)), Some(()));
-        assert!(held.finish().is_none());
+        assert!(held.advance(&page(&held, &[8, 10], vec![key(8), key(11)], true)).is_none());
+        assert_eq!(held.request.after_reader_key, None);
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8), key(10)], true)), Some(()));
+        assert_eq!(held.finish().unwrap().generation_count, 2);
     }
 
     #[test]
@@ -360,7 +388,26 @@ mod tests {
         let mut held = scan();
         let mut forged = page(&held, &[], vec![], true);
         forged.inventory_sha256 = [15; 32];
-        assert_eq!(held.advance(&forged), Some(()));
+        assert!(held.advance(&forged).is_none());
         assert!(held.finish().is_none());
+    }
+
+    #[test]
+    fn fact_retirement_frame_owns_its_charge_through_delivery() {
+        let scan = scan();
+        let mut keys = Vec::with_capacity(2);
+        keys.push(key(8));
+        let page = page(&scan, &[8], keys, true);
+        let bytes = page.keys.capacity() * size_of::<DerivativeKeyDisposition>();
+        assert!(page.reserve_retention(&MemoryBudget::new(bytes - 1)).is_err());
+        let memory = MemoryBudget::new(bytes);
+        let backing = page.reserve_retention(&memory).unwrap();
+        let frame = FactRetirementFrame::Page { keys: page.keys, _backing: backing };
+        assert_eq!(memory.used_bytes(), bytes);
+        let wire = serde_json::to_value(&frame).unwrap();
+        assert_eq!(wire.as_object().unwrap().len(), 2);
+        assert_eq!(wire["state"], "page");
+        drop(frame);
+        assert_eq!(memory.used_bytes(), 0);
     }
 }

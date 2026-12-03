@@ -74,6 +74,13 @@ pub(crate) fn completes_retirement_census(exhausted: bool, seen: u64, sealed: u6
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!exhausted || inventory_matches),
+))]
+pub(crate) fn admits_retirement_inventory(exhausted: bool, inventory_matches: bool) -> bool {
+    !exhausted || inventory_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!route_open && total > 0 && complete == total),
 ))]
 pub(crate) fn completes_epoch_route_roster(route_open: bool, complete: usize, total: usize) -> bool {

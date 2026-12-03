@@ -82,6 +82,13 @@ fn a_retirement_census_cannot_finish_on_a_proper_prefix(prior: u64, size: u64, t
     assert(truncated.is_none());
 }
 
+fn a_retirement_census_cannot_deliver_a_mismatched_last_page() {
+    let prefix = retirement_page::admits_retirement_inventory(false, false);
+    let mismatch = retirement_page::admits_retirement_inventory(true, false);
+    let complete = retirement_page::admits_retirement_inventory(true, true);
+    assert(prefix && !mismatch && complete);
+}
+
 fn a_mounted_epoch_terminal_requires_the_same_writer_and_close() {
     let changed_writer = retirement_page::confirms_mounted_epoch_terminal(false, true);
     let changed_close = retirement_page::confirms_mounted_epoch_terminal(true, false);

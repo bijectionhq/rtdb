@@ -291,6 +291,8 @@ surface StatelessDatabase {
         -- The receiver authenticates the earliest fact marker, its exact source queue entry and the policy with an audit companion.
         -- The mounted Original authority supplies the complete sealed residence inventory and matching hold-aware custody terminals for its independently enrolled keys.
         -- A pending generation requires an exclusion by the fixed retirement instant and authenticated key destruction at or after that instant.
+        -- The receiver checks the last page against the sealed census before delivering it.
+        -- Each yielded fact retirement page retains its resident bytes against the request memory allowance until the frame is released.
         -- The reply binds the Original, source, fact, first position, deciding cut, fixed retirement instant and both evidence commitments.
         -- Missing or mismatched evidence yields no retirement disposition.
         -- The affected partition remains pending derivative work until it can serve authenticated survivors.
@@ -300,6 +302,7 @@ surface StatelessDatabase {
         -- The receiver authenticates the immutable epoch mask, the exact source queue entry and the co-written hold window at the same Original position.
         -- The mounted authority supplies the complete authenticated residence set and matching key terminals for that exact close and fixed deadline.
         -- The receiver compares the inventory and dispositions under the live Original writer and rechecks the ordered controls before delivery.
+        -- A rejected page leaves the route cursor and both running commitments at their last accepted prefix.
         -- Each yielded epoch retirement page retains its resident bytes against the request memory allowance until the frame is released.
         -- Missing or mismatched evidence yields no retirement disposition.
 

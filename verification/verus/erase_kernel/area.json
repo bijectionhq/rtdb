@@ -43,12 +43,30 @@
     "proof::retirement_page::completes_retirement_census": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::a_retirement_terminal_requires_exhaustion_and_the_original_inventory": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::page_end": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_page::admits_retirement_inventory": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::a_retirement_census_cannot_deliver_a_mismatched_last_page": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_pages_require_a_positive_cut_in_the_presenting_incarnation": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_pages_refuse_a_different_request_or_census": "verification/verus/erase_kernel/proof.rs",
     "proof::a_retirement_census_cannot_finish_on_a_proper_prefix": "verification/verus/erase_kernel/proof.rs",
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "deliver_the_last_retirement_page_before_authenticating_the_inventory": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "    !exhausted || inventory_matches\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "function": "admits_retirement_inventory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bound_the_full_history_instead_of_the_marker_inventory": {
       "mutate": [
         {

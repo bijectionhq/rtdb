@@ -4,7 +4,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::MemoryBudget;
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
@@ -215,12 +215,10 @@ pub struct MountedFactRetirement<'read, 'mount> {
     original: Option<OriginalFactClose>,
     writer: CustodyWriterFence,
     scan: Option<FactRetirementScan>,
-    page_backing: Option<Arc<MemoryReservation>>,
 }
 
 impl MountedFactRetirement<'_, '_> {
     pub async fn next(&mut self) -> Result<Option<FactRetirementFrame>> {
-        self.page_backing = None;
         let reader = self.reader;
         let installed = &reader.owner.provider.installation;
         let authority = installed.authority;
@@ -249,14 +247,13 @@ impl MountedFactRetirement<'_, '_> {
                 self.scan = None;
                 return Ok(Some(FactRetirementFrame::Pending));
             };
-            let backing = self.memory.reserve(page.keys.capacity().saturating_mul(std::mem::size_of::<DerivativeKeyDisposition>()))?;
+            let backing = page.reserve_retention(self.memory)?;
             if scan.advance(&page).is_none() {
                 self.scan = None;
                 return Ok(Some(FactRetirementFrame::Pending));
             }
             if !page.keys.is_empty() {
-                self.page_backing = Some(backing);
-                return Ok(Some(FactRetirementFrame::Page { keys: page.keys }));
+                return Ok(Some(FactRetirementFrame::Page { keys: page.keys, _backing: backing }));
             }
         }
     }
@@ -401,7 +398,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let Some(original) = OriginalFactClose::authenticate(&index, request)? else { return Ok(None) };
         let Some(scan) = FactRetirementScan::for_original(&original, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(Some(MountedFactRetirement { reader: self, memory, original: Some(original), writer, scan: Some(scan), page_backing: None }))
+        Ok(Some(MountedFactRetirement { reader: self, memory, original: Some(original), writer, scan: Some(scan) }))
     }
 
     pub async fn open_retired_fact_retirement<'read>(
@@ -412,7 +409,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let (_, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
         let Some(scan) = FactRetirementScan::for_retired(request, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(Some(MountedFactRetirement { reader: self, memory, original: None, writer, scan: Some(scan), page_backing: None }))
+        Ok(Some(MountedFactRetirement { reader: self, memory, original: None, writer, scan: Some(scan) }))
     }
 
     pub async fn open_epoch_retirement<'read>(
