@@ -1,3 +1,4 @@
+use crate::checkpoint_input;
 use crate::replay_order::{admits_checkpoint, admits_entry, following};
 use vstd::prelude::*;
 
