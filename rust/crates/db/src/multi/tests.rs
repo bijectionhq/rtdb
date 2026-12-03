@@ -3738,3 +3738,5 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     cell.storage.collect().await.unwrap();
     assert!(cell.store.get_fresh(&file).await.is_err(), "a root past the position names it or proves nothing does");
 }
+
+mod seated;

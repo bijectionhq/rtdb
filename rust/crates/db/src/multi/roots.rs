@@ -205,6 +205,9 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
 impl super::MultiDatabase {
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
+        if let Some(seat) = self.stream.seat() {
+            return Ok(seat.log.query(seat.segment).await.map_err(super::seat::log_anomaly)?.last_masking);
+        }
         Ok(self.stream.head_lin().await.map_err(crate::journal::journal_error)?.last_masking)
     }
 }

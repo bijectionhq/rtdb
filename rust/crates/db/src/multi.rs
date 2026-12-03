@@ -39,6 +39,8 @@ pub(crate) mod fork;
 pub mod backup;
 pub mod restore;
 pub mod roots;
+mod seat;
+pub use seat::Won;
 pub(crate) mod hold;
 mod pipeline;
 mod read_fence;
@@ -343,6 +345,8 @@ pub struct MultiDatabase {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// The tenure this residence was opened under; `None` for a scratch residence, which never appends.
     tenure: Option<Tenure>,
+    /// The head this residence writes under, once `open_writer` installed it.
+    seat: Option<seat::WriterSeat>,
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
     /// One per residence, so each observation covers the ones before it.
@@ -408,6 +412,7 @@ impl MultiDatabase {
             store,
             clock,
             tenure: tenure.map(|epoch| Tenure { epoch }),
+            seat: None,
             token_keys,
             tokens,
             decision_clock,
@@ -499,7 +504,7 @@ impl MultiDatabase {
             .map_or(Role::Follower, |writer| Role::Writer(writer.tenure.epoch))
     }
 
-    fn open_writer(&mut self, tenure: Tenure) -> Result<()> {
+    fn install_writer(&mut self, tenure: Tenure) -> Result<()> {
         self.writer = Some(Writer {
             tenure,
             pipeline: self.new_pipeline()?,
@@ -700,20 +705,7 @@ impl MultiDatabase {
             if self.state().epoch > tenure.epoch {
                 return Err(journal_error(JournalError::Fenced { current: self.state().epoch, tenure: rtdb_stream_journal::Tenure::Writer }));
             }
-            self.refuse_pending(tenure).await?;
-            self.open_writer(tenure)?;
-            if let Err(error) = self.register_roots(tenure, None).await {
-                self.withdraw_writer();
-                return Err(error);
-            }
-            if let Err(error) = self.raise_format_floor(tenure).await {
-                self.withdraw_writer();
-                return Err(error);
-            }
-            if let Err(error) = self.finish_pending_erasure().await {
-                self.withdraw_writer();
-                return Err(error);
-            }
+            self.start_writer(tenure, None).await?;
         }
         if let crate::domain::Ledgers::Scratch(ledger) = self.options.ledgers.as_ref() {
             self.lease_scratch_root(Arc::clone(ledger)).await?;
@@ -722,6 +714,25 @@ impl MultiDatabase {
         Ok(state.root.as_ref().map(|root| root.announce.through)
             .or(state.forked.map(|(_, pin)| Pos(pin.at)))
             .unwrap_or(Pos(0)))
+    }
+
+    /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
+    /// as its first record, then raises the format floor and finishes a pending erasure.
+    async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
+        self.refuse_pending(tenure).await?;
+        self.install_writer(tenure)?;
+        let started = async {
+            if let Some(first) = first {
+                self.append_control(tenure, first).await?;
+            }
+            self.register_roots(tenure, None).await?;
+            self.raise_format_floor(tenure).await?;
+            self.finish_pending_erasure().await
+        }.await;
+        if started.is_err() {
+            self.withdraw_writer();
+        }
+        started
     }
 
     /// Leases the root a scratch residence installed, replacing its lease on the one before.

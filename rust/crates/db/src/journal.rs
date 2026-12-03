@@ -35,6 +35,19 @@ pub(crate) struct Stream {
     log: Option<LogHandle>,
     pub(crate) keys: DatabaseKeys,
     tail: Arc<TailPoll>,
+    /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
+    seat: Option<Seat>,
+}
+
+/// A writer's segment, the only one its appends go to, and the fenced segments before it that hold the records above
+/// the root it opened from, oldest first.
+#[derive(Clone)]
+pub(crate) struct Seat {
+    pub(crate) log: Arc<dyn rtdb_stream_journal::log::Log>,
+    pub(crate) segment: rtdb_stream_journal::log::SegmentId,
+    pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentId>,
+    /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
+    pub(crate) epoch: Epoch,
 }
 
 /// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root.
@@ -76,8 +89,15 @@ pub(crate) struct Entry {
 
 impl Stream {
     pub(crate) fn new(database: Uuid, id: StreamId, log: Option<LogHandle>, keys: DatabaseKeys) -> Self {
-        Self { database, id, log, keys, tail: Arc::default() }
+        Self { database, id, log, keys, tail: Arc::default(), seat: None }
     }
+
+    /// This stream with its appends going to `seat`'s segment.
+    pub(crate) fn seated(&self, seat: Seat) -> Self {
+        Self { seat: Some(seat), ..self.clone() }
+    }
+
+    pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
     fn log(&self) -> JournalResult<&LogHandle> {
         self.log.as_ref().ok_or(JournalError::Unavailable)
@@ -110,8 +130,29 @@ impl Stream {
         self.head_lin().await.map(|head| head.head)
     }
 
+    /// Seated, the head is the writer's segment's `query`: its committed end, and the writer's own while it is
+    /// unfenced.
     pub(crate) async fn head_lin(&self) -> JournalResult<HeadLin> {
-        self.log()?.head_lin().await
+        let Some(seat) = &self.seat else { return self.log()?.head_lin().await };
+        let query = seat.log.query(seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
+        let writer_scope = self.log()?.keepers().scope().clone();
+        Ok(HeadLin {
+            head: query.commit,
+            last_masking: query.last_masking.min(query.commit),
+            floor: Lsn(1),
+            epoch: Some(seat.epoch),
+            kind: Some(rtdb_stream_journal::Tenure::Writer),
+            mine: !query.fenced,
+            ended: false,
+            holder_node: None,
+            writer: None,
+            released: query.fenced,
+            released_to: None,
+            writer_scope,
+            archived: Lsn(0),
+            retained_bytes: None,
+            fork: None,
+        })
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> JournalResult<Page> {
@@ -123,7 +164,16 @@ impl Stream {
     }
 
     async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
-        self.log()?.read(from, limit, wait).await
+        let Some(seat) = &self.seat else { return self.log()?.read(from, limit, wait).await };
+        let mut oldest = None;
+        for segment in std::iter::once(&seat.segment).chain(seat.tail.iter().rev()) {
+            let page = seat.log.read(*segment, from, limit).await.map_err(|error| log_error(error, seat.epoch))?;
+            if page.floor <= from {
+                return Ok(Page { ended: false, ..page });
+            }
+            oldest = Some(page.floor);
+        }
+        Err(JournalError::Trimmed { floor: oldest.unwrap_or(from) })
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
@@ -191,7 +241,10 @@ impl Stream {
         if certified.stream_id != self.id {
             return Err(JournalError::Corrupted);
         }
-        self.log()?.trim(epoch, certified.through).await
+        match &self.seat {
+            Some(seat) => seat.log.trim(seat.segment, certified.through).await.map_err(|error| log_error(error, epoch)),
+            None => self.log()?.trim(epoch, certified.through).await,
+        }
     }
 
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
@@ -218,7 +271,10 @@ impl Stream {
     /// A group is split only at the journal's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
     pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, JournalRecord)>) -> JournalResult<Lsn> {
-        let log = self.log()?;
+        let log = match &self.seat {
+            Some(_) => None,
+            None => Some(self.log()?),
+        };
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
@@ -241,12 +297,30 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            head = log.append(epoch, at, group).await?;
+            head = match &self.seat {
+                Some(seat) => seat.log.append(seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?,
+                None => log.ok_or(JournalError::Unavailable)?.append(epoch, at, group).await?,
+            };
             if head != expected {
                 return Err(JournalError::Unavailable);
             }
         }
         Ok(head)
+    }
+}
+
+/// A seated append's refusal as the journal reports it: a fenced segment is a successor's promise above `epoch`.
+fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> JournalError {
+    use rtdb_stream_journal::log::LogError;
+    match error {
+        LogError::Fenced => JournalError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_journal::Tenure::Writer },
+        LogError::Conflict { head } => JournalError::Conflict { head },
+        LogError::Unauthorized => JournalError::Unauthorized,
+        LogError::Ended => JournalError::Ended { size: Lsn(0) },
+        LogError::Unknown => JournalError::NotFound,
+        LogError::Moved { .. } | LogError::TailBeyondRoot { .. } | LogError::Exists | LogError::Unavailable => {
+            JournalError::Unavailable
+        }
     }
 }
 

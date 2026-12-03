@@ -207,6 +207,16 @@ impl Log for MemoryLogHandle {
         }))
     }
 
+    fn trim(&self, segment: SegmentId, _through: Lsn) -> BoxFuture<'_, LogResult<()>> {
+        ready(self.log.locked(|state| {
+            let segment = state.segments.get(&segment).ok_or(LogError::Unknown)?;
+            if segment.writer != Some(self.key) {
+                return Err(LogError::Unauthorized);
+            }
+            Ok(())
+        }))
+    }
+
     fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> {
         ready(self.log.locked(|state| {
             state.may_fence(segment, self.key)?;

@@ -116,6 +116,8 @@ pub trait Log: Send + Sync {
     fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>>;
     fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>>;
     fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>>;
+    /// Lets keepers forget the records at or below `through`, the `through` of a root (writer only).
+    fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>>;
     /// Stops appends at a quorum and returns the recovered end, replicated back to a quorum.
     fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>>;
 }

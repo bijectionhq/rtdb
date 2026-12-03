@@ -278,6 +278,33 @@ impl Committed {
         Self::over(crate::head::empty(database, catalogs), catalogs, floor, None)
     }
 
+    /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
+    /// root's `through`, and replay continues above it.
+    pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
+        use crate::multi::roots::ColdRoot;
+        match cold {
+            ColdRoot::Empty => Ok(Self::empty_for(database, catalogs, Lsn(1))),
+            ColdRoot::Root(root) => {
+                let object = crate::head::root(database, &root.announce);
+                let head = crate::head::open(object, &root.announce, catalogs).await?;
+                let announced = Announced { at: root.through, announce: root.announce.clone(), root: object };
+                let mut state = Self::over(head, catalogs, next(root.through)?, Some(announced));
+                // As `open` folds the `Announce` it opened from.
+                let head = state.transactions.head().clone();
+                let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+                state.transactions.rebase(HeadState { catalog, ..head })?;
+                Ok(state)
+            }
+            ColdRoot::Fork(fork) => {
+                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap };
+                let head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                let mut state = Self::over(head, catalogs, Lsn(1), None);
+                state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
+                Ok(state)
+            }
+        }
+    }
+
     pub(crate) async fn read_through(
         stream: &Stream,
         catalogs: &Catalogs,
