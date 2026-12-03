@@ -12,7 +12,18 @@ The Multi catalog stores a table's sketches in a separate sealed page.
 Puncturing that page can preserve the referring root's digest while the root opens without the erased sketches.
 The root commits to the sealed bytes of the sketch page.
 That commitment keeps the retained root verifiable after puncture without providing a digest of the erased plaintext sketches. [Sealed sketch commitments](https://github.com/bijectionhq/rtdb/commit/debb014bbb7553d7b9650e8aa35554fe95bd1658)
+When a replication writer cannot reopen a punctured sketch page, it orders `SketchesDropped` at the reserved journal position and folds the read-back before cutting a new root.
+That path classifies the sketch page by local readability.
+The Multi writer also checks inherited erase notices for affected sketches. [Ordered replication drop](https://github.com/bijectionhq/rtdb/commit/434ebb0cfeb745ac887b8df6460f1d224ae53ee9) · [Inherited sketch invalidation](https://github.com/bijectionhq/rtdb/commit/cad4ea321ebafc01b5c4b672052f8c8c27478a32)
 Fresh row-count and planning guarantees still require the retained-row rebuild or an unavailable estimate. [Sketch page layout](../../rust/crates/index/src/catalog/pages.rs) · [Fresh metadata guarantee](../../dev/doc/rtdb-kernel-guarantees.adoc)
+The retained search locator records the root's byte range and object length.
+Exact routes and term synopses stay in the sealed search unit. [Search locator](https://github.com/bijectionhq/rtdb/commit/84894759c1b747bdb864714012b4a2cb6c3fba1e)
+The retained run index records the point-prefix length.
+Column bounds stay in the authenticated metadata unit. [Run index](https://github.com/bijectionhq/rtdb/commit/bdd5b41c76e4bada4756d4e9d92b392926405866)
+Retained catalog and search summaries round valid-time bounds outward to 35-day boundaries for conservative pruning.
+Trie object names still contain their existing week-level recency, and system-time bounds stay exact. [Catalog time grain](https://github.com/bijectionhq/rtdb/commit/b6c7bc90b5cc08d72ac7e8848daf71f5f2ff7e8c)
+Sketch registers and counted-group names use separate keys derived from the lineage secret.
+The shared group count and its journal effect carry a keyed group identifier, which a holder of the lineage secret can still recompute from a proposed group. [Keyed sketch cells](https://github.com/bijectionhq/rtdb/commit/b919db890c62b58bdf0e9310473b2753c2cec5d9) · [Keyed count group names](https://github.com/bijectionhq/rtdb/commit/db14dc385764be3e5b411be9f4ca02861e38cb2f)
 The Multi adapter authorizes family-wide erase at the lineage root or its declared successor.
 The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/db/src/domain/erasure.rs)
 The [Default erasure inventory](../../dev/doc/rtdb-default-erasure-inventory.md#kernel-inventory-and-settlement) states the boundary and records the existing provider routes.
