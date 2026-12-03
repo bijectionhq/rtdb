@@ -2531,6 +2531,65 @@ mod tests {
         }
     }
 
+    async fn scanned_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
+            partitions: vec![view.snapshot], storage: Arc::clone(&cell.buffers),
+        })]), false)?;
+        let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+        let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
+        let mut values = Vec::new();
+        while let Some(result) = rows.next_batch().await? {
+            let batch = result.batch();
+            for index in 0..batch.num_rows() {
+                values.push(rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), index)?);
+            }
+        }
+        Ok(values)
+    }
+
+    #[tokio::test]
+    async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
+        let raw: Arc<dyn rtdb_store::ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
+        let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
+            Arc::new(crate::FixedStamps { lower: Timestamp(0), upper: Timestamp(1) }));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let cancellation = CancellationToken::new();
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        writer.database().lock().await.flush().await.unwrap();
+        writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
+        let objects = || async {
+            raw.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
+                .collect::<BTreeSet<_>>()
+        };
+        let mut stale = Some(writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap());
+        let superseded = objects().await;
+
+        rewrite_erasures(&cell, id, &writer).await;
+        for key in &superseded {
+            raw.delete(key).await.unwrap();
+        }
+        let mut attempts = 0;
+        let read = crate::serving::restart::on_newest_root(|| {
+            attempts += 1;
+            let stale = stale.take();
+            let (writer, cell, cancellation) = (&writer, &cell, &cancellation);
+            async move {
+                let view = match stale {
+                    Some(view) => view,
+                    None => writer.query(latest(), false, Timestamp(10), cancellation).await?,
+                };
+                scanned_titles(view, cell).await
+            }
+        }).await.unwrap();
+
+        assert_eq!(read, vec![Value::Utf8("kept".into())], "the restarted read answers exactly, from the rewritten file");
+        assert_eq!(attempts, 2, "the read on the superseded root lost its file and restarted once");
+    }
+
     #[tokio::test]
     async fn both_heads_read_a_revoked_custody_group_as_revoked_through_a_custody_scan() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));

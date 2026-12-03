@@ -98,6 +98,14 @@ pub fn anomaly(native: Anomaly) -> Status {
     as_status(detail(native))
 }
 
+/// Whether `status` carries a file gone from under a read, which restarts the read on the newest root.
+pub(super) fn restarts_read(status: &Status) -> bool {
+    status.metadata().get_bin("rtdb-error-bin")
+        .and_then(|value| value.to_bytes().ok())
+        .and_then(|bytes| Error::decode(bytes).ok())
+        .is_some_and(|error| rtdb_node::serving::restart::restarts_code(&error.code))
+}
+
 pub(super) fn purge_floor(native: Anomaly) -> Status {
     let stable = (native.code.starts_with("rtdb.store/purge-")
         || matches!(native.code.as_str(), "rtdb.store/outside-grant" | "rtdb.store/stale-writer" | "rtdb/no-writer"
@@ -160,6 +168,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"
+        | "rtdb.storage/missing-object" | "rtdb/read-restarts-exhausted"
         | REQUIREMENT_FAILED | LATE_DURABILITY => {
             native.code.as_str()
         }

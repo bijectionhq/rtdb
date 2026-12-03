@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, RootLease, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, RootLease, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -228,10 +228,8 @@ impl Service {
         call: Call,
         request: proto::QueryRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read, root_lease } = self
-            .open_v1_query(&call, request)
-            .await
-            .map_err(|status| call.error(status))?;
+        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| call.error(status))?;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read, root_lease } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -252,10 +250,11 @@ impl Service {
             let mut skip = page.offset;
             let mut remaining = limit;
             let mut sent = 0_u64;
+            let mut first = Some(first);
             loop {
                 service.check_target_attachment(&call, &target)?;
                 if let Some(lease) = &root_lease { lease.check().await.map_err(error::anomaly)?; }
-                let encoded = cursor.encode_next_batch(|batch| -> Result<_, Status> {
+                let encode = |batch: &OwnedBatch| -> Result<_, Status> {
                     let rows = batch.batch().num_rows() as u64;
                     let discard = rows.min(skip);
                     skip -= discard;
@@ -269,7 +268,15 @@ impl Service {
                         encoder.declared_batch(&declared, &memory).map_err(error::map_status)?
                     };
                     Ok((data, rows > take))
-                }).await.map_err(error::anomaly)?.transpose()?;
+                };
+                let encoded = match first.take() {
+                    Some(batch) => {
+                        let encoded = batch.as_ref().map(encode).transpose()?;
+                        cursor.delivery_grant().await.map_err(error::anomaly)?;
+                        encoded
+                    }
+                    None => cursor.encode_next_batch(encode).await.map_err(error::anomaly)?.transpose()?,
+                };
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
@@ -297,6 +304,29 @@ impl Service {
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
+    }
+
+    /// Opens the query and pulls its first batch, opening it again on the newest root while a file it reads has gone.
+    /// Nothing is delivered before the first batch, so a restart never shows the caller part of an answer.
+    async fn open_first_batch(
+        &self, call: &Call, request: proto::QueryRequest,
+    ) -> Result<(OpenedQuery, Option<OwnedBatch>), Status> {
+        let mut restarted = 0;
+        loop {
+            let attempt = async {
+                let mut opened = self.open_v1_query(call, request.clone()).await?;
+                if let Some(lease) = &opened.root_lease { lease.check().await.map_err(error::anomaly)?; }
+                let first = opened.cursor.next_batch().await.map_err(error::anomaly)?;
+                Ok::<_, Status>((opened, first))
+            }.await;
+            match attempt {
+                Err(status) if error::restarts_read(&status) && restarted == READ_RESTARTS => {
+                    return Err(error::anomaly(restarts_exhausted()));
+                }
+                Err(status) if error::restarts_read(&status) => restarted += 1,
+                opened => return opened,
+            }
+        }
     }
 
     fn check_target_attachment(&self, call: &Call, target: &QueryTarget) -> Result<(), Status> {
