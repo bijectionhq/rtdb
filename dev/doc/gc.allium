@@ -684,6 +684,10 @@ contract LedgerBackedObjectCollection {
         -- The metadata allocation records the exact data allocation and its digest as a child.
         -- An abandoned pair retains its producer's hold until the owner drains its admitted writes and ends the producer.
 
+    @invariant SessionRetentionConfiguration
+        -- During the migration the offline YAML inventory recognizes `garbageLifetime`, `readLifetime` and `sessionExpiry`.
+        -- Qualification requires the configuration to pass the native decoder.
+
     @invariant ExactLedgerComparison
         -- Each remote ledger replacement uses the conditional update identity returned with the authenticated revision.
         -- The provider prevents that comparison from replacing changed ledger bytes.

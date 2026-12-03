@@ -36,6 +36,28 @@ fn ordinary_node_configuration_requires_an_explicit_attached_database_inventory(
 }
 
 #[test]
+fn inventory_recognizes_legacy_and_rooted_collection_settings() {
+    for options in [
+        "garbageLifetime: PT24H",
+        "readLifetime: PT1H, sessionExpiry: PT1H, blocksToKeep: 2",
+    ] {
+        let report = assess(
+            &format!("garbageCollector: {{{options}, unknown: 1}}"),
+            InputFormat::Yaml,
+            b"{}",
+        );
+        let unsupported_fields = report
+            .configuration_gaps
+            .iter()
+            .filter(|finding| finding.code == "unsupported-option")
+            .map(|finding| finding.path.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(unsupported_fields, ["$.garbageCollector.unknown"]);
+        assert!(!report.configuration_compatible);
+    }
+}
+
+#[test]
 fn reports_all_unknown_fields_and_object_hooks_without_serializing_values() {
     let report = assess("server: {customHook: SECRET_A}\nmodules: [!Jvm {factory: SECRET_B}]\nunknownRoot: SECRET_C\n", InputFormat::Yaml, b"{}");
     for path in ["$.server.customHook", "$.modules[0]", "$.unknownRoot"] {
