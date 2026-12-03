@@ -17,8 +17,9 @@ J33 gates removal of the legacy Store server on Bijection W7 S10 at a pushed Bij
 RTDB W11 owns the new protocol and W8 wires its serving endpoints.
 Bijection's D4 removes the regional controller and selects the installed adapter for release and local startup.
 The live S10 gate still has to exercise the provider selected by that change. [Bijection D4 source](https://github.com/bijectionhq/bijection/commit/69a1cf16f42ee826609d381c2fab96d17f0d56c0)
-Bijection D136 requires RTDB to relay the acknowledged head, predecessor links, record inclusion and signed clock shares in one evidence exchange per stamp group.
-The verification helpers and the client source are available, and the live relay still needs an end-to-end check. [Bijection relay decision](https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/design-3/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
+Bijection's draft-4 funded timing decision uses the original authenticated Store commit reference and its recorded time against the exclusive cutoff.
+The upstream change removes the stamp-bundle requirement from the funded path.
+The live adapter gate still needs to bind the original commit reference and its recorded time to the authorization used by the funded caller. [Bijection funded decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
 
 ## Ground rules
 

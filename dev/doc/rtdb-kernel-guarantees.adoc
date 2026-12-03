@@ -162,6 +162,8 @@ G21 Funded call at most once::
 Bijection owns authorization, original effect submission and settlement.
 The funded cutoff and at-most-once laws imply this guarantee in Bijection’s Multi composition. link:https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L70[`Scope.g21`]
 RTDB applies Bijection's transaction records as ordinary batches and provides its transport retry receipts.
+Bijection's current funded decision compares the original authenticated Store commit time with the exclusive cutoff.
+The release gate still needs to exercise that exact authorization reference on the live adapter. link:https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md[Bijection funded timing decision]
 
 G22 Legal holds and custody policy::
 Bijection owns legal holds, pins, custody permits and proof of destruction.
