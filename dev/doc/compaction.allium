@@ -36,21 +36,11 @@
 -- This assumes understanding of the "Building a Bitemporal Index" trilogy:
 -- https://xtdb.com/blog/building-a-bitemp-index-1-taxonomy
 --
--- Key design constraints:
---
---   Coordination-free: nodes compact collaboratively without coordination.
---   Workers plan from their applied catalog and may select different jobs.
---   Every applied replacement preserves answers at admitted bases.
---   Nodes may be behind others in terms of what files they know to be available.
---   All possible intermediate states must be valid.
---
---   Minimal re-work: jobs should be fine-grained enough that nodes will likely not choose the same job.
---
---   Consistent file sizes: output files target ~100MB.
---   The scan operator doesn't have to handle files of wildly different sizes.
---
---   Clean replacement: once the output file has been written, the input files no longer need to be read.
---   We avoid needing to figure out which _parts_ of a file have been compacted.
+-- Workers plan from their applied catalog and may select different jobs.
+-- An accepted publication replaces the named input files at one ordered cut.
+-- Every applied replacement preserves answers at admitted bases.
+-- Readers keep their captured input files readable while they hold the catalog.
+-- The target file size guides job selection and output layout.
 --
 -- This spec describes job selection and the compaction algorithm only.
 -- The message flow (how compaction is triggered and how results are registered)
