@@ -70,7 +70,7 @@ impl SegmentCompactor {
         Ok(proto::Publication {
             table: Some(publication::Table { schema: Some(entry.table.schema.clone()), name: Some(entry.table.table.clone()) }),
             base: Some(job.base.0),
-            inputs: job.names.iter().copied().map(Into::into).collect(),
+            inputs: job.names().map(Into::into).collect(),
             tail: None,
             outputs: files,
             drop_markers_below: None,

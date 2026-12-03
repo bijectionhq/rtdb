@@ -1,56 +1,52 @@
-use rtdb_format::keys::TrieKey;
-use rtdb_index::{CatalogTrie, TrieCatalog, TrieState};
-use rtdb_maintenance::{available_jobs, RecencyMode};
-use rtdb_types::{TableRef, Timestamp};
+use std::sync::Arc;
 
-fn catalog(keys: &[(&str, i64)]) -> TrieCatalog {
+use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache}};
+use rtdb_maintenance::{RecencyMode, available_jobs};
+use rtdb_storage::{MemoryStore, ObjectStore};
+use rtdb_trie::metadata::{FileClass, FileMeta};
+use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+
+fn file(seq: u64, level: u32, part: &[u8], class: FileClass) -> FileMeta {
+    FileMeta { object: ObjectRef { name: ObjectName { incarnation: Incarnation([7; 32]), seq }, digest: [seq as u8; 32] },
+        level, part: part.to_vec(), class }
+}
+
+/// A catalog whose table holds `files`, each published by its own flush at successive positions.
+fn catalog(files: Vec<FileMeta>) -> BoundedCatalog {
+    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "foo");
-    let mut catalog = TrieCatalog::new(16).unwrap();
-    for (key, size) in keys {
-        catalog = catalog.with_tries(table.clone(), [CatalogTrie { key: key.parse().unwrap(), data_file_size: *size, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size: None, run_index: None }], Timestamp(100)).unwrap();
+    let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(1 << 20));
+    for (index, file) in files.into_iter().enumerate() {
+        let flushed = Pos(index as u64);
+        let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
+            outputs: vec![file.object], drop_markers_below: None, absorbs_erase: None };
+        catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(publication, vec![file])).unwrap();
     }
     catalog
 }
 
-#[test]
-fn l0_compaction_takes_the_oldest_file_and_the_partial_l1() {
-    let jobs = available_jobs(&catalog(&[("l00-rc-b00", 10), ("l00-rc-b01", 5), ("l00-rc-b02", 5), ("l01-rc-b00", 10)])).unwrap();
+#[tokio::test]
+async fn level_zero_files_roll_up_with_the_root_level_one_file() {
+    let jobs = available_jobs(&catalog(vec![file(1, 1, &[], FileClass::Current), file(2, 0, &[], FileClass::L0),
+        file(3, 0, &[], FileClass::L0), file(4, 2, &[0], FileClass::Current)])).await.unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].inputs.iter().map(ToString::to_string).collect::<Vec<_>>(), ["l01-rc-b00", "l00-rc-b01"]);
-    assert_eq!(jobs[0].output.to_string(), "l01-rc-b01");
+    assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(jobs[0].output.level(), 1);
     assert_eq!(jobs[0].recency_mode, RecencyMode::Partition);
 }
 
-#[test]
-fn only_live_inputs_are_compacted_and_existing_nascent_outputs_are_skipped_4930() {
-    let jobs = available_jobs(&catalog(&[("l01-rc-b00", 20), ("l01-rc-b01", 20), ("l01-rc-b02", 20), ("l01-rc-b03", 20), ("l02-rc-p0-b03", 20)])).unwrap();
-    assert_eq!(jobs.iter().map(|job| job.output.to_string()).collect::<Vec<_>>(), ["l02-rc-p1-b03", "l02-rc-p2-b03", "l02-rc-p3-b03"]);
-    assert!(jobs.iter().all(|job| job.inputs.len() == 4 && job.part.len() == 1));
-}
-
-#[test]
-fn historical_leveling_fills_a_partial_or_waits_for_four_inputs() {
-    let mut keys = vec![("l01-r20200101-b00", 2), ("l01-r20200101-b01", 2), ("l01-r20200101-b02", 2), ("l01-r20200101-b03", 2),
-        ("l01-rc-b00", 0), ("l01-rc-b01", 0), ("l01-rc-b02", 0)];
-    assert!(available_jobs(&catalog(&keys)).unwrap().is_empty());
-    keys.push(("l01-rc-b03", 0));
-    let jobs = available_jobs(&catalog(&keys)).unwrap();
+#[tokio::test]
+async fn four_current_files_of_one_partition_split_into_the_next_level() {
+    let mut files: Vec<_> = (1..=4).map(|seq| file(seq, 2, &[3], FileClass::Current)).collect();
+    files.push(file(5, 2, &[1], FileClass::Current));
+    let jobs = available_jobs(&catalog(files)).await.unwrap();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].output.to_string(), "l02-r20200101-b03");
-    keys.push(("l02-r20200101-b01", 14));
-    let jobs = available_jobs(&catalog(&keys)).unwrap();
-    assert_eq!(jobs[0].output.to_string(), "l02-r20200101-b02");
-    assert_eq!(jobs[0].inputs, ["l02-r20200101-b01".parse::<TrieKey>().unwrap(), "l01-r20200101-b02".parse().unwrap()]);
+    assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!((jobs[0].output.level(), jobs[0].part.as_slice()), (3, &[3u8][..]));
 }
 
-#[test]
-fn outputs_are_named_in_the_catalogs_epoch_so_a_reset_never_reuses_a_name() {
-    let before = catalog(&[("l00-rc-b00", 10), ("l00-rc-b01", 10)]);
-    let (after, _) = before.reset_from_primary(before.clone(), rtdb_types::BlockIndex(2), Timestamp(101)).unwrap();
-    let planned = |catalog: &TrieCatalog| available_jobs(catalog).unwrap().into_iter().map(|job| job.output).collect::<Vec<_>>();
-    let (old, new) = (planned(&before), planned(&after));
-    assert!(!old.is_empty());
-    assert!(old.iter().all(|key| key.epoch() == 0) && new.iter().all(|key| key.epoch() == 1));
-    assert!(new.iter().all(|key| !old.contains(key)), "{new:?} reuses a name planned before the reset");
-    assert_eq!(new.iter().map(|key| key.clone().with_epoch(0)).collect::<Vec<_>>(), old, "only the epoch differs");
+#[tokio::test]
+async fn a_job_is_planned_at_the_catalog_position_it_read() {
+    let catalog = catalog(vec![file(1, 0, &[], FileClass::L0)]);
+    assert_eq!(available_jobs(&catalog).await.unwrap()[0].base, catalog.at());
 }

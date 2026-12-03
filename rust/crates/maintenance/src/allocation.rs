@@ -236,3 +236,9 @@ async fn file_digest(path: &Path) -> Result<([u8; 32], u64)> {
         Ok((hash.finalize().into(), length))
     }).await.map_err(crate::invalid)?
 }
+
+/// The store key of a default-producer name, as `ObjectCoordinate::Default` resolves it.
+pub(crate) fn object_key(name: ObjectName) -> Result<ObjectKey> {
+    let uuid: [u8; 16] = name.incarnation.0[16..].try_into().map_err(crate::invalid)?;
+    ObjectKey::new(PhysicalObjectName { incarnation: uuid::Uuid::from_bytes(uuid), sequence: name.seq }.to_string()).map_err(crate::invalid)
+}

@@ -22,7 +22,7 @@ use rtdb_types::CivilDate;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
     log::proto, metadata::MetadataFile};
-use rtdb_index::{PartitionValue, TrieState};
+use rtdb_index::PartitionValue;
 use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
@@ -56,35 +56,13 @@ pub struct SegmentCompactor {
     version: StorageVersion,
     epoch: StorageEpoch,
     config: MergeConfig,
-    artefacts: Vec<Arc<dyn crate::ArtefactBuilder>>,
 }
 
 impl SegmentCompactor {
     pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         version: StorageVersion, epoch: StorageEpoch, config: MergeConfig) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
-        Ok(Self { store, snapshots, memory, version, epoch, config, artefacts: Vec::new() })
-    }
-
-    /// Builds the artefacts these builders' definitions want on each output trie from its data file before the trie is published, and records them with it.
-    pub fn with_artefacts(mut self, artefacts: Vec<Arc<dyn crate::ArtefactBuilder>>) -> Self { self.artefacts = artefacts; self }
-
-    /// The records of every artefact built on an output; one that fails is left to the artefact lane, which builds whatever a live trie lacks.
-    async fn artefacts_of(&self, snapshot: &Arc<rtdb_index::PartitionValue>, table: &rtdb_types::TableRef, trie: &TrieKey, data: &Path, size: u64, cancellation: &CancellationToken) -> Vec<rtdb_format::log::proto::ArtefactRecord> {
-        let mut records = Vec::new();
-        let size_signed = i64::try_from(size).unwrap_or(i64::MAX);
-        for builder in &self.artefacts {
-            let Ok(definitions) = builder.definitions(snapshot, cancellation).await else { continue };
-            for definition in definitions.into_iter().filter(|definition| &definition.table == table && crate::wants(definition, trie, size_signed, snapshot.trie_catalog().file_size_target())) {
-                // Tiered compaction publishes one bucket at a time; the lane sees the whole group once it is live.
-                if trie.part_group().is_some() && definition.group_bytes.is_some_and(|limit| size_signed <= limit) { continue; }
-                let job = crate::ArtefactJob { definition, owner: rtdb_format::keys::ArtefactOwner::Trie(trie.clone()) };
-                if let Ok(record) = builder.build(&job, crate::ArtefactSource::Local { data, size }, snapshot, cancellation).await {
-                    records.push(rtdb_format::log::proto::ArtefactRecord { scope: Some(job.scope() as i32), ..record });
-                }
-            }
-        }
-        records
+        Ok(Self { store, snapshots, memory, version, epoch, config })
     }
 }
 
@@ -754,12 +732,6 @@ pub fn recency_partition(recency: Timestamp, partition: RecencyPartition) -> Res
 impl CompactionExecutor for SegmentCompactor {
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<proto::Publication> {
         let snapshot = self.snapshots.snapshot();
-        if self.store.defers_trie_releases() && job.inputs.iter().any(|key| {
-            !snapshot.trie_catalog().trie(&job.table, key).is_some_and(|trie| trie.state == TrieState::Live)
-        }) {
-            return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.maintenance/compaction-input-retired",
-                "The compaction selection no longer names live inputs"));
-        }
         let captured = snapshot.snapshot();
         let view = HeldView::catalog_at(self.store.as_ref(), snapshot.clone(), captured.catalog_cut(), captured.catalog_checkpoint()?).await?;
         let executor = self.clone();
@@ -802,13 +774,16 @@ impl SegmentCompactor {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
         let mut input_bytes = 0u64;
-        for (index, key) in job.inputs.iter().enumerate() {
+        let _ = (snapshot, slug);
+        for (index, input) in job.inputs.iter().enumerate() {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let data_key = ObjectKey::new(slug.data_key(key)).map_err(crate::invalid)?;
-            let meta_key = ObjectKey::new(slug.metadata_key(key)).map_err(crate::invalid)?;
+            let seq = i64::try_from(input.object.name.seq).map_err(crate::invalid)?;
+            let key = TrieKey::new(i64::from(input.level), None, input.part.clone(), rtdb_types::BlockIndex(seq))?;
+            let data_key = allocation::object_key(input.object.name)?;
+            let meta_key = metadata_key(input)?;
             let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
             let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
-            let publication = snapshot.trie_catalog().trie(&job.table, key).and_then(|trie| trie.run_index.zip(trie.metadata_file_size));
+            let publication = None;
             let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
             let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
             if self.config.temporary_byte_limit != u64::MAX {
@@ -831,7 +806,7 @@ impl SegmentCompactor {
                     metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;
-            inputs.push(InputSegment { key: key.clone(), data });
+            inputs.push(InputSegment { key, data });
         }
         let keyed = job.table.is_owned_event_data();
         let topology = job.table.is_owned_world_topology();
@@ -1069,6 +1044,12 @@ impl MergeOutput {
         self.finish(config, memory, cancellation)?;
         layout::normalize(self, config, memory, data, meta, cancellation)
     }
+}
+
+/// The catalog records a file's data object and digest but not its metadata object, so an input cannot be opened.
+fn metadata_key(input: &rtdb_trie::metadata::FileMeta) -> Result<ObjectKey> {
+    Err(rtdb_types::Anomaly::unsupported("rtdb.maintenance/input-metadata-unrecorded",
+        format!("The catalog does not record the metadata object of {:?}", input.object.name)))
 }
 
 #[cfg(test)]
