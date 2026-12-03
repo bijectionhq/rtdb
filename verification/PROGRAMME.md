@@ -15,6 +15,8 @@ Under J27 and J32 the RTDB funding, settlement and custody models retire as Bije
 The guarantee text names Bijection's `Scope.g21` and `Scope.g22` for those composed laws.
 J33 gates removal of the legacy Store server on Bijection W7 S10 at a pushed Bijection revision.
 RTDB W11 owns the new protocol and W8 wires its serving endpoints.
+Bijection D136 requires RTDB to relay the acknowledged head, predecessor links, record inclusion and signed clock shares in one evidence exchange per stamp group.
+The verification helpers and the client source are available, and the live relay still needs an end-to-end check. [Bijection relay decision](https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/design-3/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
 
 ## Ground rules
 
@@ -167,15 +169,23 @@ Opening the manifest checks the source, live pin and current file identities, an
 The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
-An in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
+A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
 The change-feed gate still needs the Flight projection and tests for a page with no visible groups, resume at a restore boundary, and more than one restore in a covered interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs)
+Bijection D140 and CC-D0-4 use a replacement store incarnation to expire predecessor tokens.
+The joint gate must define how the adapter preserves the typed discontinuity for an in-place restore under the same incarnation, including a change page with no selected rows. [Bijection incarnation decision](https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/DECISIONS.md) · [In-place restore decision](https://github.com/bijectionhq/logkeeper/blob/99c9caf021ac31e50954553e7f300fca0e93f9b0/docs/endgame/SPEC.md)
+A parked restore candidate folds `Restored` into a replacement root at the next position and installs it by a Cold-head compare-and-swap.
+It hashes the folded restore locally and has no keeper record at that position.
+Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition and a definite refusal when that binding is absent. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Position agreement](kernel/DECISIONS.md)
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
 Witnessed hosted trie releases retain their exact data and marker versions through effect authorization and settlement. The physical owner and lineage reopen together.
+The current Multi collector also walks exact roots recorded on pending fork edges and retains objects recorded before a publication until a root covers its position.
+The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
+That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
 Hosted block packs that contain only checkpoint metadata now need complete, mature release coverage for one immutable provider version, a newer published pack in the same store, and no prohibiting recovery hold or reference.
 Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
@@ -446,8 +456,9 @@ The fast path checks the captured root's own history floor and classifies later 
 It classifies a timed settlement using the effects it settles, and a missing effect classification faults the append.
 RTDB pins the Logkeeper implementation of the §5a masking watermark and authenticated fork caps.
 The adapter passes each record's masking bit to Logkeeper, reads the keeper watermark from the quorum view and includes a capped fork's bound in its genesis.
+The later keeper pin authenticates the masking class in the record leaf, and inclusion verification checks the bytes and class together. [Masking proof pin](https://github.com/bijectionhq/rtdb/commit/7ed7bde01635cf0d9e69877875eb51ba28ea8fa6) · [Clean inclusion and scheduled tests](../rust/crates/journal-logkeeper/evidence/masking-inclusion.md)
 The pin re-enables the successor-writer mirror tests and still needs a clean native run with the capped-fork cases. [RTDB pin](https://github.com/bijectionhq/rtdb/commit/af67238d745691559fa1a2d3b2edd27d735d8210) · [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
-The mirror probe carries the head and mask watermark but drops the same observation's terminal flag.
+The new optional segment probe refuses a terminal head; its older quorum fallback carries the head and mask watermark but drops the same observation's terminal flag.
 A same-position `End` needs to refuse through both the mirror and confirmed paths.
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
