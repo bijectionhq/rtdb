@@ -60,7 +60,7 @@ impl TestCell {
         ).unwrap().with_witnesses(time_witnesses);
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));
-        Self { memory, buffers: storage.buffers(), logs }
+        Self { memory, buffers: logs.storage().buffers(), logs }
     }
 
     pub fn storage(&self) -> &DomainStorage {
