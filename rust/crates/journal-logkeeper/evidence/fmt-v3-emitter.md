@@ -15,7 +15,7 @@
 
 Result: PASS
 
-The D-NOFX command used the same script as `check-fmt-v3.py` in this directory.
+The D-NOFX command used the original `check-fmt-v3.py` stored at RTDB `ef3b6e0480`.
 Run it from the landed source checkout with `W9_LOGKEEPER_PIN=978bc8c8eb8398e5ee8724abc07050c3ada99f19`.
 The focused feature-on cases include actual stream IDs above `u64::MAX` for legacy and scoped rows.
 The run set `RUSTUP_TOOLCHAIN=1.94.1`, `CARGO_PROFILE_W9_NATIVE_INHERITS=dev` and `CARGO_PROFILE_W9_NATIVE_DEBUG=0`.

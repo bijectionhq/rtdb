@@ -15,10 +15,13 @@ pin = os.environ["W9_LOGKEEPER_PIN"]
 command = [
     "cargo", "+1.94.1", "tree", "--locked", "--manifest-path", str(root / "rust/Cargo.toml"),
     "-p", "rtdb-journal-logkeeper", "--no-default-features", "-e", "normal", "--depth", "1",
+    "--prefix", "none",
 ]
 tree = subprocess.check_output(command, cwd=root, text=True)
+expected = f"logkeeper.git?rev={pin}#{pin[:8]}"
 for component in ("journal-contract", "journal-history", "logkeeper"):
-    if not any(f"{component} v" in line and f"?rev={pin}#" in line for line in tree.splitlines()):
+    direct = [line for line in tree.splitlines() if line.startswith(f"{component} v")]
+    if not direct or any(expected not in line for line in direct):
         raise SystemExit(f"{component} is outside the expected normal Logkeeper pin")
 if "60294046" in tree or "serde_json" in tree:
     raise SystemExit("A recorder-only dependency reached the feature-off normal graph")
