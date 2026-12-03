@@ -1077,8 +1077,6 @@ verification/tla/ReplicaTrimArchive.cfg	r-w3-reclaim
 verification/tla/ReplicaTrimArchive.tla	r-w3-reclaim
 verification/tla/ResetRetirement.cfg	r-w3-reclaim
 verification/tla/ResetRetirement.tla	r-w3-reclaim
-verification/tla/ResidenceComposition.cfg	r-w3-reclaim
-verification/tla/ResidenceComposition.tla	r-w3-reclaim
 verification/tla/Resolution.cfg	r-w1-log-link
 verification/tla/Resolution.tla	r-w1-log-link
 verification/tla/RetainedReleaseReceipt.cfg	r-w3-reclaim
