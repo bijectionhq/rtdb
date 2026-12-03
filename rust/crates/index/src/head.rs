@@ -185,13 +185,22 @@ impl HeadState {
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot.lineage_keys().stats_seed();
         let mut delta = crate::catalog::TableMeta::default();
+        let mut erased = false;
         for live in &tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
             delta = delta.fold(&metadata)?;
+            erased |= live.holds_erase()?;
         }
         // Rows the tail holds from before an erase may be the erased ones, which a sketch must not take in.
         if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
-        let schema = catalog.table_catalog().fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
+        // A Classic erase folds no catalog `Erase`, so its tail is where the table's sketches are dropped.
+        let registry = if erased {
+            delta.hlls.clear();
+            catalog.table_catalog().without_sketches(table)
+        } else {
+            catalog.table_catalog().as_ref().clone()
+        };
+        let schema = registry.fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
         Ok(catalog.with_table_catalog(Arc::new(schema)))
     }
 

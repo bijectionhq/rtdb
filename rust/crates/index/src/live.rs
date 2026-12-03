@@ -759,6 +759,16 @@ impl LiveTable {
         Ok(BlockPages { table: self, sources, schema, include_origins, memory: Arc::clone(memory), _reservation, _schema_reservation })
     }
     /// The table's statistics, its column sketches hashed under `seed`.
+    /// Whether this table holds an erase, whose subject's earlier rows a sketch over the table may have taken in.
+    pub fn holds_erase(&self) -> Result<bool> {
+        for batch in self.batches() {
+            for row in 0..batch.len() {
+                if batch.header(row)?.op == EventOp::Erase { return Ok(true); }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn block_metadata(&self, seed: rtdb_types::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         self.block_metadata_with_sketches(None, seed)
     }
@@ -3355,4 +3365,24 @@ mod cut_tests {
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(1)), &memory).unwrap(), Vec::new());
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(3)), &memory).unwrap().len(), 1);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
+    let memory = MemoryBudget::new(16 << 20);
+    let table = TableRef::new("public", "docs");
+    let fields = StructFields::from([("v".into(), Value::I64(7).logical_type().maybe())]);
+    let live_of = |operations: Vec<StoredOperation>| {
+        let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
+            position: Some(EventPosition { transaction: rtdb_types::TxId(1), ordinal: index as u64 }),
+            origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(1), commit_position: 0,
+            valid_time: Interval::ALL, operation, recency: None,
+        }).collect();
+        let batch = IndexBatch::new(rtdb_format::data::copy_event_batch(&events, Some(fields.clone()), None).unwrap(), &memory).unwrap();
+        LiveTable::new(table.clone(), TrieConfig::default()).append(&TableWrite::new(fields.clone(), Some(batch)), Timestamp(1)).unwrap()
+    };
+    let put = || StoredOperation::Put(StructFields::from([("v".into(), Value::I64(7))]));
+    assert!(!live_of(vec![put(), StoredOperation::Delete]).holds_erase().unwrap());
+    assert!(live_of(vec![put(), StoredOperation::Erase]).holds_erase().unwrap());
 }
