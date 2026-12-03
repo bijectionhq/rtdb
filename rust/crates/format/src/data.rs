@@ -1084,6 +1084,24 @@ pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<Struc
     builder.finish_with_metadata(batch, metadata)
 }
 
+/// Builds a live page with its admitted ordinals in the same row order as the events.
+pub fn owned_ordinal_event_batch<E: EncodedEvent>(
+    events: &[E],
+    ordinals: &[u64],
+    put_fields: Option<StructFields<LogicalType>>,
+    copy: bool,
+    memory: &Arc<MemoryBudget>,
+) -> Result<OwnedBatch> {
+    if events.len() != ordinals.len() {
+        return Err(invalid("Each event row requires one assigned ordinal"));
+    }
+    let (mut builder, metadata) = event_builder(events.len(), put_fields.as_ref(), memory)?;
+    let layout = EventLayout { order: EventOrder::Ordinal, ..EventLayout::LIVE };
+    let batch = event_batch(events, put_fields, None, copy, Some(&mut builder), layout)?;
+    let batch = builder.finish_with_metadata(batch, metadata)?;
+    append_event_ordinals(&batch, ordinals, memory)
+}
+
 fn event_builder(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(BatchBuilder, usize)> {
     let metadata = event_schema_bytes(put_fields)?;
     let headers = rows.checked_mul(256).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(event_size)?;
@@ -1272,6 +1290,11 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let (put_id, delete_id, erase_id) = match (has_put, layout.put_leg) { (true, PutLeg::First) => (0, 1, 2), (true, PutLeg::Last) => (2, 0, 1), (false, _) => (0, 0, 1) };
     let redacted_id = if has_put { 3 } else { 2 };
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
+    if matches!(layout.order, EventOrder::Ordinal)
+        && headers.iter().any(|header| header.position.is_some() || header.commit_position != 0)
+    {
+        return Err(invalid("An event with an old position cannot be assigned a canonical ordinal"));
+    }
     for (event, header) in events.iter().zip(&headers) {
         let (id, offset) = match header.op {
             EventOp::Put => {
@@ -1789,6 +1812,37 @@ mod tests {
         assert_eq!(decoded.iter().map(CanonicalPageEvent::header).collect::<Vec<_>>(), fragments.map(|row| row.header()));
         assert!(copy_canonical_compaction_batch(&[events[0].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
         assert!(copy_canonical_compaction_batch(&[events[1].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn governed_live_pages_record_the_admitted_ordinal_order() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 20);
+        let entity = b"complete identity".as_slice();
+        let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let mut events = [StoredEvent {
+            position: None,
+            origin: None,
+            entity_key: Some(Arc::from(entity)),
+            iid: Iid([6; 16]),
+            system_from: Timestamp(10),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(13))])),
+            recency: None,
+        }];
+        assert!(owned_ordinal_event_batch(&events, &[], Some(fields.clone()), false, &memory).is_err());
+        let batch = owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields.clone()), false, &memory)?;
+        let batch = EventBatch::new(batch.batch().clone())?;
+        assert_eq!(batch.entity_key(0)?, Some(entity));
+        assert!(!batch.has_commit_positions());
+        assert!(!batch.has_position_column());
+        assert_eq!(EventCoordinates::new(batch.arrow())?.at(0)?, Coord { t: Timestamp(10), ord: u64::MAX });
+        let row = batch.borrow_event(0)?;
+        assert_eq!(row.put_cell("value", &LogicalType::Scalar(ScalarType::I64))?.as_ref(), &Value::I64(13));
+
+        events[0].position = Some(EventPosition { transaction: rtdb_types::TxId(3), ordinal: 1 });
+        assert!(owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields), false, &memory).is_err());
         Ok(())
     }
 
