@@ -16,6 +16,7 @@ import RTDB.Reclaim.ReaderRetention
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Exec
 import RTDB.Reclaim.Trace
+import RTDB.Reclaim.ResidenceProjection
 import RTDB.Reclaim.Native
 import RTDB.Reclaim.NativeControls
 import RTDB.Reclaim.NativeRepair
