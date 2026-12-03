@@ -35,6 +35,7 @@ use writer::{Command, Writer};
 
 const REGIONS: &str = "regions";
 const TOMBSTONES: &str = "tombstones";
+const STAGING: &str = "tmp";
 const LOCK: &str = ".lock";
 /// Layouts of earlier versions, removed on opening: whole files under their namespaces, and the staging, range and block directories.
 const EARLIER_LAYOUTS: [&str; 4] = [".tmp", ".ranges", ".blocks", "c1"];
@@ -148,7 +149,23 @@ pub struct DiskCache {
     traffic: Traffic,
     /// Set once, when the node joins a zone whose peers serve their caches.
     peers: OnceLock<Arc<PeerFetch>>,
+    /// Where whole objects are staged before they are kept, emptied on open.
+    staging: PathBuf,
+    /// The bytes staged now, which with the kept bytes stay within `maximum_bytes`.
+    staged: Arc<AtomicU64>,
     _lock: File,
+}
+
+/// A file in the cache's staging directory, its length counted against the cache's capacity until it is dropped.
+pub(crate) struct Staged { file: tempfile::NamedTempFile, length: u64, staged: Arc<AtomicU64> }
+
+impl Staged {
+    pub(crate) fn path(&self) -> &Path { self.file.path() }
+    pub(crate) fn reopen(&self) -> Result<File> { self.file.reopen().map_err(|error| Error::io(self.file.path(), error)) }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) { self.staged.fetch_sub(self.length, Ordering::Relaxed); }
 }
 
 /// The extents a read claimed, released if it stops before completing them so that the reads waiting on it fetch them instead.
@@ -190,6 +207,9 @@ impl DiskCache {
         remove_earlier_layouts(&root)?;
         let regions = root.join(REGIONS);
         private_directory(&regions)?;
+        let staging = root.join(STAGING);
+        remove_entry(&staging)?;
+        private_directory(&staging)?;
         let keeping = match geometry.fitted(maximum_bytes) {
             Some((geometry, region_bytes)) => Some(Self::reopen(&root, regions, geometry, region_bytes, maximum_bytes, &memory)?),
             None => {
@@ -204,7 +224,8 @@ impl DiskCache {
         let transfer_bytes = memory.limit_bytes().max(scan_bytes.saturating_add(minimum_fetch_bytes));
         let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, transfer_bytes, scan_bytes);
         Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
-            fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), peers: OnceLock::new(), _lock: lock }))
+            fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), peers: OnceLock::new(), staging, staged: Arc::default(),
+            _lock: lock }))
     }
 
     fn reopen(root: &Path, regions: PathBuf, geometry: Geometry, region_bytes: u64, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Result<Keeping> {
@@ -317,6 +338,20 @@ impl DiskCache {
             }
         }
         ReadReservation::new(length, charge).finish(Bytes::from(output)).ok()
+    }
+
+    /// A staging file for a whole object of `length` bytes, or `None` where this cache keeps nothing or the bytes
+    /// already kept and staged leave no room for it.
+    pub(crate) fn stage(&self, length: u64) -> Result<Option<Staged>> {
+        let Some(keeping) = &self.keeping else { return Ok(None) };
+        let kept = keeping.shared.index.lock().disk_bytes();
+        let admitted = self.staged.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |staged| {
+            staged.checked_add(length).filter(|total| total.saturating_add(kept) <= self.maximum_bytes)
+        });
+        if admitted.is_err() { return Ok(None); }
+        let staged = Staged { file: tempfile::NamedTempFile::new_in(&self.staging).map_err(|error| Error::io(&self.staging, error))?,
+            length, staged: Arc::clone(&self.staged) };
+        Ok(Some(staged))
     }
 
     /// Whether a miss may ask the zone's peers.
@@ -732,5 +767,22 @@ mod tests {
         let gapped = BTreeMap::from([(0, memory(10)), (20, memory(20))]);
         assert!(!covers(&gapped, &(0..40)));
         assert!(covers(&gapped, &(20..40)));
+    }
+
+    #[test]
+    fn staging_counts_against_capacity_and_leftovers_are_removed_on_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let open = || DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(256 << 20)).unwrap();
+        let cache = open();
+        let staged = cache.stage(40 << 20).unwrap().expect("room for the first object");
+        assert!(staged.path().starts_with(directory.path().canonicalize().unwrap().join(STAGING)));
+        assert!(cache.stage(40 << 20).unwrap().is_none(), "two staged objects would overrun the capacity");
+        let leftover = staged.path().to_owned();
+        std::mem::forget(staged);
+        drop(cache);
+
+        let reopened = open();
+        assert!(!leftover.exists(), "a staging file left by an earlier process is removed on open");
+        assert!(reopened.stage(40 << 20).unwrap().is_some());
     }
 }

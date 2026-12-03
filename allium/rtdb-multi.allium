@@ -563,7 +563,7 @@ contract HostedMulti {
         -- A data file's or metadata file's catalog digest covers its stored, sealed bytes, which are checked before they are opened; a catalog page's digest, recorded by its parent or root name, covers its plaintext, which is checked once opened.
         -- A whole-object peer request names no range and no size, so a peer hit makes no provider request at all.
         -- A published trie's descriptor records the stored digest and plaintext length of its data file, its metadata file and each derived artefact, and every read of one of those objects that has the catalog to hand names both.
-        -- With the length known, an object of any size comes from a peer in ranges of at most the peer range limit, one in memory at a time per object, hashed as they arrive and staged on disk.
+        -- With the length known, an object of any size comes from a peer in ranges of at most the peer range limit, one in memory at a time per object, hashed as they arrive and staged in the cache's own directory, within its capacity.
         -- Such an object is kept, opened or served only once all of its stored bytes match the digest; a range that misses or fails abandons the peer and the whole object comes from the provider, never a mixture of the two.
         -- A ranged read of an artefact may then be served from the kept copy.
         -- An object read with no expected digest may come from the local cache, but never from a peer.

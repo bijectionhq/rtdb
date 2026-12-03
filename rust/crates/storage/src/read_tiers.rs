@@ -43,8 +43,9 @@ impl ReadTiers {
 
     /// Fills this node's cache with the whole of `key`, `length` bytes as stored, from the zone peer its rank prefers.
     /// The ranges, at most [`MAX_PEER_RANGE_BYTES`] each and one in memory at a time, are hashed as they arrive and
-    /// staged on disk; the object is kept only once all of it hashes to `sha256`. Any range the peer does not answer
-    /// abandons the fill, leaving the whole object to the provider. Answers whether the object was kept.
+    /// staged in the cache's directory, within its capacity; the object is kept only once all of it hashes to
+    /// `sha256`. Any range the peer does not answer abandons the fill, leaving the whole object to the provider.
+    /// Answers whether the object was kept.
     pub(crate) async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
         match self.try_fill_from_peer(key, length, sha256).await {
             Ok(kept) => kept,
@@ -58,9 +59,8 @@ impl ReadTiers {
     async fn try_fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> Result<bool> {
         if !self.cache.consults_peers() { return Ok(false); }
         let cache_key = self.cache_key(key)?;
-        let staging = std::env::temp_dir();
-        let staged = tempfile::NamedTempFile::new().map_err(|error| Error::io(&staging, error))?;
-        let mut file = tokio::fs::File::from_std(staged.reopen().map_err(|error| Error::io(staged.path(), error))?);
+        let Some(staged) = self.cache.stage(length)? else { return Ok(false) };
+        let mut file = tokio::fs::File::from_std(staged.reopen()?);
         let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
         let mut at = 0;
         while at < length {
@@ -133,6 +133,9 @@ mod tests {
             if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
             self.inner.head(key).await
         }
+        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); } self.inner.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); } self.inner.get_expecting_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
             if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
             self.inner.get(key).await
