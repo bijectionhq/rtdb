@@ -107,6 +107,36 @@ theorem hidden_erasure_preserves_admitted_observations [DecidableEq Version] (al
       observeAdmitted allows evaluate history (preceding ++ remaining) := by
   simp [observeAdmitted, hidden_erasure_projects_to_absence allows erasure hidden]
 
+structure LabelledBatch (Label : Type) where
+  position : Nat
+  labels : List Label
+
+def projectedBatchCount (allows : Label → Bool) (cut : Nat)
+    (batches : List (LabelledBatch Label)) : Nat :=
+  (batches.filter (fun batch => decide (batch.position ≤ cut) && batch.labels.any allows)).length
+
+theorem projected_batch_count_splits_at_flush (allows : Label → Bool) (cut flushed : Nat)
+    (batches : List (LabelledBatch Label)) :
+    projectedBatchCount allows cut batches =
+      projectedBatchCount allows cut (batches.filter (fun batch => decide (batch.position ≤ flushed))) +
+      projectedBatchCount allows cut (batches.filter (fun batch => decide (flushed < batch.position))) := by
+  induction batches with
+  | nil => simp [projectedBatchCount]
+  | cons batch rest prior =>
+    by_cases persisted : batch.position ≤ flushed
+    · have live : ¬ flushed < batch.position := Nat.not_lt_of_ge persisted
+      cases visible : (decide (batch.position ≤ cut) && batch.labels.any allows) <;>
+        simp [projectedBatchCount, persisted, live, visible] at * <;> omega
+    · have live : flushed < batch.position := Nat.lt_of_not_ge persisted
+      cases visible : (decide (batch.position ≤ cut) && batch.labels.any allows) <;>
+        simp [projectedBatchCount, persisted, live, visible] at * <;> omega
+
+theorem hidden_batch_preserves_projected_count (allows : Label → Bool) (cut : Nat)
+    (batch : LabelledBatch Label) (batches : List (LabelledBatch Label))
+    (hidden : batch.labels.any allows = false) :
+    projectedBatchCount allows cut (batch :: batches) = projectedBatchCount allows cut batches := by
+  simp [projectedBatchCount, hidden]
+
 example : projectHistory (fun label => label == 1) ([[.put 2 7]] : List (List (Winner Nat Nat))) =
     projectHistory (fun label => label == 1) [] := by decide
 
@@ -120,5 +150,7 @@ example : ([[.put 2 7]] : List (List (Winner Nat Nat))).length ≠ 0 := by decid
 #print axioms label_noninterference
 #print axioms hidden_erasure_projects_to_absence
 #print axioms hidden_erasure_preserves_admitted_observations
+#print axioms projected_batch_count_splits_at_flush
+#print axioms hidden_batch_preserves_projected_count
 
 end RTDB.Read.Visibility
