@@ -17,7 +17,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versioned, WriterKey};
+use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Rooted, Storage, Writer};
@@ -910,6 +910,17 @@ impl CellLifecycle {
     ///    step 3): its birth root and `D`'s lineage manifest are the loss link storage reads;
     /// 3. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
     /// 4. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
+    ///
+    /// A declaration whose fence reaches a quorum lost nothing: Logkeeper refuses the seal `NotLost` and writes nothing,
+    /// leaving the segment fenced. The declaration is then abandoned: `D′` is ended and disposed of like an abandoned
+    /// fork ([`CellLifecycle::end_unbound`]), the name keeps binding `D`, `D` fails over as a takeover does, and the
+    /// caller is refused [`NOT_LOST`]. Any other refusal of the seal disposes of `D′` the same way.
+    ///
+    /// A retry after a refusal answers [`NOT_LOST`] again without making another `D′` when it finds `D` parked (a loss is
+    /// declared of a `Hot` head only), or `Hot` on a segment whose genesis continues, by a quorum's fence, a segment that
+    /// at least two of the named keepers were members of: the segment the evidence was about was sealed onward by a
+    /// quorum, so it was not lost. Past one further seal (a reseal after the failover) the retry makes a `D′`, the seal
+    /// refuses it (`NotSilent`, `UnprovenLoss` or `NotLost`), and that `D′` is disposed of too.
     pub async fn declare_lost(&self, name: &str, evidence: &LossEvidence) -> Result<Outcome> {
         if !evidence.is_complete() {
             return Err(Anomaly::new(
@@ -925,9 +936,20 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let Head::Hot { segment, genesis, .. } = current.head else {
-            return Err(Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: a parked database has no keeper state to lose")));
+        let (segment, genesis) = match current.head {
+            Head::Hot { segment, genesis, .. } => (segment, genesis),
+            // Parked: nothing of its keeper state can be lost. A retry after a refused declaration whose failover the
+            // database has since parked lands here too.
+            Head::Cold { .. } => return Err(not_lost(name, db)),
+            Head::End { .. } => {
+                return Err(Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: an ended database has no keeper state to lose")));
+            }
         };
+        // A retry after a refused declaration: the head names a segment that continues, by a quorum's fence, the one
+        // the evidence names. No `D′`.
+        if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) {
+            return Err(not_lost(name, db));
+        }
         let successor = Db(uuid::Uuid::new_v4());
         let timer = self.timer(DueKind::Fork, successor, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
@@ -949,7 +971,27 @@ impl CellLifecycle {
                 statement: bytes::Bytes::from(evidence.statement.clone()),
             }),
         };
-        self.own.seal(db_id(db), current.version, lost).await.map_err(log_error)?;
+        match self.own.seal(db_id(db), current.version, lost).await {
+            Ok(_) => {}
+            // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
+            Err(LogError::NotLost) => {
+                self.abandon_successor(name, successor, &timer).await;
+                // The same path as a takeover: this node's own writer of the fenced segment goes first, and the head
+                // seals onward to `Hot{me}`. A failure leaves the fenced head to the `fence` timer armed above, which
+                // fails it over, and to the `awake` timer of its writer.
+                self.release(db).await;
+                match self.wake_locked(db, true).await {
+                    Ok(outcome) => tracing::info!(target: "rtdb_multi::cell", %db, ?outcome, "A declared loss reached a quorum; the database failed over"),
+                    Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code,
+                        "A declared loss reached a quorum; its failover failed and its timers retry it"),
+                }
+                return Err(not_lost(name, db));
+            }
+            Err(error) => {
+                self.abandon_successor(name, successor, &timer).await;
+                return Err(log_error(error));
+            }
+        }
         self.release(db).await;
         // Step 4.
         let observed = self.registers.name(&self.options.pool, name).await?;
@@ -959,6 +1001,38 @@ impl CellLifecycle {
         self.clear(&timer).await;
         Ok(Outcome::Created { db: successor })
     }
+
+    /// A declaration's `D′` that no `End` names and no name binds: ended and given its disposal marker, as its `fork`
+    /// timer would ([`CellLifecycle::end_unbound`]); then that timer goes. A failure leaves the timer to do the same.
+    /// Its edge closes by its `fork_edge` timer.
+    async fn abandon_successor(&self, name: &str, successor: Db, timer: &DueMarker) {
+        match self.end_unbound(successor, Some(name)).await {
+            Ok(_) => self.clear(timer).await,
+            Err(error) => tracing::warn!(target: "rtdb_multi::cell", db = %successor, code = %error.code,
+                "An abandoned loss successor is left to its fork timer"),
+        }
+    }
+}
+
+/// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
+/// database, and it failed over as a takeover does.
+pub const NOT_LOST: &str = "rtdb.multi/not-lost";
+
+fn not_lost(name: &str, db: Db) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict, NOT_LOST,
+        format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
+                 declared, the name still binds the same database, and it failed over normally"),
+    )
+}
+
+/// Whether `predecessor` is a segment sealed by a quorum's fence that at least two of `keepers` were members of: the
+/// segment a loss declaration names was sealed onward, so it was not lost.
+fn sealed_by_quorum(predecessor: &Predecessor, keepers: &[u128]) -> bool {
+    let Predecessor::Segment { members, .. } = predecessor else { return false };
+    let named: std::collections::BTreeSet<u128> =
+        keepers.iter().copied().filter(|keeper| members.iter().any(|member| member.keeper.0 == *keeper)).collect();
+    named.len() >= 2
 }
 
 /// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that

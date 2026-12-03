@@ -20,7 +20,7 @@ use rtdb_journal_logkeeper::log::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
-use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, Options, Outcome, Timing};
+use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, NOT_LOST, Options, Outcome, Timing};
 use super::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
@@ -165,6 +165,8 @@ struct FakeStorage {
     disposed: Mutex<Vec<Db>>,
     /// The segments whose writer an adapter handoff withdrew.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
+    /// Each declared loss's successor `D′` a root was cut for.
+    successors: Mutex<Vec<Db>>,
 }
 
 const LOSS: &str = "loss:";
@@ -224,7 +226,8 @@ impl Storage for FakeStorage {
         born_child(&self.born, child, parent, window)
     }
 
-    fn loss_successor_root(&self, lost: Db, _successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
+        self.successors.lock().push(successor);
         ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
     }
 
@@ -1003,6 +1006,56 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(o.lifecycle.wake(db, false).await.expect("the lost head reads back"), Outcome::Gone);
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED, "the End names another successor");
+}
+
+/// A declaration whose keepers' quorum still answers: the writer died, but the keepers did not. Logkeeper refuses the
+/// lost seal `NotLost` and writes nothing; the declaration answers not-lost, disposes of the `D′` it made, keeps the
+/// name on `D`, and fails `D` over to the declaring node. A retry finds `D` failed over and makes no second `D′`.
+#[tokio::test]
+async fn a_declared_loss_with_a_reachable_quorum_fails_over_and_disposes_of_its_successor() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    let runner = runner_of(&registers, &storage, &p, &o, "o");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let Head::Hot { genesis, .. } = head(&o.log, db).await.head else { panic!("awake") };
+    // The writer died; the operator wrongly believes the keepers did too.
+    shared.silence(key(1));
+    let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
+
+    let refused = o.lifecycle.declare_lost("n", &evidence()).await.unwrap_err();
+    assert_eq!(refused.code, NOT_LOST);
+    let after = head(&o.log, db).await;
+    let Head::Hot { writer, genesis: next, .. } = &after.head else { panic!("D is not served: {:?}", after.head) };
+    assert_eq!(*writer, key(3), "D failed over to the declaring node");
+    assert!(matches!(&next.predecessor, Predecessor::Segment { id, .. } if *id == genesis.id()), "sealed onward from the fenced segment");
+    assert_eq!(o.lifecycle.writing(), vec![db], "served at the same id");
+    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db), "the name still binds D");
+
+    let successors = storage.successors.lock().clone();
+    assert_eq!(successors.len(), 1, "one D′ was made before the seal");
+    let orphan = successors[0];
+    assert!(matches!(head(&o.log, orphan).await.head, Head::End { successor: None, lost: false, .. }), "D′ was ended");
+    assert!(markers(&registers, &p, orphan, DueKind::Fork).await.is_empty(), "its fork timer settled");
+    assert_eq!(markers(&registers, &p, orphan, DueKind::Dispose).await.len(), 1, "D′ carries its disposal marker");
+    fire_disposals(&registers, &runner, &p, orphan).await;
+    assert_eq!(*storage.disposed.lock(), vec![orphan], "no D′ is left undisposed");
+
+    // The retry: D is Hot on a segment sealed onward by a quorum from the one the evidence names.
+    let retried = o.lifecycle.declare_lost("n", &evidence()).await.unwrap_err();
+    assert_eq!(retried.code, NOT_LOST);
+    assert_eq!(storage.successors.lock().len(), 1, "the retry made no second D′");
+    assert_eq!(head(&o.log, db).await, after, "the retry sealed nothing");
+    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+
+    // Parked since: still not lost, and still no D′.
+    assert_eq!(o.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    assert_eq!(o.lifecycle.declare_lost("n", &evidence()).await.unwrap_err().code, NOT_LOST);
+    assert_eq!(storage.successors.lock().len(), 1);
 }
 
 // -------------------------------------------------------------------------------------------------
