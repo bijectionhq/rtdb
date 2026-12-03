@@ -24,11 +24,12 @@ impl TransactState {
         }
         let mut armed = pending.receipt.clone();
         armed.receipt.erasure = Some(Erasure::Armed { unreadable_by });
-        let namespace = pending.key.namespace;
-        let cells = StructFields::from([
-            ("_id".into(), rtdb_temporal::time_map::receipt_id(namespace, &armed.receipt.key).as_value()),
-            (holder::RECEIPT_COLUMN.into(), Value::Binary(armed.encode()?)),
-        ]);
+        let row = holder::ReceiptRow {
+            namespace: pending.key.namespace,
+            key: armed.receipt.key.clone(),
+            encoded: armed.encode()?,
+        };
+        let cells = row.cells();
         self.pending_erasure = None;
         Ok(ReceiptUpdate { table: receipts_table(), cells })
     }

@@ -263,7 +263,7 @@ pub async fn try_owned_lifetime_range_expiry(
     for row in 0..page.num_rows() {
         context.check_cancelled()?;
         let Some(id) = reader.read_owned_entity_id(ids, row)? else { return Ok(None); };
-        let iid = iids.of(&id);
+        let iid = id.iid_in(&iids);
         let Entry::Vacant(candidate) = candidates.entry(iid) else { return Ok(None); };
         let bytes = id.owned_payload_bytes().saturating_mul(2).saturating_add(512);
         let lease = Arc::get_mut(&mut reservation).expect("Unpublished range lookup owns its reservation");

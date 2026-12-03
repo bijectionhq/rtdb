@@ -428,7 +428,7 @@ impl TreeRanked {
                     .value(row).try_into().map_err(|_| corrupt("Ranked document has an invalid text revision"))
             }).transpose()?;
             candidates.push(TreeCandidate { iid: record.iid, member: document_member(&self.members, doc) as u32, document: doc,
-                key: self.key(score, record.id, Some(record.iid)), revision });
+                key: self.key(score, record.id), revision });
         }
         Ok(candidates)
     }
