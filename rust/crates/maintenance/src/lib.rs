@@ -8,6 +8,7 @@ mod job;
 pub mod jobs;
 mod merge;
 mod publication;
+pub mod rewrite;
 mod table_history;
 
 pub use artefact::{ArtefactBuilder, ArtefactSource, wants, ArtefactDatabase, ArtefactDefinition, ArtefactKind, ArtefactDriver, ArtefactHandle, ArtefactJob, ArtefactPublisher, available_artefact_jobs, retired_artefacts, stray_artefacts};

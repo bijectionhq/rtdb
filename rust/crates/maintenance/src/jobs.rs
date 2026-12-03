@@ -44,6 +44,8 @@ pub enum JobKind {
     /// One publication of the pass a kind's builder makes over the whole database beside its per-trie jobs, such as
     /// search's sealing of its logical runs.
     Pass { kind: String },
+    /// The rewrite of `table`'s live files `files`, by `(incarnation, sequence)`, under the root's generation.
+    Rewrite { table: TableRef, files: Vec<([u8; 32], u64)> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +73,7 @@ impl JobRequest {
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.incarnation.to_vec();
         match &self.job {
-            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => {
+            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } | JobKind::Rewrite { table, .. } => {
                 key.extend_from_slice(table.schema.as_bytes());
                 key.push(0);
                 key.extend_from_slice(table.table.as_bytes());

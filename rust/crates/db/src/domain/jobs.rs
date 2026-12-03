@@ -16,13 +16,13 @@ use rtdb_index::{
 };
 use rtdb_maintenance::{
     ArtefactBuilder, ArtefactDatabase, ArtefactSource, CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource,
-    available_artefact_jobs, available_jobs, retired_artefacts,
+    available_artefact_jobs, available_jobs, retired_artefacts, rewrite,
     jobs::{JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction},
 };
 use rtdb_storage::{HeldView, IoRegion, reclaim::key_ledger::{LeasedRoot, SessionLease}};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, StorageEpoch, Timestamp, TransactionKey, TxId, kernel::{KeyName, ObjectRef, Pos},
+    Anomaly, AnomalyCategory, Result, StorageEpoch, Timestamp, TransactionKey, TxId, kernel::{Incarnation, KeyName, ObjectName, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -86,6 +86,25 @@ impl DomainStorage {
     pub async fn compaction_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
         Ok(available_jobs(&catalog).await?.iter().map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
+    }
+
+    /// The rewrites `root` of `inc` offers while its files are sealed under a generation other than the root's, the
+    /// lowest first, a bounded batch per table.
+    pub async fn rewrite_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+        let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
+        let current = KeyName { domain: crate::head::incarnation(inc), generation: root.generation };
+        Ok(rewrite::available_rewrites(&catalog, current).await?.into_iter().map(|(table, files)| JobRequest {
+            incarnation: *inc.as_bytes(), root,
+            job: JobKind::Rewrite { table, files: files.into_iter().map(|name| (name.incarnation.0, name.seq)).collect() },
+        }).collect())
+    }
+
+    async fn build_rewrite(
+        &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, files: &[([u8; 32], u64)], cancellation: &CancellationToken,
+    ) -> Result<Option<PublishRecord>> {
+        let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
+        let files: Vec<ObjectName> = files.iter().map(|(incarnation, seq)| ObjectName { incarnation: Incarnation(*incarnation), seq: *seq }).collect();
+        rewrite::rewrite(&catalog, &self.sealing(inc, root), table, &files, Pos(root.through), cancellation).await
     }
 
     /// The partition `root` of `inc` names, with `tables` resident, or `None` once collection has removed the root.
@@ -244,6 +263,7 @@ impl DomainStorage {
             JobKind::Compaction { table, output } => self.build_compaction(inc, root, table, output, cancellation).await,
             JobKind::Artefact { .. } => self.build_artefact(inc, root, job, cancellation).await,
             JobKind::Pass { kind } => self.build_pass(inc, root, kind, cancellation).await,
+            JobKind::Rewrite { table, files } => self.build_rewrite(inc, root, table, files, cancellation).await,
         }
     }
 

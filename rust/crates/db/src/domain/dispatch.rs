@@ -70,8 +70,8 @@ impl JobDispatcher {
         request_job(&mut stream, request).await
     }
 
-    /// One pass over `inc`'s jobs at its holder's newest root: its retirements, then each compaction and artefact it
-    /// offers, dispatched and decided in turn. Reports the decision on each built job.
+    /// One pass over `inc`'s jobs at its holder's newest root: its retirements, then each compaction, artefact and
+    /// rewrite it offers, dispatched and decided in turn. Reports the decision on each built job.
     pub async fn pass(&self, inc: Uuid, holder: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = holder.job_root().await else { return Ok(Vec::new()) };
         if let Err(error) = self.storage.retire_artefacts(inc, root, holder, cancellation).await {
@@ -79,6 +79,7 @@ impl JobDispatcher {
         }
         let mut requests = self.storage.compaction_requests(inc, root).await?;
         requests.extend(self.storage.artefact_requests(inc, root, cancellation).await?);
+        requests.extend(self.storage.rewrite_requests(inc, root).await?);
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }

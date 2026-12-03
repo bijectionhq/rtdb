@@ -587,6 +587,40 @@ async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() 
 }
 
 #[tokio::test]
+async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destroys_it() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let receipt = writer.rotate_keys().await.unwrap();
+    writer.transact(&put(2, 2, "after")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
+    assert!(matches!(&requests[..], [request] if matches!(&request.job, JobKind::Rewrite { files, .. } if files.len() == 1)),
+        "the one file sealed under the retired generation is offered");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the rewrite");
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    writer.transact(&put(3, 3, "drained")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let (_, newest) = writer.state().announces.clone().unwrap();
+    assert_eq!(newest.announce.keys, [keys.name(2)], "nothing the new root reaches is sealed under the retired generation");
+    assert!(cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().is_empty());
+
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
+    writer.reclaim_keys().await.unwrap();
+    cell.at(receipt.unreadable_by.0 + 122_000_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1),
+        "once the roots naming it are deregistered past the grace, the generation is destroyed");
+    assert!(keys.destroyed(1).await.unwrap());
+    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rewritten rows still read");
+}
+
+#[tokio::test]
 async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_collected() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
