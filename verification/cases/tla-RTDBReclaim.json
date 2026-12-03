@@ -1390,6 +1390,11 @@
       "name": "tlc-rtdb-reclaim-local-pack-drain-reopen-witness",
       "config": "verification/tla/RTDBReclaim-local-pack-drain-reopen-witness.cfg",
       "violation": "action:NeverReopensAfterDrainedLocalReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-ignore-held-readers",
+      "config": "verification/tla/RTDBReclaim-authority-composition-ignore-held-readers.cfg",
+      "violation": "FloorKeepsHeldCatalogs"
     }
   ]
 }
