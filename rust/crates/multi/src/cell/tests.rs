@@ -127,8 +127,14 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _parent: ParentRoot) -> Fut<'_, ForkPoint> {
-        let parent = *self.window.lock();
+        let set = *self.window.lock();
+        let parent = if set.is_zero() {
+            self.born.lock().get(&Db(self.db.0)).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)
+        } else {
+            set
+        };
         born_child(&self.born, child, parent, window)
     }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
@@ -565,12 +571,23 @@ async fn the_commit_sink_arms_a_failed_custody_revocation_as_a_sweep_that_reache
 // -------------------------------------------------------------------------------------------------
 // Gate 4: a pool move through End{successor}
 
+/// Two pools' logs whose keepers one cell CA issued, as in a cell: each log's verifier trusts the other's keepers, so
+/// `B` admits the fence certificate of `A`'s `End` it adopts. Each memory log issues its keepers from their ids.
+fn one_cell_ca() -> (MemoryLog, MemoryLog) {
+    let (a, b) = (MemoryLog::default(), MemoryLog::default());
+    for keeper in 0..64 {
+        a.identities().issue(rtdb_logkeeper::log::KeeperId(keeper));
+        b.identities().issue(rtdb_logkeeper::log::KeeperId(keeper));
+    }
+    (a, b)
+}
+
 #[tokio::test]
 async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopts_it() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let (a, b) = (pool("a"), pool("b"));
-    let (log_a, log_b) = (MemoryLog::default(), MemoryLog::default());
+    let (log_a, log_b) = one_cell_ca();
     let x = node(&registers, &storage, vec![
         (a.clone(), Arc::new(log_a.as_writer(key(1))) as Arc<dyn Log>), (b.clone(), Arc::new(log_b.as_writer(key(1))) as Arc<dyn Log>),
     ], "x", key(1));
