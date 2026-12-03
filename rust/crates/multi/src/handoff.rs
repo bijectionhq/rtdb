@@ -35,8 +35,8 @@ impl ClaimSuccessor {
 
     async fn claim(&self, handed: HandedOff) -> Result<()> {
         let inc = Inc(uuid::Uuid::from_bytes(handed.database.0));
-        let ranked = rank::rank(&self.registers, &self.pool, &Db(inc.0).to_string(), rank::K, now_ms(), None).await?;
-        let successor = ranked.into_iter().find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
+        let ranked = rank::successors(&self.registers, &self.pool, &Db(inc.0).to_string(), &self.member, now_ms()).await?;
+        let successor = ranked.into_iter().next().ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
         let request = Request::ClaimHandoff { inc, handed: handed.version, last_writer: handed.last_writer };

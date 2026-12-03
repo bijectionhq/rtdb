@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use rtdb_directory::registers::ring_position;
-use rtdb_directory::{FormatVersion, MemberKey, MemberRecord, MemberRole, Millis, Pool, Registers};
+use rtdb_directory::{FormatVersion, MemberKey, MemberRecord, MemberRole, Millis, NodeId, Pool, Registers};
 use rtdb_types::Result;
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
@@ -54,6 +54,12 @@ pub async fn rank(registers: &Registers, pool: &Pool, key: &str, k: usize, now: 
         window = window.saturating_mul(2);
     }
     Ok(order(key, nodes, now, format))
+}
+
+/// `key`'s [`rank`] candidates in `pool` other than the member `me`, in rank order: where this node sends a database it
+/// gives up (a drain's move, an adapter handoff's claim).
+pub async fn successors(registers: &Registers, pool: &Pool, key: &str, me: &NodeId, now: Millis) -> Result<Vec<Candidate>> {
+    Ok(rank(registers, pool, key, K, now, None).await?.into_iter().filter(|candidate| candidate.key.node != *me).collect())
 }
 
 /// The ring key of a timer prefix: its runner is `rank(prefix_key(hh), members)[0]` (SPEC r4 §5.5).

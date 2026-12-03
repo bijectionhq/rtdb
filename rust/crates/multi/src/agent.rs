@@ -571,8 +571,8 @@ impl Agent {
         let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
         for db in self.cell.storm_order() {
             let now = now_ms();
-            let ranked = rank::rank(&self.registers, &self.pool, &db.to_string(), rank::K, now, None).await.unwrap_or_default();
-            let successor = ranked.iter().filter(|candidate| candidate.key.node != self.member)
+            let ranked = rank::successors(&self.registers, &self.pool, &db.to_string(), &self.member, now).await.unwrap_or_default();
+            let successor = ranked.iter()
                 .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
             let moved = match successor {
                 Some((to, addr)) => self.hand_over(db, to, &addr).await,
