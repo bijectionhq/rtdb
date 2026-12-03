@@ -558,8 +558,8 @@ The native gate needs a same-position `End` through the mirror and confirmed pat
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
-Logkeeper's v2 inclusion proof also checks the position against the signed commit index, an authenticated end or a quorum fence certificate.
-RTDB pin `82749f98` supplies the checked root and keeper identity interfaces. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
+At RTDB pin `82749f98`, proof version 5 checks the position against the signed commit index, an authenticated end or a quorum fence certificate.
+That pin supplies the checked root and keeper identity interfaces. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
 The checked-root pin passed 52 journal adapter tests in each of the base and simulated fault configurations.
 The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../rust/crates/journal-logkeeper/evidence/root-basis-adapter.md)
 The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
@@ -576,8 +576,11 @@ The parent-root fetch helper remembers a verified root by database and digest wh
 On a cache miss the helper reads the parent's current Cold head.
 A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
 The newer Logkeeper contract carries a cap and checks either a named root or a committed, writer-sealed flush at adoption and first wake.
-Checkpoint evidence in successor segment links bounds the continuity walk.
-RTDB's adapter still needs to supply the named parent root after restart, including when its parent is now awake or has advanced. [Fork and cap](https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4) · [Seal checkpoints](https://github.com/bijectionhq/logkeeper/commit/b5dbe9e66893d5489468e903797faad8d788562f) · [Parent root admission](https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd)
+Checkpoint evidence in successor segment links bounds the anchor's basis walk.
+Proof version 11 extends the inherited chain to the parent root the covering fork names.
+RTDB's adapter has to supply that immutable root after restart, including when its parent is now awake or has advanced. [Fork and cap](https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4) · [Parent root admission](https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd) · [Single-root proof](https://github.com/bijectionhq/logkeeper/commit/166e34298bf2bb28300071963be117d0553c6613)
+The serving capture has to supply its folded read floor in the same journal coordinates as the proof, using the fork's position mapping.
+The release case needs a valid frame proof below the captured floor that refuses `HistoryWindow`, and a retained frame exactly at that floor that verifies. [Caller read floor](../dev/doc/rtdb-kernel-guarantees.adoc)
 The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
