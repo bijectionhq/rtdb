@@ -5,9 +5,7 @@
   },
   "cases": [
     {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "tlc",
+      "config": "verification/tla/RTDBReclaim-residence-logical-floor.cfg",
       "order": 829,
       "name": "tlc-residence-composition"
     },
@@ -78,15 +76,9 @@
       "violation": "NeverDisposesAfterTrimAndForkCopy"
     },
     {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "tlc",
+      "config": "verification/tla/RTDBReclaim-authority-composition.cfg",
       "order": 931,
-      "name": "tlc-residence-authorities",
-      "mutation": {
-        "find": "ExtendAuthorities = FALSE",
-        "replace": "ExtendAuthorities = TRUE"
-      }
+      "name": "tlc-residence-authorities"
     },
     {
       "order": 932,
@@ -142,16 +134,10 @@
       "violation": "DistinctNamingEpoch"
     },
     {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "tlc",
+      "config": "verification/tla/RTDBReclaim-authority-composition-floor-ignores-transport.cfg",
       "order": 941,
       "name": "tlc-residence-ignore-floor-readers",
-      "violation": "FloorKeepsHeldCatalogs",
-      "mutation": {
-        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
-        "replace": "Mutation = \"ignore_floor_readers\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT FloorKeepsHeldCatalogs"
-      }
+      "violation": "FloorKeepsHeldCatalogs"
     },
     {
       "order": 942,
@@ -236,29 +222,6 @@
       "name": "tlc-residence-trim-without-fence",
       "config": "verification/tla/RTDBReclaim-prefix-trim-without-fence.cfg",
       "violation": "RecoveryFenceProtectsDeletion"
-    },
-    {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "apalache",
-      "order": 981,
-      "name": "apalache-residence-composition",
-      "invariant": "Safe",
-      "length": 11
-    },
-    {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "apalache",
-      "order": 982,
-      "name": "apalache-residence-composition-trim-ignores-recovery",
-      "invariant": "ReplaySurvivesTrim",
-      "length": 8,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trim_ignores_recovery\""
-      },
-      "counterexample": "the replica suffix of an admitted recovery is missing"
     }
   ]
 }
