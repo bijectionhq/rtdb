@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
-use rtdb_adapter::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope};
+use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope};
 use rtdb_directory::{Cell, Db, NameRecord, NamedRecord, Pool, Registers, RetryId, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{Log, WriterKey};
@@ -121,7 +121,7 @@ async fn a_retried_key_answers_the_same_outcome_and_makes_nothing_more() {
     let second = api.bind("alice").create(create("orders", 1)).await.expect("retry");
     assert_eq!(first, second, "the recorded outcome");
     // Another principal's equal key is its own record: a second create of the name, refused as taken.
-    assert_eq!(api.bind("bob").create(create("orders", 1)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(api.bind("bob").create(create("orders", 1)).await, Err(Reason::NameTaken(NameTaken { name: "orders".into() })));
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Ok(first), "bob's refusal did not touch alice's record");
 }
 
