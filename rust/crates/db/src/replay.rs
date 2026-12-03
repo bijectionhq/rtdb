@@ -2,7 +2,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, PageCache},
+    catalog::{BoundedCatalog, CatalogEvent, FoldImage, PageCache},
     fold_meta::{FoldMetaEffect, PinnedRoot},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
@@ -145,8 +145,7 @@ impl Committed {
     /// Whether the head's catalog is still the newest root's, with that root's own announcement folded.
     pub(crate) fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.announces, &self.root_catalog) else { return Ok(false) };
-        Ok(root.top_digest() == newest.announce.root
-            && root.with_announced(newest.announce.t_through).top_digest() == self.transactions.head().image()?.top_digest())
+        Ok(root.top_digest() == newest.announce.root && self.transactions.head().image()?.is_unchanged_since(root))
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -392,7 +391,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `Announce` is rooted, so it is folded here, as the holder folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through));
+            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
         if let Some(coordinates) = coordinates {
@@ -667,10 +666,15 @@ impl Committed {
                 if !self.rooted_catalog(lsn) {
                     // A re-announcement names the newest root again, whose own announcement the head has since folded.
                     let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.announce.root == announce.root);
-                    let image = match self.root_catalog.as_ref().filter(|_| reannounced) {
-                        Some(root) if self.names_newest_root()? => (**root).clone(),
+                    // The floor trails the root by the window its own image folded, which is what a replica opening
+                    // from it reads.
+                    let (image, window) = match self.root_catalog.as_ref().filter(|_| reannounced) {
+                        Some(root) if self.names_newest_root()? => {
+                            let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-announced root records no fold metadata"))?;
+                            ((**root).clone(), meta.readable_window())
+                        }
                         Some(_) => return Err(invalid("The re-announced root is not the applied catalog")),
-                        None => self.transactions.head().image()?,
+                        None => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
                     };
                     if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
@@ -694,9 +698,12 @@ impl Committed {
                     };
                     // The head goes on from the announced image, so the pages it names next follow the ones this root wrote,
                     // with the root's own announcement folded into it.
+                    // The floor goes on from the head's, which a re-announced root's own image may trail.
                     let image = Arc::new(image.written());
                     let head = self.transactions.head().clone();
-                    self.transactions.rebase(HeadState { catalog: Arc::new(image.with_announced(announce.t_through)), ..head })?;
+                    let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
+                    let catalog = image.with_fold(floor).with_announced(announce.t_through, window);
+                    self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
                     self.root_catalog = Some(image);
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),

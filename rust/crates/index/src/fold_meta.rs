@@ -385,6 +385,9 @@ pub struct Ancestor {
 /// The most history a database may keep versions for in its current files.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 
+/// The history window of a database whose log sets none (O7).
+pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
 /// scoped holds and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -465,6 +468,12 @@ impl FoldMeta {
     pub fn format_floor(&self) -> u32 { self.format_floor }
 
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.history_window_micros) }
+
+    /// The window the history floor trails each announced root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
+    /// none is set.
+    pub fn readable_window(&self) -> Duration {
+        match self.history_window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
+    }
 
     /// A fork child's ancestors: `parent`, whose erasure notices after the fork position `at` it has yet to apply, then
     /// the parent's own ancestors with the notices the parent had applied by `at`, which the child's copy holds.

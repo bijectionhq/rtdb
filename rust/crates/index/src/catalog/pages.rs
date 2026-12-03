@@ -143,10 +143,10 @@ pub struct FoldImage {
     pub sealing: Option<(Digest, u64)>,
     /// Set while some pages are still sealed under a generation other than `sealing`.
     pub resealing: Option<Resealing>,
-    /// The `t_through` of the last [`ANNOUNCED_ROOTS`] roots announced before this image, oldest first.
-    /// Folded from `Announce` records alone, so every replica that has applied the same records holds the same ring.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub announced: Vec<i64>,
+    /// The history floor folded from the roots announced before this image, in microseconds; `None` before any.
+    /// See [`FoldImage::read_floor`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readable_from: Option<i64>,
 }
 
 /// Pages moving to the generation `(domain, generation)`. A page of the image's own incarnation named at or after `from`
@@ -158,29 +158,21 @@ pub struct Resealing {
     pub from: u64,
 }
 
-/// How many announced roots the image remembers: the recovery roots (K = 2).
-pub const ANNOUNCED_ROOTS: usize = 2;
-
 impl FoldImage {
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
-    /// It is the `t_through` of the older announced root the image remembers, or the start of time before any root.
-    /// This is the only place the floor is computed. It is a function of folded `Announce` records alone, never of
-    /// a clock, a window or a replica's retained journal, so holder, followers and roots agree on it.
-    ///
-    /// After EG-W3 it becomes the newest `Announce`'s `t_through` less the folded `Record::HistoryWindow`, and
-    /// compaction's drop test reads it too.
-    pub fn read_floor(&self) -> Timestamp {
-        self.announced.first().map_or(Timestamp::MIN, |through| Timestamp(*through))
-    }
+    /// This is the only place the floor is read, and [`FoldImage::fold_announce`] the only place it moves.
+    /// It is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained
+    /// journal, so holder, followers and roots agree on it. Compaction's drop test is to read it too.
+    pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
-    /// Remembers the root announced through `t_through`, forgetting the oldest beyond [`ANNOUNCED_ROOTS`].
-    /// A root announced through the same time as the last one, such as an idle re-seal's, adds nothing.
-    pub fn fold_announce(&mut self, t_through: Timestamp) {
-        if self.announced.last() == Some(&t_through.0) { return; }
-        self.announced.push(t_through.0);
-        let excess = self.announced.len().saturating_sub(ANNOUNCED_ROOTS);
-        self.announced.drain(..excess);
+    /// Folds the `Announce` of a root through `t_through` under the history window `window` then in force: the floor
+    /// rises to `t_through - window` and never falls, so widening the window cannot reach back below a definition
+    /// already evicted.
+    pub fn fold_announce(&mut self, t_through: Timestamp, window: std::time::Duration) {
+        let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
+        let floor = t_through.0.saturating_sub(window);
+        self.readable_from = Some(self.readable_from.map_or(floor, |previous| previous.max(floor)));
     }
 
     /// The intake high-water marks: the source's at `(t_through, intake_hw)`, then each external source's.
@@ -563,11 +555,16 @@ impl BoundedCatalog {
 
     pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
 
-    /// The catalog after the `Announce` of a root through `t_through` is folded.
-    pub fn with_announced(&self, t_through: Timestamp) -> Self {
+    /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window`.
+    pub fn with_announced(&self, t_through: Timestamp, window: std::time::Duration) -> Self {
         let mut fold = self.fold.clone();
-        fold.fold_announce(t_through);
+        fold.fold_announce(t_through, window);
         self.with_fold(fold)
+    }
+
+    /// Whether this catalog is `root`'s but for the history floor folded since.
+    pub fn is_unchanged_since(&self, root: &Self) -> bool {
+        root.with_fold(FoldImage { readable_from: self.fold.readable_from, ..root.fold.clone() }).top_digest() == self.top_digest()
     }
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self { Self { schema, ..self.clone() } }
     /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
@@ -1650,7 +1647,7 @@ mod tests {
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
             armed: BTreeMap::from([(([9; 32], 1), [8; 32])]), sealed: BTreeMap::from([(([7; 32], 2), 3)]),
-            pages: BTreeSet::from([([6; 32], 3)]), announced: vec![4, 5], ..FoldImage::default() };
+            pages: BTreeSet::from([([6; 32], 3)]), readable_from: Some(4), ..FoldImage::default() };
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();
@@ -1724,15 +1721,16 @@ mod tests {
     }
 
     #[test]
-    fn the_history_floor_is_the_older_of_the_last_two_announced_roots() {
+    fn the_history_floor_trails_each_announced_root_by_the_window_and_never_falls() {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
         let mut fold = FoldImage::default();
         assert_eq!(fold.read_floor(), Timestamp::MIN, "before any root, every version is live");
-        fold.fold_announce(Timestamp(10));
-        assert_eq!(fold.read_floor(), Timestamp(10));
-        fold.fold_announce(Timestamp(20));
-        fold.fold_announce(Timestamp(20));
-        assert_eq!((fold.read_floor(), fold.announced.clone()), (Timestamp(10), vec![10, 20]), "a root through the same time adds nothing");
-        fold.fold_announce(Timestamp(30));
-        assert_eq!((fold.read_floor(), fold.announced.clone()), (Timestamp(20), vec![20, 30]));
+        fold.fold_announce(Timestamp(micros(10)), 7 * day);
+        assert_eq!(fold.read_floor(), Timestamp(micros(3)));
+        fold.fold_announce(Timestamp(micros(11)), 35 * day);
+        assert_eq!(fold.read_floor(), Timestamp(micros(3)), "widening the window does not lower the floor");
+        fold.fold_announce(Timestamp(micros(12)), day);
+        assert_eq!(fold.read_floor(), Timestamp(micros(11)), "narrowing it raises the floor");
     }
 }

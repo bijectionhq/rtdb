@@ -165,7 +165,7 @@ pub const FORK_DEPTH: u32 = 8;
 
 /// The history window of a database whose name item sets none (O7: 7 days by
 /// default, 1 day on a free tier, at most [`rtdb_db::MAX_HISTORY_WINDOW`]).
-pub const HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub const HISTORY_WINDOW: Duration = rtdb_db::DEFAULT_HISTORY_WINDOW;
 
 /// The options of a node's lifecycle handler.
 #[derive(Clone, Copy, Debug)]

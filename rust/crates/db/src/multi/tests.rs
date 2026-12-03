@@ -370,6 +370,23 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
 }
 
 #[tokio::test]
+async fn a_fork_child_starts_from_the_parents_history_floor_at_the_pin() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.set_history_window(Duration::from_micros(1)).await.unwrap();
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let floor = parent.history_floor();
+    assert!(floor > Timestamp::MIN, "the narrowed window put the parent's floor just below its root");
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    assert_eq!(cell.writer(CHILD, &child_log, 1).await.history_floor(), floor);
+    assert_eq!(cell.reader(CHILD, &child_log).await.history_floor(), floor, "a follower of the child opens at the same floor");
+}
+
+#[tokio::test]
 async fn a_fork_at_a_position_no_root_announces_refuses_as_basis_retired() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -1227,7 +1244,7 @@ async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_th
 }
 
 #[tokio::test]
-async fn the_history_floor_is_the_older_retained_roots_system_time_on_holder_and_follower() {
+async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_holder_and_follower() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
@@ -1239,8 +1256,51 @@ async fn the_history_floor_is_the_older_retained_roots_system_time_on_holder_and
         flushed_through.push(writer.state().announces.clone().unwrap().1.announce.t_through);
     }
     assert!(flushed_through[0] < flushed_through[1]);
-    assert_eq!(writer.history_floor(), flushed_through[0]);
-    assert_eq!(cell.reader(DATABASE, &log).await.history_floor(), flushed_through[0], "a follower reads the same floor");
+    let window = i64::try_from(crate::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
+    let floor = Timestamp(flushed_through[1].0 - window);
+    assert_eq!(writer.history_floor(), floor);
+    assert_eq!(cell.reader(DATABASE, &log).await.history_floor(), floor, "a follower reads the same floor");
+}
+
+/// Puts a row and flushes it, announcing a root through it.
+async fn announce_root(writer: &mut MultiDatabase, key: u8) {
+    writer.transact(&put(key, i64::from(key), "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+}
+
+#[tokio::test]
+async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_lowers_it() {
+    let limits = rtdb_index::fold_meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let cell = Cell::with_fold_meta_limits(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    for key in [1, 2] {
+        writer.transact(&ttl(key, u64::from(key) * 1_000_000)).await.unwrap();
+        announce_root(&mut writer, key + 10).await;
+    }
+    let refused = writer.transact(&ttl(3, 3_000_000)).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &refused.outcome else { panic!("{refused:?}") };
+    assert_eq!(error.code, "rtdb/definition-history-full", "under the default window no definition is below the floor");
+    let wide = writer.history_floor();
+
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    assert_eq!(writer.history_floor(), wide, "a window moves the floor only at the next root");
+    announce_root(&mut writer, 13).await;
+    let narrow = writer.history_floor();
+    assert!(narrow > wide, "narrowing the window raises the floor");
+    let evicting = writer.transact(&ttl(4, 4_000_000)).await.unwrap();
+    assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
+    assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
+        "the definition in force at the raised floor is kept");
+
+    writer.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    announce_root(&mut writer, 14).await;
+    assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
+
+    let follower = cell.reader(DATABASE, &log).await;
+    assert_eq!(follower.history_floor(), narrow);
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+        "a follower folds the same floor and the same definitions");
 }
 
 #[tokio::test]
@@ -1634,12 +1694,13 @@ async fn holder_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     let cell = Cell::with_fold_meta_limits(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     let mut key = 0u8;
     for round in 1..=5u64 {
         key += 1;
         let declared = writer.transact(&ttl(key, round * 1_000_000)).await.unwrap();
         assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
-        // Two roots after each definition raise the folded floor past it, so the next definition may evict its predecessor.
+        // The roots after each definition raise the folded floor past it, so the next definition may evict its predecessor.
         for _ in 0..2 {
             key += 1;
             writer.transact(&put(key, i64::from(key), "flushed")).await.unwrap();

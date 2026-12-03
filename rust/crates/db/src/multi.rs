@@ -172,7 +172,7 @@ impl ExactQuorumMirror {
     }
 }
 
-pub use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
+pub use rtdb_index::fold_meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW};
 
 pub struct MultiOptions {
     pub database: Uuid,

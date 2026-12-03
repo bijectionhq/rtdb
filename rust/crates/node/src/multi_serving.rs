@@ -2216,9 +2216,10 @@ mod tests {
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.database().lock().await.retained_root(None).await.unwrap();
         let floor = writer.database().lock().await.history_floor();
-        assert!(first.system_time < floor && floor <= second.system_time, "the only root reaches through the second write");
+        assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
         clock.store(30, Ordering::Relaxed);
         writer.transact(write(3, "three", None), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
@@ -2237,6 +2238,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_six_days_back_is_served_under_the_default_seven_day_window() {
+        let (cell, clock, writer) = clocked_writer().await;
+        let now = || Timestamp(clock.load(Ordering::Relaxed));
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+        let six_days = i64::try_from(Duration::from_secs(6 * 24 * 60 * 60).as_micros()).unwrap();
+        clock.store(first.system_time.0 + six_days, Ordering::Relaxed);
+        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+        assert!(writer.database().lock().await.history_floor() <= first.system_time);
+
+        for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
+            let view = writer.query(notes_at(at), false, now(), &cancellation).await.unwrap();
+            assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+        }
+    }
+
+    #[tokio::test]
     async fn a_paged_read_admitted_above_the_history_floor_finishes_its_pages_after_the_floor_passes_it() {
         let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
@@ -2247,6 +2267,7 @@ mod tests {
         let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.database().lock().await.retained_root(None).await.unwrap();
         assert!(writer.database().lock().await.history_floor() > first.system_time);
 
