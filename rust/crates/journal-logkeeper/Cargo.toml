@@ -18,7 +18,7 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sha2.workspace = true
 uuid.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e685143afad3b9a589731ca1e8f5a3e15a67f618", features = ["stream"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e229b33bc7748ef8cebe9a76dcccde0c61ee2e26", features = ["stream"] }
 
 [features]
 # Logkeeper's in-process cluster harness for RTDB tests.
@@ -37,7 +37,7 @@ system-trace = [
 rtdb-fold = { path = "../fold" }
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-types.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e685143afad3b9a589731ca1e8f5a3e15a67f618", features = ["testing"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e229b33bc7748ef8cebe9a76dcccde0c61ee2e26", features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

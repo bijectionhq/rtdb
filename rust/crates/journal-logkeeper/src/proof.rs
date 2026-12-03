@@ -89,12 +89,13 @@ pub fn verify_end(
     Ok(cut)
 }
 
-/// Verify the exact selected record against its previously authenticated segment cut.
+/// Verify the exact selected record, its bytes and its masking class, against its previously authenticated segment cut.
 pub fn verify_inclusion(
     anchors: &AnchorSet,
     cut: &VerifiedCut,
     at: Lsn,
     bytes: &[u8],
+    masking: bool,
     proof: &Inclusion,
 ) -> Result<VerifiedLeaf> {
     let prefix = &proof.cut.proof;
@@ -103,9 +104,7 @@ pub fn verify_inclusion(
     }
     let anchor = journal_anchor(anchors, cut.chain().journal())?;
     let leaf = attest::verify_inclusion(anchor, proof).map_err(|_| JournalError::Corrupted)?;
-    let digest: [u8; 32] = Sha256::digest(bytes).into();
-    if leaf.stream() != cut.chain().stream() || leaf.at() != at || leaf.payload_sha256() != &digest
-    {
+    if leaf.stream() != cut.chain().stream() || leaf.at() != at || !leaf.commits(bytes, masking) {
         return Err(JournalError::Corrupted);
     }
     Ok(leaf)

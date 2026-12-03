@@ -148,7 +148,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
         first,
         &first_signers,
         1,
-        Leaf::new(b"first segment"),
+        Leaf::new(b"first segment", false),
         LinkKind::Extend {
             next: Box::new(next.clone()),
         },
@@ -161,7 +161,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
     assert_eq!(first_digest, expected_digest);
 
     let payload = b"successor record";
-    let leaf = Leaf::new(payload);
+    let leaf = Leaf::new(payload, true);
     let ended = terminal_cut(
         next,
         &next_signers,
@@ -191,7 +191,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
         path: vec![],
     };
     assert_eq!(
-        verify_inclusion(&anchors, &cut, Lsn(2), payload, &inclusion)
+        verify_inclusion(&anchors, &cut, Lsn(2), payload, true, &inclusion)
             .unwrap()
             .at(),
         Lsn(2)
@@ -202,8 +202,14 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
             &cut,
             Lsn(2),
             b"wrong successor record",
+            true,
             &inclusion
         ),
         Err(JournalError::Corrupted)
+    );
+    assert_eq!(
+        verify_inclusion(&anchors, &cut, Lsn(2), payload, false, &inclusion),
+        Err(JournalError::Corrupted),
+        "a record presented with the opposite masking bit is not the one the leaf commits to"
     );
 }
