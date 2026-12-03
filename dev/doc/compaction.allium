@@ -172,7 +172,7 @@ entity CompactionJob {
 -- A redacted owned event retains its original origin, system position and full valid-time interval.
 -- The redacted event participates in the ceiling at that position and preserves older history outside its effect.
 -- An expiring transaction metadata table merges its earliest live L0 with all older active primary inputs into one unpartitioned successor.
--- Its merge consumes ordered erase events to exclude older puts, then omits those erase events from the complete successor.
+-- Its merge consumes ordered erase events to exclude older events and retains the effective erase marker in the current successor.
 -- The installed successor supersedes its covered inputs irrespective of the ordinary partial-file size limit.
 -- Native L0 normalization retains the latest erase marker with its full valid-time extent and excludes earlier events for the same entity, including preceding operations at the same system time.
 -- Other exact entity keys in the same IID bucket remain eligible for normalization.

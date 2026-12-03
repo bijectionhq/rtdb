@@ -862,12 +862,8 @@ impl SegmentCompactor {
                     let Some(recency) = calculator.visit(&event.header(), |polygon| Ok(polygon.recency()))? else { continue; };
                     recency
                 };
-                // This merge covers every older primary input for an expiring table.
-                if event.op == EventOp::Erase && job.table.stores_expiring_transaction_metadata() {
-                    continue;
-                }
                 // Splitting an erase from same-time events lets trie precedence override operation order.
-                if erase_times.contains_key(&same_time_key(event)) {
+                if event.op == EventOp::Erase || erase_times.contains_key(&same_time_key(event)) {
                     recency = Timestamp::MAX;
                 } else if event.position.is_some() || event.commit_position != 0 || event.op == EventOp::Redacted {
                     recency = recency.max(event.system_from);
@@ -1060,6 +1056,59 @@ mod tests {
         assert_eq!(historical_partition(Timestamp(Timestamp::MAX.0 - 1), RecencyPartition::Week).unwrap(), None);
         assert_eq!(historical_partition(Timestamp(1), RecencyPartition::Week).unwrap(),
             Some(CivilDate::from_ymd(1970, 1, 5).unwrap()));
+    }
+
+    #[tokio::test]
+    async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
+        use rtdb_types::kernel::Pos;
+
+        let memory = MemoryBudget::new(8 << 20);
+        let directory = tempfile::tempdir().map_err(crate::invalid)?;
+        let compactor = SegmentCompactor::new(
+            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::clone(&memory),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            MergeConfig::default(),
+        )?;
+        let rows = [(3, StoredOperation::Delete), (2, StoredOperation::Erase), (1, StoredOperation::Delete)].map(|(time, operation)| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL, recency: None, operation,
+        });
+        let batch = build_event_batch(&rows, None, None)?;
+        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+        let plan = MergePlan {
+            tasks: vec![planner::Task {
+                path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }],
+            }],
+            source_precedence: vec![0],
+        };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
+            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        for (table, recency_mode) in [
+            (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
+            (TableRef::new("public", "docs"), RecencyMode::Partition),
+        ] {
+            let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+            let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))? }];
+            let job = CompactionJob {
+                table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
+                output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
+            };
+            let path = directory.path().join(format!("{}.arrow", job.table.table));
+            let initial = MergeOutput::pending(path, None, &[], schema.clone());
+            let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+            let [current] = output.as_slice() else { panic!("expected one current output") };
+            let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
+            let [page] = pages.batches.as_slice() else { panic!("expected one page") };
+            let events = EventBatch::new(page.batch().clone())?;
+            assert_eq!(current.recency, None);
+            assert_eq!(events.len(), 2);
+            assert_eq!(events.read_event(0)?, rows[0]);
+            assert_eq!(events.read_event(1)?, rows[1]);
+        }
+        Ok(())
     }
 
     #[test]
