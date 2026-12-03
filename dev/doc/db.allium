@@ -66,6 +66,7 @@
 -- Local replica positions count complete frames, and the provider translates them to byte offsets for reads and append receipts.
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.
+-- Certified replay binds the attached incarnation or detached name, the assigned time and the source watermark to the stored control outcome.
 -- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.

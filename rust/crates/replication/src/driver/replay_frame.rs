@@ -12,8 +12,10 @@ use rtdb_format::envelope::{
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term, TermSequence,
-    kernel::{Claim, Digest, Entry, Epoch, Framed, Pos, Src, StoredEntry, TenureKind},
+    kernel::{Claim, Digest, Entry, Epoch, Framed, Op, Pos, Src, StoredEntry, TenureKind},
 };
+
+use super::source_cursor::source_intake;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum WriteStamp {
@@ -206,6 +208,48 @@ fn project_entry<V>(
             None,
         )),
         ChainedBody::Announce(announce) => Ok((Entry::Announce(announce), None)),
+        ChainedBody::Control(ref control) => {
+            let time = control.system_time();
+            let source = control.source_position();
+            let intake = source_intake(source.epoch(), source)?;
+            let expected = control.history_op::<()>();
+            let Entry::Batch(mut batch) = project(frame)? else {
+                return Err(regressed());
+            };
+            let mut effects = batch.ops.iter().filter(|op| !matches!(op, Op::Receipt(_)));
+            let matches_control = match (effects.next(), expected) {
+                (
+                    Some(Op::Attach {
+                        name,
+                        incarnation,
+                        log,
+                    }),
+                    Op::Attach {
+                        name: expected_name,
+                        incarnation: expected_incarnation,
+                        log: expected_log,
+                    },
+                ) => {
+                    name == &expected_name
+                        && *incarnation == expected_incarnation
+                        && log == &expected_log
+                }
+                (Some(Op::Detach { name }), Op::Detach { name: expected }) => name == &expected,
+                _ => false,
+            };
+            if !matches_control
+                || effects.next().is_some()
+                || batch.t != time
+                || batch
+                    .intake
+                    .as_ref()
+                    .is_some_and(|observed| observed != &intake)
+            {
+                return Err(regressed());
+            }
+            batch.intake = Some(intake);
+            Ok((Entry::Batch(batch), None))
+        }
         ChainedBody::External(ref batch) => {
             let intake = batch.intake();
             let resume = batch.resume();
@@ -216,6 +260,7 @@ fn project_entry<V>(
                 .intake
                 .as_ref()
                 .is_some_and(|offered| offered != &intake)
+                || projected.ops.iter().any(is_database_control)
             {
                 return Err(regressed());
             }
@@ -248,13 +293,18 @@ fn project_entry<V>(
                 if batch
                     .intake
                     .as_ref()
-                    .is_some_and(|intake| matches!(intake.src, Src::External(_))) =>
+                    .is_some_and(|intake| matches!(intake.src, Src::External(_)))
+                    || batch.ops.iter().any(is_database_control) =>
             {
                 Err(regressed())
             }
             entry => Ok((entry, None)),
         },
     }
+}
+
+fn is_database_control<V>(operation: &Op<V>) -> bool {
+    matches!(operation, Op::Attach { .. } | Op::Detach { .. })
 }
 
 fn gap(cursor: &Cursor, at: Pos) -> Anomaly {
@@ -467,6 +517,84 @@ mod tests {
             ..frame
         };
         assert!(project_entry(ordinary, |_| Ok(Entry::<()>::Publish(published))).is_err());
+    }
+
+    #[test]
+    fn admission_binds_a_database_control_to_its_stored_identity_and_source() {
+        use rtdb_format::{
+            envelope::chained::{ControlBatch, ControlOp},
+            log::proto,
+        };
+        use rtdb_types::kernel::Coord;
+
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let operation = ControlOp::Attach {
+            database: proto::AttachDatabase {
+                db_name: Some("inventory".into()),
+                config: Some(Default::default()),
+            },
+            incarnation: Incarnation([8; 32]),
+            log: "inventory-original".into(),
+        };
+        let outcome = proto::ResolvedTx {
+            committed: Some(true),
+            tx_id: Some(11),
+            src_msg_id: Some(5),
+            system_time_micros: Some(42),
+            ..Default::default()
+        };
+        let control = ControlBatch::new(outcome, operation).unwrap();
+        let original = control.history_op::<()>();
+        let frame = ChainedReplicaFrame {
+            header: header(state.cursor()),
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::Control(control),
+        };
+        let projected = |time, operation| {
+            Entry::Batch(Batch {
+                t: time,
+                ops: vec![operation],
+                key: None,
+                intake: None,
+            })
+        };
+        let (entry, _) = project_entry(frame.clone(), |_| {
+            Ok(projected(Timestamp(42), original.clone()))
+        })
+        .unwrap();
+        let Entry::Batch(batch) = entry else {
+            panic!("expected a batch");
+        };
+        assert_eq!(batch.ops, vec![original.clone()]);
+        assert_eq!(
+            batch.intake.unwrap().coord,
+            Coord {
+                t: Timestamp(0),
+                ord: 5
+            }
+        );
+
+        let substitute = Op::Attach {
+            name: "inventory".into(),
+            incarnation: Incarnation([9; 32]),
+            log: "inventory-original".into(),
+        };
+        assert!(
+            project_entry(frame.clone(), |_| Ok(projected(Timestamp(42), substitute))).is_err()
+        );
+        assert!(
+            project_entry(frame.clone(), |_| Ok(projected(
+                Timestamp(43),
+                original.clone()
+            )))
+            .is_err()
+        );
+        let ordinary = ChainedReplicaFrame {
+            body: ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+            ..frame
+        };
+        assert!(project_entry(ordinary, |_| Ok(projected(Timestamp(42), original))).is_err());
     }
 
     #[test]

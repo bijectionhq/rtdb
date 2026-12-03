@@ -1,5 +1,5 @@
 use rtdb_types::{
-    Result,
+    Result, SourcePosition, Timestamp,
     kernel::{Incarnation, Op},
 };
 
@@ -26,7 +26,7 @@ impl ControlBatch {
         if outcome.committed != Some(true)
             || outcome.tx_id.is_none_or(|position| position <= 0)
             || outcome.system_time_micros.is_none()
-            || outcome.src_msg_id.is_none()
+            || outcome.src_msg_id.is_none_or(|position| position < 0)
             || outcome.error.is_some()
             || outcome.db_op.is_some()
             || outcome.external_source_token.is_some()
@@ -64,6 +64,18 @@ impl ControlBatch {
 
     pub fn operation(&self) -> &ControlOp {
         &self.operation
+    }
+
+    pub fn source_position(&self) -> SourcePosition {
+        SourcePosition(self.outcome.src_msg_id.expect("validated source position"))
+    }
+
+    pub fn system_time(&self) -> Timestamp {
+        Timestamp(
+            self.outcome
+                .system_time_micros
+                .expect("validated system time"),
+        )
     }
 
     pub fn history_op<V>(&self) -> Op<V> {
@@ -228,6 +240,7 @@ mod tests {
             (Some(0), Some(2)),
             (Some(-1), Some(2)),
             (Some(8), None),
+            (Some(8), Some(-1)),
         ] {
             let outcome = proto::ResolvedTx {
                 committed: Some(true),
