@@ -101,6 +101,12 @@ pub struct Changes {
     pub wait: Duration,
 }
 
+impl Changes {
+    pub fn reads(&self) -> cut::Reads {
+        cut::Reads::Tables(self.tables.iter().cloned().collect())
+    }
+}
+
 pub struct StoreWatch {
     pub ranges: Vec<KeyRange>,
     pub after: Basis,

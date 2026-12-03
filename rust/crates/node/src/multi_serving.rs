@@ -23,7 +23,7 @@ use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, DEFAULT_ROOT_LEASE, QueryHead, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
-    WorkloadReadCut, change_page, claim_scope, cut::{self, Reads}, require_unlabelled_store,
+    WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
 use crate::{Database, DatabaseCatalog};
 
@@ -254,11 +254,16 @@ impl MultiFollower {
         Ok((view, progress))
     }
 
-    /// Select a locally retained snapshot for an assigned exact scope.
-    pub async fn retained_view(
-        &self, basis: Basis, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.query_view(QuerySource { at: At::Exactly(basis), reads: Reads::Unknown }, now, cancellation).await
+    /// Select a locally retained head for an assigned exact scope, whose statements each make their own tables resident.
+    pub async fn retained_head(
+        &self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<QueryHead> {
+        self.serving.serve(async {
+            cancellation.run_until_cancelled(async {
+                let (head, cut, generation) = self.select(At::Exactly(basis)).await?;
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), key_generation: Some(generation), root_lease: None })
+            }).await.ok_or_else(interrupted)?
+        }).await
     }
 
     async fn query_view(
@@ -266,12 +271,7 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let at = self.confirmed(source.at).await?;
-                if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
-                    return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
-                }
-                let (head, generation) = self.follower_head().await?;
-                let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+                let (head, selected, generation) = self.select(source.at).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
@@ -279,6 +279,16 @@ impl MultiFollower {
                 })
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    async fn select(&self, at: At) -> Result<(HeadState, Cut, u64)> {
+        let at = self.confirmed(at).await?;
+        if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
+            return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
+        }
+        let (head, generation) = self.follower_head().await?;
+        let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+        Ok((head, selected, generation))
     }
 
     pub async fn check_delivery(&self, basis: Basis, generation: u64, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
@@ -1245,7 +1255,7 @@ mod tests {
 
     use super::*;
     use crate::TestCell;
-    use crate::serving::{ChangeImages, ChangeKind};
+    use crate::serving::{ChangeImages, ChangeKind, cut::Reads};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
@@ -1614,12 +1624,13 @@ mod tests {
             ..rows[0].clone()
         });
         let first = writer.transact(&initial).await.unwrap();
-        let original = cut::snapshot(&writer.head(), writer.head().cut(), &Reads::Unknown).await.unwrap();
+        let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
+        let original = cut::snapshot(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
         let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&buffers)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
-        let select = |at, progress| reader.query(QuerySource { at, reads: Reads::Unknown }, Timestamp(10), progress, &cancellation);
+        let select = |at, progress| reader.query(QuerySource { at, reads: notes() }, Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
             range: rtdb_index::store::KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_index::store::Projection::Keys,
@@ -1648,20 +1659,24 @@ mod tests {
             select(At::Latest, true).await.err().unwrap().code,
             "rtdb/follower-progress-unavailable",
         );
-        let view = reader.retained_view(first.basis, Timestamp(200), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, first.basis);
-        reader.check_retained_delivery(view.key_generation.unwrap(), &cancellation).await.unwrap();
+        let scope = reader.retained_head(first.basis, Timestamp(200), &cancellation).await.unwrap();
+        assert_eq!(scope.cut.basis, first.basis);
+        reader.check_retained_delivery(scope.key_generation.unwrap(), &cancellation).await.unwrap();
         let storage = Arc::clone(&buffers);
-        let context = |snapshot| {
+        let context = |snapshot, residency: Option<cut::HeadResidency>| {
             let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
                 partitions: vec![snapshot], storage: Arc::clone(&storage),
             })]), false).unwrap();
+            let catalog = match residency {
+                Some(residency) => catalog.with_statement_residency(Arc::new(residency)),
+                None => catalog,
+            };
             QueryContext::new(catalog, Arc::clone(&memory), first.system_time, "UTC", QueryOptions::default(), &cancellation)
                 .unwrap().with_wire_cut(first.system_time, first.system_time.into()).unwrap()
         };
-        let original = context(original);
-        let snapshot = view.snapshot;
-        let retained = context(snapshot);
+        let original = context(original, None);
+        let unloaded = cut::snapshot(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
+        let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
         retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),

@@ -1056,7 +1056,7 @@ impl Service {
                 };
                 let now = self.0.node.now();
                 let source = rtdb_node::serving::QuerySource {
-                    at: rtdb_types::rtdb_v1::At::Exactly(cut.basis), reads: rtdb_node::serving::cut::Reads::Unknown,
+                    at: rtdb_types::rtdb_v1::At::Exactly(cut.basis), reads: change.reads(),
                 };
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;

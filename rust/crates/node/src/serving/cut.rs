@@ -5,6 +5,8 @@ use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, rtdb_v1::{At, Basis}};
 
+use super::QueryHead;
+
 /// The tables a read scans, which its snapshot makes resident.
 #[derive(Clone, Debug)]
 pub enum Reads {
@@ -70,6 +72,36 @@ pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snaps
     let snapshot = head.make_resident(&reads.tables(head)?).await?.snapshot;
     if cut == head.cut() { return Ok(snapshot); }
     snapshot.with_system_time_cap(Some(cut.system_time))
+}
+
+/// `read`'s partition with `tables` resident.
+pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Snapshot> {
+    let snapshot = snapshot(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
+    // `snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
+    let cap = snapshot.tx_basis().map(|_| read.cut.system_time);
+    snapshot.with_system_time_cap(cap)
+}
+
+/// The statement residency of a query context that captured only `database`, read against one head.
+pub struct HeadResidency {
+    read: QueryHead,
+    database: String,
+}
+
+impl HeadResidency {
+    pub fn new(read: QueryHead, database: impl Into<String>) -> Self {
+        Self { read, database: database.into() }
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_query::StatementResidency for HeadResidency {
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Vec<Snapshot>> {
+        if database != self.database {
+            return Err(Anomaly::fault("rtdb/head-residency", "The statement scans a database its context did not capture"));
+        }
+        Ok(vec![resident(&self.read, tables).await?])
+    }
 }
 
 /// The stored tables binding `sql` looks up; a statement that does not bind fails with its bind error.

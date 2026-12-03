@@ -91,11 +91,7 @@ impl std::fmt::Debug for JournalQueryCapture {
 impl JournalQueryCapture {
     /// The capture's partition with `tables` resident.
     pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::Snapshot> {
-        let crate::serving::QueryHead { head, cut, .. } = &self.read;
-        let snapshot = crate::serving::cut::snapshot(head, *cut, &crate::serving::cut::Reads::Tables(tables.to_vec())).await?;
-        // `cut::snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
-        let cap = snapshot.tx_basis().map(|_| cut.system_time);
-        snapshot.with_system_time_cap(cap)
+        crate::serving::cut::resident(&self.read, tables).await
     }
 }
 
@@ -1019,7 +1015,7 @@ fn replay_operation_count() -> Anomaly {
 
 #[cfg(all(test, feature = "multi"))]
 mod capture_tests {
-    use std::{collections::BTreeMap, sync::Arc};
+    use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
     use rtdb_columnar::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
@@ -1038,7 +1034,7 @@ mod capture_tests {
     };
 
     use super::{CaptureResidency, JournalQueryCapture};
-    use crate::serving::QueryHead;
+    use crate::serving::{ChangeImages, ChangeOrder, Changes, QueryHead, cut::{self, HeadResidency}};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
@@ -1102,5 +1098,32 @@ mod capture_tests {
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].trie_entries(&docs()).len(), 1);
         assert!(partitions[0].trie_entries(&other()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_exact_read_statement_makes_only_the_tables_it_scans_resident() {
+        let head = installed_head().await;
+        let cut = head.cut();
+        let read = QueryHead { head, cut, custody_groups: Default::default(), key_generation: Some(1), root_lease: None };
+        let residency = HeadResidency::new(read, "xtdb");
+
+        let partitions = residency.resident("xtdb", &[other()]).await.unwrap();
+        assert_eq!(partitions.len(), 1);
+        assert_eq!(partitions[0].trie_entries(&other()).len(), 1);
+        assert!(partitions[0].trie_entries(&docs()).is_empty());
+        assert_eq!(residency.resident("elsewhere", &[other()]).await.unwrap_err().code, "rtdb/head-residency");
+    }
+
+    #[tokio::test]
+    async fn a_changes_read_makes_only_its_tables_resident() {
+        let head = installed_head().await;
+        let changes = Changes {
+            tables: BTreeSet::from([docs()]), after: None, until: None, order: ChangeOrder::Ascending, images: ChangeImages::Both,
+            limit: 1, wait: Duration::ZERO,
+        };
+
+        let snapshot = cut::snapshot(&head, head.cut(), &changes.reads()).await.unwrap();
+        assert_eq!(snapshot.trie_entries(&docs()).len(), 1);
+        assert!(snapshot.trie_entries(&other()).is_empty());
     }
 }

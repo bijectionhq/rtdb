@@ -97,6 +97,7 @@ impl Service {
         call: &Call,
         request: proto::OpenExactReadRequest,
     ) -> Result<proto::OpenExactReadResponse, Status> {
+        use rtdb_node::serving::cut::{self, Reads};
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
 
         let route = self.follower().ok_or_else(|| error::unsupported(FEATURE))?;
@@ -118,27 +119,31 @@ impl Service {
         let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
         let (database, cut, generation, context) = tokio::time::timeout_at(deadline, async {
             let database = route.current(&self.0.node).map_err(error::follower)?;
-            let view = route
+            let read = route
                 .reader
-                .retained_view(basis, self.0.node.now(), &call.cancellation)
+                .retained_head(basis, self.0.node.now(), &call.cancellation)
                 .await
                 .map_err(error::follower)?;
-            if view.cut.basis != basis {
+            if read.cut.basis != basis {
                 return Err(expired());
             }
-            let snapshot = view.snapshot;
-            let time = view.cut.system_time;
+            let (selected, key_generation) = (read.cut, read.key_generation);
+            let time = selected.system_time;
+            let unloaded = cut::snapshot(&read.head, selected, &Reads::Tables(Vec::new()))
+                .await
+                .map_err(error::anomaly)?;
             let captured = DatabaseSnapshot {
-                partitions: vec![snapshot],
+                partitions: vec![unloaded],
                 storage: Arc::clone(database.storage()),
             };
             let name = call.database.clone();
             let catalog = CatalogSnapshot::new(
                 name.clone(),
-                std::collections::BTreeMap::from([(name, captured)]),
+                std::collections::BTreeMap::from([(name.clone(), captured)]),
                 false,
             )
-            .map_err(error::anomaly)?;
+            .map_err(error::anomaly)?
+            .with_statement_residency(Arc::new(cut::HeadResidency::new(read, name)));
             let context = QueryContext::new(
                 catalog,
                 Arc::clone(call.memory()),
@@ -155,13 +160,13 @@ impl Service {
                 .await
                 .map_err(error::anomaly)?;
             self.check_attachment(call, &database)?;
-            let generation = view.key_generation.ok_or_else(expired)?;
+            let generation = key_generation.ok_or_else(expired)?;
             route
                 .reader
                 .check_retained_delivery(generation, &call.cancellation)
                 .await
                 .map_err(error::follower)?;
-            Ok((database, view.cut, generation, context))
+            Ok((database, selected, generation, context))
         })
         .await
         .map_err(|_| expired())??;
