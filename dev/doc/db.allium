@@ -2196,6 +2196,7 @@ rule ExternalSourceLearnsDurableExtent {
     -- The source's protocol determines how that token bounds confirmation.
     -- PostgreSQL feedback confirms through the greater of the recoverable checkpoint and replay LSNs, bounded by the submitted position.
     -- A keepalive's reported WAL end updates receipt progress separately from confirmation.
+    -- On restart or reconnect, the source refuses a PostgreSQL slot whose confirmed position exceeds the requested resume position.
     when: BlockBecameDurable(database, external_source_token)
     requires: log_processor.mode = Leader
     requires: database.external_source != null
