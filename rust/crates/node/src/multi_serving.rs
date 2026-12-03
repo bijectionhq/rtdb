@@ -338,7 +338,7 @@ impl MultiFollower {
         }
         let (head, generation, root_lease) = self.leased_follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-        self.serving.require_history(&head, selected, source, now).await?;
+        self.serving.require_history(&head, selected, source).await?;
         Ok((head, selected, generation, root_lease))
     }
 
@@ -600,13 +600,10 @@ impl MultiServing {
     }
 
     /// Refuses a cut below `head` that neither the history floor nor the history window still covers.
-    async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource, now: Timestamp) -> Result<()> {
+    async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource) -> Result<()> {
         if selected == head.cut() || source.continues() { return Ok(()); }
-        let (window, floor) = {
-            let database = self.database.lock().await;
-            (database.history_window(), database.history_floor())
-        };
-        cut::within_history(selected, floor, window, now)
+        let floor = self.database.lock().await.history_floor();
+        cut::within_history(selected, floor)
     }
 
     /// `head` with a guard on its root, for a read that finishes within the call.
@@ -646,7 +643,7 @@ impl MultiServing {
                 let reply = self.query_reply(at).await?;
                 let root_lease = self.lease(&reply);
                 let selected = cut::resolve(&reply.head, &self.storage, at).await?;
-                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Unknown), now).await?;
+                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Unknown)).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
@@ -667,7 +664,7 @@ impl MultiServing {
                 let head = &reply.head;
                 let generation = reply.generation;
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
-                self.require_history(head, selected, &source, now).await?;
+                self.require_history(head, selected, &source).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.tokens.custody_vault());
                 drop(reply);
@@ -861,7 +858,7 @@ impl ServingDriver for MultiServing {
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
-                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source, now).await?;
+                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source).await?;
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
@@ -1067,7 +1064,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                self.require_history(&head, selected, &source, now).await?;
+                self.require_history(&head, selected, &source).await?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
@@ -2199,7 +2196,7 @@ mod tests {
         QuerySource::new(at, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
-    async fn windowed_writer(window: Duration) -> (TestCell, Arc<AtomicI64>, MultiServing) {
+    async fn clocked_writer() -> (TestCell, Arc<AtomicI64>, MultiServing) {
         let clock = Arc::new(AtomicI64::new(10));
         let cell = TestCell::new({
             let clock = Arc::clone(&clock);
@@ -2207,40 +2204,13 @@ mod tests {
         });
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
-        let database = cell.writer(id, &log, 1).await.with_history_window(window).unwrap();
-        let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         (cell, clock, writer)
     }
 
     #[tokio::test]
-    async fn an_as_of_read_is_served_inside_the_history_window_and_refused_just_outside_it() {
-        let window = Duration::from_micros(100);
-        let (cell, clock, writer) = windowed_writer(window).await;
-        let now = || Timestamp(clock.load(Ordering::Relaxed));
-        let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        clock.store(20, Ordering::Relaxed);
-        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let earliest = first.system_time.0;
-        clock.store(earliest + i64::try_from(window.as_micros()).unwrap(), Ordering::Relaxed);
-        let view = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, first.basis);
-        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
-
-        clock.fetch_add(1, Ordering::Relaxed);
-        let refused = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/history-window");
-        assert_eq!(refused.category, AnomalyCategory::Incorrect);
-        assert_eq!(refused.context["earliest-system-time"], earliest + 1);
-        let held = writer.query_head(At::AsOf(first.system_time), now(), &cancellation).await.err().unwrap();
-        assert_eq!(held.code, "rtdb/history-window");
-    }
-
-    #[tokio::test]
-    async fn without_a_history_window_an_exact_read_from_the_history_floor_on_is_still_served() {
-        let (cell, clock, writer) = windowed_writer(Duration::ZERO).await;
+    async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below_it() {
+        let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
@@ -2256,26 +2226,29 @@ mod tests {
         let view = writer.query(notes_at(At::Exactly(second.basis)), false, now(), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second.basis);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
-        let refused = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/history-window");
+        for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
+            let refused = writer.query(notes_at(at), false, now(), &cancellation).await.err().unwrap();
+            assert_eq!(refused.code, "rtdb/history-window");
+            assert_eq!(refused.category, AnomalyCategory::Incorrect);
+            assert_eq!(refused.context["earliest-system-time"], floor.0);
+        }
+        let held = writer.query_head(At::AsOf(first.system_time), now(), &cancellation).await.err().unwrap();
+        assert_eq!(held.code, "rtdb/history-window");
     }
 
     #[tokio::test]
-    async fn a_paged_read_admitted_inside_the_history_window_finishes_its_pages_after_the_window_passes() {
-        let window = Duration::from_micros(100);
-        let (cell, clock, writer) = windowed_writer(window).await;
+    async fn a_paged_read_admitted_above_the_history_floor_finishes_its_pages_after_the_floor_passes_it() {
+        let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+
+        let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
+        let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let opened = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
-        clock.store(first.system_time.0 + i64::try_from(window.as_micros()).unwrap() + 1, Ordering::Relaxed);
-        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
+        assert!(writer.database().lock().await.history_floor() > first.system_time);
 
         let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         let next = writer.query(QuerySource::continuing(&page, reads()), false, now(), &cancellation).await.unwrap();
