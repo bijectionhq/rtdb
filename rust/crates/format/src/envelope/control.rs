@@ -24,9 +24,9 @@ pub struct ControlBatch {
 impl ControlBatch {
     pub fn new(outcome: proto::ResolvedTx, operation: ControlOp) -> Result<Self> {
         if outcome.committed != Some(true)
-            || outcome.tx_id.is_none()
+            || outcome.tx_id.is_none_or(|position| position <= 0)
             || outcome.system_time_micros.is_none()
-            || outcome.tx_id != outcome.src_msg_id
+            || outcome.src_msg_id.is_none()
             || outcome.error.is_some()
             || outcome.db_op.is_some()
             || outcome.external_source_token.is_some()
@@ -163,7 +163,7 @@ mod tests {
         let outcome = proto::ResolvedTx {
             committed: Some(true),
             tx_id: Some(8),
-            src_msg_id: Some(8),
+            src_msg_id: Some(2),
             system_time_micros: Some(100),
             ..Default::default()
         };
@@ -214,6 +214,29 @@ mod tests {
             let observed = decoded.into_legacy_effect();
             assert_eq!(observed.db_op, Some(legacy));
             assert_eq!(observed.tx_id, outcome.tx_id);
+            assert_eq!(observed.src_msg_id, outcome.src_msg_id);
+        }
+    }
+
+    #[test]
+    fn envelope_chained_db_op_requires_a_positive_replica_position_and_source_position() {
+        let operation = ControlOp::Detach(proto::DetachDatabase {
+            db_name: Some("inventory".into()),
+        });
+        for (tx_id, src_msg_id) in [
+            (None, Some(2)),
+            (Some(0), Some(2)),
+            (Some(-1), Some(2)),
+            (Some(8), None),
+        ] {
+            let outcome = proto::ResolvedTx {
+                committed: Some(true),
+                tx_id,
+                src_msg_id,
+                system_time_micros: Some(100),
+                ..Default::default()
+            };
+            assert!(ControlBatch::new(outcome, operation.clone()).is_err());
         }
     }
 
