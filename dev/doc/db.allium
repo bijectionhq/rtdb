@@ -59,6 +59,7 @@
 -- When a page lacks an authenticated event position, the file's event position range is unknown.
 -- Certified replay accepts a projected catalog publication or removal only when its effect equals the one carried in the stored frame.
 -- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
+-- Typed and legacy table retirement records apply the same catalog transition at their admitted position.
 -- The Rust replica driver refuses classic trie-deletion records that carry no committed reclamation grant.
 -- An admitted table-drop batch retires every named table in one catalog step at its replica position and recorded effective time.
 -- The writer acknowledges a table-drop request after reading back the exact batch in its term and installing that retirement.

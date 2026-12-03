@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{catalog::legacy_table_ref, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
+use rtdb_format::{database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, log::proto::{self, resolved_tx::DbOp}};
 use rtdb_format::envelope::chained::{ChainedBody, DropTableBatch};
 use rtdb_index::catalog::{Admission, Limits};
 use rtdb_types::kernel::Removed;
@@ -36,7 +36,6 @@ use rtdb_tx::transact::{Erasure, Outcome as ServingOutcome, Receipt as ServingRe
 
 mod ack;
 mod apply;
-mod catalog_apply;
 mod claim;
 mod db_op;
 mod erasure;

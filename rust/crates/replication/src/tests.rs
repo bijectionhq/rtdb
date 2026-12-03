@@ -452,6 +452,32 @@ async fn db_op_applies_a_typed_retirement_batch_at_the_admitted_position() {
 }
 
 #[tokio::test]
+async fn db_op_legacy_retirement_uses_the_ordered_catalog() {
+    use rtdb_index::catalog::TableRetirement;
+    use rtdb_types::kernel::Pos;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    let empty = ReplicaBody::TablesRetired(proto::TablesRetired { table_names: vec![], as_of_micros: None });
+    fixture.driver.consume(raw(1, 1, 1, empty)).await.unwrap();
+    assert_eq!(fixture.handle.status().installed.unwrap().replica, ReplicaPosition(1));
+
+    let message = ReplicaBody::TablesRetired(proto::TablesRetired {
+        table_names: vec!["public/second".into(), "public/first".into(), "public/second".into()],
+        as_of_micros: Some(42),
+    });
+    fixture.driver.consume(raw(2, 1, 2, message)).await.unwrap();
+
+    let head = fixture.driver.partition.value().head().unwrap();
+    let as_of = Timestamp(42);
+    for table in [TableRef::new("public", "first"), TableRef::new("public", "second")] {
+        assert_eq!(head.catalog.retirement(&table), Some(TableRetirement { at: Pos(3), as_of }));
+        assert_eq!(head.snapshot.trie_catalog().retired_as_of(&table), Some(as_of));
+    }
+    assert_eq!(fixture.handle.status().installed.unwrap().replica, ReplicaPosition(2));
+}
+
+#[tokio::test]
 async fn db_op_writer_acknowledges_the_exact_typed_table_retirement() {
     use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
     use rtdb_index::catalog::TableRetirement;

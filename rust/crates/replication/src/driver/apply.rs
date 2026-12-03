@@ -377,7 +377,18 @@ impl ReplicationDriver {
                     }
                 }
                 ReplicaBody::TablesRetired(message) => {
-                    self.apply_tables_retired(&record, message)?
+                    let mut tables = message.table_names.iter()
+                        .map(|name| rtdb_format::catalog::legacy_table_ref(name))
+                        .collect::<Result<Vec<_>>>()?;
+                    tables.sort_unstable();
+                    tables.dedup();
+                    let at = crate::open::kernel_position(record.metadata.position, &self.logs)?;
+                    if !tables.is_empty() && at > self.fold.catalog().at() {
+                        let batch = DropTableBatch::new(tables, Timestamp(message.as_of_micros.unwrap_or_default()))?;
+                        self.apply_table_retirements(at, batch).await?;
+                    }
+                    self.record_applied(record.metadata.position)?;
+                    self.complete_control(&record);
                 }
                 ReplicaBody::TriesDeleted(_) => {
                     return Err(Anomaly::fault(
