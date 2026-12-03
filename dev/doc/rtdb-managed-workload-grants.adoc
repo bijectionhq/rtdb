@@ -10,7 +10,7 @@ Caller inputs can select an existing intent but cannot establish its authority o
 === Independent Create and assignment issuers on Multi
 
 Select `!ManagedWorkloadOidc` in the native Multi node YAML to accept both Bijection workload issuers on the ordinary managed Flight listener.
-For the hosted preview, supply that complete YAML through `rtdb_cluster_previews[<cell>].multi_configuration_secret`.
+On the `rtdb-cluster` Terraform module, supply that complete YAML through `multi.node_configuration_secret`, keeping its `domainStorage` section equal to the one the module renders.
 
 [source,yaml]
 ----
