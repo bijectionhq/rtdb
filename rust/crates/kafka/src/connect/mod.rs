@@ -2,7 +2,9 @@ mod config;
 mod converter;
 mod numeric;
 mod data;
+#[cfg(feature = "connect-ingest")]
 mod docs;
+#[cfg(feature = "connect-ingest")]
 mod driver;
 mod plugins;
 mod transforms;
@@ -22,7 +24,9 @@ pub use config::{ConnectConfig, PluginSpec, ResumeToken, SourceConfig, Transform
 pub use data::{ConnectData, ConnectField, ConnectSchema, SchemaKind, SinkRecord};
 pub use schema_graph::SchemaReference;
 pub use rtdb_java_date::{DateClock,DateEnvironment,DateEnvironmentInput,LOCALE_DATA_SHA256};
+#[cfg(feature = "connect-ingest")]
 pub use docs::{DocsIndexer, RecordIndexer, SourceTransactions};
+#[cfg(feature = "connect-ingest")]
 pub use driver::{SourceDriver, SourceIdentity, SourceObserver, SourceOptions, SourceRegistration, SourceStatus};
 pub use plugins::{ConversionContext, Converter, ConverterFactory, PluginRegistry, Predicate, PredicateFactory, Transform, TransformFactory, TransformChain};
 

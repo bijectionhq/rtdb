@@ -64,6 +64,7 @@ fn compare(
                     serde_json::to_vec(&legacy.value).unwrap(),
                     "{bytes:?}"
                 );
+                #[cfg(feature = "connect-ingest")]
                 if matches!(direct.value, Value::Struct(_)) {
                     assert_eq!(document_page(direct), document_page(legacy), "{bytes:?}");
                 }
@@ -78,6 +79,7 @@ fn compare(
     }
 }
 
+#[cfg(feature = "connect-ingest")]
 fn document_page(data: ConnectData) -> Vec<u8> {
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::{Interval, Timestamp};
