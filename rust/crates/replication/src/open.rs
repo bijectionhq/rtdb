@@ -354,6 +354,7 @@ mod tests {
             [3; 16],
             PageCache::new(1 << 20),
             TrieConfig::default(),
+            FoldMetaLimits::default(),
             &CancellationToken::new(),
         )
         .await
