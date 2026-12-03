@@ -178,12 +178,20 @@ Opening the manifest checks the source, live pin and current file identities, an
 The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
+Multi exposes `set_history_window` and `restore_points` as writer acts and wakes a parked database to serve either request.
+The current admin route accepts a positive history window of up to 35 days.
+Enforcing the free tier's one-day limit still requires trusted tier information at the control and writer checks. [History administration](../dev/doc/control-plane-cutover.md#draft-4-phase-3-the-control-plane-on-the-head-register)
+
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
-The change-feed gate still needs the Flight projection and tests for a page with no visible groups, resume at a restore boundary, and more than one restore in a covered interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs)
+The adapter transport can encode a typed `Restored` reply with the cap to rebuild at and the marker to resume after, with no row data.
+It checks the requested incarnation and `cap ≤ after < marker`.
+When a request bounds coverage with `through`, it also checks `marker ≤ through`.
+The production backend still needs to derive both positions from the admitted view and stop a page before undone history.
+The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter reply](https://github.com/bijectionhq/rtdb/commit/6ff20dae6c55dcfbdcba29f086513cc91fdc8151)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
-The joint gate still needs the Flight projection through a change page with no selected rows. [Bijection restore decision](https://github.com/bijectionhq/bijection/blob/ba52ab120ef38c7d9cef003910b1ede5db60411a/verification/kernel/DECISIONS.md) · [Bijection feed composition](https://github.com/bijectionhq/bijection/blob/a9565884f85f6eb00361d1f3a02db7e452375a80/verification/lean/Bijection/Laws/Lifecycle/Command.lean)
+The joint gate still needs the production Flight exchange and the client rebuild when the requested projection selects no rows. [Bijection restore decision](https://github.com/bijectionhq/bijection/blob/ba52ab120ef38c7d9cef003910b1ede5db60411a/verification/kernel/DECISIONS.md) · [Bijection feed composition](https://github.com/bijectionhq/bijection/blob/a9565884f85f6eb00361d1f3a02db7e452375a80/verification/lean/Bijection/Laws/Lifecycle/Command.lean)
 A parked restore candidate folds `Restored` into a replacement root at the next position and installs it by a Cold-head compare-and-swap.
 It hashes the folded restore locally and has no keeper record at that position.
 Logkeeper's S6 revision specifies one positional advance for one folded restore and starts the next segment at the following position. [Cold seal rule](https://github.com/bijectionhq/logkeeper/commit/8c311e5b)
@@ -192,13 +200,19 @@ The same candidate becomes visible in the root listing before the Cold head comp
 A Hot failover currently selects the highest listed root that covers the segment base.
 The G9 and G13 recovery gate needs a restore that loses its head update to a wake, then a committed write at the contested position followed by failover.
 Selecting a listed root to shorten replay requires its exact committed-history binding, including when a candidate was written before an `Announce`. [Root publication order](https://github.com/bijectionhq/rtdb/commit/9b3da6e5b290109cb4a22605531caf2eefb61965) · [Failover selection](https://github.com/bijectionhq/rtdb/commit/f7f6db3f61e4c34b8a838ddae520b6c6b9b604ea)
+Opening a flush root now skips its own announcement and catalog publications that the opened catalog has already applied.
+That replay rule still needs a native check on the landed graph. [Flush-root replay](https://github.com/bijectionhq/rtdb/commit/e20fc67a403e1d12cf322a09ceb676feffa96234)
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
+Production database open now requires a durable lineage secret as its IID-key input.
+The startup gate needs configured and standalone provider coverage, stable lookup across restart, and same-family key reuse by a sharing child after the parent is disposed. [Keyed index and open contract](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1)
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
 Witnessed hosted trie releases retain their exact data and marker versions through effect authorization and settlement. The physical owner and lineage reopen together.
 The current Multi collector also walks exact roots recorded on pending fork edges and retains objects recorded before a publication until a root covers its position.
+Once the pending edge closes, a child that has yet to flush keeps the exact parent root named in its birth root.
+The collector walks that parent root until the child cuts its own root. [Fork birth-root retention](https://github.com/bijectionhq/rtdb/commit/71cca2fd436ce4312d2cef91044c489779df6353)
 Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
@@ -392,6 +406,10 @@ The composed gate also checks refusal of stale plans after ERASE, lifetime updat
 Goal: accelerated MATCH returns the reference scan's rows, and ranked early termination preserves SQL's top results.
 
 **Already in place:** Lean proves the abstract frontier, conjunctive-match preservation and tie retention across pages. Z3 checks the binary64 rounding premises. Verus checks the production cutoff (strict dominance of both frontiers), posting assignment, scan range and impact accumulation. The native score witness passes, and its unpadded mutation fails.
+
+Entity IIDs now use the database lineage key, table and typed entity ID.
+The bytes of a UUID ID no longer supply a secondary ranking bound through its IID.
+The surviving strict score cutoff must conservatively keep a tied frontier until the scan establishes a bound independently of IID order. [Keyed identity cutover](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1)
 
 **Start from:** `rust/crates/search`; Verus areas `search_visibility`, `search_windows`, `rank_cutoff`; `smt/rank-bound.smt2`.
 

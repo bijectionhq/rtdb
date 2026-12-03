@@ -26,6 +26,10 @@ The link:../../verification/rtdb/evidence/W3-native-trim-floors.md[trim controls
 G5.8 Change pages::
 For a database and a range `(after, through]`, Changes projects committed history in order and keeps each projected batch whole.
 A page records the covered interval even when it contains no visible changes.
+When an in-place restore interrupts that interval, a cursor before the cap can read its intact prefix through the cap.
+For `cap ≤ after < marker`, the typed reply supplies the cap to rebuild at and the marker to resume after when the requested interval contains the marker.
+The reply carries no rows.
+If the cursor is in that interval and the upper bound precedes the marker, the request refuses coverage of the undone interval.
 For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and that table's logical history floor.
 A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
@@ -68,6 +72,8 @@ Its replacement time is measured in deployment qualification.
 G11.2 Earlier and lagging views::
 Let `e` be the erasing position and `δₑ` its recorded deadline.
 A view admitted before `e` committed keeps its original answers until `δₑ`, subject to its other admission conditions.
+With the complete captured prefix and live rooted key coverage, the `held_view_exact_before_deadline` law preserves the answer and protects its required keys.
+The paired control observes a different answer when a fresh cut includes an intervening erase and write. link:../../verification/rtdb/evidence/W7-held-cut-proof-landed.md[Held-view proof and control]
 At and after `δₑ`, a touching read at a cut below `e` refuses with `rtdb/erased-under-view`.
 A new admission at cut `c` with `c < e ≤ seen` refuses touching reads immediately.
 At and after the deadline, a server that has yet to apply `e` or has a pending inherited erasure also refuses touching reads.
@@ -119,6 +125,8 @@ G15 Database noninterference::
 For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
 Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
+A sharing fork uses its family's lineage key so exact entity lookups keep addressing the inherited rows.
+Independent lineages derive their own table-bound IIDs, and a restore preserves the database's lineage key.
 Default ERASE covers its issuer and descendants.
 The planned family-wide operation requires lineage-root authority and extends the scope to ancestors, siblings and their descendants. link:../../verification/kernel/6-erasure.md[Erase scope decision]
 The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's journal, replicas, ledger, objects and pending queue across foreign steps.
