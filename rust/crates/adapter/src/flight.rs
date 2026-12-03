@@ -47,6 +47,17 @@ pub enum Verb {
 }
 
 impl Verb {
+    /// Validate the command descriptor and its Arrow schema before backend admission.
+    pub fn from_frame(frame: &FlightData) -> Result<Self, Status> {
+        let verb = frame
+            .flight_descriptor
+            .as_ref()
+            .and_then(Self::from_descriptor)
+            .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
+        check_schema(frame)?;
+        Ok(verb)
+    }
+
     pub fn from_descriptor(descriptor: &FlightDescriptor) -> Option<Self> {
         if descriptor.r#type != DescriptorType::Cmd as i32 || !descriptor.path.is_empty() {
             return None;
@@ -205,7 +216,7 @@ pub fn read_exchange<F>(
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'static,
 {
-    if command(&first)? != Verb::Read {
+    if Verb::from_frame(&first)? != Verb::Read {
         return Err(Status::unimplemented("expected adapter Read command"));
     }
     Ok(read_frames(reader, requests))
@@ -217,7 +228,7 @@ pub fn submit_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if command(&first)? != Verb::Submit {
+    if Verb::from_frame(&first)? != Verb::Submit {
         return Err(Status::unimplemented("expected adapter Submit command"));
     }
     Ok(submit_frames(backend, requests))
@@ -230,7 +241,7 @@ pub fn exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    match command(&first)? {
+    match Verb::from_frame(&first)? {
         Verb::Submit => Ok(submit_frames(backend, requests)),
         Verb::Read => Ok(try_stream! {
             let mut output = read_frames(|request| backend.read(request), requests);
@@ -304,16 +315,6 @@ fn submit_frames(
         }
     }
     .boxed()
-}
-
-fn command(frame: &FlightData) -> Result<Verb, Status> {
-    let verb = frame
-        .flight_descriptor
-        .as_ref()
-        .and_then(Verb::from_descriptor)
-        .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
-    check_schema(frame)?;
-    Ok(verb)
 }
 
 async fn one_request(

@@ -16,6 +16,41 @@ fn schema(verb: &'static str) -> FlightData {
     frame
 }
 
+#[test]
+fn adapter_command_frame_rejects_invalid_submit_schema() {
+    let mut first = schema("rtdb.adapter.v1.submit");
+    assert_eq!(Verb::from_frame(&first).unwrap(), Verb::Submit);
+
+    first.app_metadata = Bytes::from_static(b"unexpected");
+    assert_eq!(
+        Verb::from_frame(&first).unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
+
+    let wrong = Schema::empty();
+    let mut first: FlightData = SchemaAsIpc::new(&wrong, &IpcWriteOptions::default()).into();
+    first.flight_descriptor = Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.submit"));
+    assert_eq!(
+        Verb::from_frame(&first).unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
+
+    first.data_header = Bytes::new();
+    assert_eq!(
+        Verb::from_frame(&first).unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
+}
+
+#[test]
+fn adapter_command_frame_rejects_an_unknown_descriptor() {
+    let first = schema("rtdb.adapter.v1.unknown");
+    assert_eq!(
+        Verb::from_frame(&first).unwrap_err().code(),
+        tonic::Code::Unimplemented
+    );
+}
+
 fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
     encode_frame(request, rows, &IpcWriteOptions::default())
 }
