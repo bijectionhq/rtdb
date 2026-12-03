@@ -22,7 +22,11 @@ The upstream change removes the stamp-bundle requirement from the funded path.
 The live adapter gate still needs to bind the original commit reference and its recorded time to the authorization used by the funded caller. [Bijection funded decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Earlier keeper verification source](https://github.com/bijectionhq/rtdb/blob/f0dec68f4b6a17af27abc8fc018a93588ac3d400/rust/crates/journal-logkeeper/src/proof.rs)
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
-The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5)
+The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
+The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5) · [Ordered resolution](https://github.com/bijectionhq/rtdb/commit/f544663ba4ff7ac109eed965a291aad549334959) · [Flight Submit](../rust/crates/flight-sql/src/adapter.rs)
+The current RTDB descriptor adds distinct `HoldConflict` and `NameTaken` refusals.
+Bijection's vendored descriptor at `90e606cddde` predates those fields.
+The release gate needs the corresponding client pin and agreement on the typed refusals. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection descriptor](https://github.com/bijectionhq/bijection/blob/90e606cdddee25b9e2bdf89946fe13b56595bf79/crates/rtdb/vendor/rtdb/rtdb.adapter.v1.proto)
 
 ## Ground rules
 
@@ -497,8 +501,8 @@ The verification gate must distinguish that refusal from an empty successful ans
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
 The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/db/src/domain/erasure.rs)
 DEC-E11 requires the inherited event bound to preserve the descendant's later writes to the same entity.
-The adapter design reply describes descendant coverage through the erasure's admission time.
-The live erase gate follows the inherited bound in DEC-E11 and checks a child-only write between its fork and the ancestor erasure. [Adapter erase scope](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
+The Multi rewrite uses the issuer's admission time, and Bijection's LH-12 also states that boundary for affected databases.
+The joint gate needs one scope ruling and a child-only write between its fork and the ancestor erasure to distinguish the two boundaries. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Bijection LH-12](https://github.com/bijectionhq/bijection/blob/34ea6847202/verification/kernel/DECISIONS.md) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
 Collection currently reads an object's unit seal from the provider, deletes the object and later punctures using that in-memory seal.
@@ -529,9 +533,13 @@ The native gate needs a same-position `End` through the mirror and confirmed pat
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
-The RTDB transport pin predates that proof interface, and the composed held-read gate needs an admitted cut and original frame verified against the same r4 head. [Current RTDB keeper pin](https://github.com/bijectionhq/rtdb/commit/08cde81221feb4b40ff0a120801d1096b7c146b9) · [Head-anchored proof](https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd)
+Logkeeper's v2 inclusion proof also checks the position against the signed commit index, an authenticated end or a quorum fence certificate.
+RTDB's tested transport pin is `fd416799`.
+The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Tested pin](../rust/crates/journal-logkeeper/evidence/passive-r4-recorder.md) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
-The adapter still needs a live authenticated held-cut path through the segment or Cold-head observation. [Fresh-read cutover](https://github.com/bijectionhq/rtdb/commit/32e0604d2ae3c44c4271182b6e66ac8eb2e02c25) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
+The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.
+A request for cut evidence or row origins currently receives `Unsupported` with feature `read.provenance`.
+The live authenticated path must bind that same cut through the segment or Cold-head observation and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
