@@ -21,11 +21,23 @@ pub struct AdapterRange {
     pub end: Option<Vec<u8>>,
 }
 
-/// The live rows of each requested range at one cut, ascending by key.
+/// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
+/// id and its position in that ancestor's log for a version a fork inherited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterOrigin {
+    pub database: Option<[u8; 16]>,
+    pub position: u64,
+}
+
+pub type AdapterRow = (Vec<u8>, AdapterValue, AdapterOrigin);
+
+/// The live rows of each requested range at one cut, ascending by key, and when asked for, the SHA-256 of the stored
+/// frame committed at the cut's position (none at position zero, whose anchor is the genesis).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRows {
     pub cut: Cut,
-    pub ranges: Vec<Vec<(Vec<u8>, AdapterValue)>>,
+    pub ranges: Vec<Vec<AdapterRow>>,
+    pub frame_digest: Option<[u8; 32]>,
 }
 
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
@@ -55,24 +67,41 @@ pub(crate) async fn read(
     let keys = ranges.iter().map(key).collect::<BTreeSet<_>>();
     let set = super::reads::read(head, storage, &keys, cut, ADAPTER_READ_BYTES).await?;
     let erasures = head.snapshot.lineage_erasures();
-    let ranges = ranges.iter().map(|range| {
+    let own = current.basis.incarnation();
+    let mut read = Vec::with_capacity(ranges.len());
+    for range in ranges {
         let entries = set.range(&range.table, &range.start, range.end.as_deref().unwrap_or_default())?;
-        entries.iter().filter_map(|(key, events)| {
-            let visible = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from))?;
-            Some(value(&range.table, visible).map(|value| (key.clone(), value)))
-        }).collect::<Result<Vec<_>>>()
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(AdapterRows { cut, ranges })
+        let mut rows = Vec::new();
+        for (key, events) in entries {
+            let Some(version) = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from)) else { continue };
+            let StoredOperation::Put(cells) = &version.operation else { continue };
+            let origin = match written(cells) {
+                Some(basis) => AdapterOrigin { database: (basis.incarnation() != own).then_some(basis.incarnation()), position: basis.position() },
+                None => AdapterOrigin { database: None, position: super::reads::batch_at(head, storage, version.system_from).await? },
+            };
+            rows.push((key.clone(), value(&range.table, cells)?, origin));
+        }
+        read.push(rows);
+    }
+    Ok(AdapterRows { cut, ranges: read, frame_digest: None })
 }
 
-/// The cells of the version visible at `at` in a newest-first history, which an erase ends.
-fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) -> bool) -> Option<&rtdb_types::StructFields<Value>> {
+/// The put visible at `at` in a newest-first history, which an erase ends.
+fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) -> bool) -> Option<&StoredEvent> {
     let version = events.iter()
         .filter(|event| event.system_from <= at)
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .find(|event| event.valid_time.contains(at))?;
     match &version.operation {
-        StoredOperation::Put(cells) if !erased(version) => Some(cells),
+        StoredOperation::Put(_) if !erased(version) => Some(version),
+        _ => None,
+    }
+}
+
+/// The basis a version's batch stamped it with: the database and position that wrote it.
+pub(super) fn written(cells: &rtdb_types::StructFields<Value>) -> Option<Basis> {
+    match cells.get(rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN)? {
+        Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
 }
@@ -106,7 +135,10 @@ mod tests {
     #[test]
     fn a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted() {
         let history = [put(30, b"three"), event(20, StoredOperation::Delete), put(10, b"one")];
-        let at = |time| visible(&history, Timestamp(time), |_| false).map(|cells| value(&TableRef::new("public", "bytes"), cells).unwrap());
+        let at = |time| visible(&history, Timestamp(time), |_| false).map(|event| {
+            let StoredOperation::Put(cells) = &event.operation else { unreachable!() };
+            value(&TableRef::new("public", "bytes"), cells).unwrap()
+        });
         assert_eq!(at(15), Some(AdapterValue::Bytes(b"one".to_vec().into())));
         assert_eq!(at(25), None, "deleted");
         assert_eq!(at(35), Some(AdapterValue::Bytes(b"three".to_vec().into())));

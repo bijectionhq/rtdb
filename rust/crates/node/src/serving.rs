@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_read;
 #[cfg(feature = "multi")]
-pub use adapter_read::{AdapterRange, AdapterRows};
+pub use adapter_read::{AdapterOrigin, AdapterRange, AdapterRow, AdapterRows};
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_changes;
 #[cfg(feature = "multi")]
@@ -532,7 +532,7 @@ pub trait ServingDriver: Send + Sync {
     /// fences its delivery.
     #[cfg(feature = "multi")]
     async fn adapter_read(
-        &self, _ranges: Vec<AdapterRange>, _at: Option<u64>, _cancellation: &CancellationToken,
+        &self, _ranges: Vec<AdapterRange>, _at: Option<u64>, _evidence: bool, _cancellation: &CancellationToken,
     ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))
     }

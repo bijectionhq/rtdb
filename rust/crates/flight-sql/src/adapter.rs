@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
+use rtdb_node::serving::AdapterRow;
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
@@ -56,9 +57,6 @@ pub struct NodeRead;
 impl AdapterRoute for NodeRead {
     async fn read(&self, call: AdapterCall, request: ReadRequest) -> Outcome<AdapterRead> {
         let database = attached_database(&call).ok_or(Reason::Unavailable(proto::Empty {}))?;
-        if request.require_cut_evidence || request.require_row_origins {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "read.provenance".into() }));
-        }
         let ranges = request.ranges.iter().map(|read| {
             let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
             let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
@@ -68,7 +66,7 @@ impl AdapterRoute for NodeRead {
                 end: range.end.as_ref().map(|end| end.to_vec()),
             })
         }).collect::<Outcome<Vec<_>>>()?;
-        let (read, view) = call.database.adapter_read(ranges, request.at, &call.cancellation).await
+        let (read, view) = call.database.adapter_read(ranges, request.at, request.require_cut_evidence, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
@@ -84,13 +82,26 @@ impl AdapterRoute for NodeRead {
             selected.extend(rows);
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence: None, origins: Vec::new() };
+        let evidence = request.require_cut_evidence.then(|| {
+            use proto::read_cut_evidence::{Anchor, Record};
+            let anchor = match read.frame_digest {
+                Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
+                None => Anchor::Genesis(proto::Empty {}),
+            };
+            proto::ReadCutEvidence { anchor: Some(anchor) }
+        });
+        let origins = match request.require_row_origins {
+            true => selected.iter().map(|(_, _, origin)| proto::RowOrigin {
+                database_id: origin.database.map(|database| bytes::Bytes::copy_from_slice(&database)),
+                position: origin.position,
+            }).collect(),
+            false => Vec::new(),
+        };
+        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence, origins };
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok((page, rows))]));
         Ok(AdapterRead { chunks, delivery: view })
     }
 }
-
-type AdapterRow = (Vec<u8>, rtdb_tx::adapter::Value);
 
 /// One range's page in scan order: after its resume key, up to its limit, naming where the next page resumes.
 fn page(read: &proto::ReadRange, mut rows: Vec<AdapterRow>, stream_all: bool) -> (proto::RangePage, Vec<AdapterRow>) {
@@ -99,7 +110,7 @@ fn page(read: &proto::ReadRange, mut rows: Vec<AdapterRow>, stream_all: bool) ->
     }
     if let Some(after) = &read.after {
         let past = |key: &[u8]| if read.reverse { key < after.as_ref() } else { key > after.as_ref() };
-        rows.retain(|(key, _)| past(key.as_slice()));
+        rows.retain(|(key, _, _)| past(key.as_slice()));
     }
     let limit = match read.limit {
         0 if stream_all => usize::MAX,
@@ -115,12 +126,12 @@ fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema:
     use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
     use rtdb_tx::adapter::Value;
 
-    let keys = BinaryArray::from_iter_values(rows.iter().map(|(key, _)| key.as_slice()));
-    let values = BinaryArray::from_iter(rows.iter().map(|(_, value)| match value {
+    let keys = BinaryArray::from_iter_values(rows.iter().map(|(key, _, _)| key.as_slice()));
+    let values = BinaryArray::from_iter(rows.iter().map(|(_, value, _)| match value {
         Value::Bytes(bytes) if !keys_only => Some(bytes.as_ref()),
         _ => None,
     }));
-    let counters = Int64Array::from_iter(rows.iter().map(|(_, value)| match value {
+    let counters = Int64Array::from_iter(rows.iter().map(|(_, value, _)| match value {
         Value::Counter(counter) if !keys_only => Some(*counter),
         _ => None,
     }));
@@ -954,7 +965,8 @@ mod tests {
     use super::*;
 
     fn rows(keys: &[&[u8]]) -> Vec<AdapterRow> {
-        keys.iter().map(|key| (key.to_vec(), Value::Bytes(bytes::Bytes::copy_from_slice(key)))).collect()
+        let origin = rtdb_node::serving::AdapterOrigin { database: None, position: 1 };
+        keys.iter().map(|key| (key.to_vec(), Value::Bytes(bytes::Bytes::copy_from_slice(key)), origin)).collect()
     }
 
     fn range(after: Option<&'static [u8]>, reverse: bool, limit: u32) -> proto::ReadRange {
@@ -974,10 +986,11 @@ mod tests {
 
     #[test]
     fn keys_only_rows_carry_no_payload() {
-        let batch = read_rows(&[(b"k".to_vec(), Value::Counter(3))], true).unwrap();
+        let origin = rtdb_node::serving::AdapterOrigin { database: None, position: 1 };
+        let batch = read_rows(&[(b"k".to_vec(), Value::Counter(3), origin)], true).unwrap();
         let row = batch.get(0).unwrap();
         assert_eq!((row.key, row.value, row.counter), (b"k".as_slice(), None, None));
-        let full = read_rows(&[(b"k".to_vec(), Value::Counter(3))], false).unwrap();
+        let full = read_rows(&[(b"k".to_vec(), Value::Counter(3), origin)], false).unwrap();
         assert_eq!(full.get(0).unwrap().counter, Some(3));
     }
 }

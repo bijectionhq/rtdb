@@ -766,13 +766,17 @@ impl ServingDriver for MultiServing {
     }
 
     async fn adapter_read(
-        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, _cancellation: &CancellationToken,
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, _cancellation: &CancellationToken,
     ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
         self.serve(async {
             let head = self.current_head().await?;
             head.meta.require_local_custody()?;
             let view = rtdb_storage::sealing::PlaintextView::new(Arc::clone(&self.memory));
-            let rows = view.reading(crate::serving::adapter_read::read(&head, &self.storage, &ranges, at)).await?;
+            let mut rows = view.reading(crate::serving::adapter_read::read(&head, &self.storage, &ranges, at)).await?;
+            let position = rows.cut.basis.position();
+            if evidence && position > 0 {
+                rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
+            }
             Ok((rows, view))
         }).await
     }
@@ -2475,6 +2479,13 @@ mod tests {
         };
         assert_eq!(scoped.len(), touches.len());
         assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
+
+        let range = crate::serving::AdapterRange { table: table.clone(), start: Vec::new(), end: None };
+        let (read, _) = driver.adapter_read(vec![range], None, true, &cancel).await.unwrap();
+        assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
+        let origins = read.ranges[0].iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
+        assert_eq!(origins, vec![(b"k".to_vec(), crate::serving::AdapterOrigin { database: None, position: second.basis.position() })],
+            "the visible version's own write position");
 
         driver.database.lock().await.restore_to(first.system_time, None).await.unwrap();
         let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();

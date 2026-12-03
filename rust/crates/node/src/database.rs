@@ -143,10 +143,10 @@ impl Database {
     /// The adapter's read of byte-table ranges on this attachment's database, with the view that fences its delivery.
     #[cfg(feature = "multi")]
     pub async fn adapter_read(
-        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, cancellation: &CancellationToken,
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
     ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))?;
-        driver.adapter_read(ranges, at, cancellation).await
+        driver.adapter_read(ranges, at, evidence, cancellation).await
     }
 
     /// The touches of a byte table's ranges after a feed cursor on this attachment's database, or the marker of the

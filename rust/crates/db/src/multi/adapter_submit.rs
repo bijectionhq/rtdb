@@ -42,7 +42,24 @@ fn fenced(current: Option<u64>) -> Anomaly {
     }
 }
 
+fn frame_unavailable() -> Anomaly {
+    Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The journal no longer retains the frame at the cut")
+}
+
 impl MultiDatabase {
+    /// SHA-256 of the stored frame committed at `position`, the frame digest an adapter read's cut evidence names.
+    /// Refuses `rtdb.adapter/frame-unavailable` once the journal is trimmed below it.
+    pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
+        let state = self.state();
+        let lsn = state.coordinates.lsn(position)?;
+        if lsn < state.journal_floor || lsn > state.head {
+            return Err(frame_unavailable());
+        }
+        let page = self.stream.read(lsn).await.map_err(crate::journal::journal_error)?;
+        let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
+        Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
+    }
+
     /// The writer this residence appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.refresh().await?;

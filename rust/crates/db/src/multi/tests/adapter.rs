@@ -142,3 +142,17 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
     let retried = submit(&mut writer, epoch, first).await;
     assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::KeyExpired)), "{retried:?}");
 }
+
+#[tokio::test]
+async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let first = submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let second = submit(&mut writer, epoch, submission(&writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
+    let at_first = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
+    assert_eq!(writer.adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
+    assert_ne!(writer.adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
+    let beyond = writer.adapter_frame_digest(second.basis.position() + 1).await;
+    assert_eq!(beyond.unwrap_err().code, "rtdb.adapter/frame-unavailable");
+}

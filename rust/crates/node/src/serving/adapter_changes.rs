@@ -193,10 +193,7 @@ fn readable_before(head: &HeadState, table: &TableRef, events: &[StoredEvent], t
 }
 
 fn written(cells: &rtdb_types::StructFields<Value>) -> Option<u64> {
-    match cells.get(rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN)? {
-        Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| basis.position()),
-        _ => None,
-    }
+    super::adapter_read::written(cells).map(Basis::position)
 }
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.
