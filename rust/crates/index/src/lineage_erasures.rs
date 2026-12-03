@@ -91,6 +91,18 @@ impl LineageErasures {
         self.table(table).is_some_and(|iids| iids.hides(iid, system_from))
     }
 
+    /// Masks every version of `iid` in `table`, a row a revoked custody group placed, which reads as absent at every
+    /// cut.
+    pub fn mask_revoked(&mut self, table: &TableRef, iid: Iid) {
+        self.tables.entry(table.clone()).or_default().0.insert(iid, Timestamp::MAX);
+    }
+
+    /// Whether a mask explains a lost key of a page of `table` holding iids `lower..=upper`, the oldest written at
+    /// `oldest`: one of its iids is masked at or after that time.
+    pub fn explains(&self, table: &TableRef, lower: Iid, upper: Iid, oldest: Timestamp) -> bool {
+        self.table(table).is_some_and(|iids| iids.0.range(lower..=upper).any(|(_, t_e)| oldest <= *t_e))
+    }
+
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) }
 
     /// How many `(table, iid)` subjects it holds.

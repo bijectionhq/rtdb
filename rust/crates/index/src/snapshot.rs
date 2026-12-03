@@ -33,6 +33,8 @@ struct VisibleState {
     layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
+    /// The history floor [`crate::read::read`] admitted this snapshot above: no cap may lower it below.
+    read_floor: Timestamp,
     lineage_keys: LineageKeys,
     erased: Arc<crate::LineageErasures>,
     memos: SnapshotMemos,
@@ -47,6 +49,7 @@ impl Clone for VisibleState {
             layered: self.layered.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
+            read_floor: self.read_floor,
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
             memos: SnapshotMemos::default(),
@@ -121,7 +124,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, lineage_keys, erased: crate::LineageErasures::none(), memos: SnapshotMemos::default(),
+                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: crate::LineageErasures::none(), memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
         }
@@ -249,9 +252,20 @@ impl Snapshot {
                 .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
         })
     }
+    pub(crate) fn with_read_floor(mut self, floor: Timestamp) -> Self {
+        if self.visible.read_floor != floor {
+            self.visible = Arc::new(VisibleState { read_floor: floor, ..(*self.visible).clone() });
+        }
+        self
+    }
+
     /// Keeps this generation's catalog and live buffers; `None` leaves system time uncapped.
-    /// A supplied cap beyond the captured transaction head returns an error.
+    /// A supplied cap beyond the captured transaction head returns an error, and one below the read's history floor
+    /// refuses `rtdb/history-window`.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
+        if let Some(cap) = cap && cap < self.visible.read_floor {
+            return Err(crate::read::history_window(self.visible.read_floor));
+        }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));
         }
