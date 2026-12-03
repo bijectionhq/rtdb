@@ -39,17 +39,10 @@ use crate::config::NodeConfiguration;
 
 pub use rtdb_flight_sql::NativeFollowerAssignment;
 
-pub mod activation;
 mod catalog;
-#[cfg(all(test, unix))]
-mod journal_binding_tests;
 mod peer;
-pub mod root_stream;
 #[cfg(all(unix, feature = "backup-object-holds"))]
-pub use activation::recovery_work::{HostedMoveWork, HostedRecoveryCursor, HostedSourceDrainWork};
-use activation::ActivationAuthority;
 use catalog::Status;
-use root_stream::{BindingKey, RootStream};
 
 const WRITER_LEASE_MICROS: i64 = 5_000_000;
 const CLOCK_DRIFT_MICROS: i64 = 250_000;
@@ -96,11 +89,10 @@ impl DevelopmentStreamJournal {
     }
 }
 
-/// A local deployment is bound to a journal and root independently of how it discovers keepers.
+/// A local deployment is bound to a journal independently of how it discovers keepers.
 fn development_journal_marker(binding: &JournalFile) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(binding.anchor.journal().0.as_bytes());
-    digest.update(binding.root.0.to_be_bytes());
     digest.finalize().into()
 }
 
@@ -124,7 +116,7 @@ impl MultiRuntime {
     }
 
     pub(crate) fn timed_original_writes_configured(&self) -> bool {
-        matches!(&self.backends.streams, Streams::Bound { history, .. }
+        matches!(&self.backends.streams, Streams::Direct { history }
             if history.maximum_timed_original_bytes().is_some())
     }
 
@@ -163,9 +155,8 @@ impl MultiRuntime {
         journal: JournalFile,
         clock: Option<crate::cli::MultiDevClock>,
     ) -> Result<Self> {
-        let activation = ActivationAuthority::for_development(&journal).await?;
         let journal = DevelopmentStreamJournal { binding: journal, clock };
-        Self::development_with_access(path, config, memory, expected, Some(journal), activation, None).await
+        Self::development_with_access(path, config, memory, expected, Some(journal), None).await
     }
 
     #[cfg(test)]
@@ -184,19 +175,7 @@ impl MultiRuntime {
         memory: Arc<MemoryBudget>,
         expected: Option<Uuid>,
     ) -> Result<Self> {
-        Self::development_with_access(path, config, memory, expected, None, None, None).await
-    }
-
-    #[cfg(test)]
-    async fn development_with_activation(
-        path: &Path,
-        config: &mut NodeConfiguration,
-        memory: Arc<MemoryBudget>,
-        expected: Option<Uuid>,
-        stream_journal: Option<DevelopmentStreamJournal>,
-        activation: Option<Arc<ActivationAuthority>>,
-    ) -> Result<Self> {
-        Self::development_with_access(path, config, memory, expected, stream_journal, activation, None).await
+        Self::development_with_access(path, config, memory, expected, None, None).await
     }
 
     async fn development_with_access(
@@ -205,14 +184,13 @@ impl MultiRuntime {
         memory: Arc<MemoryBudget>,
         expected: Option<Uuid>,
         stream_journal: Option<DevelopmentStreamJournal>,
-        activation: Option<Arc<ActivationAuthority>>,
         offline_scope: Option<ActivationScope>,
     ) -> Result<Self> {
         if expected.is_some_and(|id| id.is_nil()) {
             return Err(invalid("Multi development requires a nonzero incarnation"));
         }
-        if (activation.is_some() || offline_scope.is_some()) && stream_journal.is_none() {
-            return Err(invalid("Activation commissioning requires a rooted journal binding"));
+        if offline_scope.is_some() && stream_journal.is_none() {
+            return Err(invalid("An offline activation scope requires a journal binding"));
         }
         fs::create_dir_all(path).map_err(io_error)?;
         let vault = path.join("keys");
@@ -239,7 +217,7 @@ impl MultiRuntime {
                     (Arc::new(journal.handle(identity)), None, Streams::Named)
                 }
                 #[cfg(not(test))]
-                None => return Err(invalid("Multi development requires a rooted journal binding")),
+                None => return Err(invalid("Multi development requires a journal binding")),
             };
         let io = IoRegion::new();
         let store: Arc<dyn ObjectStore> =
@@ -264,7 +242,6 @@ impl MultiRuntime {
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
-            activation,
             development_clock,
             offline_scope,
             _journal_lock: writer_lock,
@@ -353,13 +330,7 @@ impl MultiRuntime {
         let bucket = required("RTDB_BUCKET")?;
         let mut s3 = rtdb_s3::S3Config::new(bucket);
         s3.region = Some(required("AWS_REGION")?);
-        let JournalBackend { journal, streams } = if follower.is_some() {
-            let (history, root) = root_stream::connect_reader_binding(&binding).await?;
-            JournalBackend::bound(history, root)
-        } else {
-            connect_bound(&binding).await?
-        };
-        let activation = activation::installed(Some(&binding)).await?;
+        let JournalBackend { journal, streams } = connect_bound(&binding).await?;
         let io = IoRegion::new();
         let store = s3
             .open_with_read_drain(
@@ -379,7 +350,6 @@ impl MultiRuntime {
             vault,
             node,
             peers,
-            activation,
             development_clock: None,
             offline_scope: None,
             _journal_lock: Some(Arc::new(residence)),
@@ -492,10 +462,6 @@ impl MultiRuntime {
         })
     }
 
-    pub fn activation_authority(&self) -> Option<Arc<ActivationAuthority>> {
-        self.backends.activation.clone()
-    }
-
     pub(crate) fn resource_override(
         &self,
     ) -> Box<dyn FnOnce(NativeResources) -> Arc<dyn ResourceFactory> + Send> {
@@ -512,18 +478,7 @@ impl MultiRuntime {
         Ok(())
     }
 
-    fn require_local_lifecycle(&self) -> Result<()> {
-        if self.backends.activation.is_some() {
-            return Err(Anomaly::unsupported(
-                "rtdb/activation-lifecycle",
-                "This database name is commissioned through the activation authority",
-            ));
-        }
-        Ok(())
-    }
-
     async fn provision(&self, name: &str, expected: Option<Uuid>) -> Result<(DatabaseConfig, Uuid)> {
-        self.require_local_lifecycle()?;
         validate_deployment_name(name)?;
         let bootstrap = self.bootstrap.get(name).copied();
         let registered = self.catalog.read().await?.get(name).map(|entry| entry.database);
@@ -563,7 +518,6 @@ impl MultiRuntime {
     }
 
     async fn erase(&self, name: &str) -> Result<(Vec<u8>, Timestamp)> {
-        self.require_local_lifecycle()?;
         let selected = self
             .catalog
             .read()
@@ -802,10 +756,6 @@ impl MultiRuntime {
                     watch.mark_seen();
                 }
 
-                for (name, driver) in &named {
-                    self.release_recovery_hold(name, driver).await;
-                }
-
                 tokio::select! {
                     changed = databases_rx.changed() => {
                         if changed.is_err() {
@@ -818,15 +768,6 @@ impl MultiRuntime {
         })
         .await
         .unwrap_or(Ok(()))
-    }
-
-    async fn release_recovery_hold(&self, name: &str, driver: &Arc<MultiServing>) {
-        if let Some(activation) = &self.backends.activation
-            && let Err(error) = activation.release_published_recovery_hold(name, driver).await
-            && !error.is(AnomalyKind::NoWriter) && error.category != AnomalyCategory::Interrupted
-        {
-            ::tracing::warn!(database = name, "Recovery custody release deferred: {error}");
-        }
     }
 
     #[cfg(test)]
@@ -916,7 +857,6 @@ impl MultiRuntime {
         writer: bool,
         schedule: &mut TickSchedule,
     ) -> Result<()> {
-        let local_lifecycle = self.backends.activation.is_none();
         match &entry.status {
             Status::Reserved if !writer => return Ok(()),
             Status::Retiring(_) | Status::Erased { .. } => {
@@ -932,7 +872,7 @@ impl MultiRuntime {
                 if node.catalog().database(name).is_ok() {
                     node.detach_local(name.to_owned()).await?;
                 }
-                if writer && local_lifecycle {
+                if writer {
                     let destroy_after = match entry.status {
                         Status::Retiring(retirement) => Some(retirement.destroy_after),
                         _ => None,
@@ -958,7 +898,7 @@ impl MultiRuntime {
         }
         let driver = self.ensure_driver(name, entry.database).await?;
         if let Some(event) = driver.deployment_retirement().await? {
-            if writer && local_lifecycle {
+            if writer {
                 self.record_retirement(name, event).await?;
             }
             return Ok(());
@@ -1044,7 +984,6 @@ struct Backends {
     vault: PathBuf,
     node: IpAddr,
     peers: Option<String>,
-    activation: Option<Arc<ActivationAuthority>>,
     development_clock: Option<Arc<dyn Clock>>,
     offline_scope: Option<ActivationScope>,
     _journal_lock: Option<Arc<JournalResidence>>,
@@ -1065,20 +1004,10 @@ impl Backends {
         })
     }
 
-    async fn bound_database(&self, database: MultiDatabase, name: &str, id: Uuid) -> Result<MultiDatabase> {
-        match &self.activation {
-            Some(activation) => {
-                let binding = activation.binding(name).await?;
-                if binding.incarnation != id {
-                    return Err(follower_unavailable());
-                }
-                Ok(database.with_activation_scope(activation.scope(name)?)?
-                    .with_serving_authority(activation.unplaced_serving_authority(name, binding)?))
-            }
-            None => match self.offline_scope {
-                Some(scope) => database.with_activation_scope(scope),
-                None => Ok(database),
-            },
+    async fn bound_database(&self, database: MultiDatabase, _name: &str, _id: Uuid) -> Result<MultiDatabase> {
+        match self.offline_scope {
+            Some(scope) => database.with_activation_scope(scope),
+            None => Ok(database),
         }
     }
 }
@@ -1214,7 +1143,7 @@ async fn open_database_for_name(
         database = database.with_row_custody()?;
     }
     match &backends.streams {
-        Streams::Bound { history, .. } => {
+        Streams::Direct { history } => {
             database = database.with_history_journal(Arc::clone(history)).with_keeper_clock(history.clone());
         },
         #[cfg(test)]
@@ -1378,45 +1307,39 @@ struct JournalBackend {
 }
 
 impl JournalBackend {
-    fn bound(history: Arc<rtdb_stream_journal::StreamJournal>, root: Arc<RootStream>) -> Self {
+    fn direct(history: Arc<rtdb_stream_journal::StreamJournal>) -> Self {
         let journal = history.clone();
-        Self { journal, streams: Streams::Bound { root, history } }
+        Self { journal, streams: Streams::Direct { history } }
     }
 }
 
-/// Where an incarnation's stream comes from.
+/// Where an incarnation's stream comes from. There is no binder: an
+/// incarnation id is the stream id of its genesis (SPEC §5.7), so every
+/// process maps one to the other without a lookup.
 #[derive(Clone)]
 enum Streams {
     /// The reference journal fixture names a stream after its incarnation.
     #[cfg(test)]
     Named,
-    /// Writer-driven journal: the root stream binds each incarnation to a
-    /// stream before it exists.
-    Bound { root: Arc<RootStream>, history: Arc<rtdb_stream_journal::StreamJournal> },
+    /// Writer-driven journal: the incarnation is its stream.
+    Direct { history: Arc<rtdb_stream_journal::StreamJournal> },
 }
 
 impl Streams {
-    fn key(incarnation: Uuid) -> BindingKey {
-        BindingKey::Incarnation { incarnation }
-    }
-
-    /// The incarnation's stream, bound and created if it had none.
+    /// The incarnation's stream. Its genesis is created by the name
+    /// lifecycle before the name binds it, never here.
     async fn bind(&self, incarnation: Uuid) -> Result<StreamId> {
         match self {
             #[cfg(test)]
             Self::Named => Ok(reference_genesis(incarnation).stream_id()),
-            Self::Bound { root, .. } => root.bind(Self::key(incarnation)).await,
+            Self::Direct { .. } => Ok(StreamId(incarnation.as_u128())),
         }
     }
 
-    /// The incarnation's stream as recorded, without creating it: a retired
-    /// incarnation's stream was deleted and must not be created again.
+    /// The incarnation's stream, whether or not it exists: a log that was
+    /// never created answers `NotFound`, and an ended one `Ended`.
     async fn lookup(&self, incarnation: Uuid) -> Result<Option<StreamId>> {
-        match self {
-            #[cfg(test)]
-            Self::Named => Ok(Some(reference_genesis(incarnation).stream_id())),
-            Self::Bound { root, .. } => root.lookup(&Self::key(incarnation)).await,
-        }
+        self.bind(incarnation).await.map(Some)
     }
 }
 
@@ -1425,13 +1348,15 @@ fn reference_genesis(incarnation: Uuid) -> rtdb_stream_journal::Genesis {
     rtdb_stream_journal::Genesis::new(bytes::Bytes::copy_from_slice(incarnation.as_bytes()))
 }
 
-/// Opens the writer-driven journal a binding names, and its root stream. Its
-/// keepers, spares and placement are Logkeeper's: the URL is only where to
-/// find them.
+/// Opens the writer-driven journal a binding names. Its keepers, spares and
+/// placement are Logkeeper's: the URL is only where to find them.
 async fn connect_bound(binding: &JournalFile) -> Result<JournalBackend> {
-    let (history, root) = root_stream::connect_binding(binding).await?;
-    Ok(JournalBackend::bound(history, root))
+    let history = rtdb_stream_journal::StreamJournal::connect(&binding.binding(), JOURNAL_CONNECT_DEADLINE)
+        .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-connect", error.to_string()))?;
+    Ok(JournalBackend::direct(Arc::new(history)))
 }
+
+const JOURNAL_CONNECT_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 struct ServingResources {
     native: NativeResources,
@@ -1727,7 +1652,6 @@ mod tests {
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
-            activation: None,
             development_clock: None,
             offline_scope: None,
             _journal_lock: None,
@@ -1741,197 +1665,6 @@ mod tests {
         assert_eq!(result.err().unwrap().code, "rtdb/follower-unavailable");
         assert!(matches!(backends.journal.head(stream).await, Err(JournalError::NotFound)));
         assert!(!backends.vault.join(format!("bootstrap-{incarnation}.lock")).exists());
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn signed_funding_preserves_original_evidence_and_respects_activation() {
-        use rtdb_stream_journal::{Epoch, Lsn};
-        use rtdb_stream_journal::{Journal as _, StreamJournal, history::TimedOriginal};
-        use rtdb_stream_journal::testing::{Cluster, Options, genesis};
-
-        const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-funded";
-        let keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
-        let journal = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
-        let stream = journal.create(genesis(&keepers, 1)).await.unwrap();
-        journal.seal(stream, Epoch(1)).await.unwrap();
-        assert!(journal.timed_original_capacity(stream).await.unwrap().is_some_and(|limit| limit > 1024));
-        let payload = bytes::Bytes::from_static(b"funded original");
-        let original = TimedOriginal {
-            stream,
-            epoch: Epoch(1),
-            at: Lsn(1),
-            payload_sha256: Sha256::digest(&payload).into(),
-            exclusive_cutoff_micros: SystemClock.now().0 + 60_000_000,
-            receiver_certificate_sha256: keepers.receiver_certificate_sha256().unwrap(),
-        };
-        let proof = journal.append_timed_original(original, payload.clone()).await.unwrap();
-        let leaf = proof.verify(journal.anchor()).unwrap();
-        assert_eq!(leaf.stream, original.stream);
-        assert_eq!(leaf.writer_epoch, original.epoch);
-        assert_eq!(leaf.at, original.at);
-        assert_eq!(leaf.payload_sha256, original.payload_sha256);
-        let timing = leaf.timing.unwrap();
-        assert_eq!(timing.exclusive_cutoff_micros, original.exclusive_cutoff_micros);
-        assert_eq!(timing.receiver_certificate_sha256, original.receiver_certificate_sha256);
-        assert!(0 < timing.quorum_sync_upper_micros && timing.quorum_sync_upper_micros < original.exclusive_cutoff_micros);
-        assert_ne!(timing.evidence_sha256, [0; 32]);
-
-        let retry = journal.append_timed_original(original, payload.clone()).await.unwrap();
-        assert_eq!(retry.verify(journal.anchor()).unwrap(), leaf);
-        journal.seal(stream, Epoch(2)).await.unwrap();
-        let reopened = journal.prove_timed_original(original).await.unwrap();
-        assert_eq!(reopened.verify(journal.anchor()).unwrap(), leaf);
-        let page = journal.read(stream, Lsn(1), 4, Duration::ZERO).await.unwrap();
-        assert_eq!(page.records, vec![(Lsn(1), payload)]);
-
-        let unconfigured = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
-        let plain = StreamJournal::for_cluster(&unconfigured, PRINCIPAL).unwrap();
-        let plain_stream = plain.create(genesis(&unconfigured, 1)).await.unwrap();
-        assert_eq!(plain.timed_original_capacity(plain_stream).await.unwrap(), None);
-
-        let control = activation::testing::Control::start().await;
-        let activation = control.authority(Uuid::new_v4()).await;
-        let incarnation = Uuid::new_v4();
-        let binding = activation.bootstrap("xtdb", incarnation).await.unwrap();
-        let node = Ipv4Addr::LOCALHOST.into();
-        let stream = journal.create(genesis(&keepers, 2)).await.unwrap();
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        let mut database = MultiDatabase::new(
-            test_options(incarnation, stream, node, 60_000_000, 0, &test_buffers(Arc::clone(&store))),
-            journal.clone(),
-            store,
-            Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
-            Arc::new(|| SystemClock.now()),
-        ).unwrap().with_history_journal(journal.clone());
-        database.create().await.unwrap();
-        assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        assert!(database.supports_funded_transact());
-        assert!(database.supports_funded_appointment());
-        let database = database.with_serving_authority(activation.serving_authority("xtdb", binding).unwrap());
-        assert!(!database.supports_funded_transact());
-        assert!(!database.supports_funded_appointment());
-
-        struct UncalledClock;
-        #[async_trait::async_trait]
-        impl rtdb_tx::DecisionClock for UncalledClock {
-            async fn observe(&self) -> Result<rtdb_tx::DecisionObservation> { unreachable!() }
-            fn supports_funded_offers(&self) -> bool { unreachable!() }
-        }
-        let request = Transact {
-            key: vec![1; 16], require: vec![], window: Default::default(),
-            guards: vec![], requires: vec![], ops: vec![], otherwise: vec![],
-            custody_request_digest: None, request_memory: None,
-        };
-        let stream = database.journal_stream();
-        let head = journal.head(stream).await.unwrap();
-        let pipeline = rtdb_db::WritePipeline::start(Arc::new(tokio::sync::Mutex::new(database)));
-        let error = pipeline.transact_funded(
-            request, None, [2; 32], rtdb_tx::transact::FundingCommand::Consume { booking: [3; 16] },
-            Arc::new(UncalledClock),
-        ).await.unwrap_err();
-        assert_eq!(error.code, "rtdb/activation-effects");
-        assert_eq!(journal.head(stream).await.unwrap(), head);
-        drop(pipeline);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn timed_store_orders_kernel_authorization_before_exact_effect() {
-        use rtdb_stream_journal::Lsn;
-        use rtdb_db::{ActivationScope, TimedStoreAppend, WritePipeline};
-        use rtdb_tx::transact::{StoreAppend, StoreWrite, Window};
-        use rtdb_types::{TimedJournalCutoff, Timestamp};
-
-        fn write(request: u8, key: &[u8], value: Vec<u8>, window: Window) -> Transact {
-            Transact {
-                key: vec![request; 16], require: vec![], window: Default::default(),
-                guards: vec![], requires: vec![], otherwise: vec![], custody_request_digest: None, request_memory: None,
-                ops: vec![Op::Store(StoreAppend { alternative: None,
-                    writes: vec![StoreWrite { key: key.to_vec(), value: Some(value), key_stamp: None, value_stamp: None }],
-                    bounds: vec![], derives: vec![], window,
-                })],
-            }
-        }
-
-        const PRINCIPAL: &str = "urn:logkeeper:client:timed-store-pair";
-        use rtdb_stream_journal::{Journal as _, StreamJournal};
-        use rtdb_stream_journal::testing::{self, Cluster, Options};
-
-        let mut keepers = Cluster::in_memory(Options::new([PRINCIPAL]).timed()).await.unwrap();
-        let application = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
-        let stream = application.create(testing::genesis(&keepers, 1)).await.unwrap();
-        let application_journal = application.anchor().journal();
-        let control = activation::testing::Control::start().await;
-        let authority = control.authority(Uuid::new_v4()).await;
-        let incarnation = Uuid::new_v4();
-        let binding = authority.bootstrap("xtdb", incarnation).await.unwrap();
-        let node = Ipv4Addr::LOCALHOST.into();
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        let buffers = test_buffers(Arc::clone(&store));
-        let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
-        let residence = || MultiDatabase::new(
-            test_options(incarnation, stream, node, 60_000_000, 0, &buffers),
-            application.clone(),
-            store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
-        ).unwrap().with_history_journal(application.clone())
-            .with_activation_scope(ActivationScope::new(authority.identity(), "xtdb").unwrap()).unwrap()
-            .with_serving_authority(authority.serving_authority("xtdb", binding).unwrap());
-        let mut database = residence();
-        database.create().await.unwrap();
-        assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
-        let stream = database.journal_stream();
-        let before = application.head(stream).await.unwrap();
-        let start = SystemClock.now();
-        let decision_before = Timestamp(start.0 + 20_000_000);
-        let end = Timestamp(decision_before.0 + 5_000_000);
-        let journal_cutoff = TimedJournalCutoff::new(end, keepers.receiver_certificate_sha256().unwrap()).unwrap();
-        let effect = write(1, b"effect", b"value".to_vec(), Window { not_before: Some(start), before: Some(end) });
-        let authorization_window = Window { not_before: Some(start), before: Some(decision_before) };
-        let preview = write(2, b"authorization", vec![0; 32], authorization_window);
-        let database = Arc::new(tokio::sync::Mutex::new(database));
-        let pipeline = WritePipeline::start(database.clone());
-        let observer = application.clone();
-        let result = pipeline.append_timed_store(TimedStoreAppend {
-            preview: preview.clone(), effect: effect.clone(), application_journal, decision_before, journal_cutoff,
-            authorize: Box::new(move |commitment| Box::pin(async move {
-                assert_eq!(observer.head(stream).await.unwrap(), before);
-                assert_eq!(commitment.journal, application_journal);
-                assert_eq!(commitment.incarnation, incarnation);
-                assert_eq!(commitment.original.stream, stream);
-                assert_eq!(commitment.original.at, Lsn(before.0 + 2));
-                Ok(write(2, b"authorization", commitment.original.payload_sha256.to_vec(), authorization_window))
-            })),
-        }).await.unwrap();
-        let at = result.evidence.original.at;
-        assert_eq!(result.receipt.outcome, Outcome::Then);
-        assert_eq!(application.head(stream).await.unwrap(), at);
-        let inclusion = application.inclusion(stream, at, at).await.unwrap();
-        let leaf = inclusion.verify(application.anchor()).unwrap();
-        assert_eq!(leaf.payload_sha256, result.evidence.original.payload_sha256);
-        assert_eq!(leaf.timing.unwrap().exclusive_cutoff_micros, end.0);
-        {
-            let mut database = database.lock().await;
-            let authorization = database.tx_status(&preview.key).await.unwrap();
-            assert_eq!(authorization.basis.position() + 1, result.receipt.basis.position());
-            assert_eq!(database.tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
-            let applied = database.head().cut();
-            database.head_at(applied).await.unwrap();
-            let head = database.head();
-            let read = rtdb_index::store::StoreRead {
-                range: rtdb_index::store::KeyRange { start: b"authorization".to_vec(), end: Some(b"authorizatioo".to_vec()) },
-                after: None, limit: 1, projection: rtdb_index::store::Projection::Values, filter: None, reverse: false,
-            };
-            let page = rtdb_node::serving::store_page(&head, &buffers, head.cut(), &read).await.unwrap();
-            assert_eq!(page.entries[0].value.as_deref(), Some(result.evidence.original.payload_sha256.as_slice()));
-        }
-        assert_eq!(residence().tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
-        let retry = pipeline.append_timed_store(TimedStoreAppend {
-            preview, effect, application_journal, decision_before, journal_cutoff,
-            authorize: Box::new(|_| panic!("An ordered authorization cannot be offered again")),
-        }).await;
-        assert_eq!(retry.err().unwrap().code, "rtdb.store/timed-append-ordered");
-        assert_eq!(application.head(stream).await.unwrap(), at);
-        drop(pipeline);
-        keepers.shutdown().await.unwrap();
     }
 
     #[test]
