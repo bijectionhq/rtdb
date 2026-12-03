@@ -14,8 +14,9 @@ use journal_contract::{
 };
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits,
-    LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned,
+    Appended, BoxFuture, CellId, DbId, Digest32, Feed, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError,
+    LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef,
+    Versioned,
 };
 
 /// One test's history of head writes, appends and fresh reads, for the databases of one `{cell, pool}`.
@@ -107,13 +108,18 @@ impl Log for RecordingLog {
         self.history.head_write(db, op, || self.inner.seal(db, expected, next))
     }
 
-    /// The checker reads a seal by the version it replaced, which a reseal does not name: the head is read first, and a
-    /// reseal whose head could not be read goes unrecorded.
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        let invoked = self.history.recorder.tick();
+        let pending = self.inner.reseal(db);
         Box::pin(async move {
-            let Ok(current) = self.inner.head(db).await else { return self.inner.reseal(db).await };
-            let op = Op::Seal { expected: contract::HeadVersion(current.version.0), kind: "hot".to_owned() };
-            self.history.head_write(db, op, || self.inner.reseal(db)).await
+            let result = pending.await;
+            if let Ok(written) = &result {
+                // A successful reseal advances the head version once.
+                let expected = written.version.0.checked_sub(1).expect("a reseal advances the head version");
+                let op = Op::Seal { expected: contract::HeadVersion(expected), kind: "hot".to_owned() };
+                self.history.recorder.record(invoked, &self.history.db(db), op, Outcome::Head(versioned(written)));
+            }
+            result
         })
     }
 
@@ -170,6 +176,10 @@ impl Log for RecordingLog {
 
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
         self.inner.read(segment, from, max)
+    }
+
+    fn feed(&self, db: DbId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Feed>> {
+        self.inner.feed(db, from, max)
     }
 
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> {
@@ -240,20 +250,26 @@ fn error(error: &LogError) -> contract::LogError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log::{WriterKey, memory::MemoryLog};
+    use crate::log::{
+        WriterKey,
+        memory::{FaultLog, LogCall, MemoryLog},
+    };
 
     #[tokio::test]
     async fn a_reseal_is_recorded_as_a_seal_from_the_head_it_replaced() {
         let log = MemoryLog::default();
         let history = History::new(CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
-        let writer = RecordingLog::new(Arc::new(log.as_writer(WriterKey([1; 32]))), history.clone());
+        let faults = Arc::new(FaultLog::new(Arc::new(log.as_writer(WriterKey([1; 32])))));
+        let writer = RecordingLog::new(faults.clone(), history.clone());
         let db = DbId(uuid::Uuid::from_u128(1));
         let born = writer.create(db, Bytes::from_static(b"empty")).await.unwrap();
         let woken = writer.seal(db, born.version, Next::Hot { writer: WriterKey([1; 32]) }).await.unwrap();
         let segment = woken.head.segment().unwrap();
         writer.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
         log.lose_member(segment.id);
+        faults.inject(LogCall::Head, LogError::Unavailable);
         let resealed = writer.reseal(db).await.unwrap();
+        assert_eq!(writer.head(db).await, Err(LogError::Unavailable));
         writer.fresh(db).await.unwrap();
 
         let calls = history.calls();
