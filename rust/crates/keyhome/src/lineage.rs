@@ -44,7 +44,8 @@ impl LineageKeys {
 
     pub(crate) fn home(&self) -> &Arc<KeyHome> { &self.home }
 
-    /// Creates `lineage`'s key, or keeps the one a concurrent creator stored first.
+    /// Creates `lineage`'s key, or keeps the one a concurrent creator stored first; refuses [`Error::Punctured`] for a
+    /// lineage that was deleted.
     pub async fn create(&self, lineage: LineageId) -> Result<()> {
         if self.home.read(&lineage.path()).await?.is_some() { return Ok(()); }
         let key = Key32::random()?;
@@ -74,10 +75,11 @@ impl LineageKeys {
         Ok(crate::page::expand(b"rtdb/keyhome/lineage-secret/v1", self.key(lineage).await?.as_bytes(), &[&lineage.0[..]]))
     }
 
-    /// Deletes `lineage`'s key from the key home, once nothing of the family remains.
+    /// Deletes `lineage`'s key from the key home, once nothing of the family remains, leaving a tombstone: the lineage
+    /// is never created again.
     pub async fn delete(&self, lineage: LineageId) -> Result<()> {
         self.cache.lock().remove(&lineage);
-        self.home.delete(&lineage.path()).await
+        self.home.tombstone(&lineage.path()).await
     }
 }
 
@@ -116,5 +118,18 @@ mod tests {
         assert_eq!(keys.lineage_secret(one).await.unwrap(), secret);
         assert_ne!(keys.lineage_secret(two).await.unwrap(), secret);
         assert_ne!(keys.key(one).await.unwrap(), secret);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_lineage_refuses_create_and_its_key() {
+        let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
+        let keys = LineageKeys::new(home, Arc::new(TestKms(Key32::new([5; 32]))));
+        let lineage = LineageId([3; 16]);
+        keys.create(lineage).await.unwrap();
+        keys.delete(lineage).await.unwrap();
+        assert!(matches!(keys.create(lineage).await, Err(Error::Punctured)));
+        assert!(matches!(keys.key(lineage).await, Err(Error::Punctured)));
+        assert!(matches!(keys.lineage_secret(lineage).await, Err(Error::Punctured)));
     }
 }

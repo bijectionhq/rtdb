@@ -56,13 +56,4 @@ impl KeyBucket for ObjectStoreBucket {
             }
         })
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move {
-            match self.client.delete(&Path::from(path)).await {
-                Ok(()) | Err(ProviderError::NotFound { .. }) => Ok(()),
-                Err(error) => Err(unavailable(error)),
-            }
-        })
-    }
 }

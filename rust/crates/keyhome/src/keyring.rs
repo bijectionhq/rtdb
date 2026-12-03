@@ -197,7 +197,8 @@ impl Keyrings {
         Keyring::decode(&crate::open(&key, &aad(&path(lineage, name)), sealed)?)
     }
 
-    /// Stores `keyring` as `name`'s, refusing [`Error::Conflict`] where one is already stored.
+    /// Stores `keyring` as `name`'s, refusing [`Error::Conflict`] where one is already stored and [`Error::Punctured`]
+    /// where the name was retired.
     pub async fn create(&self, lineage: LineageId, name: &KeyringName, keyring: &Keyring) -> Result<()> {
         let sealed = self.seal(lineage, name, keyring).await?;
         self.lineages.home().write(&path(lineage, name), None, &sealed).await
@@ -231,9 +232,10 @@ impl Keyrings {
         Err(Error::Busy(format!("keyring {} kept changing", name.as_str())))
     }
 
-    /// Deletes `name`'s keyring from both buckets, once every object it covers is gone.
-    pub async fn delete(&self, lineage: LineageId, name: &KeyringName) -> Result<()> {
-        self.lineages.home().delete(&path(lineage, name)).await
+    /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and
+    /// the name is never created again.
+    pub async fn retire(&self, lineage: LineageId, name: &KeyringName) -> Result<()> {
+        self.lineages.home().tombstone(&path(lineage, name)).await
     }
 }
 
@@ -276,6 +278,9 @@ mod tests {
         let mut later = (KEYRING_FORMAT + 1).to_be_bytes().to_vec();
         later.extend([0; 40]);
         assert!(matches!(rings.open(LINEAGE, &name, &later).await, Err(Error::Unsupported(_))));
+        rings.retire(LINEAGE, &name).await.unwrap();
+        assert!(matches!(rings.read(LINEAGE, &name).await, Err(Error::Punctured)));
+        assert!(matches!(rings.create(LINEAGE, &name, &keyring).await, Err(Error::Punctured)), "a retired name stays retired");
     }
 
     /// A bucket that runs another writer's whole update just before the first compare-and-swap that replaces a value.
@@ -295,7 +300,6 @@ mod tests {
                 self.inner.put(path, bytes, condition).await
             })
         }
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> { self.inner.delete(path) }
     }
 
     #[tokio::test]

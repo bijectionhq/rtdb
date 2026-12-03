@@ -3,8 +3,10 @@
 //! - The primary decides every conditional write. The secondary follows by revision: each object carries a revision
 //!   that only grows, and the secondary takes a write only over a lower revision, so a slow writer never rolls it back
 //!   to a key a later puncture removed.
-//! - A write or delete is acknowledged only once both buckets acknowledge it. One that fails after the primary took it
-//!   is not acknowledged, and its retry finishes it.
+//! - A write or tombstone is acknowledged only once both buckets acknowledge it. One that fails after the primary took
+//!   it is not acknowledged, and its retry finishes it.
+//! - Nothing is ever deleted: a tombstone overwrites the key material and stays, so a name once retired is never
+//!   created again. It carries the highest revision, so no write can follow it into the secondary.
 //! - A read prefers the primary and falls back to the secondary only while the primary is unreachable.
 
 use std::sync::Arc;
@@ -14,6 +16,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 use crate::{Error, KeyBucket, Precondition, Result, Tag, Versioning};
 
 const MAGIC: &[u8; 4] = b"RKH1";
+const TOMBSTONE: &[u8; 4] = b"RKX1";
 const HEADER: usize = MAGIC.len() + 8;
 
 pub struct KeyHome {
@@ -39,12 +42,24 @@ fn envelope(revision: u64, payload: &[u8]) -> Bytes {
     bytes.freeze()
 }
 
-fn unwrap_envelope(bytes: &Bytes) -> Result<(u64, Bytes)> {
-    if bytes.len() < HEADER || &bytes[..MAGIC.len()] != MAGIC {
+fn tombstone() -> Bytes {
+    let mut bytes = BytesMut::with_capacity(HEADER);
+    bytes.put_slice(TOMBSTONE);
+    bytes.put_u64(u64::MAX);
+    bytes.freeze()
+}
+
+/// A stored object's revision and payload, or `None` for a tombstone.
+fn unwrap_envelope(bytes: &Bytes) -> Result<(u64, Option<Bytes>)> {
+    if bytes.len() < HEADER {
         return Err(Error::Corrupt("a key object lacks its envelope".into()));
     }
     let revision = u64::from_be_bytes(bytes[MAGIC.len()..HEADER].try_into().expect("eight bytes"));
-    Ok((revision, bytes.slice(HEADER..)))
+    match &bytes[..MAGIC.len()] {
+        magic if magic == MAGIC && revision < u64::MAX => Ok((revision, Some(bytes.slice(HEADER..)))),
+        magic if magic == TOMBSTONE && revision == u64::MAX && bytes.len() == HEADER => Ok((revision, None)),
+        _ => Err(Error::Corrupt("a key object lacks its envelope".into())),
+    }
 }
 
 impl KeyHome {
@@ -69,6 +84,7 @@ impl KeyHome {
 
     fn path(&self, relative: &str) -> String { format!("{}{relative}", self.prefix) }
 
+    /// The object at `relative`, or [`Error::Punctured`] where a tombstone retired it.
     pub(crate) async fn read(&self, relative: &str) -> Result<Option<Stored>> {
         let path = self.path(relative);
         let found = match self.primary.get(&path).await {
@@ -76,13 +92,15 @@ impl KeyHome {
             Err(Error::Unavailable(_)) => self.secondary.get(&path).await?,
             Err(error) => return Err(error),
         };
-        found.map(|(bytes, tag)| {
-            let (revision, payload) = unwrap_envelope(&bytes)?;
-            Ok(Stored { payload, revision, tag })
-        }).transpose()
+        let Some((bytes, tag)) = found else { return Ok(None) };
+        match unwrap_envelope(&bytes)? {
+            (revision, Some(payload)) => Ok(Some(Stored { payload, revision, tag })),
+            (_, None) => Err(Error::Punctured),
+        }
     }
 
-    /// Writes `payload` over `current` (`None`: only where nothing is stored), in both buckets.
+    /// Writes `payload` over `current` (`None`: only where nothing is stored), in both buckets. A write that loses to a
+    /// tombstone refuses [`Error::Punctured`].
     pub(crate) async fn write(&self, relative: &str, current: Option<&Stored>, payload: &[u8]) -> Result<()> {
         let path = self.path(relative);
         let revision = current.map_or(1, |current| current.revision + 1);
@@ -91,7 +109,14 @@ impl KeyHome {
             Some(current) => Precondition::Matches(current.tag.clone()),
         };
         let bytes = envelope(revision, payload);
-        self.primary.put(&path, bytes.clone(), Some(condition)).await?;
+        match self.primary.put(&path, bytes.clone(), Some(condition)).await {
+            Ok(_) => {}
+            Err(Error::Conflict) => {
+                self.read(relative).await?;
+                return Err(Error::Conflict);
+            }
+            Err(error) => return Err(error),
+        }
         self.follow(&path, revision, bytes).await
     }
 
@@ -102,6 +127,7 @@ impl KeyHome {
                 None => Precondition::Absent,
                 Some((held, tag)) => {
                     if unwrap_envelope(&held).is_ok_and(|(held, _)| held >= revision) { return Ok(()); }
+                    // A corrupt secondary copy is replaced rather than trusted.
                     Precondition::Matches(tag)
                 }
             };
@@ -114,11 +140,25 @@ impl KeyHome {
         Err(Error::Busy(format!("the secondary key-home bucket kept changing under {path}")))
     }
 
-    /// Deletes `relative` from both buckets.
-    pub(crate) async fn delete(&self, relative: &str) -> Result<()> {
+    /// Retires `relative` in both buckets: its key material is overwritten, and no later write or create succeeds.
+    /// Retiring a retired object succeeds.
+    pub(crate) async fn tombstone(&self, relative: &str) -> Result<()> {
         let path = self.path(relative);
-        self.primary.delete(&path).await?;
-        self.secondary.delete(&path).await
+        for _ in 0..crate::keyring::RETRIES {
+            let condition = match self.primary.get(&path).await? {
+                None => Precondition::Absent,
+                Some((held, tag)) => match unwrap_envelope(&held) {
+                    Ok((_, None)) => return self.follow(&path, u64::MAX, tombstone()).await,
+                    _ => Precondition::Matches(tag),
+                },
+            };
+            match self.primary.put(&path, tombstone(), Some(condition)).await {
+                Ok(_) => return self.follow(&path, u64::MAX, tombstone()).await,
+                Err(Error::Conflict) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(Error::Busy(format!("{path} kept changing while it was retired")))
     }
 }
 
@@ -136,7 +176,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_write_and_a_delete_reach_both_buckets_and_a_stale_writer_never_rolls_the_secondary_back() {
+    async fn a_write_reaches_both_buckets_and_a_stale_writer_never_rolls_the_secondary_back() {
         let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = KeyHome::open("d", primary.clone(), secondary.clone()).await.unwrap();
         home.write("k", None, b"one").await.unwrap();
@@ -145,9 +185,28 @@ mod tests {
         assert_eq!(secondary.paths(), ["keys/d/k"]);
         home.follow("keys/d/k", first.revision, envelope(first.revision, b"one")).await.unwrap();
         let (held, _) = secondary.get("keys/d/k").await.unwrap().unwrap();
-        assert_eq!(&unwrap_envelope(&held).unwrap().1[..], b"two", "the later revision stays");
+        assert_eq!(&unwrap_envelope(&held).unwrap().1.unwrap()[..], b"two", "the later revision stays");
         assert!(matches!(home.write("k", Some(&first), b"stale").await, Err(Error::Conflict)));
-        home.delete("k").await.unwrap();
-        assert!(primary.paths().is_empty() && secondary.paths().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tombstone_overwrites_the_key_in_both_buckets_and_nothing_writes_over_it() {
+        let (primary, secondary) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let home = KeyHome::open("d", primary.clone(), secondary.clone()).await.unwrap();
+        home.write("k", None, b"key").await.unwrap();
+        let live = home.read("k").await.unwrap().unwrap();
+        home.tombstone("k").await.unwrap();
+        home.tombstone("k").await.unwrap();
+        for bucket in [&primary, &secondary] {
+            let (held, _) = bucket.get("keys/d/k").await.unwrap().unwrap();
+            assert_eq!(held, tombstone(), "{}", bucket.name());
+        }
+        assert!(matches!(home.read("k").await, Err(Error::Punctured)));
+        assert!(matches!(home.write("k", None, b"again").await, Err(Error::Punctured)));
+        assert!(matches!(home.write("k", Some(&live), b"again").await, Err(Error::Punctured)));
+        home.follow("keys/d/k", live.revision + 1, envelope(live.revision + 1, b"late")).await.unwrap();
+        assert_eq!(secondary.get("keys/d/k").await.unwrap().unwrap().0, tombstone(), "a late follower cannot revive it");
+        home.tombstone("never-written").await.unwrap();
+        assert!(matches!(home.read("never-written").await, Err(Error::Punctured)));
     }
 }

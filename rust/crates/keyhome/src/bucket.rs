@@ -16,7 +16,7 @@ pub enum Precondition {
     Matches(Tag),
 }
 
-/// Whether a bucket keeps the versions an overwrite or delete leaves behind.
+/// Whether a bucket keeps the versions an overwrite leaves behind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Versioning {
     Unversioned,
@@ -36,9 +36,6 @@ pub trait KeyBucket: Send + Sync {
 
     /// Writes `bytes` at `path`, refusing [`Error::Conflict`] where `condition` does not hold.
     fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<Precondition>) -> BoxFuture<'a, Result<Tag>>;
-
-    /// Deletes `path`; a missing object is already deleted.
-    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>>;
 }
 
 /// An in-memory bucket, for tests and single-process tools.
@@ -88,10 +85,5 @@ impl KeyBucket for MemoryKeyBucket {
             }
         };
         Box::pin(async move { written })
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<()>> {
-        self.state.lock().0.remove(path);
-        Box::pin(async move { Ok(()) })
     }
 }

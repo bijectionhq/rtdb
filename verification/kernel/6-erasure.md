@@ -274,7 +274,8 @@ Each locator gets a property test.
 
 *The key home.*
 Key material exists only in the key home: two unversioned buckets under `keys/<domain>/`, separate from the data store.
-A write or delete is acknowledged only once both buckets acknowledge it, and a puncture or delete counts only then.
+A write or tombstone is acknowledged only once both buckets acknowledge it, and a puncture or tombstone counts only then.
+Nothing in the key home is deleted: retiring a lineage key, an epoch key or a keyring overwrites its key material with a small, permanent tombstone, and a tombstoned name refuses `Punctured` and is never created again.
 Nothing else copies it: no versioning, no replica, no backup export and no read tier.
 No data-store `ObjectKey` may have `keys` as its first segment, so no store, read tier, replica, peer or disk cache can be handed a key-home object.
 The primary bucket decides every compare-and-swap; the secondary follows by a revision that only grows, so a slow writer never rolls it back past a puncture.

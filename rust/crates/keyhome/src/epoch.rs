@@ -43,6 +43,7 @@ impl KeyHomeEpochKeys {
     }
 
     /// The epoch key of `(cell, pool)` for `day`, creating it if no keeper has: the first creator's key wins.
+    /// A forgotten epoch refuses [`Error::Punctured`] and is never created again.
     /// Concurrent callers in a process share one unwrap, and a key is used at most [`L_KEY`] past it.
     pub async fn epoch_key(&self, cell: &str, pool: &str, day: u32) -> Result<Key32> {
         let path = self.path(cell, pool, day)?;
@@ -69,13 +70,14 @@ impl KeyHomeEpochKeys {
         Ok(key)
     }
 
-    /// Deletes the epoch key of `(cell, pool)` for `day` from both buckets; forgetting a forgotten key succeeds.
+    /// Overwrites the epoch key of `(cell, pool)` for `day` with a tombstone in both buckets; forgetting a forgotten key
+    /// succeeds.
     pub async fn forget_epoch(&self, cell: &str, pool: &str, day: u32) -> Result<()> {
         let path = self.path(cell, pool, day)?;
         let slot = self.slot(pool, day);
         let mut held = slot.lock().await;
         *held = None;
-        self.home.delete(&path).await?;
+        self.home.tombstone(&path).await?;
         drop(held);
         self.slots.lock().remove(&(pool.to_owned(), day));
         Ok(())
@@ -129,7 +131,9 @@ mod tests {
 
         keys.forget_epoch("cell-1", "p", 7).await.unwrap();
         keys.forget_epoch("cell-1", "p", 7).await.unwrap();
-        assert!(a.paths().is_empty() && b.paths().is_empty());
+        assert!(matches!(keys.epoch_key("cell-1", "p", 7).await, Err(Error::Punctured)), "a forgotten epoch is never re-created");
+        assert!(matches!(other.epoch_key("cell-1", "p", 7).await, Err(Error::Punctured)));
+        assert_eq!(a.paths(), ["keys/cell-1/logkeeper/p/epoch/7"], "only the tombstone remains");
         assert!(matches!(keys.epoch_key("cell-2", "p", 7).await, Err(Error::Invalid(_))));
         assert!(matches!(keys.epoch_key("cell-1", "../x", 7).await, Err(Error::Invalid(_))));
     }
