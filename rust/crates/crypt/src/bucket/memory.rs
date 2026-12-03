@@ -1,4 +1,4 @@
-//! Deterministic in-memory key media for the simulator.
+//! Deterministic in-memory key media for the simulator, development and tests.
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -7,7 +7,10 @@ use parking_lot::Mutex;
 use rtdb_types::Result;
 use zeroize::Zeroizing;
 
-use super::{BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture};
+use super::{
+    BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
+    StorageDomain,
+};
 use crate::{DataKey, aead};
 
 /// A key bucket. `set_posture` simulates drift.
@@ -124,5 +127,28 @@ impl DomainKey for MemoryDomainKey {
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
         aead::open(&self.material, &bind(context), ciphertext)
+    }
+}
+
+impl BucketKeyService {
+    /// The in-memory `KeyService`: a `BucketKeyService` on two memory buckets
+    /// and a memory multi-Region domain key. Nothing survives the process.
+    pub async fn memory(domain: StorageDomain) -> Result<Self> {
+        const PRIMARY: &str = "memory-primary";
+        const REPLICA: &str = "memory-replica";
+        let (primary_key, replica_key) =
+            MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA)?;
+        Self::open(
+            domain,
+            Medium {
+                bucket: Arc::new(MemoryBucket::new(PRIMARY)),
+                key: Arc::new(primary_key),
+            },
+            Medium {
+                bucket: Arc::new(MemoryBucket::new(REPLICA)),
+                key: Arc::new(replica_key),
+            },
+        )
+        .await
     }
 }

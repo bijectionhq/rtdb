@@ -8,7 +8,6 @@ mod envelope;
 mod framed_key;
 pub mod key_state;
 mod key_table;
-mod local;
 pub mod receiver_clock;
 mod service;
 mod source;
@@ -16,8 +15,7 @@ pub mod store_watch_drain;
 pub use source::SourceAdmissionKey;
 pub mod tokens;
 
-use async_trait::async_trait;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Incarnation};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -32,7 +30,6 @@ pub use bucket::{
 };
 pub use framed_key::{open_framed_key, prepare_framed_key};
 pub use key_table::{KeyTable, object_context};
-pub use local::LocalKms;
 pub use rtdb_types::kernel::{KeyName as ServiceGeneration, ObjectName};
 pub use service::{
     Destroyed, DestructionGrant, ErasureRequirement, KeyFailure, KeyService, LocalKeyService,
@@ -60,60 +57,6 @@ pub struct RecoveryKeyHold {
     pub operation: Uuid,
     pub generation: Generation,
     pub installation_sha256: [u8; 32],
-}
-
-/// Custody for generation keys.
-/// Creation, retirement and destruction are idempotent for the same generation and deadline.
-/// Implementations enforce deadlines on each unwrap.
-/// Implementations serving durable databases preserve retirement and destruction across restart.
-#[async_trait]
-pub trait Kms: Send + Sync {
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        None
-    }
-
-    fn protects_replay_keys(&self) -> bool {
-        false
-    }
-    fn supports_durable_generation_retirement(&self) -> bool {
-        false
-    }
-    async fn generation_destroyed(&self, _generation: Generation) -> Result<bool> {
-        Ok(false)
-    }
-
-    async fn create(&self, generation: Generation) -> Result<()>;
-    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>>;
-    async fn unwrap(
-        &self,
-        generation: Generation,
-        wrapped: &[u8],
-        context: &[u8],
-    ) -> Result<DataKey>;
-    /// Stops new wraps and authorizes unwrap until the exclusive UTC microsecond deadline.
-    async fn retire(&self, generation: Generation, unreadable_by: i64) -> Result<()>;
-    async fn check_readable(&self, generation: Generation) -> Result<()>;
-    async fn destroy(&self, generation: Generation) -> Result<()>;
-
-    /// Retains a generation that has never entered retirement.
-    async fn retain_recovery_key(&self, _hold: RecoveryKeyHold) -> Result<()> {
-        Err(recovery_key_hold_unsupported())
-    }
-    /// Reopens the original hold without provisioning or extending custody.
-    async fn require_recovery_key(&self, _hold: RecoveryKeyHold) -> Result<()> {
-        Err(recovery_key_hold_unsupported())
-    }
-    /// Settles exactly this hold after the owning recovery has reached its terminal decision.
-    async fn release_recovery_key(&self, _hold: RecoveryKeyHold) -> Result<()> {
-        Err(recovery_key_hold_unsupported())
-    }
-}
-
-fn recovery_key_hold_unsupported() -> Anomaly {
-    Anomaly::unsupported(
-        "rtdb.crypt/recovery-key-hold",
-        "This key provider cannot retain a recovery generation",
-    )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -168,7 +111,6 @@ pub enum Context {
 }
 
 mod aad;
-use aad::HEADER;
 
 impl Context {
     fn aad(self, generation: Generation) -> Vec<u8> {
@@ -227,32 +169,21 @@ impl Context {
 }
 
 /// Seal once and keep the returned bytes for retries of the same journal append or object put.
+/// The data key is generated here and wrapped by `keys` under the record's AAD.
 pub async fn seal(
-    kms: &dyn Kms,
-    generation: Generation,
+    keys: &dyn KeyService,
+    generation: ServiceGeneration,
     context: Context,
     plaintext: &[u8],
 ) -> Result<Vec<u8>> {
-    let data_key = aead::random_key()?;
-    let aad = context.aad(generation);
-    let wrapped = kms.wrap(generation, &data_key, &aad).await?;
-    if kms
-        .max_wrapped_key_bytes()
-        .is_some_and(|max| wrapped.len() > max)
-    {
-        return Err(invalid_envelope());
-    }
-    let ciphertext = aead::seal(&data_key, &aad, plaintext)?;
-    envelope::Envelope::encode(HEADER, generation.number, &wrapped, &ciphertext)
+    seal_record(keys, generation, context, plaintext)
+        .await
+        .map(SealedRecord::into_bytes)
 }
 
-/// The provider's wrapping bound lets the append reserve its envelope before allocation.
-pub fn sealed_record_size_bound(kms: &dyn Kms, plaintext_bytes: usize) -> Option<usize> {
-    let wrapped = kms.max_wrapped_key_bytes()?;
-    u32::try_from(wrapped).ok()?;
-    (HEADER.len() + 12)
-        .checked_add(wrapped)?
-        .checked_add(aead::sealed_size(plaintext_bytes)?)
+/// The service's wrapping bound lets the append reserve its envelope before allocation.
+pub fn sealed_record_size_bound(keys: &dyn KeyService, plaintext_bytes: usize) -> Option<usize> {
+    sealed_service_record_size_bound(keys, plaintext_bytes)
 }
 
 pub struct SealedRecord(Vec<u8>);
@@ -268,14 +199,12 @@ impl SealedRecord {
 }
 
 pub async fn seal_record(
-    kms: &dyn Kms,
-    generation: Generation,
+    keys: &dyn KeyService,
+    generation: ServiceGeneration,
     context: Context,
     plaintext: &[u8],
 ) -> Result<SealedRecord> {
-    seal(kms, generation, context, plaintext)
-        .await
-        .map(SealedRecord)
+    seal_with_service(keys, generation, context, plaintext).await
 }
 
 /// Hashes the stored bytes, including both the envelope header and ciphertext.
@@ -283,10 +212,8 @@ pub fn stored_frame_digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-pub struct Plaintext {
-    pub generation: Generation,
-    pub bytes: Zeroizing<Vec<u8>>,
-}
+/// An opened record; `generation` is the P5 generation its data key was wrapped under.
+pub type Plaintext = ServicePlaintext;
 
 /// Encrypts an immutable object whose data key is held and transferred separately.
 pub fn seal_detached(
@@ -308,30 +235,29 @@ pub fn open_detached(
     aead::open(key, &context.aad(generation), ciphertext)
 }
 
-/// Opening checks custody again after authentication.
-/// A caller that defers delivery must check readability at delivery time.
+/// Opens a record sealed in `domain`. A destroyed generation reads as `erased_under_view`.
 pub async fn open(
-    kms: &dyn Kms,
-    database: Uuid,
+    keys: &dyn KeyService,
+    domain: Incarnation,
     context: Context,
     envelope: &[u8],
 ) -> Result<Plaintext> {
-    let envelope = envelope::Envelope::parse(HEADER, envelope)?;
-    if kms
-        .max_wrapped_key_bytes()
-        .is_some_and(|max| envelope.wrapped.len() > max)
-    {
-        return Err(invalid_envelope());
-    }
-    let generation = Generation {
-        database,
-        number: envelope.number,
+    let number = envelope::Envelope::parse(aad::SERVICE_HEADER, envelope)?.number;
+    let generation = ServiceGeneration {
+        domain,
+        generation: number,
     };
-    let aad = context.aad(generation);
-    let key = kms.unwrap(generation, envelope.wrapped, &aad).await?;
-    let bytes = aead::open(&key, &aad, envelope.ciphertext)?;
-    kms.check_readable(generation).await?;
-    Ok(Plaintext { generation, bytes })
+    open_in_generation(keys, generation, context, envelope)
+        .await
+        .map_err(record_key_failure)
+}
+
+/// A destroyed generation is erasure, not a fault, for a reader.
+fn record_key_failure(failure: KeyFailure) -> Anomaly {
+    match failure {
+        KeyFailure::Destroyed => erased_under_view(),
+        failure => failure.into(),
+    }
 }
 
 fn invalid_envelope() -> Anomaly {

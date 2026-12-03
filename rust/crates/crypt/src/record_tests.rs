@@ -1,16 +1,18 @@
 use super::{
-    Context, Generation, Kms, LocalKms, open, seal_record, sealed_record_size_bound,
-    stored_frame_digest,
+    BucketKeyService, Context, KeyService, ServiceGeneration, StorageDomain, open, seal_record,
+    sealed_record_size_bound, stored_frame_digest,
 };
+use rtdb_types::kernel::Incarnation;
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
 
 #[tokio::test]
 async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
-    let kms = LocalKms::new(|| 0);
-    let generation = Generation {
-        database: Uuid::from_u128(17),
-        number: 2,
+    let kms = BucketKeyService::memory(StorageDomain::new("record-tests").unwrap())
+        .await
+        .unwrap();
+    let generation = ServiceGeneration {
+        domain: Incarnation([17; 32]),
+        generation: 2,
     };
     kms.create(generation).await.unwrap();
     let contexts = [
@@ -56,7 +58,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
             sealed_record_size_bound(&kms, b"row".len()),
             Some(frame.len())
         );
-        let clear = open(&kms, generation.database, context, frame)
+        let clear = open(&kms, generation.domain, context, frame)
             .await
             .unwrap();
         assert_eq!(clear.generation, generation);
@@ -64,7 +66,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         let expected_digest: [u8; 32] = Sha256::digest(frame).into();
         assert_eq!(stored_frame_digest(frame), expected_digest);
         for &other in contexts.iter().take(index) {
-            assert!(open(&kms, generation.database, other, frame).await.is_err());
+            assert!(open(&kms, generation.domain, other, frame).await.is_err());
         }
     }
 }

@@ -9,14 +9,16 @@ use rtdb_types::{
         Basis, Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, LabelScope, Layer, MAIN_BRANCH,
         MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name,
     },
+    kernel::Incarnation,
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{DataKey, Generation, Kms, aead};
+use crate::{DataKey, KeyService, ServiceGeneration, aead, erased_under_view, record_key_failure};
 
 const FORMAT: &[u8] = b"RTDBT\x01";
-const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/1";
+const KEY_FORMAT: &[u8] = b"RTDBT\x02";
+const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
 const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
 const TAG_BYTES: usize = 16;
 const HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 1;
@@ -25,17 +27,19 @@ pub const MAX_PEER_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct TokenKey {
-    generation: Generation,
+    generation: ServiceGeneration,
     wrapped: Vec<u8>,
 }
 
 impl TokenKey {
-    pub const MAX_ENCODED_BYTES: usize = FORMAT.len() + 16 + 8 + MAX_WRAPPED_KEY_BYTES;
+    pub const MAX_ENCODED_BYTES: usize = KEY_FORMAT.len() + 32 + 8 + MAX_WRAPPED_KEY_BYTES;
 
-    pub async fn create(kms: &dyn Kms, generation: Generation) -> Result<Self> {
-        kms.create(generation).await?;
+    /// Creates `generation` in the key service, generates a token key locally
+    /// and keeps it only wrapped under that generation.
+    pub async fn create(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
+        keys.create(generation).await?;
         let key = aead::random_key()?;
-        let wrapped = kms
+        let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))
             .await?;
         if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
@@ -47,28 +51,30 @@ impl TokenKey {
         })
     }
 
-    pub fn generation(&self) -> Generation {
+    pub fn generation(&self) -> ServiceGeneration {
         self.generation
     }
 
     /// Verifies the wrapped key under its generation without delivering key material.
-    pub async fn verify_wrapping(&self, kms: &dyn Kms) -> Result<()> {
-        kms.unwrap(self.generation, &self.wrapped, &wrapping_context(self.generation)).await?;
-        kms.check_readable(self.generation).await
+    pub async fn verify_wrapping(&self, keys: &dyn KeyService) -> Result<()> {
+        keys.unwrap(self.generation, &self.wrapped, &wrapping_context(self.generation))
+            .await
+            .map(drop)
+            .map_err(record_key_failure)
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = FORMAT.to_vec();
-        bytes.extend_from_slice(self.generation.database.as_bytes());
-        bytes.extend_from_slice(&self.generation.number.to_be_bytes());
+        let mut bytes = KEY_FORMAT.to_vec();
+        bytes.extend_from_slice(&self.generation.domain.0);
+        bytes.extend_from_slice(&self.generation.generation.to_be_bytes());
         bytes.extend_from_slice(&self.wrapped);
         bytes
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let bytes = bytes.strip_prefix(FORMAT).ok_or_else(invalid_metadata)?;
-        let (database, bytes) = bytes
-            .split_first_chunk::<16>()
+        let bytes = bytes.strip_prefix(KEY_FORMAT).ok_or_else(invalid_metadata)?;
+        let (domain, bytes) = bytes
+            .split_first_chunk::<32>()
             .ok_or_else(invalid_metadata)?;
         let (number, wrapped) = bytes
             .split_first_chunk::<8>()
@@ -76,9 +82,9 @@ impl TokenKey {
         if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
             return Err(invalid_metadata());
         }
-        let generation = Generation {
-            database: Uuid::from_bytes(*database),
-            number: u64::from_be_bytes(*number),
+        let generation = ServiceGeneration {
+            domain: Incarnation(*domain),
+            generation: u64::from_be_bytes(*number),
         };
         Ok(Self {
             generation,
@@ -87,10 +93,10 @@ impl TokenKey {
     }
 }
 
-fn wrapping_context(generation: Generation) -> Vec<u8> {
+fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
     let mut context = WRAPPING_CONTEXT.to_vec();
-    context.extend_from_slice(generation.database.as_bytes());
-    context.extend_from_slice(&generation.number.to_be_bytes());
+    context.extend_from_slice(&generation.domain.0);
+    context.extend_from_slice(&generation.generation.to_be_bytes());
     context
 }
 
@@ -103,7 +109,8 @@ pub trait TokenKeys: Send + Sync {
 #[derive(Clone)]
 pub struct TokenAuthority {
     incarnation: Uuid,
-    kms: Arc<dyn Kms>,
+    domain: Incarnation,
+    service: Arc<dyn KeyService>,
     keys: Arc<dyn TokenKeys>,
 }
 
@@ -260,13 +267,20 @@ impl TokenAuthority {
     }
 
     pub fn custody_vault(&self) -> crate::CustodyVault {
-        crate::CustodyVault::new(self.incarnation, Arc::clone(&self.kms))
+        crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service), self.domain)
     }
 
-    pub fn new(incarnation: Uuid, kms: Arc<dyn Kms>, keys: Arc<dyn TokenKeys>) -> Self {
+    /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
+    pub fn new(
+        incarnation: Uuid,
+        service: Arc<dyn KeyService>,
+        domain: Incarnation,
+        keys: Arc<dyn TokenKeys>,
+    ) -> Self {
         Self {
             incarnation,
-            kms,
+            domain,
+            service,
             keys,
         }
     }
@@ -511,7 +525,7 @@ impl TokenAuthority {
 
     pub async fn issuer(&self) -> Result<TokenIssuer> {
         let key = self.keys.current().await?;
-        if key.generation.database != self.incarnation {
+        if key.generation.domain != self.domain {
             return Err(invalid_metadata());
         }
         Ok(TokenIssuer { authority: self.clone(), key })
@@ -547,16 +561,17 @@ impl TokenAuthority {
         if plaintext.len() > purpose.max_payload() {
             return Err(purpose.invalid());
         }
-        let generation = key.generation;
+        if key.generation.domain != self.domain {
+            return Err(invalid_metadata());
+        }
         let material = self.material(key).await?;
         let mut header = FORMAT.to_vec();
-        header.extend_from_slice(generation.database.as_bytes());
-        header.extend_from_slice(&generation.number.to_be_bytes());
+        header.extend_from_slice(self.incarnation.as_bytes());
+        header.extend_from_slice(&key.generation.generation.to_be_bytes());
         header.push(purpose as u8);
         let ciphertext = siv(&material)?
             .encrypt([header.as_slice()], plaintext)
             .map_err(|_| purpose.invalid())?;
-        self.kms.check_readable(generation).await?;
         header.extend_from_slice(&ciphertext);
         Ok(header)
     }
@@ -568,9 +583,9 @@ impl TokenAuthority {
             .get(number)
             .await?
             .ok_or_else(|| purpose.invalid())?;
-        let generation = Generation {
-            database: self.incarnation,
-            number,
+        let generation = ServiceGeneration {
+            domain: self.domain,
+            generation: number,
         };
         if key.generation != generation {
             return Err(invalid_metadata());
@@ -581,7 +596,6 @@ impl TokenAuthority {
                 .decrypt([header], ciphertext)
                 .map_err(|_| purpose.invalid())?,
         );
-        self.kms.check_readable(generation).await?;
         Ok((bytes, key))
     }
 
@@ -601,13 +615,14 @@ impl TokenAuthority {
     }
 
     async fn material(&self, key: &TokenKey) -> Result<DataKey> {
-        self.kms
+        self.service
             .unwrap(
                 key.generation,
                 &key.wrapped,
                 &wrapping_context(key.generation),
             )
             .await
+            .map_err(record_key_failure)
     }
 }
 
@@ -714,8 +729,12 @@ impl TokenIssuer {
         self.authority.seal(&self.key, Purpose::Page, &bytes).await
     }
 
+    /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
     pub async fn check_readable(&self) -> Result<()> {
-        self.authority.kms.check_readable(self.key.generation).await
+        if self.authority.service.destroyed(self.key.generation).await? {
+            return Err(erased_under_view());
+        }
+        Ok(())
     }
 }
 
@@ -781,6 +800,20 @@ mod tests {
 
     struct Keys(Vec<Vec<u8>>);
 
+    const DOMAIN: Incarnation = Incarnation([7; 32]);
+
+    async fn service() -> Arc<dyn KeyService> {
+        Arc::new(
+            crate::BucketKeyService::memory(crate::StorageDomain::new("tokens").unwrap())
+                .await
+                .unwrap(),
+        )
+    }
+
+    fn generation(generation: u64) -> ServiceGeneration {
+        ServiceGeneration { domain: DOMAIN, generation }
+    }
+
     #[async_trait]
     impl TokenKeys for Keys {
         async fn current(&self) -> Result<TokenKey> {
@@ -798,27 +831,27 @@ mod tests {
     #[tokio::test]
     async fn peer_envelopes_bind_cluster_incarnation_and_direction() {
         let database = Uuid::from_u128(61);
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), Generation { database, number: 0 })
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0))
             .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, Arc::clone(&kms), Arc::new(Keys(vec![metadata.clone()])));
+        let authority = TokenAuthority::new(database, Arc::clone(&kms), DOMAIN, Arc::new(Keys(vec![metadata.clone()])));
         let request = authority.seal_peer_request(b"canonical request").await.unwrap();
         let reply = authority.seal_peer_reply(b"settled receipt").await.unwrap();
         assert_eq!(authority.open_peer_request(&request).await.unwrap().as_slice(), b"canonical request");
         assert_eq!(authority.open_peer_reply(&reply).await.unwrap().as_slice(), b"settled receipt");
         assert!(authority.open_peer_request(&reply).await.is_err());
         assert!(authority.open_peer_reply(&request).await.is_err());
-        let foreign = TokenAuthority::new(Uuid::from_u128(62), kms, Arc::new(Keys(vec![metadata])));
+        let foreign = TokenAuthority::new(Uuid::from_u128(62), kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         assert!(foreign.open_peer_request(&request).await.is_err());
     }
 
     #[tokio::test]
     async fn workload_claims_are_redeemable_only_under_the_exact_assignment() {
         let database = Uuid::from_u128(42);
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), Generation { database, number: 0 })
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0))
             .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, Arc::new(Keys(vec![metadata])));
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let evidence = ClaimEvidence {
             scope: ClaimScope { basis: Basis::new(*database.as_bytes(), 9), branch: MAIN_BRANCH.into(), layer: Layer::Merged },
             footprint: ClaimFootprint::default(),
@@ -832,10 +865,10 @@ mod tests {
     #[tokio::test]
     async fn original_family_claims_require_the_exact_named_creation_and_query_binding() {
         let database = Uuid::from_u128(42);
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), Generation { database, number: 0 })
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0))
             .await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, Arc::new(Keys(vec![metadata])));
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let issuer = authority.issuer().await.unwrap();
         let basis = |position| Basis::new(*database.as_bytes(), position);
         let scope = OriginalFamilyClaimScope { binding: [1; 32], branch: "authored", created: basis(5) };
@@ -882,9 +915,9 @@ mod tests {
     #[tokio::test]
     async fn receiver_observation_authenticates_the_query_cut_and_session() {
         let database = Uuid::from_u128(42);
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), Generation { database, number: 0 }).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, Arc::new(Keys(vec![metadata])));
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let observation = ReceiverClockObservation {
             basis: Basis::new(*database.as_bytes(), 9),
             system_time: Timestamp(67),
@@ -901,9 +934,9 @@ mod tests {
     #[tokio::test]
     async fn custody_read_proof_preserves_the_full_inventory_and_selected_generation() {
         let database = Uuid::from_u128(42);
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), Generation { database, number: 0 }).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, Arc::new(Keys(vec![metadata])));
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let evidence = CustodyReadProof {
             basis: Basis::new(*database.as_bytes(), 77), key_generation: Some(9), expires_at: Timestamp(10_000),
             contributors: vec![([1; 16], [2; 32]), ([3; 16], [4; 32])],
@@ -924,10 +957,9 @@ mod tests {
     async fn scoped_tokens_bind_the_read_set_without_exposing_raw_cut_equality() {
         let database = Uuid::from_u128(42);
         let incarnation = *database.as_bytes();
-        let generation = Generation { database, number: 0 };
-        let kms: Arc<dyn Kms> = Arc::new(crate::LocalKms::new(|| 0));
-        let metadata = TokenKey::create(kms.as_ref(), generation).await.unwrap().encode();
-        let authority = TokenAuthority::new(database, kms, Arc::new(Keys(vec![metadata])));
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let read = LabelScope { read: [vec![1]].into(), ..Default::default() };
         let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
         let issuer = authority.issuer().await.unwrap();
