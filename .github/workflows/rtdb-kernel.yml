@@ -5,6 +5,9 @@ on:
     paths:
       - 'rust/**'
       - 'verification/**'
+      - 'dev/doc/**'
+      - 'allium/**'
+      - 'dev/lint-vocabulary.sh'
       - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
   push:
@@ -12,6 +15,9 @@ on:
     paths:
       - 'rust/**'
       - 'verification/**'
+      - 'dev/doc/**'
+      - 'allium/**'
+      - 'dev/lint-vocabulary.sh'
       - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
   workflow_dispatch:
@@ -30,6 +36,8 @@ jobs:
           python3 verification/rtdb/check_inventory.py
           python3 verification/rtdb/shell_gate.py
           python3 verification/rtdb/check_retired_names.py
+      - name: Check the IDEAL vocabulary
+        run: dev/lint-vocabulary.sh
 
   rust:
     runs-on: ubuntu-latest
@@ -54,7 +62,7 @@ jobs:
         working-directory: rust
         run: |
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked --features= \
-            -p rtdb-fold -p rtdb-reclaim -p rtdb-tenure -p rtdb-keystore-file
+            -p rtdb-fold -p rtdb-reclaim -p rtdb-tenure
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-db --features dst
           BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-server --features multi
       - name: Verify the kernel dependency DAG
