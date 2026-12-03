@@ -72,6 +72,9 @@ pub struct DomainOptions {
     pub journal_keys: Arc<dyn crate::JournalKeys>,
     /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
+    /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
+    /// [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment names one.
+    pub erase_ledger_bytes: u64,
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
@@ -186,6 +189,7 @@ impl DomainStorage {
             token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc)),
             custody_keys: self.families.custody_keys(inc),
             erase_backlog: self.options.erase_backlog,
+            erase_ledger_bytes: self.options.erase_ledger_bytes,
         };
         let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.journal_keys));
         MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock))

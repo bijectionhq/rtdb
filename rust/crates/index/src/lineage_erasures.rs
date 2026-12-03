@@ -74,6 +74,9 @@ impl LineageErasures {
 
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) }
 
+    /// How many `(table, iid)` subjects it holds.
+    pub fn subjects(&self) -> usize { self.tables.values().map(|iids| iids.0.len()).sum() }
+
     /// One table's erases grouped by admission time, each the set of iids whose latest erase it is.
     pub fn by_t_e(&self, table: &TableRef) -> BTreeMap<Timestamp, std::collections::BTreeSet<Iid>> {
         let mut grouped: BTreeMap<Timestamp, std::collections::BTreeSet<Iid>> = BTreeMap::new();

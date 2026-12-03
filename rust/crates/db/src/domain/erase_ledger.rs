@@ -18,6 +18,19 @@ use uuid::Uuid;
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
 
+/// What one erased iid costs a database's read of its chain's ledgers: the iid, its `t_e` and the map's node share.
+pub const SUBJECT_BYTES: u64 = 64;
+
+/// Refuses `Overloaded{erase}` once `subjects` erased iids cost more than `limit` bytes.
+fn within(subjects: usize, limit: u64) -> Result<()> {
+    let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);
+    if bytes > limit {
+        return Err(Anomaly::overloaded_with(rtdb_types::OverloadCause::Erase,
+            format!("The lineage chain's erase ledgers hold {bytes} bytes of erased iids, above the {limit} a database holds")));
+    }
+    Ok(())
+}
+
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
@@ -149,7 +162,8 @@ pub(crate) async fn write(
 }
 
 /// Passive: one database's read of its lineage chain's erase ledgers (IDEAL §4), each ledger's erases cached by its
-/// newest entry so that a refresh re-reads only a ledger that gained one. Its residence owns it and nobody waits on it.
+/// newest entry so that a refresh re-reads only a ledger that gained one, and bounded by `erase_ledger_bytes`. Its
+/// residence owns it and nobody waits on it.
 #[derive(Debug, Default)]
 pub(crate) struct LedgerReads {
     ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
@@ -169,7 +183,9 @@ impl LedgerReads {
 
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
     /// whether it was issued before or after the fork.
-    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<Arc<LineageErasures>> {
+    /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
+    /// `limit` bytes.
+    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
         let before = self.ledgers.len();
         self.ledgers.retain(|db, _| chain.contains(db));
         let mut changed = self.current.is_none() || self.ledgers.len() != before;
@@ -180,11 +196,13 @@ impl LedgerReads {
             let mut erased = LineageErasures::default();
             for position in positions {
                 erased.add(&subjects(store, domain, *db, position).await?.1);
+                within(erased.subjects(), limit)?;
             }
             self.ledgers.insert(*db, (newest, erased));
             changed = true;
         }
         if changed {
+            within(self.ledgers.values().map(|(_, erased)| erased.subjects()).sum(), limit)?;
             let mut merged = LineageErasures::default();
             for (_, erased) in self.ledgers.values() { merged.extend(erased); }
             self.current = Some(Arc::new(merged));
@@ -213,13 +231,15 @@ pub(crate) async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uu
 }
 
 /// The erases of every ledger of `chain`, read whole: what a job built against them applies.
-pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<LineageErasures> {
+/// Refuses `Overloaded{erase}` once they cost more than `limit` bytes.
+pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
     let mut erased = LineageErasures::default();
     for db in chain {
         let through = mark.newest(*db.as_bytes());
         for position in listed(store, domain, *db).await? {
             if through.is_none_or(|through| position > through) { continue; }
             erased.add(&subjects(store, domain, *db, position).await?.1);
+            within(erased.subjects(), limit)?;
         }
     }
     Ok(erased)

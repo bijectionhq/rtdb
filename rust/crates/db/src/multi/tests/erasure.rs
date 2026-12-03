@@ -295,3 +295,20 @@ async fn a_lineage_reads_only_the_losses_its_chain_crosses() {
     let links = cell.storage.lost_links([SIBLING, DATABASE]).await.unwrap();
     assert_eq!(links, std::collections::BTreeMap::from([(DATABASE, CHILD)]), "a loss outside the chain is never read");
 }
+
+#[tokio::test]
+async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overloaded_on_erase() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "first")).await.unwrap();
+    writer.transact(&put(2, 2, "second")).await.unwrap();
+    writer.transact(&erase(3, 1)).await.unwrap();
+    writer.transact(&erase(4, 2)).await.unwrap();
+    writer.options.erase_ledger_bytes = crate::domain::erase_ledger::SUBJECT_BYTES;
+    let error = writer.refresh_ledgers().await.unwrap_err();
+    assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
+        "two erased iids cost more than the bytes of one");
+    writer.options.erase_ledger_bytes = 2 * crate::domain::erase_ledger::SUBJECT_BYTES;
+    writer.refresh_ledgers().await.expect("two erased iids fit the bytes of two");
+}

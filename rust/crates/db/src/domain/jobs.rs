@@ -134,7 +134,7 @@ impl DomainStorage {
         -> Result<Vec<ScopedErase>>
     {
         let chain = self.lineage_chain(inc, catalog).await?;
-        let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger).await?;
+        let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.options.erase_ledger_bytes).await?;
         Ok(erased.by_t_e(table).into_iter().map(|(t_e, iids)| ScopedErase { t_e, iids: Arc::new(iids) }).collect())
     }
 

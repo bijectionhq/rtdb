@@ -195,6 +195,10 @@ pub use rtdb_index::fold_meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW};
 /// The erase backlog a deployment that names none runs with (`MultiOptions::erase_backlog`).
 pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 
+/// The erase-ledger bytes a deployment that names none lets one database hold in memory
+/// (`MultiOptions::erase_ledger_bytes`).
+pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
+
 pub struct MultiOptions {
     pub database: Uuid,
     /// The log holding the database.
@@ -223,6 +227,11 @@ pub struct MultiOptions {
     /// The most erases of this database that may wait for their erase job before a new one is refused
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
+    /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
+    /// [`erase_ledger::SUBJECT_BYTES`](crate::domain::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
+    /// erases, bring it back under.
+    pub erase_ledger_bytes: u64,
     /// The domain's units, which a writer seals through `sealing`.
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
@@ -690,7 +699,7 @@ impl MultiDatabase {
         let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
-        self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, &chain).await?;
+        self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, &chain, self.options.erase_ledger_bytes).await?;
         Ok(())
     }
 

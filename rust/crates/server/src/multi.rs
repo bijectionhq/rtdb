@@ -66,6 +66,7 @@ mod storage {
             lineage_secrets,
             journal_keys,
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
         };
         DomainStorage::new(domain, store, Arc::new(keys), keyrings, options)
     }

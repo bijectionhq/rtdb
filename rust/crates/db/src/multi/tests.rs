@@ -123,6 +123,7 @@ impl Cell {
             lineage_secrets,
             journal_keys: journal_keys.clone(),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_stamps(stamps.clone());
