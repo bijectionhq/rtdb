@@ -1074,6 +1074,28 @@ async fn an_erase_after_a_restore_reaches_the_files_from_before_it_and_the_forks
 }
 
 #[tokio::test]
+async fn a_compaction_planned_right_after_a_restore_publishes() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, _) = written_past(&cell, &log).await;
+    writer.restore_to(c, None).await.unwrap();
+    let root = writer.job_root().unwrap();
+    let record = writer.head().meta.restores().last().unwrap().at;
+    assert_eq!(root.through, record, "the root announced after the restore runs through its record");
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let requests = cell.storage.compaction_requests(DATABASE, root).await.unwrap();
+    assert!(!requests.is_empty(), "the files the restore caps are offered for rewrite");
+    for request in requests {
+        let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
+        assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
+            "a job planned at the restore's record read the files under its cap");
+    }
+}
+
+#[tokio::test]
+async fn keep_undone_forks_the_head_before_the_restore() {#[tokio::test]
 async fn keep_undone_forks_the_head_before_the_restore() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

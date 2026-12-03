@@ -253,7 +253,7 @@ impl MultiDatabase {
                 "The publication drops versions a hold or the history floor still keeps"));
         }
         let restored = state.transactions.head().meta.restores().last().map(|restore| restore.at);
-        if !record.publication().inputs.is_empty() && restored.is_some_and(|at| record.publication().base.0 <= at) {
+        if !record.publication().inputs.is_empty() && restored.is_some_and(|at| record.publication().base.0 < at) {
             return Err(Anomaly::incorrect("rtdb/publish-before-restore",
                 "The job was planned before a restore, so it read the restored files uncapped"));
         }

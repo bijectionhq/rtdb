@@ -108,12 +108,16 @@ impl HeadState {
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
     }
 
-    /// This head restored in place by `restore`: the fold rolled back and every file admitted before its record read
-    /// under its cap. The head's live index must be empty, every row flushed into the files the cap reaches.
+    /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
+    /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
+    /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
     pub fn restored(&self, restore: Restore) -> Result<Self> {
         if !self.live().is_empty() {
             return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
         }
+        let catalog = Arc::new(self.catalog.step(Pos(restore.at), &CatalogEvent::Advance)
+            .map_err(|CatalogRefusal(decision)| Anomaly::fault("rtdb/restore-catalog",
+                format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
         let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog.retired_tables());
         for table in self.catalog.tables() {
@@ -124,7 +128,7 @@ impl HeadState {
         }
         let view = view.with_fork_capped(true);
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
-        Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta })
+        Ok(Self { snapshot, catalog, meta })
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.
