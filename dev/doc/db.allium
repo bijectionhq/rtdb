@@ -2345,6 +2345,12 @@ contract TableEntries {
         -- The registry keeps each definition version's ordinal by its catalog's scope, `_id` and version, and the schema page records it; no definition row stores it.
         -- A write whose definition row sets `ordinal` is refused as incorrect.
         -- Derived-file records and object keys name a definition by its ordinal and encoding alone, so no index name reaches the log or an object key.
+        -- The registry records with each version the catalog row that put it, and the system time a later event on that row ended it: a put of another version, a delete or an erase, whose valid time runs from that system time or earlier to the end of time.
+        -- Folding an `Announce` prunes from the registry and its schema page every version ended at or below the history floor it raises.
+        -- No read is served below the floor, and a read resolves definitions at a valid time no earlier than its system time, so no read resolves a pruned version.
+        -- A registry adopted from a head's transactions is pruned at the catalog's floor as it is adopted, so writer and follower fold the same image whichever registry they adopt.
+        -- A pruned version's ordinal stays below the allocator's high-water mark, so it is never given again.
+        -- Each root keeps its own schema page, so a root that is retained still resolves the versions its own floor kept.
 
     @invariant EveryTableTheBlockNamesHasAnEntry
         -- A block records an entry for each table it names, taking the entry from the preceding block wherever that block held one.

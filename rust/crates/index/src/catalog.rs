@@ -128,7 +128,9 @@ pub struct TableCatalog {
     next_oid: u32,
     /// The ordinal each definition version was given from the oid allocator when the write putting its row was
     /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
-    definitions: BTreeMap<DefinitionKey, u32>,
+    /// A version a later event on its row ended at or below the catalog's history floor is pruned
+    /// ([`TableCatalog::without_definitions_ended_by`]); its ordinal is never given again.
+    definitions: BTreeMap<DefinitionKey, HeldDefinition>,
     /// `definitions` keyed by ordinal, so an artefact row resolves its definition without a scan.
     by_ordinal: imbl::OrdMap<u32, DefinitionKey>,
 }
@@ -140,6 +142,33 @@ pub struct DefinitionKey {
     pub scope: String,
     pub id: String,
     pub version: i64,
+}
+
+/// The catalog row a definition version was put by: its relation within the version's scope, and the row's IID.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DefinitionRow {
+    pub relation: String,
+    pub iid: rtdb_types::Iid,
+}
+
+/// A definition version the registry holds: its ordinal, the row that put it, and the system time a later event on
+/// that row ended it at, from which no read resolves it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldDefinition {
+    pub ordinal: u32,
+    pub row: DefinitionRow,
+    pub ended: Option<rtdb_types::Timestamp>,
+}
+
+/// An event a staged write applies to a definition catalog's row, in the order the write holds them.
+/// `onward` is whether its valid time runs from `at` or earlier to the end of time, so no read at a system time from
+/// `at`, resolving definitions at a valid time no earlier than that system time, sees a version the row held before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DefinitionEvent {
+    /// A put of the definition version `key`.
+    Put { key: DefinitionKey, row: DefinitionRow, at: rtdb_types::Timestamp, onward: bool },
+    /// A delete or erase of the row, in the definition catalog of `scope`.
+    End { scope: String, row: DefinitionRow, at: rtdb_types::Timestamp, onward: bool },
 }
 
 impl TableCatalog {
@@ -158,45 +187,74 @@ impl TableCatalog {
         self.next_oid = self.next_oid.max(next_oid);
         self
     }
-    /// This registry holding the definition ordinals a schema page recorded.
-    pub fn with_definitions(mut self, definitions: impl IntoIterator<Item = (DefinitionKey, u32)>) -> Result<Self> {
-        for (key, ordinal) in definitions {
-            if ordinal >= self.next_oid()? { return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")); }
-            self.hold_definition(key, ordinal)?;
+    /// This registry holding the definitions a schema page recorded.
+    pub fn with_definitions(mut self, definitions: impl IntoIterator<Item = (DefinitionKey, HeldDefinition)>) -> Result<Self> {
+        for (key, held) in definitions {
+            if held.ordinal >= self.next_oid()? { return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")); }
+            if self.definitions.contains_key(&key) { return Err(invalid("A definition is recorded twice")); }
+            self.hold_definition(key, held)?;
         }
         Ok(self)
     }
 
-    pub fn definitions(&self) -> impl Iterator<Item = (&DefinitionKey, u32)> { self.definitions.iter().map(|(key, ordinal)| (key, *ordinal)) }
+    pub fn definitions(&self) -> impl Iterator<Item = (&DefinitionKey, &HeldDefinition)> { self.definitions.iter() }
 
-    /// The ordinal the definition version `key` was given, if a write putting its row was applied.
-    pub fn definition_ordinal(&self, key: &DefinitionKey) -> Option<u32> { self.definitions.get(key).copied() }
+    /// The ordinal the definition version `key` was given, if a write putting its row was applied and it is not pruned.
+    pub fn definition_ordinal(&self, key: &DefinitionKey) -> Option<u32> { self.definitions.get(key).map(|held| held.ordinal) }
 
     /// The definition an ordinal was given to, for display.
     pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> { self.by_ordinal.get(&ordinal) }
 
-    fn hold_definition(&mut self, key: DefinitionKey, ordinal: u32) -> Result<()> {
-        if self.by_ordinal.get(&ordinal).is_some_and(|held| *held != key) {
+    fn hold_definition(&mut self, key: DefinitionKey, held: HeldDefinition) -> Result<()> {
+        let ordinal = held.ordinal;
+        if self.by_ordinal.get(&ordinal).is_some_and(|holder| *holder != key) {
             return Err(invalid("Two definitions would share an ordinal"));
         }
-        if let Some(previous) = self.definitions.insert(key.clone(), ordinal) && previous != ordinal {
-            self.by_ordinal.remove(&previous);
+        if let Some(previous) = self.definitions.insert(key.clone(), held) && previous.ordinal != ordinal {
+            self.by_ordinal.remove(&previous.ordinal);
         }
         self.by_ordinal.insert(ordinal, key);
         Ok(())
     }
 
-    /// This registry with an ordinal from the oid allocator for each of `keys` it has not given one, in the order given:
-    /// the order a staged write puts the rows, so every node applying the write in commit order gives the same ones.
-    pub fn with_definition_ordinals(&self, keys: impl IntoIterator<Item = DefinitionKey>) -> Result<Self> {
+    /// This registry after `events`, in the order given, the order a staged write holds its rows, so every node
+    /// applying the write in commit order folds the same registry.
+    /// A put of a version it holds no ordinal for gives one from the oid allocator.
+    /// An onward event on a row ends, at its system time, every version that row put before, other than the one it puts.
+    pub fn with_definition_events<'a>(&self, events: impl IntoIterator<Item = &'a DefinitionEvent>) -> Result<Self> {
         let mut next = self.clone();
-        for key in keys {
-            if next.definitions.contains_key(&key) { continue; }
-            let ordinal = next.next_oid()?;
-            next.next_oid = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
-            next.hold_definition(key, ordinal)?;
+        for event in events {
+            let (scope, row, at, onward, put) = match event {
+                DefinitionEvent::Put { key, row, at, onward } => (&key.scope, row, *at, *onward, Some(key)),
+                DefinitionEvent::End { scope, row, at, onward } => (scope, row, *at, *onward, None),
+            };
+            if onward {
+                for (key, held) in next.definitions.iter_mut() {
+                    if key.scope == *scope && held.row == *row && held.ended.is_none() && put != Some(key) { held.ended = Some(at); }
+                }
+            }
+            if let Some(key) = put && !next.definitions.contains_key(key) {
+                let ordinal = next.next_oid()?;
+                next.next_oid = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+                next.hold_definition(key.clone(), HeldDefinition { ordinal, row: row.clone(), ended: None })?;
+            }
         }
         Ok(next)
+    }
+
+    /// This registry without the definition versions ended at or below `floor`, the history floor, or `None` where it
+    /// holds none: no read is served below the floor, so none resolves them, and every replica folding the same log
+    /// to the same floor prunes the same ones.
+    /// Their ordinals stay below the allocator's high-water mark, so none is given again.
+    pub fn without_definitions_ended_by(&self, floor: rtdb_types::Timestamp) -> Option<Self> {
+        let ended: Vec<DefinitionKey> = self.definitions.iter()
+            .filter(|(_, held)| held.ended.is_some_and(|ended| ended <= floor)).map(|(key, _)| key.clone()).collect();
+        if ended.is_empty() { return None; }
+        let mut next = self.clone();
+        for key in ended {
+            if let Some(held) = next.definitions.remove(&key) { next.by_ordinal.remove(&held.ordinal); }
+        }
+        Some(next)
     }
 
     /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
@@ -239,10 +297,13 @@ impl TableCatalog {
             }
         }
         next.next_oid = next.next_oid.max(allocated.next_oid);
-        for (key, ordinal) in &allocated.definitions {
-            match next.definitions.get(key) {
-                Some(held) if held != ordinal => return Err(invalid("A definition would take a second ordinal")),
-                _ => next.hold_definition(key.clone(), *ordinal)?,
+        for (key, held) in &allocated.definitions {
+            match next.definitions.get_mut(key) {
+                Some(mine) if mine.ordinal != held.ordinal || mine.row != held.row =>
+                    return Err(invalid("A definition would take a second ordinal")),
+                // `allocated` may predate an end this registry folded, so an end either holds stays.
+                Some(mine) => { mine.ended = mine.ended.or(held.ended); }
+                None => next.hold_definition(key.clone(), held.clone())?,
             }
         }
         Ok(next)
@@ -392,22 +453,72 @@ mod tests {
         erased
     }
 
+    fn key(id: &str, version: i64) -> DefinitionKey { DefinitionKey { scope: "xt".into(), id: id.into(), version } }
+    fn row(id: &str) -> DefinitionRow {
+        let mut iid = [0; 16];
+        iid[..id.len()].copy_from_slice(id.as_bytes());
+        DefinitionRow { relation: "search_indexes".into(), iid: Iid(iid) }
+    }
+    fn put(id: &str, version: i64, at: i64) -> DefinitionEvent {
+        DefinitionEvent::Put { key: key(id, version), row: row(id), at: Timestamp(at), onward: true }
+    }
+    fn ended(registry: &TableCatalog, id: &str, version: i64) -> Option<Timestamp> {
+        registry.definitions().find(|(held, _)| **held == key(id, version)).unwrap().1.ended
+    }
+
     #[test]
     fn definition_of_answers_through_its_ordinal_index_as_a_scan_of_the_definitions_would() {
-        let key = |id: &str, version: i64| DefinitionKey { scope: "xt".into(), id: id.into(), version };
         let registry = TableCatalog::default().with_entries_for([docs()]).unwrap()
-            .with_definition_ordinals([key("body", 1), key("title", 2), key("body", 3)]).unwrap()
+            .with_definition_events(&[put("body", 1, 1), put("title", 2, 2), put("body", 3, 3)]).unwrap()
             .with_entries_for([TableRef::new("public", "later")]).unwrap()
-            .with_definition_ordinals([key("body", 1), key("tags", 5)]).unwrap();
+            .with_definition_events(&[put("tags", 5, 5)]).unwrap()
+            .without_definitions_ended_by(Timestamp(3)).unwrap();
         let restored = TableCatalog::from_schema(registry.entries().cloned(), BTreeMap::new()).unwrap()
-            .with_next_oid(registry.next_oid().unwrap()).with_definitions(registry.definitions().map(|(key, ordinal)| (key.clone(), ordinal)))
-            .unwrap();
-        let scan = |ordinal: u32| registry.definitions().find(|(_, held)| *held == ordinal).map(|(key, _)| key.clone());
+            .with_next_oid(registry.next_oid().unwrap())
+            .with_definitions(registry.definitions().map(|(key, held)| (key.clone(), held.clone()))).unwrap();
+        let scan = |ordinal: u32| registry.definitions().find(|(_, held)| held.ordinal == ordinal).map(|(key, _)| key.clone());
         for ordinal in 0..registry.next_oid().unwrap() + 2 {
             assert_eq!(registry.definition_of(ordinal).cloned(), scan(ordinal), "ordinal {ordinal}");
             assert_eq!(restored.definition_of(ordinal).cloned(), scan(ordinal), "ordinal {ordinal} after a schema page restore");
         }
-        assert_eq!(registry.definitions().count(), 4, "a definition already given an ordinal keeps it");
+        assert_eq!(registry.definitions().count(), 3, "the superseded version is pruned, and the index with it");
+    }
+
+    #[test]
+    fn a_definition_ended_at_or_below_the_floor_is_pruned_and_its_ordinal_never_given_again() {
+        let registry = TableCatalog::default()
+            .with_definition_events(&[put("body", 1, 10), put("title", 2, 20)]).unwrap()
+            .with_definition_events(&[put("body", 3, 30)]).unwrap();
+        let first = registry.definition_ordinal(&key("body", 1)).unwrap();
+        assert_eq!(ended(&registry, "body", 1), Some(Timestamp(30)),
+            "a later onward put on the row ends the version it held");
+        assert!(registry.without_definitions_ended_by(Timestamp(29)).is_none(), "a read at 29 still resolves it");
+        let pruned = registry.without_definitions_ended_by(Timestamp(30)).unwrap();
+        assert_eq!(pruned.definition_ordinal(&key("body", 1)), None);
+        assert_eq!(pruned.definition_of(first), None);
+        assert!(pruned.definition_ordinal(&key("title", 2)).is_some() && pruned.definition_ordinal(&key("body", 3)).is_some());
+        let later = pruned.with_definition_events(&[put("other", 4, 40)]).unwrap();
+        assert!(later.definition_ordinal(&key("other", 4)).unwrap() > registry.definition_ordinal(&key("body", 3)).unwrap(),
+            "the pruned ordinal is not given again");
+
+        let deleted = pruned.with_definition_events(&[DefinitionEvent::End { scope: "xt".into(), row: row("title"), at: Timestamp(50), onward: true }])
+            .unwrap();
+        assert!(deleted.without_definitions_ended_by(Timestamp(49)).is_none());
+        assert_eq!(deleted.without_definitions_ended_by(Timestamp(50)).unwrap().definition_ordinal(&key("title", 2)), None,
+            "a deleted definition is pruned once the floor passes its delete");
+        let bounded = pruned.with_definition_events(&[DefinitionEvent::End { scope: "xt".into(), row: row("title"), at: Timestamp(50), onward: false }])
+            .unwrap();
+        assert!(bounded.without_definitions_ended_by(Timestamp(i64::MAX - 1)).is_none(), "an event leaving earlier valid time ends nothing");
+    }
+
+    #[test]
+    fn adopting_allocations_keeps_an_end_either_registry_folded() {
+        let base = TableCatalog::default().with_definition_events(&[put("body", 1, 10)]).unwrap();
+        let superseded = base.with_definition_events(&[put("body", 2, 20)]).unwrap();
+        let adopted = superseded.with_allocations_of(&base).unwrap();
+        assert_eq!(ended(&adopted, "body", 1), Some(Timestamp(20)),
+            "an older registry does not reopen an ended version");
+        assert_eq!(base.with_allocations_of(&superseded).unwrap(), superseded);
     }
 
     #[test]

@@ -47,7 +47,7 @@ use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::Fo
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 9;
+const PAGE_FORMAT: u32 = 10;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -739,10 +739,23 @@ impl BoundedCatalog {
 
     /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window` and
     /// the oldest pin `pin`.
+    /// This catalog folding an `Announce`: the history floor raised, and the definitions ended at or below the floor
+    /// pruned from the registry and its schema page.
     pub fn with_announced(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
         let mut fold = self.fold.clone();
         fold.fold_announce(t_through, window, pin);
-        self.with_fold(fold)
+        let mut next = self.with_fold(fold);
+        if let Some(schema) = next.schema.without_definitions_ended_by(next.fold.read_floor()) {
+            next.schema = Arc::new(schema);
+            next.rename_schema();
+        }
+        next
+    }
+
+    /// `schema` without the definitions ended at or below this catalog's history floor, which a registry adopted from
+    /// a head's transactions may still hold.
+    fn pruned(&self, schema: Arc<TableCatalog>) -> Arc<TableCatalog> {
+        schema.without_definitions_ended_by(self.fold.read_floor()).map_or(schema, Arc::new)
     }
 
     /// Whether this catalog is `root`'s but for the history floor folded since. One naming a sketch page it has not
@@ -754,16 +767,16 @@ impl BoundedCatalog {
     /// This catalog with the oids `allocated` gave since it was folded, by the transactions its head has staged, so a
     /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.
     pub fn with_allocations_of(&self, allocated: &TableCatalog) -> Result<Self> {
-        let schema = self.schema.with_allocations_of(allocated)?;
-        if schema == *self.schema { return Ok(self.clone()); }
-        let mut next = Self { schema: Arc::new(schema), ..self.clone() };
+        let schema = self.pruned(Arc::new(self.schema.with_allocations_of(allocated)?));
+        if schema == self.schema { return Ok(self.clone()); }
+        let mut next = Self { schema, ..self.clone() };
         next.rename_schema();
         next.rename_sketches(&self.schema);
         next.rename_stats();
         Ok(next)
     }
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self {
-        let mut next = Self { schema, ..self.clone() };
+        let mut next = Self { schema: self.pruned(schema), ..self.clone() };
         next.rename_schema();
         next.rename_sketches(&self.schema);
         next.rename_stats();
@@ -1220,7 +1233,7 @@ impl BoundedCatalog {
             }).collect(),
             names: self.schema_page.names.as_ref().clone(),
             next_oid: self.schema.next_oid().unwrap_or(u32::MAX),
-            definitions: self.schema.definitions().map(|(key, ordinal)| (key.clone(), ordinal)).collect(),
+            definitions: self.schema.definitions().map(|(key, held)| (key.clone(), held.clone())).collect(),
         };
         let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() { Bytes::new() }
             else { encode(&page).expect("catalog pages are plain data and always encode") };
@@ -1519,8 +1532,9 @@ struct SchemaPage {
     names: Vec<u8>,
     /// The oid allocator's high-water mark, which no oid a table held or was renewed away from reaches.
     next_oid: u32,
-    /// The ordinal each definition version was given; it names the definitions by their rows' `_id`s.
-    definitions: Vec<(crate::catalog::DefinitionKey, u32)>,
+    /// The ordinal each definition version was given, the row that put it and when a later event on the row ended it;
+    /// it names the definitions by their rows' `_id`s.
+    definitions: Vec<(crate::catalog::DefinitionKey, crate::catalog::HeldDefinition)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2684,6 +2698,42 @@ mod tests {
         assert_eq!(fresh.top_digest().unwrap(), root.digest);
         assert_eq!(fresh.table_catalog().entry(&table()).unwrap().oid, renewed);
         assert_eq!(fresh.table_catalog().metadata(&table()).unwrap().hlls, held, "a fresh install reads the sketches under the new oid");
+    }
+
+    #[tokio::test]
+    async fn a_definition_ended_below_the_announced_floor_is_pruned_alike_on_writer_and_follower() {
+        use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };
+        let row = DefinitionRow { relation: "search_indexes".into(), iid: rtdb_types::Iid([7; 16]) };
+        let put = |version, at| DefinitionEvent::Put { key: key(version), row: row.clone(), at: Timestamp(at), onward: true };
+        let staged = registry().with_definition_events(&[put(1, 10)]).unwrap().with_definition_events(&[put(2, 20)]).unwrap();
+        let first = staged.definition_ordinal(&key(1)).unwrap();
+        let held = empty.with_allocations_of(&staged).unwrap().step(Pos(2), &CatalogEvent::Advance).unwrap();
+        assert_eq!(held.table_catalog().definition_ordinal(&key(1)), Some(first), "no floor passes the end yet");
+
+        let window = std::time::Duration::ZERO;
+        let below = held.with_announced(Timestamp(19), window, None);
+        assert_eq!(below.table_catalog().definition_ordinal(&key(1)), Some(first), "a read at 19 still resolves the first version");
+        let writer = held.with_announced(Timestamp(20), window, None);
+        let follower = held.clone().with_announced(Timestamp(20), window, None);
+        assert_eq!(writer.table_catalog().definition_ordinal(&key(1)), None, "the floor passed the version's end");
+        assert_eq!(writer.table_catalog().definition_of(first), None);
+        assert!(writer.table_catalog().definition_ordinal(&key(2)).is_some());
+        assert_ne!(writer.schema_page.page, held.schema_page.page, "the pruned schema page is renamed");
+        assert_eq!(follower.top_digest().unwrap(), writer.top_digest().unwrap(), "a follower folding the same announce folds the same image");
+
+        let stale = follower.with_allocations_of(&staged).unwrap();
+        assert_eq!(stale.top_digest().unwrap(), writer.top_digest().unwrap(),
+            "a head's registry from before the floor does not bring the pruned version back");
+        assert_eq!(follower.with_table_catalog(Arc::new(staged.clone())).table_catalog().definition_ordinal(&key(1)), None);
+
+        let root = written(&writer.step(Pos(3), &CatalogEvent::Advance).unwrap(), &empty, &store).await;
+        let installed = installed(root, &store).await;
+        assert_eq!(installed.table_catalog().definition_ordinal(&key(1)), None, "a fresh install holds no pruned version");
+        let later = installed.with_allocations_of(&installed.table_catalog().with_definition_events(&[put(3, 30)]).unwrap()).unwrap();
+        assert!(later.table_catalog().definition_ordinal(&key(3)).unwrap() > first, "no ordinal is given again");
     }
 
     #[test]

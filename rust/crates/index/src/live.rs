@@ -1096,25 +1096,38 @@ pub fn holds_definitions(table: &TableRef) -> bool {
         || table.is_owned_search_catalog() || table.is_owned_spatial_catalog() || table.is_owned_vector_catalog()
 }
 
-/// The definition versions `tables` put, in the order they are put: the order applying the write gives their ordinals.
+/// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the
+/// versions they put their ordinals in, and ends the versions their rows held before.
 /// A put that sets `ordinal` itself is refused: the column is the server's, and no row stores it.
-fn definition_puts(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::catalog::DefinitionKey>> {
-    let mut keys = Vec::new();
+fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::catalog::DefinitionEvent>> {
+    use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+    let mut events = Vec::new();
     for (table, write) in tables.iter().filter(|(table, _)| holds_definitions(table)) {
         let Some(batch) = write.batch() else { continue };
         for row in 0..batch.len() {
-            let StoredOperation::Put(document) = batch.view().read_event(row)?.operation else { continue };
-            if document.get(DEFINITION_ORDINAL).is_some() {
-                return Err(Anomaly::incorrect("rtdb.index/definition-ordinal",
-                    format!("A definition row of {table} cannot set {DEFINITION_ORDINAL}: the server gives it as the write is applied")));
-            }
-            let (Some(Value::Utf8(id)), Some(Value::I64(version))) = (document.get("_id"), document.get("version")) else {
-                return Err(invalid(format!("A definition row of {table} needs a text _id and an integer version")));
-            };
-            keys.push(crate::catalog::DefinitionKey { scope: table.schema.clone(), id: id.clone(), version: *version });
+            let event = batch.view().read_event(row)?;
+            let at = event.system_from;
+            let onward = event.valid_time.lower() <= at && event.valid_time.upper() == Timestamp::MAX;
+            let definition_row = DefinitionRow { relation: table.table.clone(), iid: event.iid };
+            events.push(match event.operation {
+                StoredOperation::Put(document) => {
+                    if document.get(DEFINITION_ORDINAL).is_some() {
+                        return Err(Anomaly::incorrect("rtdb.index/definition-ordinal",
+                            format!("A definition row of {table} cannot set {DEFINITION_ORDINAL}: the server gives it as the write is applied")));
+                    }
+                    let (Some(Value::Utf8(id)), Some(Value::I64(version))) = (document.get("_id"), document.get("version")) else {
+                        return Err(invalid(format!("A definition row of {table} needs a text _id and an integer version")));
+                    };
+                    let key = DefinitionKey { scope: table.schema.clone(), id: id.clone(), version: *version };
+                    DefinitionEvent::Put { key, row: definition_row, at, onward }
+                }
+                StoredOperation::Delete | StoredOperation::Erase =>
+                    DefinitionEvent::End { scope: table.schema.clone(), row: definition_row, at, onward },
+                StoredOperation::Redacted => continue,
+            });
         }
     }
-    Ok(keys)
+    Ok(events)
 }
 
 pub struct TableWrite {
@@ -1153,7 +1166,7 @@ pub struct StagedWrite {
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
     /// The definition versions this batch puts, in order, which applying it gives ordinals from the oid allocator.
-    definitions: Vec<crate::catalog::DefinitionKey>,
+    definitions: Vec<crate::catalog::DefinitionEvent>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -1205,7 +1218,7 @@ impl StagedWrite {
         if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
             return Err(invalid("An adoption requires one data and journal pair"));
         }
-        let definitions = definition_puts(&tables)?;
+        let definitions = definition_events(&tables)?;
         Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), definitions, segments: OnceLock::new() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
@@ -1228,15 +1241,15 @@ impl StagedWrite {
     /// `catalog` with the oids applying this batch allocates: an ordinal for each definition version it puts, then a
     /// fresh oid for each table it redeclares after its drop, then one for each table it writes first, in that order
     /// wherever it is applied. Writes are applied in commit order, so two resolved against one base never share one.
+    /// Its definition rows' events end the versions their rows held before, in the same pass.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
-        catalog.with_definition_ordinals(self.definitions.iter().cloned())?
+        catalog.with_definition_events(&self.definitions)?
             .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
     }
 
-    /// Whether applying this batch changes `catalog`'s oids.
+    /// Whether applying this batch may change `catalog`'s oids or definitions.
     pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
-        !self.renewed.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
-            || self.definitions.iter().any(|key| catalog.definition_ordinal(key).is_none())
+        !self.renewed.is_empty() || !self.definitions.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
     }
 
     pub fn assign_interactive_position(mut self, key: TransactionKey, memory: &Arc<MemoryBudget>) -> Result<Self> {
