@@ -66,6 +66,8 @@ inductive Next {Value : Type} {backend : Backend Value} : State backend → Acti
       {replicas : DatabaseId → Database.Replica} {action : Ledger.Action} {ledger : Option Ledger} :
       s.nodes node = .running boot replicas → Database.ledgerAllows (replicas db).writer action →
       (applied : Ledger.Next (s.store.ledgers db) action ledger) →
+      (ready : s.store.SettlementReady db action ledger := by
+        first | assumption | simp (config := { zetaDelta := true }) [Store.SettlementReady]) →
       Next s (.ledger db node action) { s with store := s.store.updateLedger db applied }
   | object {s : State backend} {node : NodeId} {boot : Nat} {replicas : DatabaseId → Database.Replica}
       {action : Store.Action} {store : Store} :
@@ -108,6 +110,14 @@ theorem Next.crash_durable {Value : Type} {backend : Backend Value} {s t : State
   cases step
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+theorem Next.settlement_requires_absence {Value : Type} {backend : Backend Value} {s t : State backend}
+    {db : DatabaseId} {node expected : Nat} {epoch : Option Nat} {key : ObjectKey}
+    (step : Next s (.ledger db node (.update expected epoch (.settle (.obj key)))) t)
+    (advanced : t.store.ledgers db ≠ s.store.ledgers db) : s.store.objects key = none := by
+  cases step with
+  | ledger _ _ _ ready =>
+    exact ready (by simpa only [Store.updateLedger, update_at] using advanced)
+
 theorem Next.database_project {Value : Type} {backend : Backend Value} {s t : State backend}
     {action : Action backend} (step : Next s action t) (db : DatabaseId)
     (growth : (s.database db).journal.view.Grows (t.database db).journal.view) :
@@ -143,7 +153,7 @@ theorem Next.database_project {Value : Type} {backend : Backend Value} {s t : St
           (s.nodes node).map (fun r => r db) := by simp [running, Node.map, same]
       rw [unchanged, update_current]
       exact .idle _
-  | @ledger target node boot replicas action ledger running allowed advanced =>
+  | @ledger target node boot replicas action ledger running allowed advanced _ =>
     by_cases same : db = target
     · subst db
       have localRunning : (s.database target).replicas node = .running boot (replicas target) := by

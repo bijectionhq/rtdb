@@ -75,6 +75,12 @@ structure Store where
   ledgers : DatabaseId → Option Ledger
   ledgerKeys : ∀ db ledger, ledgers db = some ledger → ledger.image.database = db
 
+def Store.SettlementReady (s : Store) (db : DatabaseId) (action : Ledger.Action)
+    (after : Option Ledger) : Prop :=
+  match action with
+  | .update _ _ (.settle (.obj key)) => after ≠ s.ledgers db → s.objects key = none
+  | _ => True
+
 def Store.updateLedger (s : Store) (db : DatabaseId) {action : Ledger.Action} {after : Option Ledger}
     (step : Ledger.Next (s.ledgers db) action after) : Store where
   objects := s.objects
@@ -115,6 +121,11 @@ theorem Store.Next.read_exact {before after : Store} {key : ObjectKey} {returned
     (step : Next before (.read key returned) after) : returned = before.objects key ∧ after = before := by
   cases step
   exact ⟨rfl, rfl⟩
+
+theorem Store.Next.deleted {before after : Store} {key : ObjectKey}
+    (step : Next before (.delete key) after) : after.objects key = none := by
+  cases step
+  exact update_at _ _ _
 
 theorem Store.Next.other_key {before after : Store} {action : Store.Action} {key : ObjectKey}
     (step : Next before action after) (different : key ≠ action.key) : after.objects key = before.objects key := by

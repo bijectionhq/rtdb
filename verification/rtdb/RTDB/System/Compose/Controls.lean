@@ -28,6 +28,25 @@ example (before : Ledger) (epoch : Nat) :
     Ledger.Next (some before) (.update (before.version + 1) none (.install epoch)) (some before) :=
   .lostCAS (by simp)
 
+example {before after : State (Kafka.backend Unit)} {key : ObjectKey} {bytes : ByteArray}
+    (present : before.store.objects key = some bytes) (node expected : Nat)
+    (step : Next before (.ledger key.incarnation node (.update expected none (.settle (.obj key)))) after) :
+    after.store.ledgers key.incarnation = before.store.ledgers key.incarnation := by
+  apply Classical.byContradiction
+  intro changed
+  have absent := step.settlement_requires_absence changed
+  simp [present] at absent
+
+example {before after : Store} {key : ObjectKey} (step : Store.Next before (.delete key) after)
+    (expected : Nat) (ledger : Option Ledger) :
+    after.SettlementReady key.incarnation (.update expected none (.settle (.obj key))) ledger :=
+  fun _ => step.deleted
+
+example {store : Store} {key : ObjectKey} (expected : Nat) :
+    store.SettlementReady key.incarnation (.update expected none (.settle (.obj key)))
+      (store.ledgers key.incarnation) := by
+  simp [Store.SettlementReady]
+
 example (caller : SessionId) :
     let records : List (Kafka.Produced Unit) := [.barrier caller 0 0 0, .barrier caller 9 1 1]
     let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩
