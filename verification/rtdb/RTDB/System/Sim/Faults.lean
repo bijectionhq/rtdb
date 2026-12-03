@@ -126,9 +126,7 @@ private def allPhases : List Scope :=
 def registry : List ClassSpec :=
   [ ⟨.crash, "epoch fence and recovery from synced WAL", [.lkCrash, .rtNode],
       .inModel, false, allPhases,
-      [⟨"NC-EARLYACK", .durable, .phase1aRed⟩, ⟨"NC-PARKTRIM", .loss, .phase1aRed⟩,
-       ⟨"NC-SP2-NOFALLBACK", .progress, .endgame .routing⟩,
-       ⟨"NC-SP2-STANDBYRIGHT", .progress, .endgame .routing⟩]⟩
+      [⟨"NC-EARLYACK", .durable, .phase1aRed⟩, ⟨"NC-PARKTRIM", .loss, .phase1aRed⟩]⟩
   , ⟨.media, "WAL sync, fail-stop on sync error and signed recovery",
       [.lkStore, .lkLoss, .lkAnchor], .inModel, false,
       [⟨.phase1aRed, [.steady, .lossWindow, .afterRepair, .flush]⟩],
@@ -142,18 +140,18 @@ def registry : List ClassSpec :=
   , ⟨.clockBeyond, "timed actions fail closed", [.lkClock, .rtRate, .confinedFaults],
       .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩],
       [⟨"NC-CLOCKCMP", .clocks, .phase1aRed⟩, ⟨"NC-LAMBDA", .clocks, .phase1aRed⟩]⟩
-  , ⟨.route, "cached hints and log authority", [.hint, .routeWriters, .regionalManaged],
+  , ⟨.route, "epoch-ordered holder route hints and ranked activation", [.hint, .routeWriters, .regionalManaged],
       .inModel, false, ⟨.takeoverSwitch, phase1aPhases⟩ :: phase2Phases,
       [⟨"NC-LEASE", .serving, .takeoverSwitch⟩, ⟨"NC-RELEASE", .serving, .takeoverSwitch⟩,
        ⟨"NC-READFENCE", .routing, .takeoverSwitch⟩, ⟨"NC-SCAN", .routing, .takeoverSwitch⟩,
-       ⟨"NC-J3-NODEWRITE", .routing, .endgame .routing⟩,
        ⟨"NC-J3-FEED", .routing, .endgame .routing⟩]⟩
-  , ⟨.reconciler, "hint-only placement", [.hint, .scheduler], .inModel, false,
+  , ⟨.reconciler, "duplicate-safe deadline and drill acts", [.hint, .scheduler], .inModel, false,
       [⟨.takeoverSwitch, [.takeover, .steady, .wake]⟩],
       [⟨"NC-L13", .idle, .takeoverSwitch⟩]⟩
-  , ⟨.slowNode, "quiet guard and typed takeover response", [.lkSync, .reach, .rtNode],
+  , ⟨.slowNode, "keeper-recorded release and configured quiet before a claim", [.lkSync, .reach, .rtNode],
       .inModel, false, [⟨.takeoverSwitch, [.steady, .takeover]⟩],
-      [⟨"NC-L4", .failover, .endgame .routing⟩]⟩
+      [⟨"NC-L4", .failover, .endgame .routing⟩,
+       ⟨"NC-ACTIVATE-UNADDRESSED-DIRECT", .failover, .endgame .routing⟩]⟩
   , ⟨.deploy, "rolling restart and keeper extend", [.rtNode, .scheduler],
       .inModel, false, [⟨.phase1aRed, [.steady]⟩, ⟨.endgame .segments, [.extend]⟩,
         ⟨.endgame .routing, [.deploy]⟩],
@@ -197,29 +195,32 @@ def registry : List ClassSpec :=
         (fun scope => { scope with gatesFrom := .endgame .security }),
       [⟨"NC-PRINCIPAL", .authority, .endgame .security⟩,
        ⟨"NC-CHANNEL", .security, .endgame .security⟩,
+       ⟨"NC-SP1-STEWARD-WRITES", .security, .endgame .security⟩,
        ⟨"NC-GRANT-FOREIGN-SIGNER", .storage, .endgame .security⟩]⟩
   , ⟨.load, "bounded admission and queue progress", [.rtNode, .hint], .inModel, false,
       [⟨.phase1aRed, [.takeover, .park, .wake, .steady]⟩,
        ⟨.endgame .elasticity, [.scaleIn, .deploy, .drain]⟩],
       [⟨"NC-DECLARED", .bounded, .phase1aRed⟩, ⟨"NC-CHARGE", .admit, .phase1aRed⟩,
+       ⟨"NC-WAKE-UNADMITTED", .admit, .endgame .routing⟩,
+       ⟨"NC-FAILOVER-STARVED", .progress, .endgame .routing⟩,
        ⟨"NC-J8-NEST", .admit, .endgame .elasticity⟩]⟩
   , ⟨.issuer, "scoped issuance and age-bounded renewal", [.issuer, .kms],
       .inModel, false, [⟨.endgame .security, [.steady, .wake, .takeover, .issue]⟩],
       [⟨"NC-J20-REGIONAL", .serving, .endgame .security⟩]⟩
-  , ⟨.scale, "one placement decision and task protection", [.scheduler],
+  , ⟨.scale, "one decider per count and self-drain on SIGTERM", [.scheduler],
       .inModel, false, [⟨.endgame .routing, [.deploy]⟩,
         ⟨.endgame .elasticity, [.steady, .park, .wake, .scaleIn, .drain]⟩],
-      [⟨"NC-TWO-DECIDERS", .churn, .endgame .elasticity⟩,
-       ⟨"NC-PROTECT", .durable, .endgame .elasticity⟩]⟩
+      [⟨"NC-TWO-DECIDERS", .churn, .endgame .elasticity⟩]⟩
   , ⟨.gray, "serving watchdog", [.rtNode, .reach], .inModel, false,
       [⟨.endgame .routing, [.steady]⟩], [⟨"NC-GRAY", .progress, .endgame .routing⟩]⟩
-  , ⟨.nameRegistry, "single open incarnation and serving independent of name lookups", [.hint],
-      .inModel, false, [⟨.endgame .elasticity, [.steady, .takeover, .wake, .create, .drop, .restore]⟩],
+  , ⟨.nameRegistry, "intent-first lifecycle and one open incarnation per name", [.hint],
+      .inModel, false, [⟨.endgame .elasticity,
+        [.steady, .takeover, .wake, .create, .fork, .drop, .restore, .move]⟩],
       [⟨"NC-SP3-TWOLIVE", .identity, .endgame .elasticity⟩,
        ⟨"NC-SP3-RENEWREAD", .serving, .endgame .elasticity⟩]⟩
   , ⟨.zone, "one data voter per zone and alternate placement", [.lkDomain, .lkLoss],
       .inModel, false, [⟨.endgame .archive, [.steady, .takeover, .afterRepair]⟩],
-      [⟨"NC-STANDBY-SAMEZONE", .progress, .endgame .routing⟩]⟩
+      [⟨"NC-SAME-ZONE-COPIES", .durable, .endgame .archive⟩]⟩
   , ⟨.zonePlusOne, "immediate extend and acknowledgement after confirmed archive",
       [.lkDomain, .lkLoss, .archive], .failClosed, true, [⟨.endgame .archive, [.steady]⟩],
       [⟨"NC-SP4-LAZYEXTEND", .loss, .endgame .archive⟩,
@@ -254,7 +255,7 @@ def outOfSim : List (Assumption × Evidence) :=
   , (.rtCrypto, .proof "RTDB.System.CryptoModel.digest_injective")
   , (.rtDeterminism, .measurement "SP1 independent process replay")
   , (.archiveDurable, .ownerStep "OS-13 archive object store")
-  , (.objectLoglet, .ownerStep "OS-19 object loglet commissioning")
+  , (.objectLoglet, .measurement "OD-SP17 parked-head custody window")
   , (.attesters, .proof "EG21 object loglet attestation quorum")
   , (.vaultMedia, .ownerStep "OS-10 vault qualification")
   , (.closedNondeterminism, .measurement "W1-4 determinism fence and SP1")
