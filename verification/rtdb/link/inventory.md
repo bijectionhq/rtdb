@@ -52,10 +52,11 @@ These names come from the current area manifests and their matching equivalence 
 | --- | --- |
 | `activation` | `link_can_publish` |
 | `apply_before_observe` | `link_may_observe` |
-| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent` |
+| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input` |
 | `certified_checkpoint` | `link_same_publication_digest` |
 | `codec` | `link_supported_codec` |
-| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell` |
+| `compaction_heap` | `link_all_heads` |
+| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position` |
 | `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
@@ -68,6 +69,7 @@ These names come from the current area manifests and their matching equivalence 
 | `live_iid_contents` | `link_addresses_cell` |
 | `live_row_address` | `link_ordered_starts` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
+| `ordered_replay` | `link_classify_replay_block`, `link_replay_complete` |
 | `page_summary` | `link_minimum_bound`, `link_range_position_covers` |
 | `rank_cutoff` | `link_can_stop`, `link_can_stop_with_uuid` |
 | `readback_identity` | `link_matching_sequence` |
