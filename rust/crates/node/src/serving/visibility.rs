@@ -74,11 +74,11 @@ impl ServingScope {
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
     /// and a row whose label leaves the scope closes its last visible image.
-    pub(crate) async fn changes(&self, source: ChangeSource<'_>, request: &Changes, memory: &Arc<MemoryBudget>) -> Result<ChangePage> {
+    pub(crate) async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         if request.limit == 0 {
             return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
         }
-        let (head, storage) = (source.head, source.storage);
+        let (head, storage, memory) = (source.head, source.storage, source.memory);
         let projected_head = projected(head, storage, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
             if basis.incarnation() != projected_head.incarnation() {
@@ -92,21 +92,24 @@ impl ServingScope {
             return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
         }
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
+        let raw_after = match request.after {
+            Some(basis) if after > projected_head.position() => Basis::new(basis.incarnation(), head.cut().basis.position()),
+            Some(basis) if after > 0 => source_cut(head, storage, memory, &self.labels, basis).await?.basis,
+            _ => Basis::new(projected_head.incarnation(), 0),
+        };
         let descending = request.order == ChangeOrder::Descending;
+        let applied = source.batches(&request.tables, raw_after.position(), u64::MAX).await?;
         let mut groups = Vec::new();
         let mut more = false;
         let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
-            Box::new(source.batches.iter().rev())
+            Box::new(applied.iter().rev())
         } else {
-            Box::new(source.batches.iter())
+            Box::new(applied.iter())
         };
         for batch in ordered {
             let projected = projected(head, storage, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
-            let writes = batch.writes.iter()
-                .filter(|write| request.tables.is_empty() || request.tables.contains(&write.table))
-                .collect::<Vec<_>>();
-            if writes.is_empty() { continue; }
+            let writes = &batch.writes;
             let before = super::point_histories(
                 head, storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES,

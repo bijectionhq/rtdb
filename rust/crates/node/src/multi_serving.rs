@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{ChangeHistory, MultiDatabase, Role, ServingAuthority, WritePipeline};
+use rtdb_db::{MultiDatabase, Role, ServingAuthority, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -315,15 +315,11 @@ impl MultiServing {
     async fn changed_store_keys_with_generation(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, u64)> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let mut database = self.database.lock().await;
-                let history = database.fresh_history_since(Some(changes.after)).await?;
-                require_unlabelled_store(&history.head.meta)?;
-                history.head.meta.require_store_closure_ready_at(changes.ranges(), changes.after)?;
-                let floor = Basis::new(self.incarnation, history.after_floor);
-                let head = Basis::new(self.incarnation, history.through);
-                let start = history.batches.partition_point(|batch| batch.cut.basis <= changes.after);
-                let groups = history.batches[start..].iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
-                Ok((changes.page(floor, head, groups)?, history.generation))
+                let (head, generation) = self.current_head().await?;
+                require_unlabelled_store(&head.meta)?;
+                let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
+                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
+                Ok((page, generation))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -334,18 +330,17 @@ impl MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    {
-                        let mut database = self.database.lock().await;
-                        let history = database.fresh_history_since(Some(watch.after)).await?;
-                        require_unlabelled_store(&history.head.meta)?;
-                        let floor = Basis::new(self.incarnation, history.after_floor);
-                        let through = Basis::new(self.incarnation, history.through);
-                        history.head.meta.require_store_closure_ready_at(&watch.ranges, watch.after)?;
-                        let result = watch.inspect(&history.store_touches, floor, through)?;
-                        if result.touched.is_some() || Instant::now() >= watch.deadline {
-                            return Ok((result, history.generation));
-                        }
+                    let (head, generation) = self.current_head().await?;
+                    require_unlabelled_store(&head.meta)?;
+                    let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
+                    let through = head.cut().basis;
+                    crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
+                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
+                    let result = watch.inspect(&touches, floor, through)?;
+                    if result.touched.is_some() || Instant::now() >= watch.deadline {
+                        return Ok((result, generation));
                     }
+                    drop(head);
                     applied.changed(watch.deadline).await?;
                 }
             }).await.ok_or_else(interrupted)?
@@ -533,6 +528,11 @@ impl MultiServing {
             At::Linearizable => self.linearizable_head().await,
             _ => self.current_head().await,
         }
+    }
+
+    /// Flushed files keep every batch, so a change feed reads from position zero.
+    fn change_source<'a>(&'a self, head: &'a HeadState, generation: u64) -> crate::serving::ChangeSource<'a> {
+        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation) }
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {
@@ -876,15 +876,13 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let mut database = self.database.lock().await;
-                    let history = database.fresh_history_since(request.after).await?;
-                    history.head.meta.require_local_custody()?;
-                    if history.head.meta.has_custody_groups() {
+                    let (head, generation) = self.current_head().await?;
+                    head.meta.require_local_custody()?;
+                    if head.meta.has_custody_groups() {
                         return Err(crate::serving::custody::protected_scan_pending());
                     }
-                    let mut page = scope.changes(change_source(&history, &self.storage), &request, &self.memory).await?;
-                    let generation = history.generation;
-                    drop(database);
+                    let mut page = scope.changes(self.change_source(&head, generation), &request).await?;
+                    drop(head);
                     let remaining = request.wait.saturating_sub(start.elapsed());
                     if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
                         self.database.lock().await.check_generation(generation).await?;
@@ -1036,9 +1034,8 @@ impl ServingDriver for MultiServing {
     ) -> Result<ChangePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let mut database = self.database.lock().await;
-                let history = database.fresh_history_since(request.after).await?;
-                let meta = &history.head.meta;
+                let (head, generation) = self.current_head().await?;
+                let meta = &head.meta;
                 meta.require_local_custody()?;
                 if meta.has_visibility_history() || cut.incarnation() != self.incarnation
                     || meta.has_custody_groups() && (request.tables.is_empty()
@@ -1052,9 +1049,8 @@ impl ServingDriver for MultiServing {
                 }
                 let until = request.until;
                 request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = change_page(change_source(&history, &self.storage), &request).await?;
+                let mut page = change_page(self.change_source(&head, generation), &request).await?;
                 if until.is_some_and(|until| until > cut) { page.complete = false; }
-                page.key_generation = Some(history.generation);
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1248,14 +1244,13 @@ impl ServingDriver for MultiServing {
                     let mut applied = self.database.lock().await.watch_applied();
                     loop {
                         applied.mark_seen();
-                        let mut database = self.database.lock().await;
-                        let history = database.fresh_history_since(request.after).await?;
-                        history.head.meta.require_local_custody()?;
-                        if history.head.meta.has_custody_groups() {
+                        let (head, generation) = self.current_head().await?;
+                        head.meta.require_local_custody()?;
+                        if head.meta.has_custody_groups() {
                             return Err(crate::serving::custody::protected_scan_pending());
                         }
-                        let page = change_page(change_source(&history, &self.storage), &request).await?;
-                        drop(database);
+                        let page = change_page(self.change_source(&head, generation), &request).await?;
+                        drop(head);
                         let remaining = request.wait.saturating_sub(start.elapsed());
                         if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
                             return Ok(page);
@@ -1280,13 +1275,6 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
 }
 
 
-fn change_source<'a>(history: &'a ChangeHistory, storage: &'a Arc<BufferPool>) -> crate::serving::ChangeSource<'a> {
-    crate::serving::ChangeSource {
-        storage,
-        head: &history.head, batches: &history.batches, floor: history.after_floor, through: history.through,
-        generation: Some(history.generation),
-    }
-}
 
 fn not_open() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/database-unopened", "The database residence has not applied its journal")

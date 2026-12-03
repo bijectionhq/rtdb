@@ -55,6 +55,8 @@ impl StoreChanges {
 
     pub fn ranges(&self) -> &[KeyRange] { &self.ranges }
 
+    pub fn through(&self) -> Basis { self.through }
+
     pub(crate) fn page<'a, K: Iterator<Item = &'a [u8]>>(
         &self, floor: Basis, head: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,
     ) -> Result<StoreChangedKeys> {

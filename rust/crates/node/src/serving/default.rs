@@ -36,8 +36,8 @@ impl DefaultServing {
 
     fn change_source<'a>(&self, view: &'a NativeServingView) -> ChangeSource<'a> {
         ChangeSource {
-            head: &view.head, storage: &self.storage, batches: &view.batches, floor: view.floor.position(),
-            through: view.head.cut().basis.position(), generation: view.key_generation,
+            head: &view.head, storage: &self.storage, memory: &self.memory, floor: view.floor.position(),
+            generation: view.key_generation,
         }
     }
 
@@ -184,7 +184,8 @@ impl ServingDriver for DefaultServing {
         #[cfg(feature = "multi")] _turn: Option<&super::StoreReadTurn>,
     ) -> Result<()> {
         if ranges.iter().any(needs_closure_check) {
-            self.store_snapshot(At::Latest, cancellation).await?.head.meta.require_store_closure_ready_at(ranges, basis)?;
+            let view = self.store_snapshot(At::Latest, cancellation).await?;
+            super::require_store_closure_ready(&view.head, &self.storage, ranges, basis).await?;
         }
         Ok(())
     }
@@ -362,7 +363,7 @@ impl ServingDriver for DefaultServing {
             if view.head.meta.has_custody_groups() {
                 return Err(super::custody::protected_scan_pending());
             }
-            let page = scope.changes(self.change_source(&view), &request, &self.memory).await?;
+            let page = scope.changes(self.change_source(&view), &request).await?;
             if !page.groups.is_empty() || request.until.is_some() && page.complete || tokio::time::Instant::now() >= deadline {
                 return self.open_change_page(&view, page);
             }
@@ -380,8 +381,9 @@ impl ServingDriver for DefaultServing {
             let floor = Basis::new(view.floor.incarnation(), super::store_watch_window::retained_floor(
                 view.floor.position(), view.head.meta.store_history_floor(),
             ));
-            view.head.meta.require_store_closure_ready_at(&watch.ranges, watch.after)?;
-            let result = watch.inspect(&view.store_touches, floor, head)?;
+            super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
+            let touches = super::store_touches(&view.head, &self.storage, &self.memory, watch.after, head).await?;
+            let result = watch.inspect(&touches, floor, head)?;
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
             }
@@ -396,12 +398,9 @@ impl ServingDriver for DefaultServing {
 
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
-        view.head.meta.require_store_closure_ready_at(changes.ranges(), changes.after)?;
         let head = view.head.cut().basis;
         let floor = view.floor.max(Basis::new(head.incarnation(), view.head.meta.store_history_floor()));
-        let start = view.batches.partition_point(|batch| batch.cut.basis <= changes.after);
-        let groups = view.batches[start..].iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
-        changes.page(floor, head, groups)
+        super::changed_store_keys(&view.head, &self.storage, &self.memory, changes, floor).await
     }
 
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {

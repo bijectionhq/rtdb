@@ -6,8 +6,8 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     Snapshot,
     fold_meta::FoldMeta,
-    head::{ChangedBatch, Cut, HeadState},
-    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes},
+    head::{Cut, HeadState},
+    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::needs_closure_check, sizes::StorageSizes},
 };
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
@@ -18,12 +18,13 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, T
 pub use rtdb_db::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
+    Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
@@ -184,15 +185,21 @@ pub struct ChangeRow {
     pub after: Option<Arc<StructFields<Value>>>,
 }
 
-/// The applied batches a change feed reads: the files of `(floor, through]` below the trim floor and
-/// the log above it, with the head that their before images are read against.
+/// The head a change feed reads its batches above `floor` from, and reads their before images against.
 pub(crate) struct ChangeSource<'a> {
     pub head: &'a HeadState,
     pub storage: &'a Arc<BufferPool>,
-    pub batches: &'a [ChangedBatch],
+    pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,
-    pub through: u64,
     pub generation: Option<u64>,
+}
+
+impl ChangeSource<'_> {
+    fn through(&self) -> u64 { self.head.cut().basis.position() }
+
+    async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<batches::AppliedBatch>> {
+        batches::read(self.head, self.storage, self.memory, tables, after, upper).await
+    }
 }
 
 /// The bytes one change group may prefetch for its before images.
@@ -217,25 +224,22 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
     if until.is_some_and(|until| until < after) {
         return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
     }
-    if after > source.through {
+    let head = source.through();
+    if after > head {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
     }
-    let upper = until.unwrap_or(u64::MAX).min(source.through);
+    let upper = until.unwrap_or(u64::MAX).min(head);
     let descending = request.order == ChangeOrder::Descending;
-    let order: Box<dyn Iterator<Item = &ChangedBatch> + Send> = if descending {
-        Box::new(source.batches.iter().rev())
+    let applied = source.batches(&request.tables, after, upper).await?;
+    let order: Box<dyn Iterator<Item = &batches::AppliedBatch> + Send> = if descending {
+        Box::new(applied.iter().rev())
     } else {
-        Box::new(source.batches.iter())
+        Box::new(applied.iter())
     };
     let mut page = Vec::new();
     let mut next = None;
-    for batch in order.filter(|batch| batch.cut.basis.position() > after && batch.cut.basis.position() <= upper) {
-        let writes = batch.writes.iter()
-            .filter(|write| request.tables.is_empty() || request.tables.contains(&write.table))
-            .collect::<Vec<_>>();
-        if writes.is_empty() {
-            continue;
-        }
+    for batch in order {
+        let writes = &batch.writes;
         if page.len() == request.limit {
             next = Some(batch.cut.basis.position());
             break;
@@ -262,7 +266,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
         scoped_custody: None,
         groups: page,
         through: Basis::new(incarnation, through),
-        complete: next.is_none() && until.is_none_or(|until| until <= source.through),
+        complete: next.is_none() && until.is_none_or(|until| until <= head),
         custody_groups: BTreeSet::new(),
         key_generation: source.generation,
     })
@@ -700,6 +704,59 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     };
     let reads = reads::read(head, storage, &BTreeSet::from([key]), at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&reads, &head.meta, at).store_page(read)
+}
+
+/// Refuses while a store closure over `ranges` is still building at `served`.
+pub(crate) async fn require_store_closure_ready(
+    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[KeyRange], served: Basis,
+) -> Result<()> {
+    if !ranges.iter().any(needs_closure_check) {
+        return ranges.iter().try_for_each(KeyRange::check);
+    }
+    let cut = head.cut();
+    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: Vec::new(), hi: Vec::new() };
+    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
+    StoreView::new(&WholeStore(&reads), &head.meta, cut).require_store_closure_ready_at(ranges, served)
+}
+
+/// Answers every key range of the store from one read of the whole store, since a closure check reads ranges of
+/// its own choosing.
+struct WholeStore<'a>(&'a ReadSet);
+
+impl StoreReads for WholeStore<'_> {
+    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        let entries = self.0.range(table, &[], &[])?;
+        Ok(entries.iter().find(|(_, events)| events.iter().any(|event| event.iid == iid))
+            .map_or(&[][..], |(_, events)| events.as_slice()))
+    }
+
+    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        let entries = self.0.range(table, &[], &[])?;
+        let start = entries.partition_point(|(key, _)| key.as_slice() < lo);
+        let end = if hi.is_empty() { entries.len() } else { entries.partition_point(|(key, _)| key.as_slice() < hi) };
+        Ok(&entries[start..end.max(start)])
+    }
+}
+
+/// The store keys each batch of `(after, through]` touched.
+pub(crate) async fn store_touches(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
+) -> Result<StoreWatchIndex> {
+    let store = BTreeSet::from([rtdb_index::store::store_table()]);
+    let batches = batches::read(head, storage, memory, &store, after.position(), through.position()).await?;
+    Ok(batches::store_touches(&batches))
+}
+
+/// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
+pub(crate) async fn changed_store_keys(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
+) -> Result<StoreChangedKeys> {
+    require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
+    let through = head.cut().basis;
+    let store = BTreeSet::from([rtdb_index::store::store_table()]);
+    let upper = changes.through().position().min(through.position());
+    let batches = batches::read(head, storage, memory, &store, changes.after.position(), upper).await?;
+    changes.page(floor, through, batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys())))
 }
 
 /// Every version of the given entities visible at `at`, newest first per entity.
