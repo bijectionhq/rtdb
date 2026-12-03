@@ -743,6 +743,7 @@ verification/rtdb/evidence/EG-W3-8-serve-view-cache-guard.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-8-serve-view-cache-watermark.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-8-serve-view-cache-horizon.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-8-serve-view-cache-admission.md	eg-multi-serve
+verification/rtdb/evidence/EG-W3-8-serve-view-cache-restart.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-8-serve-ordered-replay.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-change-feed.md	eg-multi-holder
 verification/rtdb/evidence/EG-W3-holder-hard-cutover.md	eg-multi-holder
