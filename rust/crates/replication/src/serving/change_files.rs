@@ -1,0 +1,120 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use futures::{Stream, StreamExt, stream};
+use rtdb_format::data::StoredOperation;
+use rtdb_index::{
+    catalog::{Limits, UnannouncedBudget},
+    head::{Cut, HeadState},
+};
+use rtdb_query::visit_full_trie_events;
+use rtdb_storage::cache::BufferPool;
+use rtdb_temporal::time_map::{BATCH_T, batch_pos, batches_table};
+use rtdb_columnar::MemoryBudget;
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
+use tokio_util::sync::CancellationToken;
+
+use super::ChangedBatch;
+
+pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
+
+/// What one `(pos, t)` row costs against the read's budget.
+const ROW_BYTES: u64 = 64;
+
+/// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog.
+/// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
+pub(super) fn changes(
+    head: HeadState, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
+) -> impl Stream<Item = Result<ChangedBatch>> + Send + 'static {
+    stream::once(async move { batches(&head, &storage, &memory, from, to, bytes).await })
+        .flat_map(|read| stream::iter(match read {
+            Ok(batches) => batches.into_iter().map(Ok).collect::<Vec<_>>(),
+            Err(error) => vec![Err(error)],
+        }))
+}
+
+async fn batches(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
+) -> Result<Vec<ChangedBatch>> {
+    let floor = head.catalog.fold().history_floor;
+    if from.0 < floor {
+        return Err(Anomaly::new(AnomalyCategory::NotFound, CHANGE_FEED_COMPACTED,
+            format!("Changes after {} are older than the history floor {floor}", from.0))
+            .with_context("history-floor", floor.into()));
+    }
+    if to <= from { return Ok(Vec::new()); }
+    let table = batches_table();
+    let flushed = head.catalog.flushed(&table).unwrap_or_default();
+    if to > flushed {
+        return Err(Anomaly::incorrect("rtdb/change-feed-unflushed",
+            format!("Changes through {} reach past the flushed batches at {}", to.0, flushed.0)));
+    }
+    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let mut rows = BTreeMap::<u64, Timestamp>::new();
+    let mut before: Option<(u64, Timestamp)> = None;
+    if let Some(entry) = head.snapshot.table_entry(&table) {
+        let cancellation = CancellationToken::new();
+        for trie in head.snapshot.trie_entries(&table) {
+            visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+                for row in 0..events.len() {
+                    let event = events.read_event(row)?;
+                    let (Some(position), StoredOperation::Put(cells)) = (batch_pos(event.iid), &event.operation) else { continue };
+                    let time = batch_time(cells.get(BATCH_T))?;
+                    if position <= from.0 {
+                        if before.is_none_or(|(latest, _)| position > latest) { before = Some((position, time)); }
+                    } else if position <= to.0 {
+                        admission.charge(ROW_BYTES)?;
+                        rows.insert(position, time);
+                    }
+                }
+                Ok(())
+            }).await?;
+        }
+    }
+    let incarnation = head.cut().basis.incarnation();
+    let cut = |position: u64, system_time: Timestamp| Cut { basis: Basis::new(incarnation, position), system_time };
+    let mut previous = before.map_or(cut(from.0, Timestamp::MIN), |(position, time)| cut(position, time));
+    Ok(rows.into_iter().map(|(position, time)| {
+        let batch = ChangedBatch { cut: cut(position, time), previous };
+        previous = batch.cut;
+        batch
+    }).collect())
+}
+
+fn batch_time(value: Option<&Value>) -> Result<Timestamp> {
+    match value {
+        Some(Value::I64(micros) | Value::Timestamp { value: micros, .. }) => Ok(Timestamp(*micros)),
+        _ => Err(Anomaly::fault("rtdb/batch-time-invalid", "An `rtdb$batches` row has no batch time")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::TryStreamExt;
+    use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta};
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_trie::TrieConfig;
+    use rtdb_types::kernel::Incarnation;
+
+    use super::*;
+
+    fn head(history_floor: u64) -> HeadState {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(1 << 20), TrieConfig::default());
+        let catalog = head.catalog.with_fold(rtdb_index::catalog::FoldImage { history_floor, ..head.catalog.fold().clone() });
+        HeadState { catalog: Arc::new(catalog), ..head }
+    }
+
+    async fn read(head: HeadState, from: u64, to: u64) -> Result<Vec<ChangedBatch>> {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        changes(head, storage, MemoryBudget::new(1 << 20), Pos(from), Pos(to), 1 << 20).try_collect().await
+    }
+
+    #[tokio::test]
+    async fn a_range_below_the_history_floor_is_compacted_and_one_above_the_flushed_batches_is_refused() {
+        assert_eq!(read(head(5), 4, 8).await.unwrap_err().code, CHANGE_FEED_COMPACTED);
+        assert_eq!(read(head(5), 5, 8).await.unwrap_err().code, "rtdb/change-feed-unflushed");
+        assert!(read(head(5), 5, 5).await.unwrap().is_empty(), "an empty range at the floor reads nothing");
+    }
+}

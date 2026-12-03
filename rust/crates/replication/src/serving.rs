@@ -22,8 +22,10 @@ use uuid::Uuid;
 use crate::ReplicationHandle;
 use crate::sequencer::Reservation;
 
+mod change_files;
 mod source;
 use source::SourceAuthority;
+pub use change_files::CHANGE_FEED_COMPACTED;
 pub(crate) use source::SourceRequest;
 
 const MAX_IN_FLIGHT: usize = 64;
@@ -98,6 +100,9 @@ impl NativeServingAuthority {
     }
 }
 
+/// The `rtdb$batches` rows one read from the files may hold.
+const CHANGE_FILE_BYTES: u64 = 32 << 20;
+
 /// One applied native decision, for change feeds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangedBatch {
@@ -127,6 +132,13 @@ pub struct NativeServingHandle {
 }
 
 impl NativeServingHandle {
+    /// The batches of `(from, to]` from the flushed files, for a change-feed cursor older than the log's trim floor.
+    /// Refuses `rtdb/change-feed-compacted` only when `from` is below the history floor.
+    pub fn changes_from_files(&self, from: Pos, to: Pos) -> impl futures::Stream<Item = Result<ChangedBatch>> + Send + 'static {
+        let head = self.view.borrow().head.clone();
+        change_files::changes(head, Arc::clone(&self.storage), Arc::clone(&self.memory), from, to, CHANGE_FILE_BYTES)
+    }
+
     pub fn supports_funded_transact(&self) -> bool {
         self.funded_record_limit.is_some()
             && matches!(self.replication.watch_status().borrow().role, crate::Role::Leading(_))
