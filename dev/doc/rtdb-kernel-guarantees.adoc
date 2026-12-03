@@ -173,3 +173,9 @@ The earlier numeric range stays available until Bijection's resolver migrates to
 The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
 See link:../../rust/crates/adapter/README.md[the Flight adapter contract].
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
+
+=== Adapter refusals
+
+`Overloaded{dimension}` names the exhausted resource, refuses before effects or charge, and leaves the Submit session available for retry.
+`Gone` asks the client to resolve the database again, and `NotHolder` reports a route without the writer tenure.
+Either refusal ends the active Submit session. link:../../verification/kernel/DECISIONS.md#adapter-refusal-vocabulary-owner-2026-12-03[OD-AR1], link:../../rust/proto/rtdb.adapter.v1.proto[Adapter protocol].
