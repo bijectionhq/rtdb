@@ -106,8 +106,8 @@ pub(crate) struct Entry {
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
     pub(crate) record: Record,
-    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header. Read on
-    /// decode; an entry a seated writer encodes carries its seat's unfolded interval whatever this holds.
+    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
+    /// decode, and set on encode to what the seat folded.
     pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
 }
 
@@ -282,10 +282,12 @@ impl Stream {
     }
 
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
-    pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
+    /// A seated writer's entry folds its seat's unfolded witness, which `entry` takes too, so the writer applies the
+    /// same witness replay will.
+    pub(crate) async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
-        let witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded(lsn));
-        let plaintext = encode_entry(entry.epoch.0, witnessed.as_ref(), &record);
+        entry.witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded(lsn));
+        let plaintext = encode_entry(entry.epoch.0, entry.witnessed.as_ref(), &record);
         let context = Context::Journal { lsn: lsn.0 };
         let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
         Ok(JournalRecord { bytes, masking: masking(&entry.record, settled)? })
@@ -306,6 +308,15 @@ impl Stream {
     /// A group is split only at the journal's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
     pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, JournalRecord)>) -> JournalResult<Lsn> {
+        self.append_witnessed(epoch, records).await.map(|(head, _)| head)
+    }
+
+    /// As `append`, with the interval the keepers witnessed at it: across its groups, the least `lo` and the greatest
+    /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
+    pub(crate) async fn append_witnessed(
+        &self, epoch: Epoch, records: Vec<(Lsn, JournalRecord)>,
+    ) -> JournalResult<(Lsn, Option<rtdb_stream_journal::log::TimeWitness>)> {
+        let mut witnessed: Option<rtdb_stream_journal::log::TimeWitness> = None;
         let seat = self.seated_on()?;
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
@@ -337,13 +348,22 @@ impl Stream {
                 appended => appended.map_err(|error| log_error(error, epoch)),
             }?;
             seat.witnessed.committed(at, appended.end);
-            seat.witnessed.witnessed(appended.witnessed);
+            seat.witnessed.witnessed(appended.witnessed.clone());
+            witnessed = Some(match witnessed.take() {
+                None => appended.witnessed,
+                Some(mut across) => {
+                    across.lo = across.lo.min(appended.witnessed.lo);
+                    across.hi = across.hi.max(appended.witnessed.hi);
+                    across.acks.extend(appended.witnessed.acks);
+                    across
+                }
+            });
             head = appended.end;
             if head != expected {
                 return Err(JournalError::Unavailable);
             }
         }
-        Ok(head)
+        Ok((head, witnessed))
     }
 }
 

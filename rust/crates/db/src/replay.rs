@@ -819,8 +819,12 @@ impl Committed {
             Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => {
                 if !self.rooted(lsn)? {
                     let tx_lsn = self.coordinates.position(Lsn(*tx_lsn))?;
+                    // A before-T write settles only on a folded witness whose `hi` precedes T; without one, or with a later
+                    // `hi`, its effect is void however the record reads, as the writer that ordered it decided.
+                    let witnessed_in_time = |before: Timestamp| self.witnessed.as_ref().is_some_and(|witness| witness.hi < before.0);
                     let record = match &entry.record {
-                        Record::Settle { .. } => TransactionRecord::Settle { tx_lsn },
+                        Record::Settle { .. } if self.transactions.pending_before(tx_lsn).is_none_or(witnessed_in_time) =>
+                            TransactionRecord::Settle { tx_lsn },
                         _ => TransactionRecord::Refuse { tx_lsn },
                     };
                     receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;

@@ -246,6 +246,11 @@ impl TransactState {
         resolve(&self.head, self.pending.is_some(), &self.memory, reads, input)
     }
 
+    /// The deadline the pending timed write must be witnessed before, when it is the one at `tx_lsn`.
+    pub fn pending_before(&self, tx_lsn: u64) -> Option<Timestamp> {
+        self.pending.as_ref().filter(|pending| pending.position == tx_lsn).and_then(|pending| pending.tx.before)
+    }
+
     /// A writer recovering the prefix orders refusal before admitting another write.
     pub fn recover_pending(&self) -> Option<TransactionRecord> {
         self.pending.as_ref().map(|pending| TransactionRecord::Refuse { tx_lsn: pending.position })

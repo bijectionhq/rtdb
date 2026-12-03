@@ -412,6 +412,8 @@ pub(super) struct Authority {
 }
 
 pub(super) struct Appended {
+    /// The `hi` the keepers witnessed at this append: a before-T write's verdict. `MAX` where nothing witnessed it,
+    /// which refuses every before-T write.
     upper: Timestamp,
     accepted: Acknowledged<Append>,
 }
@@ -419,6 +421,12 @@ pub(super) struct Appended {
 impl Authority {
     pub(super) fn upper(&self) -> Timestamp {
         Timestamp((self.clock)().0.saturating_add(self.drift_micros))
+    }
+
+    /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
+    /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
+    pub(super) fn witnessed_lower(&self) -> Timestamp {
+        self.stream.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
     /// Returns the clock bound after the append and the digest of the last
@@ -430,7 +438,8 @@ impl Authority {
     ) -> std::result::Result<Appended, AttemptError> {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         let mut records = Vec::with_capacity(writes.len());
-        for (offset, write) in writes.iter().enumerate() {
+        let mut writes = writes;
+        for (offset, write) in writes.iter_mut().enumerate() {
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.tenure.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
@@ -440,14 +449,14 @@ impl Authority {
                 .await.map_err(AttemptError::Local)?;
             let record = self
                 .stream
-                .encode(write.at, &write.entry, write.settled.as_deref())
+                .encode(write.at, &mut write.entry, write.settled.as_deref())
                 .await
                 .map_err(AttemptError::Local)?;
             records.push((write.at, record));
         }
-        let upper = self.upper();
+        let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
-        if cutoff.is_some_and(|cutoff| upper >= cutoff) {
+        if cutoff.is_some_and(|cutoff| lower >= cutoff) {
             return Err(AttemptError::Local(workload::denied()));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
@@ -504,10 +513,10 @@ impl Authority {
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
-        let appended = self.stream.append(self.tenure.epoch, records).await.map_err(AttemptError::Journal)?;
-        let upper = self.upper();
+        let (head, witnessed) = self.stream.append_witnessed(self.tenure.epoch, records).await.map_err(AttemptError::Journal)?;
+        let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
         let cut = acknowledged::Cut { stream: self.stream.id.0, epoch: self.tenure.epoch.0, through: expected.0 };
-        let accepted = acknowledged::bind(cut, appended.0, writes, charges, tail)
+        let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
             .ok_or_else(|| AttemptError::Local(order_error("The journal acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
@@ -1428,13 +1437,13 @@ impl MultiDatabase {
         {
             let cutoff = admission.cutoff().filter(|cutoff| decision_time < *cutoff)
                 .ok_or_else(workload::denied)?;
-            if upper >= cutoff { return Err(workload::denied()); }
+            if self.append_authority(tenure.epoch)?.witnessed_lower() >= cutoff { return Err(workload::denied()); }
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
             let vault = self.tokens.custody_vault().with_origins(self.durable_transactions().head().meta.custody_origins());
             prepare_custody(&mut transaction, &vault).await?;
-            let clock = self.append_authority(tenure.epoch)?.upper();
+            let clock = self.append_authority(tenure.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }
             self.durable_lookup(request.read_keys(&self.options.iid_key), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
@@ -1457,7 +1466,7 @@ impl MultiDatabase {
         write.admit_before = Some(admission.cutoff().unwrap_or(request.expires_at));
         let (upper, receipts) = self.commit_one(tenure, write).await?;
         let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
-            let upper = upper.max(self.append_authority(tenure.epoch)?.upper());
+            // The original's own witnessed `hi`: its terminal folds that witness, and the ack waits for the terminal.
             let current = self.durable_lookup(request.read_keys(&self.options.iid_key), |state, set| request.check_terminal(state, set, upper, &claims)).await;
             let terminal_clock = if current.is_ok() {
                 upper

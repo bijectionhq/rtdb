@@ -36,6 +36,8 @@ pub(super) struct PendingOriginal {
     tenure: Tenure,
     coordinates: JournalCoordinates,
     guarded: bool,
+    /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.
+    witnessed: Timestamp,
 }
 
 /// Funded records leave this much of the journal's record limit for the envelope around the transaction.
@@ -142,22 +144,22 @@ impl MultiDatabase {
             self.admit_timed(admit_before, cutoff).await?;
             write.admit_before = Some(admit_before);
         }
-        let (_, receipts) = self.commit_one(tenure, write).await?;
+        let (witnessed, receipts) = self.commit_one(tenure, write).await?;
         if original.before.is_none() {
             return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope)
                 .map(Ordered::Published);
         }
-        Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some() }))
+        Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some(), witnessed }))
     }
 
     /// Appends the pending original's terminal at its reserved slot.
     async fn settle_funded(
         &mut self, original: PendingOriginal, request: &Transact, scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
-        let PendingOriginal { at, tenure, coordinates, guarded } = original;
-        // Settles only on a stamp drawn after the acknowledgement; without one the original's durability is unproven.
+        let PendingOriginal { at, tenure, coordinates, guarded, witnessed } = original;
+        // The terminal folds the original's witness, so replay settles or voids it on the same `hi`.
         let upper = match guarded {
-            true => crate::signed_time::fresh(self.stamps.as_ref()).await.map_or(Timestamp::MAX, |stamp| stamp.upper),
+            true => witnessed,
             false => Timestamp::MAX,
         };
         let (terminal, _) = self.decide_terminal(tenure, at, upper)

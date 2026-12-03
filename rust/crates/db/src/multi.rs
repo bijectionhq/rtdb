@@ -869,13 +869,13 @@ impl MultiDatabase {
 
     async fn append(&mut self, tenure: Tenure, record: Record) -> Result<Option<Receipt>> {
         let at = next(self.state().head)?;
-        let entry = Entry {
+        let mut entry = Entry {
             epoch: tenure.epoch,
             generation: self.state().generation,
             record,
             witnessed: None,
         };
-        let encoded = self.stream.encode(at, &entry, None).await?;
+        let encoded = self.stream.encode(at, &mut entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
         self.require_authority(tenure)?;

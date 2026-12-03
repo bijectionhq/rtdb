@@ -64,10 +64,10 @@ async fn segment(handle: &MemoryLogHandle) -> SegmentRef {
 async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
-    let entry = crate::journal::Entry {
+    let mut entry = crate::journal::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros }, witnessed: None,
     };
-    log.accept_on_minority(segment.id, writer.stream.encode(at, &entry, None).await.unwrap());
+    log.accept_on_minority(segment.id, writer.stream.encode(at, &mut entry, None).await.unwrap());
 }
 
 #[tokio::test]
@@ -512,4 +512,40 @@ async fn a_waker_whose_segment_expired_before_its_first_append_reseals_and_commi
     resealed.open_writer(won).await.unwrap();
     resealed.transact(&put(1, 1, "after the reseal")).await.unwrap();
     assert_eq!(super::visible_docs(&resealed).await, 1);
+}
+
+fn before(key: u8, id: i64, deadline: i64) -> Transact {
+    let mut timed = put(key, id, "before the deadline");
+    timed.window.before = Some(rtdb_types::Timestamp(deadline));
+    timed
+}
+
+#[tokio::test]
+async fn a_before_t_write_whose_own_witness_is_late_is_refused_and_replay_agrees() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    log.set_time(2_000);
+    let _ = first.transact(&before(1, 1, 1_500)).await;
+    assert_eq!(super::visible_docs(&first).await, 0);
+
+    let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!(super::visible_docs(&second).await, 0, "replay voids it on the same folded witness");
+}
+
+#[tokio::test]
+async fn an_applied_before_t_write_is_backed_by_its_folded_witness_through_replay() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    log.set_time(1_000);
+    first.transact(&before(1, 1, 1_500)).await.unwrap();
+    assert_eq!(super::visible_docs(&first).await, 1);
+    assert!(first.state().witnessed.as_ref().is_some_and(|witness| witness.hi < 1_500), "the terminal folded the original's witness");
+
+    log.set_time(5_000);
+    let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!(super::visible_docs(&second).await, 1);
 }

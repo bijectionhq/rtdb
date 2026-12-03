@@ -64,13 +64,14 @@ impl MultiDatabase {
         result
     }
 
-    /// Signed time that still admits a decision before `decision_before`.
+    /// Refuses a decision before `decision_before` that witnessed time already shows late: the newest witnessed lower
+    /// bound has reached it. Whether it is in time is the `hi` witnessed at its own append.
     pub(super) async fn admit_timed(&self, decision_before: Timestamp, cutoff: TimedJournalCutoff) -> Result<SignedTime> {
         if decision_before > cutoff.before() {
             return Err(late());
         }
         let signed = crate::signed_time::fresh(self.stamps.as_ref()).await?;
-        if signed.upper >= decision_before {
+        if signed.lower >= decision_before {
             return Err(late());
         }
         Ok(signed)
@@ -120,7 +121,7 @@ impl MultiDatabase {
         self.require_armed_rotation()?;
         let tenure = self.authority()?;
         let admitted = self.admit_timed(decision_before, journal_cutoff).await?;
-        let remaining = decision_before.0.saturating_sub(admitted.upper.0).max(0) as u64;
+        let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
         let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
             .ok_or_else(authorization_expired)?;
 
@@ -183,8 +184,12 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let effect_at = write.at;
         write.admit_before = Some(decision_before);
-        let (_, receipts) = self.commit_one(tenure, write).await?;
-        let durable_by = crate::signed_time::fresh(self.stamps.as_ref()).await?;
+        let (witnessed, receipts) = self.commit_one(tenure, write).await?;
+        // The effect's own witnessed `hi` is its verdict: a late effect is refused, not acknowledged.
+        if witnessed >= decision_before {
+            return Err(late());
+        }
+        let durable_by = SignedTime { upper: witnessed, ..crate::signed_time::fresh(self.stamps.as_ref()).await? };
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(effect_at)?, &effect.key)?,
             admitted,
