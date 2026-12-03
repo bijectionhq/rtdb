@@ -335,6 +335,17 @@ impl TrieKey {
         Ok(Self { level, recency, part, through, epoch: 0 })
     }
 
+    /// The key of a compaction output at `level` over `inputs`: its `through` is the highest of theirs, so it is at least
+    /// the position of every row it holds, and a reader resuming after a position never skips it while it holds a later row.
+    pub fn compacted<'a>(level: i64, recency: Option<CivilDate>, part: Vec<u8>, inputs: impl IntoIterator<Item = &'a TrieKey>) -> Result<Self> {
+        let through = inputs.into_iter().map(TrieKey::through).max()
+            .ok_or_else(|| Anomaly::incorrect("rtdb.format/invalid-trie-key", "A compaction output has no input"))?;
+        if level < 1 {
+            return Err(Anomaly::incorrect("rtdb.format/invalid-trie-key", "A compaction output is above level 0"));
+        }
+        Self::new(level, recency, part, through)
+    }
+
     /// The same position planned in `epoch`.
     pub fn with_epoch(self, epoch: u64) -> Self { Self { epoch, ..self } }
     pub fn epoch(&self) -> u64 { self.epoch }

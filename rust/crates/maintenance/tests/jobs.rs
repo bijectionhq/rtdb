@@ -42,6 +42,7 @@ async fn level_zero_files_roll_up_with_the_root_level_one_file() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(jobs[0].output.level(), 1);
+    assert_eq!(jobs[0].output.through(), Pos(3), "the output's through is the highest of its inputs'");
     assert_eq!(jobs[0].recency_mode, RecencyMode::Partition);
 }
 
@@ -53,6 +54,7 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3, 4]);
     assert_eq!((jobs[0].output.level(), jobs[0].part.as_slice()), (3, &[3u8][..]));
+    assert_eq!(jobs[0].output.through(), Pos(4));
 }
 
 #[tokio::test]
@@ -68,7 +70,7 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
     let catalog = catalog(vec![file(1, 0, &[])]);
     let jobs = available_jobs(&catalog).await.unwrap();
     assert_eq!(jobs[0].base, catalog.at());
-    assert_eq!(jobs[0].output.through(), catalog.at());
+    assert_eq!(jobs[0].output.through(), Pos(1), "the output is named by its rows, not by the planning position");
 }
 
 #[tokio::test]

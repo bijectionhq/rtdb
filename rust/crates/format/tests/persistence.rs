@@ -359,3 +359,13 @@ fn put_columns_keep_the_order_their_fields_were_first_seen() {
     let arrow_schema::DataType::Struct(columns) = put.data_type() else { panic!("put is a struct") };
     assert_eq!(columns.iter().map(|column| column.name().as_str()).collect::<Vec<_>>(), ["_id", "system_time", "committed"]);
 }
+
+#[test]
+fn a_compaction_output_is_named_through_the_highest_of_its_inputs() {
+    let inputs = [TrieKey::l0(Pos(3)).unwrap(), TrieKey::new(1, None, Vec::new(), Pos(7)).unwrap(), TrieKey::l0(Pos(5)).unwrap()];
+    let output = TrieKey::compacted(1, None, Vec::new(), &inputs).unwrap();
+    assert_eq!(output.through(), Pos(7));
+    assert!(inputs.iter().all(|input| output.through() >= input.through()));
+    assert!(TrieKey::compacted(1, None, Vec::new(), &[]).is_err(), "an output with no input has no position");
+    assert!(TrieKey::compacted(0, None, Vec::new(), &inputs).is_err(), "level 0 is a flush, never a compaction");
+}

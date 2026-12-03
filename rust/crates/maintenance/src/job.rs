@@ -97,7 +97,9 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
         let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty())
             .cloned().chain(l0).collect();
         let recency_mode = if table.stores_expiring_transaction_metadata() { RecencyMode::Preserve } else { RecencyMode::Partition };
-        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output: TrieKey::new(1, None, Vec::new(), base)?, recency_mode });
+        let inputs: Vec<CompactionInput> = inputs;
+        let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
+        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode });
         return Ok(jobs);
     }
     let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&CompactionInput>> = BTreeMap::new();
@@ -107,8 +109,9 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
     for ((level, part), group) in groups {
         if group.len() < 4 { continue; }
         let next = level.checked_add(1).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
-        jobs.push(CompactionJob { table: table.clone(), base, inputs: group.into_iter().take(4).cloned().collect(), part: part.clone(),
-            output: TrieKey::new(i64::from(next), None, part, base)?, recency_mode: RecencyMode::Preserve });
+        let inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
+        let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
+        jobs.push(CompactionJob { table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve });
     }
     Ok(jobs)
 }
