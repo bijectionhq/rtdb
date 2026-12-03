@@ -186,9 +186,9 @@ impl LedgerReads {
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
-        let before = self.ledgers.len();
-        self.ledgers.retain(|db, _| chain.contains(db));
-        let mut changed = self.current.is_none() || self.ledgers.len() != before;
+        // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
+        // erases `current` does not hold.
+        let mut read = BTreeMap::new();
         for db in chain {
             let positions = listed(store, domain, *db).await?;
             let newest = positions.last().copied();
@@ -198,15 +198,19 @@ impl LedgerReads {
                 erased.add(&subjects(store, domain, *db, position).await?.1);
                 within(erased.subjects(), limit)?;
             }
-            self.ledgers.insert(*db, (newest, erased));
-            changed = true;
+            read.insert(*db, (newest, erased));
         }
-        if changed {
-            within(self.ledgers.values().map(|(_, erased)| erased.subjects()).sum(), limit)?;
-            let mut merged = LineageErasures::default();
-            for (_, erased) in self.ledgers.values() { merged.extend(erased); }
-            self.current = Some(Arc::new(merged));
+        let dropped = self.ledgers.keys().any(|db| !chain.contains(db));
+        if self.current.is_some() && read.is_empty() && !dropped {
+            return Ok(self.current());
         }
+        let held = |db: &Uuid| read.get(db).or_else(|| self.ledgers.get(db)).map(|(_, erased)| erased.subjects()).unwrap_or(0);
+        within(chain.iter().map(held).sum(), limit)?;
+        self.ledgers.retain(|db, _| chain.contains(db));
+        self.ledgers.extend(read);
+        let mut merged = LineageErasures::default();
+        for (_, erased) in self.ledgers.values() { merged.extend(erased); }
+        self.current = Some(Arc::new(merged));
         Ok(self.current())
     }
 }
