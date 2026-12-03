@@ -169,6 +169,9 @@ Goal: every successful acknowledgement names an admitted, applied batch that rec
 
 The [Kafka group outcome law](rtdb/RTDB/System/Default/Outcomes.lean) binds the applied read-back to the group's final position and exact durable frame.
 The outcome fold emits one acknowledgement even when commit notifications repeat.
+The [Default Kafka acknowledgement proof](rtdb/RTDB/System/Default/Deployment.lean) identifies the publication from the acknowledged broker slot, even when another group contains identical raw bytes.
+It finds the earlier append and claim for the same database, boot, epoch and proposal.
+The [proof audit](rtdb/evidence/W0-W10-kafka-ack-publication-fences.md) records the landed source and its build inputs.
 
 **Already in place:** Verus checks replica admission, system-time assignment (including the bound by the log clock) and the first-required-offset rule; compiler controls reject forging the admission witness; TLC compares serialized, validated and blind resolution.
 
