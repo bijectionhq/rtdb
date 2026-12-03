@@ -771,6 +771,7 @@ verification/rtdb/evidence/W2-kafka-transport.md	r-w2-replication
 verification/rtdb/evidence/W2-local-rewrite.md	r-w2-replication
 verification/rtdb/evidence/W2-format-floor-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-acceptance-stage-binding.md	r-w2-replication
+verification/rtdb/evidence/W2-attachment-config.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-acceptance-stage-proof.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-allium.md	r-w2-replication
 verification/rtdb/evidence/W2-position-offset.md	r-w2-replication
