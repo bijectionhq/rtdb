@@ -3056,6 +3056,10 @@ surface QueryAccess {
 -- A catalog root is named by the cut it announces, so there is no separate block index to allocate, persist or fence on.
 -- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
+value Bytes {
+    -- Opaque serialized bytes.
+}
+
 value FoldMeta {
     -- The frozen cut's fold metadata: the head cut, fork lineage, Store writer fences, branch table definitions, custody, scoped holds, attached databases and the format floor.
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
@@ -3085,6 +3089,20 @@ value Announce {
     chain: Bytes                     -- the journal chain digest at the head the cut was taken from
     fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys
     t_through: Timestamp
+}
+
+actor CatalogRuntime {
+    identified_by: LogProcessor where true
+}
+
+surface CatalogExecution {
+    facing processor: CatalogRuntime
+
+    provides:
+        FlushDue(hi) when processor.mode = Leader
+        FoldPublish(at, record)
+        ReaderInstallsAnnouncedRoot(announce)
+        ForkReincarnatesCatalog(parent_root, child)
 }
 
 rule HolderFlushCut {
@@ -3139,10 +3157,10 @@ rule ForkReincarnatesCatalog {
         CatalogRoot.created(incarnation: child, through: parent_root.through, digest: parent_root.digest, fold_meta: parent_root.fold_meta)
 }
 
-deferred write_root
+deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an Announce names.
   -- See: replication/src/flush.rs (write_root), index/src/catalog/pages.rs (BoundedCatalog::write_delta)
-deferred sigma_cat
+deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
   -- See: fold/src/digest.rs (sigma_cat), index/src/catalog/pages.rs (BoundedCatalog::fold_digest)
 
