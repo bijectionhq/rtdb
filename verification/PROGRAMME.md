@@ -278,7 +278,7 @@ The native decision sources are in `rust/crates/temporal`, with Verus areas `tem
 
 **Earlier evidence:** The following records the pre-kernel resolver, placed history and funded paths.
 
-The [exact-cut model](tla/ExactTemporalCut.tla) and [Lean selection laws](lean/ExactTemporalCut.lean) exercise the position and cap distinction.
+The earlier exact-cut study and selection laws exercise the position and cap distinction. [Exact-cut model at the earlier revision](https://github.com/bijectionhq/rtdb/blob/4236f4093a655a25ff1ccf0571847b524aa0a304/verification/tla/ExactTemporalCut.tla) · [Earlier selection laws](https://github.com/bijectionhq/rtdb/blob/4236f4093a655a25ff1ccf0571847b524aa0a304/verification/lean/ExactTemporalCut.lean)
 The model includes no-lead, position-tie, erased-winner and cap-plus-await controls, with reachability cases for late correction, ties and erasure.
 The native resolver imports the [Verus proof sources](verus/system_time/proof.rs) for SQL history assignment and the prepared Proposal window. The controls substitute append for the receiver observation, include the window endpoint, remove the append ceiling and substitute the issuing clock domain. The production deadline and point comparison predicates also have exclusive-cutoff and tied-history controls. The paired prepared-window law assumes that both histories reach the captured cut and receive the same clock sample. A funded path must establish when those premises hold.
 

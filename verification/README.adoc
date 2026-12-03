@@ -225,7 +225,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `lean/History.lean` proves laws over a mathematical history and audits the axioms used.
   The kernel oracle preserves the seven smoke observations for a DELETE and PUT that overlap within one batch. link:https://github.com/bijectionhq/rtdb/commit/e69af5e246[Temporal replay port]
   `lean/Minimality.lean` exhibits requirements that need a distinct admission horizon, a private resolution prefix, a whole batch boundary, or intra-batch order.
-  `lean/Ceiling.lean` proves that the system-time ceiling at a valid coordinate emits the reference answer exactly once, including after ordinary out-of-range events are dropped.
+  The ceiling laws prove that updates preserve points outside the updated span, and the point-answer laws prove uniqueness at an admitted time and coordinate. link:rtdb/RTDB/Core/Temporal/Ceiling.lean[Ceiling laws] · link:rtdb/RTDB/Core/Temporal/PointAnswers.lean[Point-answer laws]
   The search-window laws check coverage of conjunctive matches, the extrema of each summary, and assignment to half-open window ranges. link:rtdb/RTDB/Query/SearchWindows.lean[Search-window laws]
   The partitioned top-k laws prove that conservative pruning preserves the ordered global prefix and the SQL page for any offset and fetch. link:rtdb/RTDB/Query/PartitionedTopK.lean[Ordered page laws] · link:rtdb/evidence/W4-query-post-landing-lean.md[Query package audit]
   `lean/CatalogRecovery.lean` checks that rebuilding the pending historical-trie index gives the same promotion as scanning the durable catalog.
@@ -245,9 +245,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/Resolution.tla` compares serialized, validated and blind optimistic resolution under the same increment program.
   An earlier bounded symbolic run checked the same TLA+ transitions.
   The kernel's link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that each accepted batch uses the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
-* `tla/SystemClock.tla` explores timestamp assignment across staged transactions, ordered publication, crash and restart.
-  Its bounds admit two pending outcomes and four timestamps.
-  TLC exhausts the model, and a historical symbolic run checked the order law through eight transitions.
+* The strict system-time laws advance each recorded assignment past its predecessor and preserve that ordering when replay resumes from a completed prefix. link:rtdb/RTDB/Core/History/Time.lean[Assignment and restart] · link:rtdb/evidence/W4-temporal-laws-audit.md[Temporal proof gate]
+  The earlier bounded clock study explored two pending outcomes and four timestamps across staging, publication and restart. link:results/2026-11-21.adoc#_system_time_assignment_for_catalog_transactions[Historical clock results]
 * The cache profile checks pathname ownership when a late loader publishes after another generation. link:tla/RTDBReclaim-cache.cfg[Cache baseline], link:rtdb/evidence/W3-cache-profile-landed.md[Late loader control].
 * `tla/ReadBack.tla` separates append, record delivery, apply, and acknowledgement across a crash and restart.
   The link:verus/fold/area.json[fold area] checks the shipped read-back identity and transaction completion decisions.
