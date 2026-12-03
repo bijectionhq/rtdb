@@ -1,3 +1,5 @@
+#![cfg(feature = "arrow")]
+
 use rtdb_types::{CalendarDate, CivilDate, DateUnit, Value};
 
 #[test]

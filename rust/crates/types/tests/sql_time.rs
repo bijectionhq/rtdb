@@ -1,3 +1,5 @@
+#![cfg(feature = "arrow")]
+
 use rtdb_types::{Value, TimeUnit, Timestamp, parse_query_clock, parse_sql_timestamp_literal, parse_sql_date_literal, parse_sql_timestamp_instant};
 
 #[test]

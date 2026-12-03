@@ -6,15 +6,18 @@ license.workspace = true
 publish = false
 
 [features]
+# Kernel crates disable defaults to use the shared history types without Arrow.
+default = ["arrow"]
+arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 checkpoint-bench = []
 dst = []
 
 [dependencies]
-arrow-array.workspace = true
-arrow-buffer.workspace = true
+arrow-array = { workspace = true, optional = true }
+arrow-buffer = { workspace = true, optional = true }
 half.workspace = true
-arrow-schema.workspace = true
-arrow-select.workspace = true
+arrow-schema = { workspace = true, optional = true }
+arrow-select = { workspace = true, optional = true }
 base64.workspace = true
 unicode-normalization.workspace = true
 serde.workspace = true

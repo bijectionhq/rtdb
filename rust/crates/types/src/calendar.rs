@@ -136,6 +136,7 @@ impl CalendarDate {
     pub fn date(self) -> CivilDate { self.date }
     pub fn unit(self) -> DateUnit { self.unit }
 
+    #[cfg(feature = "arrow")]
     pub(crate) fn physical_value(self) -> Option<crate::Value> {
         let days = self.date.epoch_day();
         match self.unit {
@@ -144,10 +145,12 @@ impl CalendarDate {
         }
     }
 
+    #[cfg(feature = "arrow")]
     pub fn object_value(self) -> Result<crate::Value> {
         self.physical_value().ok_or_else(|| Anomaly::incorrect("xtdb/date-out-of-range", format!("Date {} is outside the range of its Arrow date type", self.date)))
     }
 
+    #[cfg(feature = "arrow")]
     pub fn expression_value(self) -> Result<crate::Value> {
         self.physical_value().ok_or_else(|| Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error"))
     }

@@ -92,6 +92,7 @@ pub enum EntityId {
 }
 
 impl EntityId {
+    #[cfg(feature = "arrow")]
     pub fn as_value(&self) -> crate::Value {
         match self {
             Self::String(value) => crate::Value::Utf8(value.clone()),
@@ -195,6 +196,7 @@ impl<'a> OwnedIdentityScan<'a> {
 
     pub fn binary(after: Option<&'a [u8]>) -> Self { Self::Binary(after.map(Cow::Borrowed)) }
 
+    #[cfg(feature = "arrow")]
     pub fn bound(&self) -> Option<crate::Value> {
         match self {
             Self::Text(after) => after.as_deref().map(|key| crate::Value::Utf8(key.to_owned())),
@@ -481,6 +483,7 @@ impl OwnedRelation {
             | "fact_row_legal_holds" | "fact_row_publications" | "fact_sealed_search_erasures")
     }
 
+    #[cfg(feature = "arrow")]
     pub fn admits_world_ciphertext_points(&self, schema: &crate::OwnedSchema) -> bool {
         match self.name() {
             "fact_unit_column_payloads" => schema.has_only_opaque_column("sealed_payload"),
@@ -550,6 +553,7 @@ impl OwnedRelation {
     pub fn world_catalog() -> Self { Self(OWNED_WORLD_CATALOG.into()) }
 
     /// Physical journal table; the reserved name cannot become an owned relation request.
+    #[cfg(feature = "arrow")]
     pub fn change_journal(&self, owner: &str) -> Result<TableRef> {
         if self.is_world_catalog() { return Err(crate::OwnedWorld::unavailable()); }
         Self::from_source(self.name().to_owned())?;

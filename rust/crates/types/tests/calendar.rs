@@ -6,9 +6,15 @@ fn calendar_serde_uses_validated_iso_dates_and_retains_wide_admission_values() {
     assert_eq!(serde_json::to_string(&date).unwrap(),"\"+280000-02-29\"");
     assert_eq!(serde_json::from_str::<Date>("\"+280000-02-29\"").unwrap(),date);
     assert!(serde_json::from_str::<Date>("\"+280001-02-29\"").is_err());
-    let value = rtdb_types::Value::calendar_date(Date::MAX,rtdb_types::DateUnit::Day);
-    let encoded = serde_json::to_string(&value).unwrap();
-    assert_eq!(serde_json::from_str::<rtdb_types::Value>(&encoded).unwrap(),value);
+    #[cfg(feature = "arrow")]
+    {
+        let value = rtdb_types::Value::calendar_date(Date::MAX, rtdb_types::DateUnit::Day);
+        let encoded = serde_json::to_string(&value).unwrap();
+        assert_eq!(
+            serde_json::from_str::<rtdb_types::Value>(&encoded).unwrap(),
+            value
+        );
+    }
 }
 
 fn local(year: i32, month: u32, day: u32, hour: u64, minute: u64) -> DateTime {

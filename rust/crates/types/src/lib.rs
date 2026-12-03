@@ -37,25 +37,36 @@ mod time;
 mod timestamp;
 mod interval_step;
 mod instant_text;
+#[cfg(feature = "arrow")]
 mod value;
+#[cfg(feature = "arrow")]
 pub mod decimal_arrow;
+#[cfg(feature = "arrow")]
 mod list_value;
+#[cfg(feature = "arrow")]
 mod numeric_list;
+#[cfg(feature = "arrow")]
 mod scalar_list;
 mod uri;
 mod utf8;
 mod version;
 mod object_sort;
+#[cfg(feature = "arrow")]
 mod owned_schema;
+#[cfg(feature = "arrow")]
 mod owned_world;
+#[cfg(feature = "arrow")]
 mod owned_changes;
 mod assertion;
 pub use assertion::{ASSERTION_FAMILY_FENCES, AssertionFamilyFenceMarker,
     AssertionId, AssertionWireError, PlacedId,
     PlacementBinding, Position, RootFamilyDerivativeId, RootLandingBinding, RootLandingTarget,
 };
+#[cfg(feature = "arrow")]
 pub use owned_changes::{OwnedChange, OwnedChangeGroup, OwnedChangeKind, OwnedEntityRegion, OwnedRangeEvidence, OWNED_CHANGE_GROUP_BYTES, OWNED_CHANGE_PAGE_BYTES, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered, expired_lifetime_interval};
+#[cfg(feature = "arrow")]
 pub use owned_world::{OwnedWorld, OwnedWorldAncestor, OwnedWorldAssertion, OwnedWorldForkLink, WorldClockLimit, WorldClockMode, WorldSchemas, WorldShadow};
+#[cfg(feature = "arrow")]
 pub use owned_schema::{HOSTED_INSTANT_MICROS, OwnedLifetimeFloor, OwnedRetirement, OwnedSchema};
 mod memory;
 mod allocation;
@@ -82,9 +93,13 @@ pub use term::{Term, TermSequence};
 pub use pg::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
 pub use time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, OWNED_EVENT_POSITION_COLUMN, OwnedPointVersion, OwnedRevealed, EventHeader, EventOp, EventOrigin, EventPosition, Instant, Interval, RowVersion, TemporalBounds, TimedJournalCutoff};
 pub use timestamp::Timestamp;
+#[cfg(feature = "arrow")]
 pub use list_value::{FloatComponent, FloatListSlice, ListBuilder, ListValue, ListView};
+#[cfg(feature = "arrow")]
 pub use numeric_list::{NumericCell, NumericSpan};
+#[cfg(feature = "arrow")]
 pub use scalar_list::ScalarList;
+#[cfg(feature = "arrow")]
 pub use value::{DecimalValue, Value};
 pub use uri::UriParts;
 pub use utf8::decode_java_utf8;
@@ -97,12 +112,16 @@ pub use murmur3::murmur3_32;
 
 mod decimal_text;
 pub use decimal_text::{DecimalSpelling, decimal_digit, decimal_spelling, decimal_text_scale, hexadecimal_digit};
+#[cfg(feature = "arrow")]
 mod sql_time;
+#[cfg(feature = "arrow")]
 pub use sql_time::{parse_sql_timestamp_literal, parse_sql_timestamp_micros, parse_sql_timestamp_cast, parse_sql_timestamp_instant, parse_sql_local_datetime, parse_sql_zoned_datetime, parse_sql_date_literal, parse_query_clock, validate_sql_time_literal};
 mod duration_text;
 pub use duration_text::{DurationLiteral, format_iso_duration};
 
+#[cfg(feature = "arrow")]
 mod fixed_range;
+#[cfg(feature = "arrow")]
 pub use fixed_range::{FixedRangeEvidence, FixedRangeKey, FixedRangeRule, FIXED_RANGE_COMPONENT_BYTES, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS};
 
 mod spatial_geometry;

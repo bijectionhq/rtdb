@@ -1,5 +1,10 @@
 use rtdb_types::StructFields;
-use rtdb_types::{EntityId, Iid, Interval, Keyword, ListKind, LogicalType as T, RunEndWidth, ScalarType as S, SourcePosition, ReplicaPosition, StorageEpoch, TableRef, Timestamp, TxBasis, TxId, Value};
+#[cfg(feature = "arrow")]
+use rtdb_types::Value;
+use rtdb_types::{
+    EntityId, Iid, Interval, Keyword, ListKind, LogicalType as T, ReplicaPosition, RunEndWidth,
+    ScalarType as S, SourcePosition, StorageEpoch, TableRef, Timestamp, TxBasis, TxId,
+};
 use std::collections::BTreeMap;
 
 fn scalar(scalar: S) -> T { T::Scalar(scalar) }
@@ -54,8 +59,11 @@ fn binary_owned_handles_preserve_full_unsigned_byte_order_and_type() {
     for ((id, handle), key) in ids.iter().zip(handles).zip(keys) {
         assert_eq!(handle.split_first(), Some((&4, *key)));
         assert_eq!(EntityId::from_handle_bytes(&handle).unwrap(), *id);
-        assert_eq!(id.as_value().owned_entity_id().unwrap(), *id);
-        assert_eq!(id.as_value().entity_id().unwrap_err().code, "xtdb/invalid-id");
+        #[cfg(feature = "arrow")]
+        {
+            assert_eq!(id.as_value().owned_entity_id().unwrap(), *id);
+            assert_eq!(id.as_value().entity_id().unwrap_err().code, "xtdb/invalid-id");
+        }
     }
     let text = EntityId::String("00ff".into());
     assert_ne!(text.handle_bytes(), ids[3].handle_bytes());
@@ -72,6 +80,7 @@ fn keyword_lookups_include_the_native_write_digest_and_reference_digest() {
     assert_eq!(reference.to_string(), "e5c907a6fac1f49cb3f8599a43a7cbf9");
 }
 
+#[cfg(feature = "arrow")]
 #[test]
 fn signed_integer_width_does_not_change_identity() {
     let ids = [Value::I8(-1), Value::I16(-1), Value::I32(-1), Value::I64(-1)];
@@ -161,6 +170,7 @@ fn replacing_outer_run_end_width_retains_nested_layouts_and_nullability() {
 fn absent_contribution_depends_on_whether_a_segment_contains_puts() {
     assert_eq!(T::absent_contribution(false), T::Nothing);
     assert_eq!(T::absent_contribution(true), T::Null);
+    #[cfg(feature = "arrow")]
     assert_eq!(Value::list(vec![]).logical_type(), T::list(T::Nothing));
 }
 
@@ -231,6 +241,7 @@ fn message_ids_reject_epochs_that_cannot_preserve_signed_order() {
     }
 }
 
+#[cfg(feature = "arrow")]
 #[test]
 fn fixture_values_preserve_non_finite_float_bits_and_signed_zero() {
     for bits in [0_u64, 1_u64 << 63, f64::INFINITY.to_bits(), f64::NEG_INFINITY.to_bits(), 0x7ff8_0000_0000_0123] {
@@ -292,6 +303,7 @@ fn joins_keep_legs_and_struct_fields_in_first_seen_order() {
     assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["b", "a", "c"]);
 }
 
+#[cfg(feature = "arrow")]
 #[test]
 fn struct_values_keep_document_order_and_compare_as_maps() {
     let document = Value::Struct(StructFields::from([("id".into(), Value::I64(1)), ("a".into(), Value::I64(2))]));

@@ -1,4 +1,7 @@
-use std::fmt::{self, Write as _};
+use std::fmt;
+#[cfg(feature = "arrow")]
+use std::fmt::Write as _;
+#[cfg(feature = "arrow")]
 use arrow_buffer::i256;
 use num_bigint::{BigInt,Sign};
 
@@ -12,19 +15,23 @@ pub fn decimal_parts_text(coefficient: &BigInt,scale: i32) -> String {
     result
 }
 
+#[cfg(feature = "arrow")]
 pub fn decimal_coefficient_display(coefficient: [u8; 32], scale: i32) -> impl fmt::Display {
     DecimalCoefficient { coefficient, scale }
 }
 
+#[cfg(feature = "arrow")]
 pub fn write_decimal_coefficient(out: &mut String, coefficient: [u8; 32], scale: i32) {
     write!(out, "{}", decimal_coefficient_display(coefficient, scale)).expect("writing to String");
 }
 
+#[cfg(feature = "arrow")]
 struct DecimalCoefficient {
     coefficient: [u8; 32],
     scale: i32,
 }
 
+#[cfg(feature = "arrow")]
 impl fmt::Display for DecimalCoefficient {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut coefficient = i256::from_be_bytes(self.coefficient);
