@@ -123,6 +123,8 @@ impl Cell {
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap().with_stamps(stamps.clone());
         let logs = crate::LogCell::new(storage.clone(), store.clone());
+        // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
+        logs.log().set_time(time.load(Ordering::SeqCst));
         Self { forced, stamps, logs, store, time, storage }
     }
 
@@ -161,6 +163,7 @@ impl Cell {
 
     fn at(&self, micros: i64) {
         self.time.store(micros, Ordering::SeqCst);
+        self.logs.log().set_time(micros);
     }
 }
 
@@ -2465,9 +2468,9 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
     let signed = |lower, upper| cell.stamps.sign(&[(lower, upper)]);
 
-    signed(90, 99);
-    assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok());
     signed(95, 100);
+    assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok(), "only the decision's own witness can find it late");
+    signed(100, 110);
     assert_eq!(writer.admit_timed(Timestamp(100), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
     signed(90, 99);
     assert_eq!(writer.admit_timed(Timestamp(130), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
