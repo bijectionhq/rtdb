@@ -122,6 +122,16 @@ theorem one_erased_row_does_not_make_a_lost_page_absent :
     rows.any masked = true ∧ rows.filter (fun row => !masked row) = [(6, 12), (5, 21)] := by
   decide
 
+theorem valid_time_extremes_do_not_identify_a_revoked_version :
+    let revoked : Nat × Nat := (0, 100)
+    let otherVersions : List (Nat × Nat) := [(0, 50), (50, 100)]
+    let bounds := fun (versions : List (Nat × Nat)) =>
+      versions.foldl (fun (lo, hi) (lo', hi') => (min lo lo', max hi hi')) (100, 0)
+    let visible := fun (versions : List (Nat × Nat)) => versions.filter (· != revoked)
+    bounds [revoked] = bounds otherVersions ∧
+      visible [revoked] = [] ∧ visible otherVersions = otherVersions := by
+  decide
+
 theorem minimum_rewrite_bound_keeps_erased_material :
     Scope.retainRow false (min 7 9) (some 8) = some true ∧
       Scope.retainRow false (Scope.greatestBound [7, 9]) (some 8) = some false := by
