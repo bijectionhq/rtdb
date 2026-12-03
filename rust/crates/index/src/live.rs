@@ -348,7 +348,6 @@ impl LiveRowLineage {
 #[derive(Clone, Debug)]
 pub struct LiveTable {
     table: TableRef,
-    block_index: BlockIndex,
     relation: LiveRelation,
     row_count: u32,
     lineage: LiveRowLineage,
@@ -457,11 +456,10 @@ struct LocatedLeaves(std::sync::Mutex<std::collections::HashMap<usize, Arc<Locat
 impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {
-    pub fn new(table: TableRef, block_index: BlockIndex, config: TrieConfig) -> Self {
-        Self { table, block_index, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), last_system_time: None, canonical_entity_iids: true, located: LocatedLeaves::default() }
+    pub fn new(table: TableRef, config: TrieConfig) -> Self {
+        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), last_system_time: None, canonical_entity_iids: true, located: LocatedLeaves::default() }
     }
     pub fn table(&self) -> &TableRef { &self.table }
-    pub fn block_index(&self) -> BlockIndex { self.block_index }
     pub fn row_count(&self) -> u32 { self.row_count }
     pub fn column_types(&self) -> &StructFields<LogicalType> { &self.column_types }
     pub fn declared_columns(&self) -> &StructFields<LogicalType> { &self.declared_columns }
@@ -662,7 +660,7 @@ impl LiveTable {
             Arc::new(merge_column_types(&self.column_types, column_types))
         };
         Ok(Self {
-            table: self.table.clone(), block_index: self.block_index, relation: self.relation.clone(), row_count: self.row_count,
+            table: self.table.clone(), relation: self.relation.clone(), row_count: self.row_count,
             lineage: self.lineage.clone(), column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
             last_system_time: Some(system_time), canonical_entity_iids: self.canonical_entity_iids, located: LocatedLeaves::default(),
         })
@@ -1065,12 +1063,12 @@ impl TableWrite {
 pub struct StagedWrite {
     tx_key: TransactionKey,
     predecessor: Option<TransactionKey>,
-    block_index: BlockIndex,
     tables: BTreeMap<TableRef, TableWrite>,
+    labels: Vec<Vec<u8>>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
-    pub fn new(tx_key: TransactionKey, predecessor: Option<TransactionKey>, block_index: BlockIndex, tables: BTreeMap<TableRef, TableWrite>) -> Result<Self> {
+    pub fn new(tx_key: TransactionKey, predecessor: Option<TransactionKey>, tables: BTreeMap<TableRef, TableWrite>) -> Result<Self> {
         if predecessor.is_some_and(|previous| previous.tx_id >= tx_key.tx_id || previous.system_time > tx_key.system_time) {
             return Err(invalid("Transaction key does not advance its predecessor"));
         }
@@ -1118,9 +1116,18 @@ impl StagedWrite {
         if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
             return Err(invalid("An adoption requires one data and journal pair"));
         }
-        Ok(Self { tx_key, predecessor, block_index, tables, segments: OnceLock::new() })
+        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), segments: OnceLock::new() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
+
+    /// Records the labels of the rows this batch writes, which its `rtdb$batches` row carries.
+    pub fn with_labels(mut self, mut labels: Vec<Vec<u8>>) -> Self {
+        labels.sort();
+        labels.dedup();
+        self.labels = labels;
+        self
+    }
+    pub fn labels(&self) -> &[Vec<u8>] { &self.labels }
 
     pub fn assign_interactive_position(mut self, key: TransactionKey, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if self.tx_key.system_time != key.system_time || self.predecessor.is_some_and(|predecessor| key.tx_id <= predecessor.tx_id)
@@ -1152,7 +1159,6 @@ impl StagedWrite {
     }
 
     pub fn predecessor(&self) -> Option<TransactionKey> { self.predecessor }
-    pub fn block_index(&self) -> BlockIndex { self.block_index }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableWrite> { &self.tables }
     pub fn retained_batch_bytes(&self) -> u64 {
         self.tables.values().filter_map(TableWrite::batch)
@@ -1163,7 +1169,7 @@ impl StagedWrite {
     pub(crate) fn staged_segments(&self) -> Result<&BTreeMap<TableRef, Arc<LiveTable>>> {
         if let Some(segments) = self.segments.get() { return Ok(segments); }
         let segments = self.tables.iter().map(|(table, write)| {
-            let segment = LiveTable::new(table.clone(), self.block_index, TrieConfig::default())
+            let segment = LiveTable::new(table.clone(), TrieConfig::default())
                 .append(write, self.tx_key.system_time)?;
             Ok((table.clone(), Arc::new(segment)))
         }).collect::<Result<_>>()?;
@@ -1176,7 +1182,7 @@ impl StagedWrite {
         let coordinates = |key: TransactionKey| (key.tx_id.0, key.system_time.0);
         if !same_stage_order(
             self.predecessor.map(coordinates), prepared.predecessor.map(coordinates),
-            self.block_index.0, prepared.block_index.0, coordinates(self.tx_key), coordinates(prepared.tx_key),
+            coordinates(self.tx_key), coordinates(prepared.tx_key),
         ) || prepared.tables.keys().any(|table| self.tables.contains_key(table))
         {
             return Err(invalid("Prepared generation differs from the ordered transaction"));
@@ -1209,7 +1215,8 @@ impl StagedWrite {
     pub fn assign_event_origins(mut self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         self.segments.take();
         let commit = rtdb_types::EventOrigin::new_commit();
-        let block = self.block_index;
+        // An origin's source coordinate is the batch's position now that the live index has no block numbering.
+        let block = BlockIndex(self.tx_key.tx_id.0);
         let mut first = 0u64;
         for table in self.tables.values_mut() {
             let Some(batch) = &table.batch else { continue; };
@@ -1227,14 +1234,59 @@ impl StagedWrite {
     }
 }
 
+/// The rows above the last absorbed flush cut, in segments: each sealed segment ends at the cut that sealed it, and the
+/// active segment takes every later apply. A flush cut freezes one segment and absorbs it once its files are published.
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
-    block_index: BlockIndex,
+    flushed: Option<TransactionKey>,
     latest_completed_tx: Option<TransactionKey>,
-    block_row_count: u64,
-    tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    sealed: imbl::Vector<LiveSegment>,
+    active: LiveSegment,
+    last_writes: BTreeMap<TableRef, TransactionKey>,
+    batches: BTreeMap<u64, LiveBatch>,
+    batch_times: BTreeMap<u64, Timestamp>,
     pub(crate) search: Option<ServingSearch>,
     config: TrieConfig,
+}
+
+/// One unflushed batch's `rtdb$batches` row: its system time and the labels of the rows it wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveBatch {
+    pub t: Timestamp,
+    pub labels: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct LiveSegment {
+    /// The first and last transactions applied to this segment.
+    span: Option<(TransactionKey, TransactionKey)>,
+    rows: u64,
+    tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+}
+
+impl LiveSegment {
+    fn retained_bytes(&self) -> u64 {
+        self.tables.values().fold(0u64, |bytes, table| bytes.saturating_add(table.relation.retained_bytes))
+    }
+}
+
+/// The rows of one live segment, frozen for a flush cut that writes them as level-0 files.
+#[derive(Clone, Debug)]
+pub struct FrozenLive {
+    flushed: Option<TransactionKey>,
+    hi: TransactionKey,
+    tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    batches: BTreeMap<u64, LiveBatch>,
+}
+
+impl FrozenLive {
+    pub fn hi(&self) -> TransactionKey { self.hi }
+    /// The cut the frozen rows sit above.
+    pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)> { self.tables.iter() }
+    /// Every frozen batch: the `rtdb$batches` rows the flush writes.
+    pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
+    pub fn is_empty(&self) -> bool { self.tables.is_empty() }
 }
 
 #[derive(Clone)]
@@ -1263,31 +1315,54 @@ impl std::fmt::Debug for ServingSearch {
 }
 
 impl LiveIndex {
-    pub fn new(block_index: BlockIndex, latest_completed_tx: Option<TransactionKey>, config: TrieConfig) -> Self {
-        Self { block_index, latest_completed_tx, block_row_count: 0, tables: imbl::OrdMap::new(), search: None, config }
+    /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
+    pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
+        Self { flushed, latest_completed_tx: flushed, sealed: imbl::Vector::new(), active: LiveSegment::default(),
+            last_writes: BTreeMap::new(), batches: BTreeMap::new(), batch_times: BTreeMap::new(), search: None, config }
     }
-    pub fn block_index(&self) -> BlockIndex { self.block_index }
+    pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
-    pub fn block_row_count(&self) -> u64 { self.block_row_count }
-    pub fn live_batch_bytes(&self) -> u64 {
-        self.tables.values().fold(0u64, |bytes, table| bytes.saturating_add(table.relation.retained_bytes))
+    pub fn row_count(&self) -> u64 {
+        self.segments().fold(0u64, |rows, segment| rows.saturating_add(segment.rows))
     }
-    pub fn tables(&self) -> &imbl::OrdMap<TableRef, Arc<LiveTable>> { &self.tables }
+    pub fn live_batch_bytes(&self) -> u64 {
+        self.segments().fold(0u64, |bytes, segment| bytes.saturating_add(segment.retained_bytes()))
+    }
+    /// The active segment's tables: everything applied since the last seal.
+    pub fn tables(&self) -> &imbl::OrdMap<TableRef, Arc<LiveTable>> { &self.active.tables }
+    /// Every segment of `table`, newest first.
+    pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
+        std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
+    }
+    /// Every table with live rows, once each.
+    pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.segments().flat_map(|segment| segment.tables.keys()).filter(move |table| seen.insert(*table))
+    }
+
+    fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
+
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
-        if staged.block_index != self.block_index || staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
+        if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
         let mut next = self.clone();
         let system_time = staged.tx_key.system_time;
         for (table, write) in &staged.tables {
-            let updated = match self.tables.get(table) {
+            let updated = match self.active.tables.get(table) {
                 Some(table) => table.append_with_layout(write, system_time, true)?,
-                None => LiveTable::new(table.clone(), self.block_index, self.config).append(write, system_time)?,
+                None => LiveTable::new(table.clone(), self.config).append(write, system_time)?,
             };
-            next.tables.insert(table.clone(), Arc::new(updated));
+            next.active.tables.insert(table.clone(), Arc::new(updated));
+            next.last_writes.insert(table.clone(), staged.tx_key);
         }
-        next.block_row_count = next.block_row_count.checked_add(staged.row_count()?).ok_or_else(|| invalid("Block row count overflow"))?;
+        next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
+        next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
+        let at = position(staged.tx_key)?;
+        next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
+        next.batch_times.insert(at, system_time);
         next.latest_completed_tx = Some(staged.tx_key);
         Ok(next)
     }
+
     /// Populate a virgin read-only snapshot table from one multi-transaction history batch.
     pub fn with_snapshot_table(
         mut self,
@@ -1296,21 +1371,82 @@ impl LiveIndex {
         batch: Option<Arc<IndexBatch>>,
         system_time: Timestamp,
     ) -> Result<Self> {
-        if self.tables.contains_key(&table) {
+        if self.table_segments(&table).next().is_some() {
             return Err(invalid("Snapshot table already exists in this live index"));
         }
         let write = TableWrite::new(column_types, batch).as_adopted_history();
         let rows = write.row_count() as u64;
-        let updated = LiveTable::new(table.clone(), self.block_index, self.config)
-            .append(&write, system_time)?;
-        self.tables.insert(table, Arc::new(updated));
-        self.block_row_count = self.block_row_count.checked_add(rows)
-            .ok_or_else(|| invalid("Block row count overflow"))?;
+        let updated = LiveTable::new(table.clone(), self.config).append(&write, system_time)?;
+        self.active.tables.insert(table, Arc::new(updated));
+        self.active.rows = self.active.rows.checked_add(rows).ok_or_else(|| invalid("Live row count overflow"))?;
         Ok(self)
     }
-    pub fn next_block(&self) -> Result<Self> {
-        Ok(Self::new(BlockIndex(self.block_index.0.checked_add(1).ok_or_else(|| invalid("Block index overflow"))?), self.latest_completed_tx, self.config))
+
+    /// Seals the active segment at the head, so later applies start a new one and a cut at the head can be frozen while
+    /// they continue.
+    pub fn seal(&self) -> Self {
+        if self.active.span.is_none() { return self.clone(); }
+        let mut next = self.clone();
+        next.sealed.push_back(std::mem::take(&mut next.active));
+        next
     }
+
+    /// The live index split at `hi`: rows at or below `hi` are frozen for a flush cut.
+    /// `hi` must end a segment, and the rows at or below it must lie in one segment: absorb an earlier cut first.
+    pub fn freeze(&self, hi: TransactionKey) -> Result<FrozenLive> {
+        let mut frozen = None;
+        for segment in self.segments() {
+            let Some((first, last)) = segment.span else { continue; };
+            if first.tx_id > hi.tx_id { continue; }
+            if last.tx_id > hi.tx_id { return Err(invalid("A flush cut must end a live segment")); }
+            if frozen.replace(segment).is_some() { return Err(invalid("An earlier flush cut has not been absorbed")); }
+        }
+        if self.latest_completed_tx.is_none_or(|head| head.tx_id < hi.tx_id) {
+            return Err(invalid("A flush cut cannot lie above the live head"));
+        }
+        let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
+        Ok(FrozenLive { flushed: self.flushed, hi, tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(), batches })
+    }
+
+    /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.
+    pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex> {
+        if self.flushed.is_some_and(|flushed| flushed.tx_id >= hi.tx_id) { return Ok(self.clone()); }
+        if self.segments().filter_map(|segment| segment.span).any(|(first, last)| first.tx_id <= hi.tx_id && last.tx_id > hi.tx_id) {
+            return Err(invalid("An absorbed cut must end a live segment"));
+        }
+        let mut next = self.clone();
+        next.sealed = self.sealed.iter().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id > hi.tx_id)).cloned().collect();
+        if self.active.span.is_some_and(|(_, last)| last.tx_id <= hi.tx_id) { next.active = LiveSegment::default(); }
+        let boundary = position(hi)?;
+        next.batches = self.batches.range(boundary.saturating_add(1)..).map(|(position, batch)| (*position, batch.clone())).collect();
+        next.batch_times = self.batch_times.range(boundary.saturating_add(1)..).map(|(position, time)| (*position, *time)).collect();
+        next.last_writes.retain(|_, written| written.tx_id > hi.tx_id);
+        next.flushed = Some(hi);
+        next.search = None;
+        Ok(next)
+    }
+
+    /// Every live event of `iid` in `table`, newest first.
+    pub fn point(&self, table: &TableRef, iid: Iid, memory: &Arc<MemoryBudget>) -> Result<Vec<StoredEvent>> {
+        let mut events = Vec::new();
+        for segment in self.table_segments(table) {
+            for source in segment.iid_sources(iid, memory)? { events.push(source?.1.event()?); }
+        }
+        Ok(events)
+    }
+
+    /// Highest position written per table since the last absorb: the catalog's `lastWrite`.
+    pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey> { &self.last_writes }
+
+    /// Every live batch above the last absorb: the unflushed part of `rtdb$batches`.
+    pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
+
+    /// The system times of [`LiveIndex::batches`], for `time_map::lookup`.
+    pub fn batch_times(&self) -> &BTreeMap<u64, Timestamp> { &self.batch_times }
+}
+
+fn position(key: TransactionKey) -> Result<u64> {
+    u64::try_from(key.tx_id.0).map_err(|_| invalid("A live batch has a negative position"))
 }
 
 #[derive(Default)]
@@ -1465,7 +1601,7 @@ pub struct TransactionBuffer {
 
 impl TransactionBuffer {
     pub fn new(base: Snapshot, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
-        StagedWrite::new(tx_key, base.tx_basis(), base.block_index(), BTreeMap::new())?;
+        StagedWrite::new(tx_key, base.tx_basis(), BTreeMap::new())?;
         Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), owned_positions: None, next_event_ordinal: 0, segments: Default::default() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
@@ -1892,7 +2028,7 @@ impl TransactionBuffer {
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
     pub fn transaction_segment(&self, table: &TableRef) -> Result<Arc<LiveTable>> {
         let Some(pending) = self.tables.get(table) else {
-            return Ok(Arc::new(LiveTable::new(table.clone(), self.base.block_index(), TrieConfig::default())));
+            return Ok(Arc::new(LiveTable::new(table.clone(), TrieConfig::default())));
         };
         let mut segments = self.segments.lock().map_err(|_| invalid("Transaction segment cache was poisoned"))?;
         self.refresh_segment(&mut segments, table, pending)
@@ -1902,14 +2038,14 @@ impl TransactionBuffer {
         &self, segments: &mut BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>, table: &TableRef, pending: &PendingTable,
     ) -> Result<Arc<LiveTable>> {
         if let Some(batch) = &pending.adopted_history {
-            let segment = Arc::new(LiveTable::new(table.clone(), self.base.block_index(), TrieConfig::default())
+            let segment = Arc::new(LiveTable::new(table.clone(), TrieConfig::default())
                 .append(&TableWrite::new(StructFields::new(), Some(Arc::clone(batch))).as_adopted_history(), self.tx_key.system_time)?);
             segments.insert(table.clone(), (Arc::clone(&segment), WritePosition::default(), StructFields::new()));
             return Ok(segment);
         }
         let (segment, done, declared) = match segments.get(table) {
             Some((segment, done, declared)) => (Arc::clone(segment), *done, Some(declared)),
-            None => (Arc::new(LiveTable::new(table.clone(), self.base.block_index(), TrieConfig::default())), WritePosition::default(), None),
+            None => (Arc::new(LiveTable::new(table.clone(), TrieConfig::default())), WritePosition::default(), None),
         };
         let position = pending.position();
         if done == position && declared == Some(&pending.declared) { return Ok(segment); }
@@ -1935,7 +2071,7 @@ impl TransactionBuffer {
             Ok((table.clone(), TableWrite::new(pending.declared.clone(), batch)
                 .with_declarations(pending.sql_declarations.clone())))
         }).collect::<Result<_>>()?;
-        StagedWrite::new(self.tx_key, self.base.tx_basis(), self.base.block_index(), tables)
+        StagedWrite::new(self.tx_key, self.base.tx_basis(), tables)
     }
 }
 
@@ -1982,7 +2118,7 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
         for layout_changes in [false, true] {
             let second = rows(2, 2, layout_changes);
             let write = |events: &[StoredEvent]| TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(events, &StructFields::new(), &memory).unwrap()));
-            let live = LiveTable::new(table.clone(), BlockIndex(0), TrieConfig::default())
+            let live = LiveTable::new(table.clone(), TrieConfig::default())
                 .append(&write(&first), Timestamp(1)).unwrap()
                 .append(&write(&second), Timestamp(2)).unwrap();
             let pages = live.block_pages(&memory).unwrap();
@@ -2029,7 +2165,7 @@ fn block_relayout_remaps_legacy_operation_tags_without_reordering_nested_values(
     }).collect();
     let legacy = rtdb_format::data::copy_event_batch(&events, Some(fields.clone()), None).unwrap();
     let batch = IndexBatch::new(legacy, &memory).unwrap();
-    let table = LiveTable::new(table, BlockIndex(0), TrieConfig::default())
+    let table = LiveTable::new(table, TrieConfig::default())
         .append(&TableWrite::new(fields, Some(batch)), Timestamp(1)).unwrap();
     let pages = table.block_pages(&memory).unwrap();
     assert!(pages.sources.is_none());
@@ -2046,7 +2182,7 @@ fn block_relayout_remaps_legacy_operation_tags_without_reordering_nested_values(
 fn empty_topology_block_declares_commit_positions_under_its_schema_reservation() {
     let memory = MemoryBudget::new(16 << 10);
     let table = rtdb_types::OwnedRelation::world_clock_table("owner");
-    let live = LiveTable::new(table, BlockIndex(0), TrieConfig::default());
+    let live = LiveTable::new(table, TrieConfig::default());
     let pages = live.block_pages(&memory).unwrap();
     let names = pages.schema.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>();
     assert_eq!(names, ["_iid", "_system_from", "_valid_from", "_valid_to", "op", "_commit_position"]);
@@ -2076,7 +2212,7 @@ fn evolving_live_layouts_flush_with_column_bounded_scratch() {
         }
     };
     let events = vec![make_event(2, Value::I64(2)), make_event(1, Value::Utf8("one".into()))];
-    let mut live = LiveTable::new(table, BlockIndex(0), TrieConfig::default());
+    let mut live = LiveTable::new(table, TrieConfig::default());
     for event in events.iter().rev() {
         let batch = IndexBatch::copy_events(std::slice::from_ref(event), &StructFields::new(), &source).unwrap();
         live = live.append(&TableWrite::new(StructFields::new(), Some(batch)), event.system_from).unwrap();
@@ -2281,7 +2417,7 @@ fn denied_iid_verification_preserves_the_write_and_cannot_promote_its_generation
     let second_time = Timestamp(2);
     let first = write([1; 16], first_time);
     let second = write([2; 16], second_time);
-    let empty = LiveTable::new(table, BlockIndex(0), TrieConfig::default());
+    let empty = LiveTable::new(table, TrieConfig::default());
     let blocker = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
     let unproved = empty.append(&first, first_time).unwrap();
     assert_eq!(unproved.row(0).unwrap().header().unwrap().iid, Iid([1; 16]));
@@ -2385,7 +2521,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
 
     let table = TableRef::new("public", "docs");
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
-    let staged = StagedWrite::new(key, None, BlockIndex(0), BTreeMap::from([
+    let staged = StagedWrite::new(key, None, BTreeMap::from([
         (table.clone(), TableWrite::new(StructFields::new(), Some(Arc::clone(&second)))),
     ])).unwrap().assign_event_origins(&memory).unwrap();
     let originated = staged.tables()[&table].batch().unwrap();
@@ -2462,7 +2598,7 @@ fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
     let c = StructFields::from([("c".to_owned(), LogicalType::Scalar(ScalarType::Utf8).maybe())]);
     assert!(ab == ba && !identical_types(&ab, &ba));
     assert!(ab == ab_yx && !identical_types(&ab, &ab_yx));
-    let mut live = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default());
+    let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
     let mut expected = StructFields::new();
     for types in [&ba, &ba, &ba, &ab, &ab, &ab_yx, &ab_yx, &c, &c, &c, &ba, &ba] {
         live = live.append(&TableWrite::new(types.clone(), None), Timestamp(1)).unwrap();
@@ -2482,7 +2618,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
     let declared_b = StructFields::from([("b".to_owned(), text.clone().maybe())]);
     let declared_c = StructFields::from([("c".to_owned(), int.clone())]);
     let none = StructFields::new();
-    let mut versions = vec![LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default())];
+    let mut versions = vec![LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default())];
     let mut expected = vec![(StructFields::new(), StructFields::new())];
     for (types, declared) in [(&a, &none), (&a, &none), (&a, &declared_b), (&ab, &none), (&ab, &none), (&a, &declared_c), (&a, &none), (&none, &declared_b)] {
         let write = TableWrite::new(types.clone(), None).with_declarations(declared.clone());
@@ -2930,7 +3066,7 @@ mod chunk_tests {
     fn a_table_written_a_row_per_transaction_grows_its_relation_with_stable_row_addresses() {
         let memory = MemoryBudget::new(128 << 20);
         let table = TableRef::new("public", "docs");
-        let mut live = LiveTable::new(table, BlockIndex(0), TrieConfig::default());
+        let mut live = LiveTable::new(table, TrieConfig::default());
         let mut snapshot = None;
         for id in 0..10_000i64 {
             let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(), system_from: Timestamp(id), valid_time: Interval::ALL,
@@ -2962,7 +3098,7 @@ mod chunk_tests {
     #[test]
     fn relation_batches_of_a_column_written_at_several_widths_stay_within_their_charge() {
         let memory = MemoryBudget::new(1 << 28);
-        let mut live = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default());
+        let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
         for tx in 0..128i64 {
             let events = (tx * 64..tx * 64 + 64).map(|n| {
                 let id = match (n - tx * 64) % 3 { 0 => Value::I16(n as i16), 1 => Value::I32(n as i32), _ => Value::I64(n) };
@@ -2980,7 +3116,7 @@ mod chunk_tests {
     #[test]
     fn a_snapshot_locates_a_leaf_once_and_a_later_append_relocates_it() {
         let memory = MemoryBudget::new(1 << 26);
-        let mut live = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default());
+        let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
         for id in 0..3 { live = live.append(&put(id, &memory), Timestamp(id)).unwrap(); }
         let leaf = live.trie().leaves()[0];
         let located = live.located_rows(leaf).unwrap();
@@ -3006,7 +3142,7 @@ mod chunk_tests {
     fn live_relation_packs_single_row_writes_with_long_string_ids() {
         let memory = MemoryBudget::new(1 << 26);
         let table = TableRef::new("public", "keys");
-        let mut live = LiveIndex::new(BlockIndex(0), None, TrieConfig::default());
+        let mut live = LiveIndex::new(None, TrieConfig::default());
         let mut saved = None;
         for id in 0..1000i64 {
             let key = format!("{id:032x}/0");
@@ -3015,7 +3151,7 @@ mod chunk_tests {
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
             let transaction = TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) };
-            let staged = StagedWrite::new(transaction, live.latest_completed_tx(), live.block_index(), BTreeMap::from([(table.clone(), write)])).unwrap();
+            let staged = StagedWrite::new(transaction, live.latest_completed_tx(), BTreeMap::from([(table.clone(), write)])).unwrap();
             live = live.apply(&staged).unwrap_or_else(|error| panic!("row {id}: {error:?}"));
             if id == 99 { saved = Some(live.clone()); }
         }
@@ -3038,7 +3174,8 @@ mod chunk_tests {
         }
         drop(saved);
         assert_eq!(live.live_batch_bytes(), memory.used_bytes() as u64);
-        assert_eq!(live.next_block().unwrap().live_batch_bytes(), 0);
+        let head = live.latest_completed_tx().unwrap();
+        assert_eq!(live.seal().absorb(head).unwrap().live_batch_bytes(), 0);
     }
 
     #[test]
@@ -3094,5 +3231,44 @@ mod chunk_tests {
         assert_eq!(written.headers.0, decoded.headers.0);
         assert_eq!(written.headers.0, fresh(written.as_ref()).headers.0);
         assert_eq!(written.headers.0.iter().map(|header| header.position.unwrap().ordinal).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+            system_from: Timestamp(id), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
+        let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
+        let key = TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) };
+        let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
+        live.apply(&staged).unwrap()
+    }
+
+    fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) } }
+
+    #[test]
+    fn a_flush_cut_freezes_one_segment_and_absorb_drops_exactly_its_rows() {
+        let memory = MemoryBudget::new(1 << 24);
+        let (docs, other) = (TableRef::new("public", "docs"), TableRef::new("public", "other"));
+        let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs, 1, &memory), &other, 2, &memory);
+        let sealed = put(&live.seal(), &docs, 3, &memory);
+        assert_eq!(sealed.last_writes(), &BTreeMap::from([(docs.clone(), key(3)), (other.clone(), key(2))]));
+        assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
+
+        let frozen = sealed.freeze(key(2)).unwrap();
+        assert_eq!(frozen.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
+        assert!(sealed.freeze(key(1)).is_err(), "a cut inside a segment is refused");
+
+        let absorbed = sealed.absorb(frozen.hi()).unwrap();
+        assert_eq!(absorbed.flushed(), Some(key(2)));
+        assert_eq!(absorbed.row_count(), 1);
+        assert_eq!(absorbed.last_writes(), &BTreeMap::from([(docs.clone(), key(3))]));
+        assert_eq!(absorbed.batch_times().keys().copied().collect::<Vec<_>>(), [3]);
+        assert_eq!(absorbed.point(&docs, EntityId::Integer(1).iid(), &memory).unwrap(), Vec::new());
+        assert_eq!(absorbed.point(&docs, EntityId::Integer(3).iid(), &memory).unwrap().len(), 1);
     }
 }

@@ -2,11 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rtdb_format::{catalog::{BlockCatalog, TableBlock}, keys::TrieKey};
+use rtdb_format::keys::TrieKey;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{CatalogCut, CatalogTrie, LiveIndex, PreparedLiveBlock, PreparedLiveTable, ServingSearch, Snapshot, StagedWrite, TableCatalog, TableMeta, TrieCatalog, TrieState};
+use crate::{
+    CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
+    catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState,
+};
 
 mod read_selection;
 
@@ -14,227 +17,53 @@ mod read_selection;
 enum CatalogPublication {
     Untracked,
     Installed(CatalogCut),
-    Suspended,
 }
 
+/// One generation of a partition's head: the live index above the catalog's flushed cut, the scan views derived from the
+/// catalog, and, once installed, the catalog root and fold metadata a `HeadState` decides against.
 #[derive(Clone, Debug)]
 pub struct PartitionValue {
     trie_catalog: Arc<TrieCatalog>,
-    checkpoint_tries: Option<Arc<CheckpointTries>>,
     table_catalog: Arc<TableCatalog>,
     live: Arc<LiveIndex>,
-    sealed: Option<Arc<LiveIndex>>,
     live_snapshot: Option<Arc<LiveIndex>>,
     catalog_publication: CatalogPublication,
+    head: Option<(Arc<BoundedCatalog>, Arc<FoldMeta>)>,
 }
 
 impl PartitionValue {
-    pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, config: TrieConfig) -> Result<Self> {
-        let trie_catalog = trie_catalog.with_naming_epoch(table_catalog.block().map_or(0, BlockCatalog::naming_epoch));
-        let block_index = BlockIndex(table_catalog.block_index().map_or(-1, |index| index.0).checked_add(1).ok_or_else(|| invalid("Block index exhausted"))?);
-        let latest_completed_tx = table_catalog.block().and_then(BlockCatalog::latest_completed_tx);
-        let checkpoint_tries = table_catalog.block_index().map(|_| Arc::new(CheckpointTries::capture(&trie_catalog)));
-        Ok(Self { trie_catalog: Arc::new(trie_catalog), checkpoint_tries, table_catalog: Arc::new(table_catalog),
-            live: Arc::new(LiveIndex::new(block_index, latest_completed_tx, config)), sealed: None, live_snapshot: None, catalog_publication: CatalogPublication::Untracked })
+    /// A partition over a catalog whose rows run through `flushed`.
+    pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
+        Self { trie_catalog: Arc::new(trie_catalog), table_catalog: Arc::new(table_catalog),
+            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: CatalogPublication::Untracked,
+            head: None }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.table_catalog }
     pub fn live(&self) -> &Arc<LiveIndex> { &self.live }
-    pub fn live_row_count(&self) -> u64 {
-        self.live.block_row_count().saturating_add(self.sealed.as_ref().map_or(0, |sealed| sealed.block_row_count()))
-    }
-    pub fn live_batch_bytes(&self) -> u64 {
-        self.live.live_batch_bytes().saturating_add(self.sealed.as_ref().map_or(0, |sealed| sealed.live_batch_bytes()))
-    }
+    pub fn live_row_count(&self) -> u64 { self.live.row_count() }
+    pub fn live_batch_bytes(&self) -> u64 { self.live.live_batch_bytes() }
     pub fn snapshot(&self) -> Snapshot { self.snapshot_with_live(&self.live) }
 
-    pub fn retains_trie(&self, table: &TableRef, key: &TrieKey) -> bool {
-        self.trie_catalog.trie(table, key).is_some()
-            || self.checkpoint_tries.as_ref().is_some_and(|checkpoint| checkpoint.requires(table, key))
+    /// The head a holder decides against; refused until a catalog root is installed.
+    pub fn head(&self) -> Result<HeadState> {
+        let (catalog, meta) = self.head.as_ref()
+            .ok_or_else(|| invalid("No catalog root is installed on this partition"))?;
+        Ok(HeadState { snapshot: self.snapshot(), catalog: Arc::clone(catalog), meta: Arc::clone(meta) })
     }
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
         let cut = match self.catalog_publication {
             CatalogPublication::Installed(cut) => Some(cut),
-            CatalogPublication::Untracked | CatalogPublication::Suspended => None,
+            CatalogPublication::Untracked => None,
         };
-        Snapshot::with_applied_generations(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog),
-            Arc::clone(live), self.sealed.clone()).with_catalog_cut(cut)
-    }
-}
-
-#[derive(Debug)]
-struct CheckpointTries {
-    tries: BTreeMap<TableRef, BTreeSet<TrieKey>>,
-    search: BTreeMap<TableRef, BTreeSet<[u8; 32]>>,
-    entity_directories: BTreeMap<TableRef, rtdb_format::log::proto::EntityDirectoryRoot>,
-    term_directories: BTreeMap<TableRef, Vec<rtdb_format::log::proto::TermDirectoryRoot>>,
-}
-
-impl CheckpointTries {
-    fn capture(catalog: &TrieCatalog) -> Self {
-        let tries = catalog.tables().map(|table| {
-            let keys = catalog.iter_tries(table)
-                .filter(|trie| matches!(trie.state, TrieState::Live | TrieState::Nascent))
-                .map(|trie| trie.key.clone()).collect();
-            (table.clone(), keys)
-        }).collect();
-        let search = catalog.tables().map(|table| {
-            (table.clone(), catalog.search_runs(table).filter_map(|run| run.identity().ok()).collect())
-        }).collect();
-        let entity_directories = catalog.tables().filter_map(|table| Some((table.clone(), catalog.entity_directory(table)?.clone()))).collect();
-        let term_directories = catalog.tables().map(|table| (table.clone(), catalog.term_directories(table).cloned().collect())).collect();
-        Self { tries, search, entity_directories, term_directories }
-    }
-
-    fn requires(&self, table: &TableRef, key: &TrieKey) -> bool {
-        self.tries.get(table).is_some_and(|keys| keys.contains(key))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct BlockPreparation {
-    captured: Arc<PartitionValue>,
-    metadata: Arc<Mutex<Option<Arc<PreparedBlockMetadata>>>>,
-    prepared: Option<Arc<PreparedLiveBlock>>,
-}
-
-#[derive(Debug, Default)]
-struct PreparedBlockMetadata {
-    tables: BTreeMap<TableRef, TableMeta>,
-    hll_reservations: Vec<Arc<rtdb_columnar::MemoryReservation>>,
-}
-
-/// A funded table sketch computed from a particular captured block.
-pub struct PreparedTableMetadata {
-    captured: Arc<PartitionValue>,
-    table: TableRef,
-    metadata: TableMeta,
-    reservation: Option<Arc<rtdb_columnar::MemoryReservation>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableBlockStage {
-    TrieOverlay,
-    TableFold,
-    BlockAssembly,
-}
-
-impl BlockPreparation {
-    fn capture(captured: Arc<PartitionValue>) -> Self {
-        Self { captured, metadata: Arc::new(Mutex::new(None)), prepared: None }
-    }
-
-    pub fn block_index(&self) -> BlockIndex { self.captured.live.block_index() }
-    pub fn value(&self) -> &Arc<PartitionValue> { &self.captured }
-
-    pub fn with_live_preparation(mut self, prepared: Option<Arc<PreparedLiveBlock>>) -> Self {
-        self.prepared = prepared.filter(|prepared| prepared.block_index() == self.block_index());
-        self
-    }
-
-    pub fn prepared_table(&self, table: &TableRef) -> Option<&PreparedLiveTable> {
-        self.prepared.as_ref()?.table(table)
-    }
-
-    fn metadata(&self) -> Result<Arc<PreparedBlockMetadata>> {
-        self.metadata_with_tables(std::iter::empty())
-    }
-
-    /// Computes one captured table's metadata alongside its primary-file writer.
-    pub fn prepare_table_metadata(&self, table: &TableRef) -> Result<Option<PreparedTableMetadata>> {
-        if self.metadata.lock().is_some() { return Ok(None); }
-        let live = self.captured.live.tables().get(table).ok_or_else(|| invalid("Table has no captured block data"))?;
-        let previous = self.prepared_table(table).and_then(|prepared| prepared.sketches_for(live));
-        let (metadata, reservation) = live.block_metadata_with_sketches(previous)?;
-        Ok(Some(PreparedTableMetadata { captured: Arc::clone(&self.captured), table: table.clone(), metadata, reservation }))
-    }
-
-    /// Retains the completed group and computes any remaining tables from the same capture.
-    pub fn retain_table_metadata(&self, prepared: impl IntoIterator<Item = PreparedTableMetadata>) -> Result<()> {
-        self.metadata_with_tables(prepared).map(|_| ())
-    }
-
-    fn metadata_with_tables(
-        &self, prepared: impl IntoIterator<Item = PreparedTableMetadata>,
-    ) -> Result<Arc<PreparedBlockMetadata>> {
-        let mut metadata = PreparedBlockMetadata::default();
-        for table in prepared {
-            if !Arc::ptr_eq(&self.captured, &table.captured) {
-                return Err(invalid("Table metadata belongs to a different block capture"));
-            }
-            if metadata.tables.insert(table.table, table.metadata).is_some() {
-                return Err(invalid("Checkpoint table metadata was prepared twice"));
-            }
-            metadata.hll_reservations.extend(table.reservation);
-        }
-        let mut stored = self.metadata.lock();
-        if let Some(metadata) = stored.as_ref() { return Ok(Arc::clone(metadata)); }
-        for (table, live) in self.captured.live.tables() {
-            if let std::collections::btree_map::Entry::Vacant(entry) = metadata.tables.entry(table.clone()) {
-                let previous = self.prepared_table(table).and_then(|prepared| prepared.sketches_for(live));
-                let (table_metadata, hll_reservation) = live.block_metadata_with_sketches(previous)?;
-                entry.insert(table_metadata);
-                metadata.hll_reservations.extend(hll_reservation);
-            }
-        }
-        let metadata = Arc::new(metadata);
-        *stored = Some(Arc::clone(&metadata));
-        Ok(metadata)
-    }
-
-    pub fn table_catalog(&self) -> Result<TableCatalog> {
-        self.captured.table_catalog.fold(&self.metadata()?.tables)
-    }
-    pub fn table_blocks(&self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp) -> Result<BTreeMap<TableRef, TableBlock>> {
-        self.assemble_table_blocks(tries, as_of, |_| {})
-    }
-
-    #[cfg(feature = "checkpoint-bench")]
-    pub fn table_blocks_with_stages(
-        &self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
-        stage_finished: impl FnMut(TableBlockStage),
-    ) -> Result<BTreeMap<TableRef, TableBlock>> {
-        self.assemble_table_blocks(tries, as_of, stage_finished)
-    }
-
-    fn assemble_table_blocks(
-        &self, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
-        mut stage_finished: impl FnMut(TableBlockStage),
-    ) -> Result<BTreeMap<TableRef, TableBlock>> {
-        let mut trie_catalog = self.captured.trie_catalog.as_ref().clone();
-        for (table, tries) in tries { trie_catalog = trie_catalog.with_tries(table.clone(), tries.clone(), as_of)?; }
-        stage_finished(TableBlockStage::TrieOverlay);
-        let catalog = self.table_catalog()?;
-        stage_finished(TableBlockStage::TableFold);
-        let blocks = catalog.tables().iter().map(|(table, meta)| {
-            let mut partitions = trie_catalog.partitions(table)?;
-            preserve_sealed_term_directories(tries.get(table).into_iter().flatten(), &mut partitions);
-            let block = meta.to_block(partitions)?;
-            let block = trie_catalog.with_entity_directory(table, block);
-            let block = trie_catalog.with_search_manifest(table, block);
-            Ok((table.clone(), trie_catalog.with_retirement(table, trie_catalog.with_term_directories(table, block))))
-        }).collect();
-        stage_finished(TableBlockStage::BlockAssembly);
-        blocks
-    }
-}
-
-fn preserve_sealed_term_directories<'a>(tries: impl Iterator<Item = &'a CatalogTrie>,
-    partitions: &mut [rtdb_format::block::proto::Partition]) {
-    for trie in tries {
-        let key = trie.key.to_string();
-        let Some(detail) = partitions.iter_mut().flat_map(|partition| &mut partition.tries)
-            .find(|detail| detail.trie_key() == key) else { continue; };
-        // A retry needs the original CAS, which the checkpoint's resulting root cannot reconstruct.
-        detail.artefacts.extend(trie.artefacts.iter()
-            .filter(|record| rtdb_format::term_directory::sealed_change(record).is_some()).cloned());
+        Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live)).with_catalog_cut(cut)
     }
 }
 
 /// The catalog a collection cycle selects garbage from.
 /// Readers register nothing: a trie superseded before the garbage-as-of horizon is eligible whatever catalog an
-/// in-flight read captured, as in XTDB. Only the recorded checkpoint, which recovery restores, protects a trie.
+/// in-flight read captured, as in XTDB.
 pub struct TrieCollection {
     current: Arc<PartitionValue>,
 }
@@ -244,7 +73,6 @@ impl TrieCollection {
 
     pub fn eligible(&self, table: &TableRef, as_of: Timestamp) -> Vec<TrieKey> {
         self.current.trie_catalog().garbage_tries(table, as_of).into_iter()
-            .filter(|candidate| !self.protected(table, &candidate.key))
             .map(|trie| trie.key.clone()).collect()
     }
 
@@ -252,7 +80,6 @@ impl TrieCollection {
         self.current.trie_catalog().iter_tries(table).filter(move |trie| {
             table.stores_expiring_transaction_metadata() && trie.key.level() == 0
                 && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)
-                && !self.protected(table, &trie.key)
         }).map(|trie| &trie.key)
     }
 
@@ -260,17 +87,13 @@ impl TrieCollection {
         self.current.trie_catalog().iter_tries(table).filter(move |trie| {
             trie.key.level() == 0 && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)
                 && !trie.artefacts.is_empty()
-                && !self.protected(table, &trie.key)
         }).map(|trie| &trie.key)
     }
 
     pub fn eligible_search_runs(&self, table: &TableRef, as_of: Timestamp) -> impl Iterator<Item = &rtdb_format::log::proto::SearchRun> {
         self.current.trie_catalog().retired_search_runs(table).filter_map(move |retired| {
             if retired.released() || retired.superseded_at() > as_of.0 { return None; }
-            let run = retired.run.as_ref()?;
-            let id = run.identity().ok()?;
-            let checkpoint = self.current.checkpoint_tries.as_ref().and_then(|checkpoint| checkpoint.search.get(table));
-            (!checkpoint.is_some_and(|keys| keys.contains(&id))).then_some(run)
+            retired.run.as_ref()
         })
     }
 
@@ -285,16 +108,10 @@ impl TrieCollection {
 
     pub fn held_entity_directories<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::log::proto::EntityDirectoryRoot> + 'a {
         self.current.trie_catalog().entity_directory(table).into_iter()
-            .chain(self.current.checkpoint_tries.as_ref().and_then(|checkpoint| checkpoint.entity_directories.get(table)))
     }
 
     pub fn held_term_directories<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::log::proto::TermDirectoryRoot> + 'a {
         self.current.trie_catalog().term_directories(table)
-            .chain(self.current.checkpoint_tries.as_ref().and_then(|checkpoint| checkpoint.term_directories.get(table)).into_iter().flatten())
-    }
-
-    fn protected(&self, table: &TableRef, key: &TrieKey) -> bool {
-        self.current.checkpoint_tries.as_ref().is_some_and(|checkpoint| checkpoint.requires(table, key))
     }
 }
 
@@ -323,7 +140,7 @@ impl PartitionState {
         }
     }
     pub fn empty(config: TrieConfig) -> Result<Self> {
-        Ok(Self::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables()?, config)?))
+        Ok(Self::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables()?, None, config)))
     }
     pub fn value(&self) -> Arc<PartitionValue> { Arc::clone(&self.value.read()) }
 
@@ -361,7 +178,6 @@ impl PartitionState {
     pub fn publish_catalog_cut(&self, cut: CatalogCut) -> Result<()> {
         let mut value = self.value.write();
         match value.catalog_publication {
-            CatalogPublication::Suspended => return Ok(()),
             CatalogPublication::Installed(previous) => {
                 if cut.storage_version != previous.storage_version || cut.storage_epoch != previous.storage_epoch
                     || cut.replica_epoch != previous.replica_epoch || cut.through < previous.through
@@ -528,153 +344,40 @@ impl PartitionState {
         next.trie_catalog = Arc::new(trie_catalog);
         *value = Arc::new(next);
     }
-    pub fn install_reset_primary(&self, catalog: TrieCatalog, target: TransactionKey) -> Result<()> {
+    /// Installs the catalog root and fold metadata a holder decides against, with the scan views derived from them.
+    pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>, trie_catalog: Arc<TrieCatalog>) {
         let mut value = self.value.write();
-        if value.sealed.is_some()
-            || value.table_catalog.block().and_then(BlockCatalog::latest_completed_tx) != Some(target)
-            || value.live.latest_completed_tx() != Some(target) || value.live.block_row_count() != 0
-            || value.trie_catalog.naming_epoch().checked_add(1) != Some(catalog.naming_epoch())
-        {
-            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb.compactor-reset/catalog-moved", "The replacement primary no longer covers the installed reset cut"));
-        }
         let mut next = value.as_ref().clone();
-        next.trie_catalog = Arc::new(catalog);
-        next.catalog_publication = CatalogPublication::Suspended;
-        *self.published.lock() = None;
+        next.table_catalog = Arc::clone(catalog.table_catalog());
+        next.trie_catalog = trie_catalog;
+        next.head = Some((catalog, meta));
         *value = Arc::new(next);
-        Ok(())
-    }
-    pub fn prepare_block(&self) -> Result<BlockPreparation> {
-        let prepared = self.capture_block()?;
-        prepared.metadata()?;
-        Ok(prepared)
     }
 
-    /// Captures the current live block and lets its producer prepare the table sketches.
-    pub fn capture_block(&self) -> Result<BlockPreparation> {
-        let captured = self.value();
-        if captured.sealed.is_some() { return Err(invalid("A sealed block is awaiting adoption")); }
-        Ok(BlockPreparation::capture(captured))
-    }
-
-    pub fn seal_block(&self) -> Result<BlockPreparation> {
+    /// Seals the live index at its head and freezes that cut for a flush; applies continue into a new segment.
+    pub fn freeze(&self) -> Result<FrozenLive> {
         let mut value = self.value.write();
-        if value.sealed.is_some() { return Err(invalid("A sealed block is awaiting adoption")); }
-        let mut captured = value.as_ref().clone();
-        captured.live_snapshot = None;
-        let mut next = captured.clone();
-        next.sealed = Some(Arc::clone(&captured.live));
-        next.live = Arc::new(captured.live.next_block()?);
+        let hi = value.live.latest_completed_tx().ok_or_else(|| invalid("An empty partition has no cut to flush"))?;
+        let sealed = value.live.seal();
+        let frozen = sealed.freeze(hi)?;
+        let mut next = value.as_ref().clone();
+        next.live = Arc::new(sealed);
+        next.live_snapshot = None;
         *value = Arc::new(next);
-        Ok(BlockPreparation::capture(Arc::new(captured)))
+        Ok(frozen)
     }
 
-    /// Installs the full catalog from an independently rewritten recovery block.
-    pub fn adopt_rewritten_block(&self, prepared: BlockPreparation, block: BlockCatalog,
-        table_blocks: &BTreeMap<TableRef, TableBlock>, as_of: Timestamp,
-    ) -> Result<()> {
-        let naming_epoch = block.naming_epoch();
-        let durable = TrieCatalog::load(table_blocks, prepared.captured.trie_catalog.file_size_target(), as_of)?
-            .with_naming_epoch(naming_epoch);
-        let checkpoint_tries = Some(Arc::new(CheckpointTries::capture(&durable)));
-        let tables = TableCatalog::load(Some(block.clone()), table_blocks)?.with_system_tables()?;
+    /// Drops the live rows at or below `hi` once its flush publications have been applied to the catalog.
+    pub fn absorb(&self, hi: TransactionKey) -> Result<()> {
         let mut value = self.value.write();
-        if value.sealed.is_some() || !Arc::ptr_eq(&value.live, &prepared.captured.live)
-            || block.block_index() != value.live.block_index()
-            || block.latest_completed_tx() != value.live.latest_completed_tx()
-            || value.trie_catalog.naming_epoch().checked_add(1) != Some(naming_epoch)
-        {
-            return Err(invalid("The rewrite no longer covers the installed partition boundary"));
-        }
-        let live = value.live.next_block()?;
-        *self.published.lock() = None;
-        *value = Arc::new(PartitionValue { trie_catalog: Arc::new(durable), checkpoint_tries,
-            table_catalog: Arc::new(tables), live: Arc::new(live), sealed: None, live_snapshot: None,
-            catalog_publication: CatalogPublication::Untracked });
-        Ok(())
-    }
-
-    /// Storage must publish the root and its table blocks before this atomic adoption.
-    /// Collection protects the tries used to restore the recorded checkpoint.
-    pub fn adopt_block(&self, prepared: BlockPreparation, block: BlockCatalog, table_blocks: &BTreeMap<TableRef, TableBlock>,
-        tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp) -> Result<()> {
-        self.install_checkpoint(prepared, block, table_blocks, tries, as_of, BlockAdoption::Active)
-    }
-
-    pub fn adopt_sealed_block(&self, prepared: BlockPreparation, block: BlockCatalog,
-        table_blocks: &BTreeMap<TableRef, TableBlock>, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
-    ) -> Result<()> {
-        self.install_checkpoint(prepared, block, table_blocks, tries, as_of, BlockAdoption::Sealed)
-    }
-
-    fn install_checkpoint(&self, prepared: BlockPreparation, block: BlockCatalog,
-        table_blocks: &BTreeMap<TableRef, TableBlock>, tries: &BTreeMap<TableRef, Vec<CatalogTrie>>, as_of: Timestamp,
-        adoption: BlockAdoption,
-    ) -> Result<()> {
-        let durable_tries = TrieCatalog::load(table_blocks, prepared.captured.trie_catalog.file_size_target(), as_of)?;
-        let checkpoint_tries = Some(Arc::new(CheckpointTries::capture(&durable_tries)));
-        let metadata = prepared.metadata()?;
-        let mut value = self.value.write();
-        let covered = match (adoption, &value.sealed) {
-            (BlockAdoption::Active, None) => &value.live,
-            (BlockAdoption::Sealed, Some(sealed)) => sealed,
-            _ => return Err(invalid("Checkpoint adoption does not match the pending block generation")),
-        };
-        if !Arc::ptr_eq(covered, &prepared.captured.live) {
-            return Err(invalid("Live data moved while the block was being prepared"));
-        }
-        if block.block_index() != covered.block_index() || block.latest_completed_tx() != covered.latest_completed_tx() {
-            return Err(invalid("Durable block does not describe the prepared live boundary"));
-        }
-        let epoch = block.naming_epoch();
-        if matches!(adoption, BlockAdoption::Sealed) {
-            if epoch != value.trie_catalog.naming_epoch() {
-                return Err(invalid("A sealed block cannot change the catalog naming epoch or relation OID order"));
-            }
-            let key = TrieKey::l0(covered.block_index())?;
-            for (table, live) in covered.tables() {
-                if live.row_count() == 0 { continue; }
-                let stored = durable_tries.trie(table, &key);
-                let announced = tries.get(table).into_iter().flatten().find(|entry| entry.key == key);
-                if stored.zip(announced).is_none_or(|(stored, announced)| {
-                    stored.data_file_size != announced.data_file_size
-                        || stored.metadata_file_size != announced.metadata_file_size || stored.run_index != announced.run_index || stored.published_files != announced.published_files
-                }) {
-                    return Err(invalid("Block upload does not install the sealed table's recorded L0"));
-                }
-            }
-        }
-        let trie_catalog = if value.trie_catalog.naming_epoch() == epoch {
-            let mut current = value.trie_catalog.as_ref().clone();
-            for (table, tries) in tries { current = current.with_tries(table.clone(), tries.clone(), as_of)?; }
-            current
-        } else {
-            // A reset checkpoint replaces the catalog, including for a node that
-            // did not perform the reset or that is recovering an interrupted reset.
-            durable_tries.with_naming_epoch(epoch)
-        };
-        let old_epoch = value.table_catalog.block().map_or(0, BlockCatalog::naming_epoch);
-        let catalog_publication = match value.catalog_publication {
-            CatalogPublication::Suspended if epoch > old_epoch && epoch == value.trie_catalog.naming_epoch() => CatalogPublication::Untracked,
-            publication => publication,
-        };
-        let table_catalog = value.table_catalog.adopt(block, &metadata.tables)?;
-        if !table_catalog.tables().keys().eq(table_blocks.keys()) {
-            return Err(invalid("Table blocks do not match the adopted checkpoint registry"));
-        }
-        let live = match adoption {
-            BlockAdoption::Active => Arc::new(value.live.next_block()?),
-            BlockAdoption::Sealed => Arc::clone(&value.live),
-        };
-        *value = Arc::new(PartitionValue { trie_catalog: Arc::new(trie_catalog), checkpoint_tries,
-            table_catalog: Arc::new(table_catalog), live, sealed: None, live_snapshot: None,
-            catalog_publication });
+        let live = value.live.absorb(hi)?;
+        let mut next = value.as_ref().clone();
+        next.live = Arc::new(live);
+        next.live_snapshot = None;
+        *value = Arc::new(next);
         Ok(())
     }
 }
-
-#[derive(Clone, Copy)]
-enum BlockAdoption { Active, Sealed }
 
 /// `catalog` with entries for `tables`, sharing it when every table already has one: a catalog is replaced rather than
 /// changed, and its identity keys the memos built from it.
@@ -690,37 +393,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checkpoint_table_metadata_matches_serial_and_rejects_a_different_capture() {
+    fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
-
         let state = PartitionState::empty(TrieConfig::default()).unwrap();
         let table = TableRef::new("public", "docs");
-        let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
-        let mut tx = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
-        tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
-        state.apply(&tx.stage().unwrap()).unwrap();
-        let serial = state.prepare_block().unwrap();
-        let prepared = state.capture_block().unwrap();
-        prepared.retain_table_metadata([prepared.prepare_table_metadata(&table).unwrap().unwrap()]).unwrap();
-
-        let serial = serial.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
-        #[cfg(feature = "checkpoint-bench")]
-        {
-            let mut stages = Vec::new();
-            let measured = prepared.table_blocks_with_stages(&BTreeMap::new(), Timestamp(10), |stage| stages.push(stage)).unwrap();
-            assert_eq!(stages, [TableBlockStage::TrieOverlay, TableBlockStage::TableFold, TableBlockStage::BlockAssembly]);
-            assert_eq!(measured[&table].encode(), serial[&table].encode());
-        }
-        let prepared = prepared.table_blocks(&BTreeMap::new(), Timestamp(10)).unwrap();
-        assert_eq!(prepared[&table].encode(), serial[&table].encode());
-
-        let original = state.capture_block().unwrap();
-        let foreign = PartitionState::empty(TrieConfig::default()).unwrap();
-        for other in [foreign.capture_block().unwrap(), foreign.prepare_block().unwrap()] {
-            let metadata = original.prepare_table_metadata(&table).unwrap().unwrap();
-            assert!(other.retain_table_metadata([metadata]).is_err());
-        }
+        let write = |id: i64| {
+            let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) };
+            let mut tx = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+            tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(id))]), Interval::ALL).unwrap();
+            state.apply(&tx.stage().unwrap()).unwrap();
+        };
+        write(0);
+        let frozen = state.freeze().unwrap();
+        write(1);
+        state.absorb(frozen.hi()).unwrap();
+        assert_eq!(state.value().live_row_count(), 1);
+        assert_eq!(state.snapshot().segments(&table).len(), 1);
     }
 
     #[test]

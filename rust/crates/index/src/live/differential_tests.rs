@@ -114,7 +114,7 @@ fn appended_live_versions_hold_exactly_their_writes_rows_and_keep_them_after_lat
     let memory = MemoryBudget::new(1 << 30);
     let tables = ["a", "b", "c"].map(|name| TableRef::new("public", name));
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let mut versions = vec![(LiveIndex::new(BlockIndex(0), None, TrieConfig::default()), BTreeMap::<TableRef, ExpectedTable>::new())];
+    let mut versions = vec![(LiveIndex::new(None, TrieConfig::default()), BTreeMap::<TableRef, ExpectedTable>::new())];
     for tx in 1..=700i64 {
         let base_index = if rng.below(12) == 0 { rng.below(versions.len() as u64) as usize } else { versions.len() - 1 };
         let (base, base_expected) = versions[base_index].clone();
@@ -137,7 +137,7 @@ fn appended_live_versions_hold_exactly_their_writes_rows_and_keep_them_after_lat
             writes.insert(table.clone(), write);
         }
         let key = TransactionKey { tx_id: rtdb_types::TxId(tx), system_time };
-        let staged = StagedWrite::new(key, base.latest_completed_tx(), base.block_index(), writes).unwrap();
+        let staged = StagedWrite::new(key, base.latest_completed_tx(), writes).unwrap();
         let next = base.apply(&staged).unwrap();
         verify_index(&next, &expected, &memory);
         verify_index(&base, &base_expected, &memory);
@@ -161,7 +161,7 @@ fn appending_from_a_version_whose_next_slot_is_taken_keeps_both_branches() {
         };
         TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()))
     };
-    let mut base = LiveTable::new(table, BlockIndex(0), TrieConfig::default());
+    let mut base = LiveTable::new(table, TrieConfig::default());
     for id in 0..5 { base = base.append(&write(id, id), Timestamp(id)).unwrap(); }
     let bytes_at_base = memory.used_bytes();
     let left = base.append(&write(100, 10), Timestamp(10)).unwrap();
@@ -188,7 +188,7 @@ fn appending_from_a_version_whose_next_slot_is_taken_keeps_both_branches() {
 #[test]
 fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_slots() {
     let memory = MemoryBudget::new(1 << 26);
-    let mut live = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default());
+    let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
     let beyond_limit = TrieConfig::default().log_limit() * 3 + 7;
     let mut snapshots = Vec::new();
     for id in 0..beyond_limit as i64 {
@@ -246,7 +246,7 @@ fn growing_relation_exceeds_trie_log_limit_with_stable_prefix_and_no_orphaned_sl
 #[test]
 fn concurrent_readers_see_stable_prefix_while_writer_appends() {
     let memory = MemoryBudget::new(1 << 26);
-    let mut live = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), TrieConfig::default());
+    let mut live = LiveTable::new(TableRef::new("public", "docs"), TrieConfig::default());
     let make_write = |id: i64| {
         let event = StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),

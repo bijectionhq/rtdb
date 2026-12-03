@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{block::proto as pb, catalog::BlockCatalog, keys::TrieKey};
-use rtdb_index::{BlockPreparation, CatalogTrie, PartitionState, PartitionValue, Snapshot, StagedWrite, StoredOperation, TableCatalog, TransactionBuffer, TrieCatalog};
+use rtdb_format::keys::TrieKey;
+use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
 use rtdb_temporal::HistoryResolver;
 use rtdb_trie::{EventMerge, TrieConfig};
 use rtdb_types::{BlockIndex, EntityId, Interval, LogicalType, ScalarType, TableRef, TemporalBounds, Timestamp, TransactionKey, TxId, Value};
@@ -20,71 +20,6 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
     tx.stage().unwrap()
 }
 
-#[test]
-fn sealed_checkpoint_keeps_later_writes_and_exact_table_registry() {
-    let memory = MemoryBudget::new(16 << 20);
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let table = table();
-    let new_table = TableRef::new("public", "next_generation");
-    let declaration = ("historic_column".to_owned(), LogicalType::Scalar(ScalarType::I64));
-
-    let mut first = TransactionBuffer::new(state.snapshot(), key(0), Arc::clone(&memory)).unwrap();
-    first.declare_table(table.clone(), [declaration.0.clone()]).unwrap();
-    first.record_sql_declaration(&table, &[declaration.clone()]).unwrap();
-    first.put(table.clone(), document(0, 10), Interval::ALL).unwrap();
-    state.apply(&first.stage().unwrap()).unwrap();
-    let original = state.snapshot();
-    let prepared = state.seal_block().unwrap();
-    assert!(state.seal_block().is_err());
-    assert!(state.prepare_block().is_err());
-    assert_eq!(prepared.block_index(), BlockIndex(0));
-    assert_eq!(state.value().live().block_row_count(), 0);
-    assert_eq!(state.value().live_batch_bytes(), prepared.value().live_batch_bytes());
-
-    let sealed = state.snapshot();
-    assert_eq!(sealed.block_index(), BlockIndex(1));
-    assert_eq!(sealed.tx_basis(), Some(key(0)));
-    assert_eq!(sealed.relation_event_frontier(&table).unwrap(), 1);
-    assert_eq!(sealed.declared_columns(&table)[&declaration.0], declaration.1);
-    assert_eq!(sealed.column_types(&table), original.column_types(&table));
-
-    let mut writer = TransactionBuffer::new(state.snapshot(), key(1), Arc::clone(&memory)).unwrap();
-    writer.put(table.clone(), document(0, 20), Interval::ALL).unwrap();
-    writer.put(new_table.clone(), document(0, 30), Interval::ALL).unwrap();
-    state.apply(&writer.stage().unwrap()).unwrap();
-    let before_adoption = state.open_snapshot(Some(key(1).tx_id));
-    let entry = before_adoption.table_entry(&new_table).unwrap().clone();
-    assert!(state.value().live_batch_bytes() > state.value().live().live_batch_bytes());
-    assert_eq!(before_adoption.relation_event_frontier(&table).unwrap(), 2);
-    assert_eq!(before_adoption.iter_segments(&table).map(|segment| segment.block_index()).collect::<Vec<_>>(),
-        [BlockIndex(1), BlockIndex(0)]);
-    assert_eq!(before_adoption.relation_event_frontier(&new_table).unwrap(), 1);
-
-    let durable = block(&prepared);
-    let tries = BTreeMap::from([(table.clone(), vec![CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 128, None).unwrap()])]);
-    let tables = prepared.table_blocks(&tries, key(0).system_time).unwrap();
-    assert!(!tables.contains_key(&new_table));
-    assert!(state.adopt_block(prepared.clone(), durable.clone(), &tables, &tries, key(0).system_time).is_err());
-    assert!(state.adopt_sealed_block(prepared.clone(), durable.clone(), &tables, &BTreeMap::new(), key(0).system_time).is_err());
-    state.adopt_sealed_block(prepared.clone(), durable.clone(), &tables, &tries, key(0).system_time).unwrap();
-    assert!(state.adopt_sealed_block(prepared, durable, &tables, &tries, key(0).system_time).is_err());
-
-    let adopted = state.snapshot();
-    assert_eq!(adopted.block_index(), BlockIndex(1));
-    assert_eq!(adopted.tx_basis(), Some(key(1)));
-    assert_eq!(adopted.table_entry(&new_table), Some(&entry));
-    assert_eq!(adopted.declared_columns(&table)[&declaration.0], declaration.1);
-    assert_eq!(adopted.relation_event_frontier(&table).unwrap(), 2);
-    assert_eq!(adopted.relation_event_frontier(&new_table).unwrap(), 1);
-    assert_eq!(adopted.iter_segments(&table).map(|segment| segment.block_index()).collect::<Vec<_>>(), [BlockIndex(1)]);
-    assert_eq!(state.value().live().block_row_count(), 2);
-    assert_eq!(state.value().live_batch_bytes(), state.value().live().live_batch_bytes());
-    let original_row = original.iter_segments(&table).next().unwrap().row(0).unwrap().event().unwrap();
-    let mut expected = document(0, 10);
-    expected.insert(declaration.0, Value::Null);
-    assert_eq!(original_row.operation, StoredOperation::Put(expected));
-    assert_eq!(before_adoption.iter_segments(&table).nth(1).unwrap().row(0).unwrap().event().unwrap(), original_row);
-}
 
 #[test]
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
@@ -115,19 +50,6 @@ fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_releas
     assert_eq!(exhausted.used_bytes(), 0);
 }
 
-fn block(prepared: &BlockPreparation) -> BlockCatalog {
-    let catalog = prepared.table_catalog().unwrap();
-    let basis = prepared.value().live().latest_completed_tx();
-    BlockCatalog::from_proto(pb::Block {
-        latest_processed_msg_id: Some(basis.map_or(-1, |basis| basis.tx_id.0)),
-        boundary_replica_msg_id: Some(-1), term_id: Some(0),
-        block_index: Some(prepared.block_index().0),
-        latest_completed_tx: basis.map(|basis| pb::TxKey { tx_id: Some(basis.tx_id.0), system_time: Some(basis.system_time.0) }),
-        tables: catalog.entries().map(|entry| entry.to_proto()).collect(),
-        ..pb::Block::default()
-    }).unwrap()
-}
-
 #[test]
 fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
     let state = PartitionState::empty(TrieConfig::default()).unwrap();
@@ -138,7 +60,7 @@ fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
     assert_eq!(rows(&tx.snapshot().unwrap()), 1);
     assert!(!state.open_snapshot(None).contains_table(&table()));
     assert!(tx.snapshot().unwrap().contains_table(&table()));
-    assert_eq!(state.value().live().block_row_count(), 0);
+    assert_eq!(state.value().live().row_count(), 0);
     drop(tx);
     assert_eq!(rows(&state.open_snapshot(None)), 0);
     assert_eq!(budget.used_bytes(), 0);
@@ -234,10 +156,10 @@ fn staged_predecessors_and_own_writes_are_each_scanned_once() {
     own.put(table(), document(2, 2), Interval::ALL).unwrap();
     assert_eq!(rows(&own.snapshot().unwrap()), 3);
     assert_eq!(rows(&state.open_snapshot(Some(key(0).tx_id))), 1);
-    assert_eq!(state.value().live().block_row_count(), 1);
+    assert_eq!(state.value().live().row_count(), 1);
     state.apply(&staged).unwrap();
     state.apply(&own.stage().unwrap()).unwrap();
-    assert_eq!(state.value().live().block_row_count(), 3);
+    assert_eq!(state.value().live().row_count(), 3);
 }
 
 #[test]
@@ -252,25 +174,11 @@ fn an_applied_write_installs_once_and_a_rejected_one_leaves_the_partition_unchan
     assert_eq!(error.message.as_deref(), Some("Staged transaction no longer follows this live index"));
     assert!(Arc::ptr_eq(&before, &state.value()));
     state.apply(&stage(&state, &budget, 1)).unwrap();
-    assert_eq!(state.value().live().block_row_count(), 2);
+    assert_eq!(state.value().live().row_count(), 2);
     assert_eq!(rows(&held), 1);
     assert_eq!(rows(&state.open_snapshot(Some(key(1).tx_id))), 2);
 }
 
-#[test]
-fn an_empty_apply_shares_the_table_inventory_while_advancing_the_basis() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let budget = MemoryBudget::new(1 << 24);
-    state.apply(&stage(&state, &budget, 0)).unwrap();
-    let previous = state.value();
-    let empty = StagedWrite::new(key(1), Some(key(0)), previous.live().block_index(), BTreeMap::new()).unwrap();
-    state.apply(&empty).unwrap();
-    let next = state.value();
-    assert!(previous.live().tables().ptr_eq(next.live().tables()));
-    assert_eq!(previous.live().latest_completed_tx(), Some(key(0)));
-    assert_eq!(next.live().latest_completed_tx(), Some(key(1)));
-    assert_eq!(next.live().block_row_count(), 1);
-}
 
 #[test]
 fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers_once() {
@@ -319,121 +227,28 @@ fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
     assert_eq!(rows(&held), 1);
 }
 
-#[test]
-fn cached_snapshot_minimum_is_the_transaction_position_even_when_system_times_tie() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let first = key(0);
-    let second = TransactionKey { system_time: first.system_time, ..key(1) };
-    state.apply(&StagedWrite::new(first, None, state.snapshot().block_index(), Default::default()).unwrap()).unwrap();
-    let held = state.open_snapshot(Some(first.tx_id));
-    state.apply(&StagedWrite::new(second, Some(first), held.block_index(), Default::default()).unwrap()).unwrap();
-    assert_eq!(state.open_snapshot(Some(second.tx_id)).tx_basis(), Some(second));
-    assert_eq!(held.tx_basis(), Some(first));
-}
 
 #[test]
-fn published_l0_hides_live_rows_but_keeps_types_and_pinned_catalogs() {
+fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     let state = PartitionState::empty(TrieConfig::default()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
+    let frozen = state.freeze().unwrap();
     let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 10, None).unwrap()])]);
     state.add_tries(&additions, Timestamp(101)).unwrap();
+    state.absorb(frozen.hi()).unwrap();
     let after = state.open_snapshot(None);
     assert_eq!(rows(&after), 0);
     assert_eq!(rows(&held), 1);
     assert!(after.contains_table(&table()));
     assert!(held.contains_table(&table()));
-    assert_eq!(after.column_types(&table())["v"], LogicalType::Scalar(ScalarType::I64));
     assert_eq!(after.trie_entries(&table()).len(), 1);
     assert!(held.trie_entries(&table()).is_empty());
 }
 
-#[test]
-fn block_adoption_publishes_catalogs_and_rollover_together() {
-    let state = Arc::new(PartitionState::empty(TrieConfig::default()).unwrap());
-    let budget = MemoryBudget::new(1 << 24);
-    state.apply(&stage(&state, &budget, 0)).unwrap();
-    let held = state.open_snapshot(None);
-    let prepared = state.prepare_block().unwrap();
-    let durable = block(&prepared);
-    let tries = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 10, None).unwrap()])]);
-    let observer = Arc::clone(&state);
-    let reader = std::thread::spawn(move || {
-        for _ in 0..128 {
-            let value = observer.value();
-            if value.trie_catalog().l0_max_block_index(&table()) == BlockIndex(0) {
-                assert_eq!(value.table_catalog().block_index(), Some(BlockIndex(0)));
-                assert_eq!(value.live().block_index(), BlockIndex(1));
-                assert!(value.live().tables().is_empty());
-            }
-        }
-    });
-    let table_blocks = prepared.table_blocks(&tries, Timestamp(101)).unwrap();
-    state.adopt_block(prepared, durable, &table_blocks, &tries, Timestamp(101)).unwrap();
-    reader.join().unwrap();
-    assert_eq!(rows(&held), 1);
-    assert_eq!(rows(&state.open_snapshot(None)), 0);
-    assert!(state.open_snapshot(None).contains_table(&table()));
-    assert_eq!(state.value().table_catalog().metadata(&table()).unwrap().row_count, 1);
-    assert_eq!(state.value().live().block_row_count(), 0);
-}
 
-#[test]
-fn retained_snapshots_resolve_their_trie_rows_after_discard_and_rollover() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let budget = MemoryBudget::new(1 << 24);
-    let table = table();
-    state.apply(&stage(&state, &budget, 0)).unwrap();
-    let pinned = state.open_snapshot(Some(key(0).tx_id));
 
-    let mut tx = TransactionBuffer::new(
-        state.resolving_snapshot(&[]).unwrap(), key(1), Arc::clone(&budget),
-    ).unwrap();
-    tx.put(table.clone(), document(42, 42), Interval::ALL).unwrap();
-    let discarded = tx.snapshot().unwrap();
-    drop(tx);
-    assert_eq!(rows(&state.open_snapshot(None)), 1);
-
-    let prepared = state.prepare_block().unwrap();
-    let durable = block(&prepared);
-    let catalog_trie = CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 10, None).unwrap();
-    let tries = BTreeMap::from([(table.clone(), vec![catalog_trie])]);
-    let table_blocks = prepared.table_blocks(&tries, Timestamp(101)).unwrap();
-    state.adopt_block(prepared, durable, &table_blocks, &tries, Timestamp(101)).unwrap();
-    state.apply(&stage(&state, &budget, 1)).unwrap();
-    let next = state.open_snapshot(Some(key(1).tx_id));
-    drop(state);
-
-    for (snapshot, expected) in [(pinned, vec![0]), (discarded, vec![42, 0]), (next, vec![1])] {
-        let segments = snapshot.segments(&table);
-        assert_eq!(segments.len(), expected.len());
-        for (segment, id) in segments.iter().zip(expected) {
-            assert_eq!(segment.trie().sorted_rows(segment.as_ref()).unwrap(), [0]);
-            let location = segment.locate(0).unwrap();
-            let header = segment.header_at(location).unwrap();
-            assert_eq!(header.iid, EntityId::Integer(id).iid());
-            assert_eq!(segment.row(0).unwrap().header().unwrap(), header);
-        }
-    }
-}
-
-#[test]
-fn failed_adoption_and_stale_apply_leave_one_unchanged_value() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let budget = MemoryBudget::new(1 << 24);
-    let first = stage(&state, &budget, 0);
-    state.apply(&first).unwrap();
-    let prepared = state.prepare_block().unwrap();
-    let durable = block(&prepared);
-    state.apply(&stage(&state, &budget, 1)).unwrap();
-    let before = state.value();
-    assert!(state.apply(&first).is_err());
-    let table_blocks = prepared.table_blocks(&BTreeMap::new(), Timestamp(102)).unwrap();
-    assert!(state.adopt_block(prepared, durable, &table_blocks, &BTreeMap::new(), Timestamp(102)).is_err());
-    assert!(Arc::ptr_eq(&before, &state.value()));
-    assert_eq!(state.value().live().block_row_count(), 2);
-}
 
 #[test]
 fn empty_declared_table_is_visible_to_later_staged_transactions() {
@@ -454,57 +269,6 @@ fn empty_declared_table_is_visible_to_later_staged_transactions() {
     assert!(state.open_snapshot(Some(key(0).tx_id)).contains_table(&table()));
 }
 
-#[test]
-fn schema_only_apply_and_checkpoint_keep_the_declaration_without_retaining_row_batches() {
-    let config = TrieConfig::new(2, 4).unwrap();
-    let state = PartitionState::empty(config).unwrap();
-    let memory = MemoryBudget::new(1 << 24);
-    let table = table();
-    let field = (String::from("v"), LogicalType::Scalar(ScalarType::I64));
-    let declarations = StructFields::from([field.clone()]);
-    let mut creator = TransactionBuffer::new(state.snapshot(), key(0), Arc::clone(&memory)).unwrap();
-    creator.declare_table(table.clone(), [field.0.clone()]).unwrap();
-    creator.record_sql_declaration(&table, &[field]).unwrap();
-    let staged = creator.stage().unwrap();
-    assert!(staged.tables()[&table].batch().unwrap().is_empty());
-    state.apply(&staged).unwrap();
-    drop(staged);
-
-    let declared = state.snapshot();
-    let segment = &declared.segments(&table)[0];
-    assert_eq!(segment.declared_columns(), &declarations);
-    assert!(segment.batches().next().is_none());
-    assert_eq!(state.value().live().live_batch_bytes(), 0);
-    assert_eq!(memory.used_bytes(), 0);
-
-    let prepared = state.prepare_block().unwrap();
-    let durable = block(&prepared);
-    let tries = BTreeMap::new();
-    let as_of = key(0).system_time;
-    let blocks = prepared.table_blocks(&tries, as_of).unwrap();
-    let restored = PartitionState::new(PartitionValue::loaded(
-        TrieCatalog::load(&blocks, TrieCatalog::default().file_size_target(), as_of).unwrap(),
-        TableCatalog::load(Some(durable.clone()), &blocks).unwrap(),
-        config,
-    ).unwrap());
-    state.adopt_block(prepared, durable, &blocks, &tries, as_of).unwrap();
-
-    let mut writer = TransactionBuffer::new(state.snapshot(), key(1), Arc::clone(&memory)).unwrap();
-    writer.put(table.clone(), document(1, 1), Interval::ALL).unwrap();
-    writer.erase(table.clone(), &EntityId::Integer(1)).unwrap();
-    let replayed = writer.stage().unwrap();
-    for partition in [&state, &restored] {
-        assert_eq!(partition.value().table_catalog().metadata(&table).unwrap().declared_columns, declarations);
-        partition.apply(&replayed).unwrap();
-        let snapshot = partition.snapshot();
-        let segment = &snapshot.segments(&table)[0];
-        assert_eq!(segment.locate(0).unwrap(), (0, 0));
-        let events = segment.ordered_events().unwrap();
-        assert_eq!(events[0].source.event().unwrap().operation, StoredOperation::Erase);
-        assert_eq!(events[1].source.event().unwrap().operation, StoredOperation::Put(document(1, 1)));
-    }
-    assert!(segment.batches().next().is_none());
-}
 
 #[test]
 fn put_omitting_a_declared_column_preserves_its_null_field() {

@@ -80,10 +80,7 @@ impl DirectoryManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::{
-        catalog::TableBlock,
-        cow_tree::{PageDigest, RootRef},
-    };
+    use rtdb_format::cow_tree::{PageDigest, RootRef};
     use rtdb_types::{BlockIndex, TableRef, Timestamp};
 
     use crate::{CatalogTrie, TrieCatalog};
@@ -205,28 +202,6 @@ mod tests {
         let retired = EntityDirectoryRoot { superseded_at: Some(0), ..first.clone() };
         assert_eq!(
             current
-                .retired_entity_directories(&table)
-                .collect::<Vec<_>>(),
-            [&retired]
-        );
-        let block = TableBlock::from_parts(
-            Default::default(),
-            &Default::default(),
-            10,
-            current.partitions(&table).unwrap(),
-        )
-        .unwrap();
-        let block =
-            TableBlock::decode(&current.with_entity_directory(&table, block).encode()).unwrap();
-        let recovered = TrieCatalog::load(
-            &std::collections::BTreeMap::from([(table.clone(), block)]),
-            4,
-            Timestamp(0),
-        )
-        .unwrap();
-        assert_eq!(recovered.entity_directory(&table), Some(&second));
-        assert_eq!(
-            recovered
                 .retired_entity_directories(&table)
                 .collect::<Vec<_>>(),
             [&retired]

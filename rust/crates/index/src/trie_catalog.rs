@@ -1,12 +1,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{catalog::TableBlock, keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, Timestamp};
 
 mod edges;
 mod naming;
-mod restore;
 
 #[path = "trie_membership.rs"]
 mod membership;
@@ -225,41 +224,6 @@ impl TrieCatalog {
     fn table_mut(&mut self, table: &TableRef) -> Option<&mut TableTries> {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
-    fn install_restored_table(
-        &mut self,
-        table: TableRef,
-        mut state: TableTries,
-        reconstruct_watermarks: bool,
-        as_of: Timestamp,
-    ) {
-        let restored = Arc::new({
-            for (shard, value) in &state.shards {
-                let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
-                for (block, trie) in &value.tries {
-                    if trie.state == TrieState::Nascent {
-                        state.l1h_recencies.entry(*block).or_default().insert(recency);
-                    }
-                }
-            }
-            if reconstruct_watermarks {
-                let floors: Vec<_> = state.shards.iter().map(|(shard, value)| (shard.clone(), value.max_block_index)).collect();
-                for (mut shard, block) in floors {
-                    while shard.level > 1 {
-                        shard.level -= 1;
-                        shard.part.pop();
-                        let ancestor = state.shards.entry(shard.clone()).or_default();
-                        ancestor.max_block_index = ancestor.max_block_index.max(block);
-                    }
-                }
-            }
-            if let Some(block) = state.shards.get(&Shard::root(1, None)).into_iter().flat_map(|state| state.tries.iter().rev())
-                .find_map(|(block, trie)| (trie.state == TrieState::Live).then_some(*block)) {
-                state.cover_l0(block, as_of);
-            }
-            state
-        });
-        self.tables.insert(table, restored);
-    }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
     pub fn max_block_index(&self, table: &TableRef, shard: &Shard) -> BlockIndex {
@@ -319,10 +283,6 @@ impl TrieCatalog {
         next
     }
 
-    pub fn with_retirement(&self, table: &TableRef, block: TableBlock) -> TableBlock {
-        block.with_retired_as_of(self.retired_as_of(table).map(|at| at.0))
-    }
-
     pub fn search_runs(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::SearchRun> {
         self.tables.get(table).into_iter().flat_map(|state| state.search.active())
     }
@@ -337,20 +297,12 @@ impl TrieCatalog {
         self.tables.get(table)?.search.settled_at(id)
     }
 
-    pub fn with_search_manifest(&self, table: &TableRef, block: TableBlock) -> TableBlock {
-        block.with_search_runs(self.search_runs(table).cloned().collect(), self.retired_search_runs(table).cloned().collect())
-    }
-
     pub fn entity_directory(&self, table: &TableRef) -> Option<&log_pb::EntityDirectoryRoot> {
         self.tables.get(table)?.directory.active()
     }
 
     pub fn retired_entity_directories(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::EntityDirectoryRoot> {
         self.tables.get(table).into_iter().flat_map(|state| state.directory.retired())
-    }
-
-    pub fn with_entity_directory(&self, table: &TableRef, block: TableBlock) -> TableBlock {
-        block.with_entity_directory(self.entity_directory(table).cloned(), self.retired_entity_directories(table).cloned().collect())
     }
 
     pub fn accepts_entity_directory(&self, table: &TableRef, key: &TrieKey, record: &log_pb::ArtefactRecord) -> bool {
@@ -369,11 +321,6 @@ impl TrieCatalog {
 
     pub fn retired_term_directories(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::RetiredTermDirectory> {
         self.tables.get(table).into_iter().flat_map(|state| state.search.retired_term_directories())
-    }
-
-    pub fn with_term_directories(&self, table: &TableRef, block: TableBlock) -> TableBlock {
-        block.with_term_directories(self.term_directories(table).cloned().collect())
-            .with_retired_term_directories(self.retired_term_directories(table).cloned().collect())
     }
 
     pub fn accepts_search_run(&self, table: &TableRef, record: &log_pb::ArtefactRecord) -> bool {

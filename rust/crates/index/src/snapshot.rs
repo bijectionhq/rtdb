@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, BlockIndex, CatalogCheckpoint, CatalogCut, LogicalType, OwnedRelation, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey};
+use rtdb_types::{Anomaly, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -30,7 +30,6 @@ struct VisibleState {
     trie_catalog: Arc<TrieCatalog>,
     table_catalog: Arc<TableCatalog>,
     durable: Arc<LiveIndex>,
-    sealed: Option<Arc<LiveIndex>>,
     layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
@@ -43,7 +42,6 @@ impl Clone for VisibleState {
             trie_catalog: Arc::clone(&self.trie_catalog),
             table_catalog: Arc::clone(&self.table_catalog),
             durable: Arc::clone(&self.durable),
-            sealed: self.sealed.clone(),
             layered: self.layered.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
@@ -53,12 +51,8 @@ impl Clone for VisibleState {
 }
 
 impl VisibleState {
-    fn applied_indexes(&self) -> impl Iterator<Item = &LiveIndex> {
-        std::iter::once(self.durable.as_ref()).chain(self.sealed.as_deref())
-    }
-
-    fn applied_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> {
-        self.applied_indexes().filter_map(move |index| index.tables().get(table))
+    fn applied_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
+        self.durable.table_segments(table)
     }
 
     fn contains_table(&self, table: &TableRef) -> bool {
@@ -112,17 +106,11 @@ impl OwnedRoutingInventory {
 
 impl Snapshot {
     pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>) -> Self {
-        Self::with_applied_generations(trie_catalog, table_catalog, live, None)
-    }
-
-    pub(crate) fn with_applied_generations(
-        trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, sealed: Option<Arc<LiveIndex>>,
-    ) -> Self {
         let basis = live.latest_completed_tx();
         let system_time_cap = basis.map(|key| key.system_time);
         Self {
             visible: Arc::new(VisibleState {
-                trie_catalog, table_catalog, durable: live, sealed, layered: BTreeMap::new(),
+                trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
                 basis, system_time_cap, memos: SnapshotMemos::default(),
             }),
             catalog_cut: None, catalog_read: None, read_custody: None, certified_read: None,
@@ -152,15 +140,6 @@ impl Snapshot {
     /// Returns the conservative installed prefix captured with this physical catalog.
     /// Callers must also bind the opened database and residence before comparing cuts across nodes.
     pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_cut }
-    /// The exact checkpoint that supplies the catalog's admitted replica prefix.
-    pub fn catalog_checkpoint(&self) -> Result<Option<CatalogCheckpoint>> {
-        let Some(cut) = self.catalog_cut else { return Ok(None); };
-        Ok(match self.visible.table_catalog.block() {
-            Some(block) => block.boundary_replica_position().zip(block.publication_sha256())
-                .map(|(boundary, root)| CatalogCheckpoint { boundary, root }),
-            None => Some(CatalogCheckpoint { boundary: ReplicaPosition::from_epoch_offset(cut.replica_epoch, -1)?, root: [0; 32] }),
-        })
-    }
     /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
     pub fn with_catalog_read(mut self, permit: Arc<dyn std::any::Any + Send + Sync>) -> Self {
         self.catalog_read = Some(CatalogRead { permit });
@@ -226,7 +205,7 @@ impl Snapshot {
         }
         Ok(self)
     }
-    pub fn block_index(&self) -> BlockIndex { self.visible.durable.block_index() }
+    pub fn live(&self) -> &LiveIndex { &self.visible.durable }
     pub fn trie_catalog(&self) -> &TrieCatalog { &self.visible.trie_catalog }
     pub fn trie_catalog_ref(&self) -> &Arc<TrieCatalog> { &self.visible.trie_catalog }
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
@@ -237,7 +216,7 @@ impl Snapshot {
     }
     /// Borrows each table identity source. A name can occur in more than one source.
     pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
-        self.visible.table_catalog.tables().keys().chain(self.visible.applied_indexes().flat_map(|index| index.tables().keys()))
+        self.visible.table_catalog.tables().keys().chain(self.visible.durable.table_names())
             .chain(self.visible.layered.keys())
     }
     /// Tests this snapshot's table names without allocating, including empty declarations and superseded live tables.
@@ -248,8 +227,8 @@ impl Snapshot {
     /// It borrows the schema sources and allocates nothing; event buffers and HLLs are excluded.
     pub fn schema_allocation_bound(&self, database: &str) -> Result<usize> {
         let catalog = self.visible.table_catalog.tables().iter().map(|(table, metadata)| (table, &metadata.column_types));
-        let applied = self.visible.applied_indexes().flat_map(|index| index.tables().iter())
-            .map(|(table, live)| (table, live.column_types()));
+        let applied = self.visible.durable.table_names()
+            .flat_map(|table| self.visible.applied_segments(table).map(move |live| (table, live.column_types())));
         let overlays = self.visible.layered.iter().flat_map(|(table, segments)| {
             segments.iter().map(move |segment| (table, segment.column_types()))
         });
@@ -271,12 +250,10 @@ impl Snapshot {
         names
     }
 
-    /// Borrows segments from newest to oldest, omitting applied segments already covered by L0.
+    /// Borrows segments from newest to oldest; the live index holds only rows above the catalog's flushed cut.
     pub fn iter_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> {
         let overlays = self.visible.layered.get(table).into_iter().flat_map(|layers| layers.iter().rev());
-        let applied = self.visible.applied_segments(table)
-            .filter(|segment| segment.block_index() > self.visible.trie_catalog.l0_max_block_index(table));
-        overlays.chain(applied)
+        overlays.chain(self.visible.applied_segments(table))
     }
 
     /// Counts all events admitted for this relation, including live and staged
@@ -363,11 +340,10 @@ impl Snapshot {
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
-        let block_index = self.block_index();
         next.mutate_visible(|visible| {
             for write in staged {
-                if write.predecessor() != visible.basis || write.block_index() != block_index {
-                    return Err(Anomaly::incorrect("rtdb.index/overlay-order", "Staged overlay does not follow the snapshot basis and block"));
+                if write.predecessor() != visible.basis {
+                    return Err(Anomaly::incorrect("rtdb.index/overlay-order", "Staged overlay does not follow the snapshot basis"));
                 }
                 visible.require_virgin_adoption(write)?;
                 for (table, segment) in write.staged_segments()? {
@@ -445,7 +421,7 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
     let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
-    let live = LiveIndex::new(BlockIndex(0), Some(transaction), rtdb_trie::TrieConfig::default());
+    let live = LiveIndex::new(Some(transaction), rtdb_trie::TrieConfig::default());
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live));
     let memo = snapshot.memo::<Memo>();
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));
