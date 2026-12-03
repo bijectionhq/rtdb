@@ -239,7 +239,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         head.live().freeze(key).unwrap(),
         Arc::new(head.with_staged_allocations().unwrap()),
         head.snapshot.stats_seed(),
-        writer.sealing(),
+        writer.publications(),
         rtdb_types::MemoryBudget::new(1 << 20),
     );
     let uploaded = upload.upload().await.unwrap();
@@ -743,7 +743,7 @@ async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
     writer.transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
-    writer.sealing().put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
+    writer.publications().publication().store.put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
     assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
         crate::domain::tags::TagWriter::Tenure(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
@@ -1678,20 +1678,19 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
 
 #[tokio::test]
 async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its_publish() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    use rtdb_maintenance::jobs::JobBuilder;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     let request = cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().remove(0);
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+    let record = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().expect("the root offers the roll-up");
 
     writer.transact(&put(2, 2, "cut")).await.unwrap();
     let tenure = writer.authority().unwrap();
     let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    let JobReply::Built(record) = built else { panic!("a built job") };
     assert_eq!(writer.publish_derived(record.clone(), None).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is published");
@@ -1917,7 +1916,7 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
 
     assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     let stale = writer.accept_job(&request, JobReply::Built(lost.clone())).await.unwrap();
-    assert!(stale.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied),
+    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_index::catalog::Decision::Applied),
         "the same job's second result is an outcome, not a second publication: {stale:?}");
     assert_eq!(writer.accept_job(&request, JobReply::NotOffered).await.unwrap(), None);
 
@@ -1936,7 +1935,7 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
 
 #[tokio::test]
 async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
-    use rtdb_maintenance::jobs::{JobKind, JobReply};
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -1958,7 +1957,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
         .expect("the inherited L0 file is offered for compaction");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
-    assert_eq!(parent.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(parent.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     for key in 2..=3 {
         publish_root(&mut parent, key).await;
     }
@@ -2405,7 +2404,8 @@ async fn a_revoked_custody_groups_key_is_gone_once_the_revocation_commits_and_a_
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
 
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
-    assert_eq!(custody_vault(&writer).open(group, [9; 32], &sealed).await.unwrap_err().code, "rtdb/erased-under-view");
+    let refused = custody_vault(&writer).open(group, [9; 32], &sealed).await.err().expect("the writer refuses the revoked key");
+    assert_eq!(refused.code, "rtdb/erased-under-view");
     assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
     assert!(vault.create(group).await.is_err(), "a revoked group is never created again");
 }
@@ -2440,6 +2440,8 @@ async fn a_fork_child_reads_the_custody_rows_it_inherits_under_its_parents_key()
 
 #[tokio::test]
 async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leaves_the_parents_key() {
+    use rtdb_maintenance::jobs::JobBuilder;
+
     let group = [5; 16];
     let (cell, parent, mut child, sealed) = custody_after_a_fork().await;
     child.transact(&put(2, 2, "child")).await.unwrap();
@@ -2483,7 +2485,7 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     for descendant in [&child, &grandchild] {
-        let refused = custody_vault(descendant).open(group, [9; 32], &sealed).await.unwrap_err();
+        let refused = custody_vault(descendant).open(group, [9; 32], &sealed).await.err().expect("the descendant refuses the revoked key");
         assert_eq!(refused.code, "rtdb/erased-under-view");
     }
 }
@@ -2653,7 +2655,7 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     assert!(built.is_derived(), "an artefact job publishes a derived file");
     assert_eq!(writer.accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     let again = writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
-    assert!(again.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
+    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
 }
 
 const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
@@ -2673,7 +2675,7 @@ fn put_subject(key: u8, flush: usize) -> Transact {
         custody_group: None,
         protected_columns: Vec::new(),
         custody_payload: None,
-        cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(format!("{SUBJECT_VALUE}-{flush}"))))]),
+        cells: StructFields::from([("text".into(), rtdb_tx::transact::Cell::Value(Value::Utf8(format!("{SUBJECT_VALUE}-{flush}"))))]),
     });
     transact
 }
@@ -2874,9 +2876,10 @@ fn holds_under(database: &MultiDatabase, secret: [u8; 32], id: i64) -> bool {
 async fn databases_of_two_lineages_store_the_same_id_under_different_iids() {
     const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let cell = Cell::with_lineage_secrets(Arc::new(Lineages([(DATABASE, [1; 32]), (OTHER, [2; 32])].into())));
-    let (log, other_log) = (cell.log(DATABASE).await, cell.log(OTHER).await);
-    let mut one = cell.writer(DATABASE, &log, 1).await;
-    let mut two = cell.writer(OTHER, &other_log, 1).await;
+    cell.create(DATABASE).await;
+    cell.create(OTHER).await;
+    let mut one = cell.writer(DATABASE, 1).await;
+    let mut two = cell.writer(OTHER, 1).await;
     one.transact(&put(1, 1, "one")).await.unwrap();
     two.transact(&put(1, 1, "two")).await.unwrap();
     assert!(holds_under(&one, [1; 32], 1) && !holds_under(&one, [2; 32], 1));
@@ -2886,14 +2889,14 @@ async fn databases_of_two_lineages_store_the_same_id_under_different_iids() {
 #[tokio::test]
 async fn a_fork_child_writes_an_inherited_entity_under_its_parents_iid() {
     let cell = Cell::with_lineage_secrets(Arc::new(Lineages([(DATABASE, [1; 32]), (CHILD, [1; 32])].into())));
-    let log = cell.log(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
-    let child_log = cell.child_log(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(2, 1, "the child's version")).await.unwrap();
     assert!(holds_under(&child, [1; 32], 1), "the child's version of the parent's entity has the parent's iid");
 }
@@ -2914,7 +2917,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         writer.flush().await.unwrap().expect("live rows are due");
         let root_publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
         let epoch = writer.authority().unwrap().epoch;
-        crate::domain::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root, root_publish.keys.clone())], None, Vec::new())
+        crate::domain::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
             name: rtdb_index::catalog::root_name(crate::head::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
