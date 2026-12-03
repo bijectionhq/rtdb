@@ -1,40 +1,31 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/TrieGcRetry.cfg",
-    "source": "verification/tla/TrieGcRetry.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 820,
-      "name": "tlc-trie-gc-retry"
+      "name": "tlc-trie-gc-retry",
+      "config": "verification/tla/RTDBReclaim-retry.cfg"
     },
     {
       "order": 821,
       "name": "tlc-trie-gc-retry-omit-hold",
       "violation": "RetainsWhileHeld",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"omit_hold\""
-      }
+      "config": "verification/tla/RTDBReclaim-retry-omits-hold.cfg"
     },
     {
       "order": 822,
       "name": "tlc-trie-gc-only-block-signals",
       "violation": "temporal:EventuallyReapsWhenDrained",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"only_block_signals\""
-      }
+      "config": "verification/tla/RTDBReclaim-retry-only-block-signals.cfg"
     },
     {
       "order": 823,
       "name": "tlc-trie-gc-retry-witness",
       "violation": "NeverReapsInSuccessor",
-      "mutation": {
-        "find": "INVARIANT RetainsWhileHeld",
-        "replace": "INVARIANT NeverReapsInSuccessor"
-      }
+      "config": "verification/tla/RTDBReclaim-retry-witness.cfg"
     }
   ]
 }

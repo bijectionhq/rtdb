@@ -31,17 +31,10 @@
       "check_only": "RetainedCutsReadable"
     },
     {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "tlc",
       "order": 832,
       "name": "tlc-residence-composition-trim-ignores-recovery",
       "violation": "ReplaySurvivesTrim",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trim_ignores_recovery\""
-      },
-      "check_only": "ReplaySurvivesTrim"
+      "config": "verification/tla/RTDBReclaim-residence-trim-active-recovery.cfg"
     },
     {
       "order": 833,
