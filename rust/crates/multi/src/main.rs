@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_journal_logkeeper::JournalId;
 use rtdb_journal_logkeeper::log::{LogLimits, logkeeper::parse_keepers};
-use rtdb_multi::agent::AgentOptions;
+use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_multi::cell::LogkeeperLogs;
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
@@ -156,8 +156,11 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let defaults = AgentOptions::default();
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
-        activations_in_flight: arguments.number("activations", defaults.activations_in_flight)?,
-        max_holdings: arguments.optional("max-holdings").map(|_| arguments.required_number("max-holdings")).transpose()?,
+        admission: AdmissionOptions {
+            max_activations: arguments.number("activations", defaults.admission.max_activations)?,
+            max_open: arguments.optional("max-holdings").map(|_| arguments.required_number("max-holdings")).transpose()?,
+            ..defaults.admission
+        },
         park_after: match arguments.optional("park-after") {
             Some(_) => Some(Duration::from_secs(arguments.required_number("park-after")?)).filter(|after| !after.is_zero()),
             None => defaults.park_after,

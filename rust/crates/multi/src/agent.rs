@@ -11,6 +11,7 @@
 //! writer over the storage domain and attaches it to the serving node, and [`NodeWriter`] parks, restores and forks
 //! through the database it serves.
 
+pub mod admission;
 mod collect;
 mod member;
 mod watch;
@@ -37,6 +38,7 @@ use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Tim
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
+use admission::{Activation, Admission, AdmissionOptions, Admitted, Lineage, Load, store_prefix};
 use crate::cell::fresh::FreshProbes;
 use crate::cell::{Logs, rank};
 use crate::peer::{Answer, Dialer, Inc, NodeRef, Request, Verdict, catalog_name};
@@ -51,12 +53,8 @@ const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 pub struct AgentOptions {
     /// This node's zone, written to its member records.
     pub zone: String,
-    /// Activations in flight on this node at once; admission refuses `Overloaded{WakesInFlight}` above it.
-    pub activations_in_flight: usize,
-    /// The share of `activations_in_flight` only failovers may use (O5: 20%).
-    pub failover_share: f32,
-    /// The most databases this node writes; `None` leaves only memory admission.
-    pub max_holdings: Option<usize>,
+    /// The node's budgets and paces, which every activation is admitted against (`admission::decide`).
+    pub admission: AdmissionOptions,
     /// Park a database nobody has used for this long (the idle policy).
     pub park_after: Option<Duration>,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
@@ -85,9 +83,7 @@ impl Default for AgentOptions {
     fn default() -> Self {
         Self {
             zone: "local".into(),
-            activations_in_flight: 64,
-            failover_share: 0.2,
-            max_holdings: None,
+            admission: AdmissionOptions::default(),
             park_after: Some(Duration::from_secs(300)),
             member_ttl: Duration::from_secs(30),
             drain_per_second: 20,
@@ -116,23 +112,6 @@ pub trait Residences: Send + Sync {
     async fn newest_root(&self, inc: Inc) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;
-}
-
-/// Which admission share an activation draws on (A6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Takeover { Wake, Failover }
-
-#[derive(Default)]
-struct Admission { wakes: usize, failovers: usize }
-
-/// One admitted activation, counted until it installs or fails.
-struct Admitted<'a> { agent: &'a Agent, kind: Takeover }
-
-impl Drop for Admitted<'_> {
-    fn drop(&mut self) {
-        let mut admission = self.agent.admission.lock();
-        match self.kind { Takeover::Wake => admission.wakes -= 1, Takeover::Failover => admission.failovers -= 1 }
-    }
 }
 
 /// One database this node writes and serves: the head version its CAS installed.
@@ -196,7 +175,7 @@ pub struct Agent {
     /// The certificate's renewal standing (P6): `Release` moves everything away and refuses wakes until `Serving`.
     standing: watch::Receiver<Standing>,
     holdings: Mutex<BTreeMap<Inc, Tenancy>>,
-    admission: Mutex<Admission>,
+    admission: Admission,
     draining: AtomicBool,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
@@ -233,10 +212,11 @@ impl Agent {
         })?;
         let log = Arc::clone(cell.log());
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
+        let admission = Admission::new(options.admission);
         let agent = Arc::new_cyclic(|me| Self {
             me: me.clone(), identity, node_id, pool, member, registers, dialer, residences, jobs, node,
             fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
-            writer_key, addr, options, standing, holdings: Default::default(), admission: Default::default(),
+            writer_key, addr, options, standing, holdings: Default::default(), admission,
             draining: AtomicBool::new(false), exit: CancellationToken::new(),
         });
         let _ = storage.agent.set(Arc::downgrade(&agent));
@@ -308,7 +288,7 @@ impl Agent {
         if let Some(verdict) = self.held_verdict(inc).await { return verdict; }
         let db = Db(inc.0);
         let failover = takeover || self.writer_silent(db).await?;
-        let admitted = match self.admit(if failover { Takeover::Failover } else { Takeover::Wake }) {
+        let admitted = match self.admit(if failover { Activation::Failover } else { Activation::Wake }, db).await {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
@@ -324,7 +304,7 @@ impl Agent {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(inc).await { return verdict; }
         let db = Db(inc.0);
-        let admitted = match self.admit(Takeover::Failover) {
+        let admitted = match self.admit(Activation::Failover, db).await {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
@@ -396,21 +376,20 @@ impl Agent {
         Some((parse_writer(&record.key_digest)?, record.addr))
     }
 
-    /// Node admission, with a reserved failover share (SPEC §4.5, O5).
-    fn admit(&self, takeover: Takeover) -> std::result::Result<Admitted<'_>, OverloadCause> {
-        if self.options.max_holdings.is_some_and(|max| self.holdings.lock().len() >= max) { return Err(OverloadCause::AwakeState); }
-        if self.node.memory().available_bytes() == 0 { return Err(OverloadCause::AwakeState); }
-        let limit = self.options.activations_in_flight.max(1);
-        let reserved = ((limit as f32) * self.options.failover_share.clamp(0.0, 1.0)).ceil() as usize;
-        let mut admission = self.admission.lock();
-        let total = admission.wakes + admission.failovers;
-        match takeover {
-            Takeover::Wake if total >= limit.saturating_sub(reserved) => return Err(OverloadCause::WakesInFlight),
-            Takeover::Failover if total >= limit => return Err(OverloadCause::WakesInFlight),
-            Takeover::Wake => admission.wakes += 1,
-            Takeover::Failover => admission.failovers += 1,
+    /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
+    /// A database's own id stands for its fork family in the unwrap pace, since its lineage is read only at open.
+    async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, OverloadCause> {
+        self.admission.admit(activation, Lineage(db.0), store_prefix(db.0), || self.load()).await
+    }
+
+    /// The node's own load, as admission reads it.
+    fn load(&self) -> Load {
+        let holdings = self.holdings.lock();
+        Load {
+            memory_available: self.node.memory().available_bytes() as u64,
+            open: holdings.len(),
+            writes_in_flight: holdings.values().map(|tenancy| tenancy.in_use).sum(),
         }
-        Ok(Admitted { agent: self, kind: takeover })
     }
 
     /// Self-seals `db` if its writer must (`CellLifecycle::reseal`), logging a failure: the writer tick's and an
@@ -634,7 +613,7 @@ impl Agent {
             cache: self.options.cache.clone(),
             reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
-            utilization: self.options.max_holdings.map_or(0.0, |max| (held as f64 / max.max(1) as f64).min(1.0)),
+            utilization: self.options.admission.max_open.map_or(0.0, |max| (held as f64 / max.max(1) as f64).min(1.0)),
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
         }
     }

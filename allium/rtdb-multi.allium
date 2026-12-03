@@ -1005,6 +1005,20 @@ rule FreshReadAnswersByOneRule {
     ensures: AnsweredFromRoundSentAfter(read, database)
 }
 
+rule NodeAdmitsByOneBudgetFunction {
+    -- One pure function over the node's budgets answers every activation with Admit, Queue or Refuse.
+    -- Its inputs are the node's free memory, its open databases, the writes in flight on them, the activations in flight, and three paces: KMS unwraps, keeper geneses and reads of a storage prefix.
+    -- An unwrap is paced per lineage: an activation whose lineage key the node unwrapped within the key lease, or is unwrapping, costs no unwrap.
+    -- A node short of memory or open slots refuses, so the caller tries the next node of the ring.
+    -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
+    -- A spent pace queues either kind.
+    -- A queue is bounded in length and in wait, and a request past either refuses.
+    -- See: multi/src/agent/admission.rs (decide, Admission)
+    when: ActivationRequested(node, database, kind)
+
+    ensures: Admitted(node, database) or Queued(node, database) or Refused(node, database)
+}
+
 rule WakeOnHead {
     when: WakeRequested(database)
 
