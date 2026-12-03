@@ -110,7 +110,8 @@ pub trait Log: Send + Sync {
     /// from the old pool's `End{root}` (SPEC r4 §3.3 pool move step 3), where `through` is that `End`'s `end`.
     /// `Exists` when the head is already there, which a repair forward treats as done.
     fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// Fence the current segment and recover its end, prepare `next`, then CAS the head from `expected`.
+    /// Refuses a known different head version before fencing its segment.
+    /// Otherwise fences the segment named by `expected`, prepares `next` at the recovered end, and CASes the head.
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
     fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>>;
