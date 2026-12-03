@@ -340,6 +340,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
+        use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, ServingScope, reads::projected};
+        let (head, storage) = head_without_the_later_docs_file().await;
+        let restore = rtdb_index::fold_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let memory = MemoryBudget::new(1 << 20);
+        let labels = rtdb_types::rtdb_v1::LabelScope::default();
+        let incarnation = head.cut().basis.incarnation();
+        let cap = projected(&head, &storage, &memory, &labels,
+            Cut { basis: Basis::new(incarnation, 2), system_time: Timestamp(20) }).await.unwrap();
+        let scope = ServingScope { labels, receipt_namespace: [0; 32], custody_evidence: true, hold: None };
+        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
+        let request = Changes {
+            tables: BTreeSet::new(), after: Some(cap), until: None,
+            order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
+        };
+        let page = scope.changes(source, &request).await.unwrap();
+        assert!(page.groups.is_empty(), "the head lies below the record, so no batch past it is read");
+        assert_eq!(page.restored, Some(rtdb_index::fold_meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
+        assert_eq!(page.through, cap, "the reader stands at the cap with the marker, never inside the undone interval");
+    }
+
+    #[tokio::test]
     async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {
         let (head, storage) = head_without_the_later_docs_file().await;
         let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), Recent::none(), &BTreeSet::from([docs()]), 0, 2).await.unwrap();

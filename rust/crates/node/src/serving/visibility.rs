@@ -108,7 +108,15 @@ impl ServingScope {
                 let cap = Cut { basis: Basis::new(raw_head.incarnation(), stop.position), system_time: stop.cap };
                 upper.min(projected(head, storage, memory, &self.labels, cap).await?.position())
             }
-            None if bound.through < raw_head.position() => upper.min(after),
+            // The page carries the marker of a restore whose record lies past the head, so it reads no batch: it
+            // advances the reader to the cap, never past it into the undone interval.
+            None if bound.through < raw_head.position() => match bound.restored {
+                Some(mark) => {
+                    let cap = Cut { basis: Basis::new(raw_head.incarnation(), mark.position), system_time: mark.cap };
+                    upper.min(projected(head, storage, memory, &self.labels, cap).await?.position()).max(after)
+                }
+                None => upper.min(after),
+            },
             None => upper,
         };
         let descending = request.order == ChangeOrder::Descending;
