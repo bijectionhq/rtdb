@@ -310,24 +310,6 @@ async fn sealed_directory_points_survive_missing_history_relocation_and_erase() 
         .await
         .unwrap();
     assert!(!pages.is_empty());
-    use rtdb_format::catalog::{CheckpointContents, TableBlock};
-    let catalog = compacted.trie_catalog();
-    let block = TableBlock::from_parts(
-        Default::default(),
-        &Default::default(),
-        4,
-        catalog.partitions(&table).unwrap(),
-    )
-    .unwrap();
-    let block = catalog.with_entity_directory(&table, block);
-    let closure = block
-        .checkpoint_trie_files_with_pages(&entry, CheckpointContents::Replay, &store)
-        .await
-        .unwrap();
-    assert!(closure.contains(&entry.slug.data_key(&first_trie)));
-    for page in pages {
-        assert!(closure.contains(&cow_tree::page_key(&store.prefix, page)));
-    }
     drop(session);
     node.shutdown();
     tokio::time::timeout(Duration::from_secs(20), driver)

@@ -3,13 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_columnar::{MemoryBudget, read_value};
-use rtdb_format::{block::proto as pb, catalog::{BlockCatalog, TableBlock}, data::build_event_batch, ipc::write_file, keys::{TrieKey, block_key}, metadata::MetadataBuilder};
-use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, Snapshot, TableCatalog, TransactionBuffer, TrieCatalog};
+use rtdb_format::{data::build_event_batch, ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
+use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, Snapshot, TransactionBuffer, TrieCatalog};
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -671,40 +671,32 @@ async fn collect_rows(mut cursor: rtdb_query::QueryCursor) -> Result<Vec<Vec<Val
     }
     Ok(result)
 }
-async fn persist(state: &PartitionState, store: &MemoryStore) -> (BlockCatalog, BTreeMap<TableRef, TableBlock>) {
+/// Flushes the live rows as one L0 trie per table, named through the frozen cut, and returns that trie's key.
+async fn persist(state: &PartitionState, store: &MemoryStore) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
-async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms: bool) -> (BlockCatalog, BTreeMap<TableRef, TableBlock>) {
-    let prepared = state.prepare_block().unwrap();
-    let catalog = prepared.table_catalog().unwrap();
+async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms: bool) -> TrieKey {
+    let frozen = state.freeze().unwrap();
+    let hi = frozen.hi();
+    let key = TrieKey::l0(Pos(u64::try_from(hi.tx_id.0).unwrap())).unwrap();
+    let catalog = Arc::clone(state.value().table_catalog());
     let mut additions = BTreeMap::new();
-    for (table, live) in prepared.value().live().tables() {
+    for (table, live) in frozen.tables() {
         let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
         let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, blooms);
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
-        let key = TrieKey::l0(prepared.through()).unwrap();
         let slug = &catalog.entry(table).unwrap().slug;
         let size = bytes.len() as i64;
         store.put(&ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
         store.put(&ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
-        additions.insert(table.clone(), vec![CatalogTrie::notification(key, size, Some(statistics)).unwrap()]);
+        additions.insert(table.clone(), vec![CatalogTrie::notification(key.clone(), size, Some(statistics)).unwrap()]);
     }
-    let basis = prepared.value().live().latest_completed_tx();
-    let block = BlockCatalog::from_proto(pb::Block {
-        latest_processed_msg_id: Some(basis.map_or(-1, |tx| tx.tx_id.0)), boundary_replica_msg_id: Some(-1), term_id: Some(0),
-        latest_completed_tx: basis.map(|key| pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
-        tables: catalog.entries().map(|entry| entry.to_proto()).collect(), ..pb::Block::default()
-    }).unwrap();
-    let tables = prepared.table_blocks(&additions, Timestamp(1000)).unwrap();
-    for (table, table_block) in &tables {
-        store.put(&ObjectKey::new(catalog.entry(table).unwrap().slug.block_key(prepared.through()).unwrap()).unwrap(), table_block.encode().into()).await.unwrap();
-    }
-    store.put(&ObjectKey::new(block_key(prepared.through()).unwrap()).unwrap(), block.encode().into()).await.unwrap();
-    state.adopt_block(prepared, block.clone(), &tables, &additions, Timestamp(1000)).unwrap();
-    (block, tables)
+    state.add_tries(&additions, Timestamp(1000)).unwrap();
+    state.absorb(hi).unwrap();
+    key
 }
 
 fn string_join(context: &QueryContext, value: &str) -> Arc<Relation> {
@@ -955,12 +947,11 @@ async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_
     let mut write = tx(&state, &budget, 0, 100);
     write.put(table(), document(1, Value::I64(9)), Interval::ALL).unwrap();
     state.apply(&write.stage().unwrap()).unwrap();
-    let (block, table_blocks) = persist(&state, &store).await;
-    let table_blocks = table_blocks.into_iter().map(|(table, block)| (table, TableBlock::decode(&block.encode()).unwrap())).collect();
-    let catalog = TableCatalog::load(Some(BlockCatalog::decode(&block.encode()).unwrap()), &table_blocks).unwrap();
-    let tries = TrieCatalog::load(&table_blocks, 100_000_000, Timestamp(1000)).unwrap();
-    let flushed = state.value().live().latest_completed_tx();
-    let reopened = PartitionState::new(PartitionValue::loaded(tries, catalog, flushed, TrieConfig::default()));
+    persist(&state, &store).await;
+    let value = state.value();
+    let flushed = value.live().flushed();
+    let reopened = PartitionState::new(PartitionValue::loaded(
+        value.trie_catalog().as_ref().clone(), value.table_catalog().as_ref().clone(), flushed, TrieConfig::default()));
     let context = query_context(reopened.value().snapshot(), Arc::clone(&store), false);
     assert_eq!(collect(scan(&context, &["v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap(), vec![vec![Value::I64(9)]]);
     let context = query_context(reopened.value().snapshot(), store, false);
@@ -1037,12 +1028,11 @@ async fn each_partition_uses_its_own_read_basis() {
     assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(1)], vec![Value::I64(2), Value::I64(2)]]);
 }
 
-async fn persisted_root_count(snapshot: &Snapshot, store: &MemoryStore, block: &BlockCatalog, name: &str) -> Option<i64> {
+async fn persisted_root_count(snapshot: &Snapshot, store: &MemoryStore, trie_key: &TrieKey, name: &str) -> Option<i64> {
     use rtdb_format::metadata::{MetadataFile, MetadataNode};
 
     let slug = &snapshot.table_entry(&table()).unwrap().slug;
-    let trie_key = TrieKey::l0(block.through()).unwrap();
-    let key = ObjectKey::new(slug.metadata_key(&trie_key)).unwrap();
+    let key = ObjectKey::new(slug.metadata_key(trie_key)).unwrap();
     let bytes = store.get(&key).await.unwrap();
     let metadata = MetadataFile::read_reader(std::io::Cursor::new(bytes)).unwrap();
     let [MetadataNode::Leaf { columns, .. }] = metadata.nodes() else {
@@ -1099,21 +1089,21 @@ async fn is_not_null_prunes_a_known_zero_root_through_direct_columns_and_identit
     let mut first = tx(&state, &budget, 0, 100);
     first.put(table(), document(1, Value::Null), valid).unwrap();
     state.apply(&first.stage().unwrap()).unwrap();
-    let (all_null, _) = persist(&state, &store).await;
+    let all_null = persist(&state, &store).await;
 
     let mut second = tx(&state, &budget, 1, 200);
     for id in [2, 6] {
         second.put(table(), StructFields::from([("_id".into(), Value::I64(id))]), valid).unwrap();
     }
     state.apply(&second.stage().unwrap()).unwrap();
-    let (missing, _) = persist(&state, &store).await;
+    let missing = persist(&state, &store).await;
 
     let mut third = tx(&state, &budget, 2, 300);
     third.put(table(), document(3, Value::Null), valid).unwrap();
     third.put(table(), document(4, Value::I64(7)), valid).unwrap();
     third.put(table(), document(5, Value::Utf8("mixed".into())), valid).unwrap();
     state.apply(&third.stage().unwrap()).unwrap();
-    let (mixed, _) = persist(&state, &store).await;
+    let mixed = persist(&state, &store).await;
 
     let snapshot = state.value().snapshot();
     assert_eq!(persisted_root_count(&snapshot, &store, &all_null, "v").await, Some(0));
@@ -1180,7 +1170,7 @@ async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matchin
         }.unwrap();
         second.put(table(), document(3, Value::Null), corrected).unwrap();
         state.apply(&second.stage().unwrap()).unwrap();
-        let (superseder, _) = persist(&state, &store).await;
+        let superseder = persist(&state, &store).await;
         let snapshot = state.value().snapshot();
         assert_eq!(persisted_root_count(&snapshot, &store, &superseder, "v").await, Some(0));
 

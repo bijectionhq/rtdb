@@ -4314,8 +4314,8 @@ mod tests {
     use super::*;
     use std::ops::Range;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
-    use rtdb_format::{block::proto as pb, catalog::BlockCatalog, data::{StoredEvent, StoredOperation, build_event_batch},
-        ipc::write_file, keys::{TrieKey, block_key}, metadata::MetadataBuilder};
+    use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch},
+        ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_storage::{MemoryStore, ObjectStore, Result as StorageResult, StoredObject};
@@ -6273,7 +6273,6 @@ mod tests {
     #[tokio::test]
     async fn logical_gap_nomination_reads_compacted_rows_even_without_l0_descriptors() {
         use rtdb_format::{
-            catalog::TableBlock,
             cow_tree::{self, Edit, NoSummary},
             entity_directory::{self, LogicalEvent},
             log::proto::{EntityDirectoryChange, EntityDirectoryRoot},
@@ -6333,8 +6332,9 @@ mod tests {
             replaces_root: None,
         };
         let newest_trie = tries.last().unwrap().key.clone();
-        state.add_tries(&BTreeMap::from([(table.clone(), tries)]), Timestamp(1400)).unwrap();
-        state.add_artefacts(&table, vec![(newest_trie, directory.to_artefact().unwrap())]);
+        state.add_tries(&BTreeMap::from([(table.clone(), tries.clone())]), Timestamp(1400)).unwrap();
+        let artefact = (newest_trie, directory.to_artefact().unwrap());
+        state.add_artefacts(&table, vec![artefact.clone()]);
 
         let nominate = async |snapshot: &Snapshot, covered: &BTreeSet<Pos>| {
             let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
@@ -6352,7 +6352,7 @@ mod tests {
         assert_eq!(nominate(&state.value().snapshot(), &covered).await, Some(BTreeSet::from([iid(newest)])));
 
         let compacted = CatalogTrie::notification(TrieKey::new(1, None, vec![], Pos(newest as u64 - 1)).unwrap(), 0, None).unwrap();
-        state.add_tries(&BTreeMap::from([(table.clone(), vec![compacted])]), Timestamp(1500)).unwrap();
+        state.add_tries(&BTreeMap::from([(table.clone(), vec![compacted.clone()])]), Timestamp(1500)).unwrap();
         let value = state.value();
         let snapshot = value.snapshot();
         assert_eq!(nominate(&snapshot, &covered).await, Some(BTreeSet::from([iid(newest)])));
@@ -6362,16 +6362,11 @@ mod tests {
         let expected = Some(BTreeSet::from([iid(missing.0 as i64), iid(newest)]));
         assert_eq!(nominate(&snapshot, &covered).await, expected);
 
-        let catalog = value.trie_catalog();
-        let mut partitions = catalog.partitions(&table).unwrap();
         let missing_key = TrieKey::l0(missing).unwrap();
-        let missing_name = missing_key.to_string();
-        for partition in &mut partitions {
-            partition.tries.retain(|trie| trie.trie_key() != missing_name);
-        }
-        let block = TableBlock::from_parts(BTreeMap::new(), &StructFields::default(), source_rows, partitions).unwrap();
-        let block = catalog.with_entity_directory(&table, block);
-        let loaded = TrieCatalog::load(&BTreeMap::from([(table.clone(), block)]), catalog.file_size_target(), Timestamp(1500)).unwrap();
+        let loaded = TrieCatalog::new(value.trie_catalog().file_size_target()).unwrap()
+            .with_tries(table.clone(), tries.into_iter().filter(|trie| trie.key != missing_key), Timestamp(1400)).unwrap()
+            .with_tries(table.clone(), [compacted], Timestamp(1500)).unwrap()
+            .with_artefacts(&table, [artefact]);
         assert!(loaded.trie(&table, &missing_key).is_none());
         let reloaded = Snapshot::new(Arc::new(loaded), value.table_catalog().clone(), value.live().clone());
         assert_eq!(nominate(&reloaded, &covered).await, expected);
@@ -7494,24 +7489,8 @@ mod tests {
     #[tokio::test]
     async fn live_segment_priority_counts_pruned_segments_before_persisted_pages() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
-        let prepared = state.prepare_block().unwrap();
-        let catalog = prepared.table_catalog().unwrap();
-        let basis = prepared.value().live().latest_completed_tx().unwrap();
-        let block = BlockCatalog::from_proto(pb::Block {
-            latest_processed_msg_id: Some(basis.tx_id.0), boundary_replica_msg_id: Some(-1), term_id: Some(0),
-            latest_completed_tx: Some(pb::TxKey { tx_id: Some(basis.tx_id.0), system_time: Some(basis.system_time.0) }),
-            tables: catalog.entries().map(|entry| entry.to_proto()).collect(),
-            ..pb::Block::default()
-        }).unwrap();
-        let additions = BTreeMap::new();
-        let table_blocks = prepared.table_blocks(&additions, Timestamp(200)).unwrap();
-        for (table, table_block) in &table_blocks {
-            let key = catalog.entry(table).unwrap().slug.block_key(prepared.through()).unwrap();
-            store.put(&ObjectKey::new(key).unwrap(), table_block.encode().into()).await.unwrap();
-        }
-        let key = block_key(prepared.through()).unwrap();
-        store.put(&ObjectKey::new(key).unwrap(), block.encode().into()).await.unwrap();
-        state.adopt_block(prepared, block, &table_blocks, &additions, Timestamp(200)).unwrap();
+        let basis = state.freeze().unwrap().hi();
+        state.absorb(basis).unwrap();
 
         let memory = MemoryBudget::new(1 << 20);
         let key = TransactionKey { tx_id: TxId(1), system_time: basis.system_time };
