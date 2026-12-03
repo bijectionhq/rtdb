@@ -1,3 +1,4 @@
+import RTDB.Reclaim.HostedTrieRelease
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.ReferenceManifest
 import RTDB.Reclaim.ReferenceRevision
@@ -51,5 +52,23 @@ theorem unchanged_revision_preserves_reach {Id : Type} (edges : EdgeRel) (roots 
     Reach edges (publicationRoots roots (ReferenceRevision.run initial events).referrers) =
       Reach edges (publicationRoots roots initial.referrers) := by
   rw [ReferenceRevision.an_unchanged_cut_preserves_the_reference_inventory initial events current]
+
+theorem unfinished_hosted_plan_blocks_grant {plan : HostedTrieRelease.State}
+    {files : List Nat} {ledger : State} {file : Nat} (nameOf : Nat → Name)
+    (history : HostedTrieRelease.History files plan) (remaining : file ∈ plan.remaining)
+    (hold : ∀ id ∈ plan.remaining, ledger.seeds (nameOf id)) :
+    plan.pending = true ∧ ¬ ledger.grantable (nameOf file) := by
+  have recoverable := (HostedTrieRelease.every_history_preserves_release_authority_and_plan history).2.1
+  have unfinished : plan.remaining ≠ [] := by
+    intro empty
+    simp [empty] at remaining
+  exact ⟨recoverable unfinished, fun grantable => grantable.2.1 (.seed (hold file remaining))⟩
+
+theorem queued_hosted_release_has_receipt_and_floor {plan : HostedTrieRelease.State}
+    {files : List Nat} {file : Nat} (history : HostedTrieRelease.History files plan)
+    (queued : file ∈ plan.released) : plan.receipt = true ∧ plan.floor = true := by
+  apply (HostedTrieRelease.every_history_preserves_release_authority_and_plan history).1
+  intro empty
+  simp [empty] at queued
 
 end RTDB.Reclaim.Refines.Multi
