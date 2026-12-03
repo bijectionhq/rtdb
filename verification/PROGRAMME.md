@@ -563,12 +563,17 @@ Fresh Multi reads share a keeper round only while it is still unsent.
 The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
 A writer confirms the result only when its own segment and applied head cover the returned cut.
 The release case needs two concurrent reads sharing an unsent round, a later read using a newer round, and a writer withdrawing when its round identifies another segment. [Shared fresh-read round](https://github.com/bijectionhq/rtdb/commit/9efb2e0a9964e4e217bae735c8f0749e28058617)
+On one admitted keeper roster, the quorum laws connect durable prior acceptances to the later query target and place a confirming sample inside the read call before its keeper's fence.
+The paired controls show that a single reply can miss an earlier quorum write and that a fenced reply can supply the only intersection.
+The production gate needs the sample, accepted position and fence named under the same segment through a restart. [Fresh quorum laws and controls](rtdb/RTDB/System/Multi/Freshness.lean)
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
 The earlier RTDB pin `82749f98` supplied the checked root and keeper identity interfaces.
 Its proof version 5 checks the position against the signed commit index, an authenticated end or a quorum fence certificate. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
 The checked-root pin passed 52 journal adapter tests in each of the base and simulated fault configurations.
 The tests include typed refusal for an invalid root basis and a reachable-quorum loss request. [Landed checked-root tests](../rust/crates/logkeeper/evidence/root-basis-adapter.md)
+The maintained Logkeeper refinement derives exact committed pages and acknowledged-prefix coverage from its IDEAL model.
+It also derives a verified checkpoint covering committed positions of a dropped segment. [Log port refinement](rtdb/RTDB/Log/Logkeeper.lean)
 The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.
