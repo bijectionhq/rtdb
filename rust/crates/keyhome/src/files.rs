@@ -1,7 +1,9 @@
 //! A key home on the local filesystem, for standalone and development deployments only.
 //!
 //! - [`FileKeyBucket`] keeps a bucket's objects as files under a directory. Its compare-and-swap holds only within one
-//!   process, under an in-process lock, and its tag is a SHA-256 of the content.
+//!   process, under an in-process lock, and its tag is a SHA-256 of the content. An object's file carries the reserved
+//!   suffix [`LEAF_SUFFIX`], so `lineage/<l>` and `lineage/<l>/destroyed` coexist as a file and a directory beside it,
+//!   as they do as keys in an object-store bucket.
 //! - [`FileKms`] wraps keys under one AES-256-GCM key read from a local file, which it creates, mode 0600, on first
 //!   use.
 //!
@@ -58,6 +60,9 @@ fn staged(path: &Path, bytes: &[u8], private: bool) -> Result<PathBuf> {
     Ok(temporary)
 }
 
+/// The suffix of every object's file name; no path component may end in it, so no directory is mistaken for an object.
+pub const LEAF_SUFFIX: &str = ".obj";
+
 /// Passive: one key-home bucket as a directory of files. Development only; see the module documentation.
 pub struct FileKeyBucket {
     name: String,
@@ -71,11 +76,16 @@ impl FileKeyBucket {
         Self { name: name.into(), root: root.into(), writes: parking_lot::Mutex::new(()) }
     }
 
-    /// `path` under the bucket's root, refusing any path that would leave it.
+    /// The file of the object `path` under the bucket's root: its last component suffixed with [`LEAF_SUFFIX`]. Refuses
+    /// any path that would leave the root, or any of whose components already ends in the suffix.
     fn file(&self, path: &str) -> Result<PathBuf> {
         let relative = Path::new(path);
-        let inside = !path.is_empty() && relative.components().all(|component| matches!(component, Component::Normal(_)));
-        if inside { Ok(self.root.join(relative)) } else { Err(Error::Invalid(format!("key path {path:?}"))) }
+        let inside = !path.is_empty() && relative.components().all(|component| match component {
+            Component::Normal(name) => !name.to_string_lossy().ends_with(LEAF_SUFFIX),
+            _ => false,
+        });
+        let name = relative.file_name().filter(|_| inside).ok_or_else(|| Error::Invalid(format!("key path {path:?}")))?;
+        Ok(self.root.join(relative).with_file_name(format!("{}{LEAF_SUFFIX}", name.to_string_lossy())))
     }
 
     fn read(file: &Path) -> Result<Option<(Bytes, Tag)>> {
@@ -210,6 +220,22 @@ mod tests {
         assert_eq!(bucket.get("keys/d/absent").await.unwrap(), None);
         assert!(matches!(bucket.get("../outside").await, Err(Error::Invalid(_))));
         assert!(matches!(bucket.put("/etc/x", Bytes::new(), None).await, Err(Error::Invalid(_))));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_object_and_objects_beneath_its_path_coexist_as_they_do_in_an_object_store() {
+        let root = directory();
+        let bucket = FileKeyBucket::new("primary", &root);
+        bucket.put("keys/d/lineage/ab", Bytes::from_static(b"secret"), Some(Precondition::Absent)).await.unwrap();
+        bucket.put("keys/d/lineage/ab/destroyed", Bytes::from_static(b"marker"), Some(Precondition::Absent)).await.unwrap();
+        bucket.put("keys/d/lineage/ab/custody/g", Bytes::from_static(b"group"), Some(Precondition::Absent)).await.unwrap();
+        assert_eq!(bucket.get("keys/d/lineage/ab").await.unwrap().map(|(bytes, _)| bytes), Some(Bytes::from_static(b"secret")));
+        assert_eq!(bucket.get("keys/d/lineage/ab/destroyed").await.unwrap().map(|(bytes, _)| bytes), Some(Bytes::from_static(b"marker")));
+        bucket.delete("keys/d/lineage/ab").await.unwrap();
+        assert_eq!(bucket.get("keys/d/lineage/ab").await.unwrap(), None);
+        assert!(bucket.get("keys/d/lineage/ab/custody/g").await.unwrap().is_some(), "deleting a leaf keeps what is beneath its path");
+        assert!(matches!(bucket.get("keys/d/a.obj/b").await, Err(Error::Invalid(_))), "no component takes the reserved suffix");
         std::fs::remove_dir_all(root).unwrap();
     }
 
