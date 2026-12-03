@@ -1236,9 +1236,15 @@ impl BoundedCatalog {
     /// which every replica reads alike; one whose sketches went or that holds none names no page.
     /// A named page is unsealed until its writer stores it or a root that names it gives its digest.
     /// The registry holds no sketch of a table whose page this replica cannot read.
+    /// A table whose oid was renewed since `previous` takes its page across to the new oid as it is, held, punctured or
+    /// unsealed, so a root names the sketches the registry still holds and every replica names the same page.
     fn rename_sketches(&mut self, previous: &TableCatalog) {
         let mut schema: Option<TableCatalog> = None;
         let registry = Arc::clone(&self.schema);
+        for entry in registry.entries() {
+            let Some(was) = previous.entry(&entry.table).map(|held| held.oid).filter(|was| *was != entry.oid) else { continue };
+            if let Some(image) = self.sketches.remove(&was) { self.sketches.insert(entry.oid, image); }
+        }
         let counted: BTreeSet<u32> = registry.entries().filter(|entry| registry.metadata(&entry.table).is_some())
             .map(|entry| entry.oid).collect();
         let gone: Vec<u32> = self.sketches.keys().copied().filter(|oid| !counted.contains(oid)).collect();
@@ -2647,6 +2653,37 @@ mod tests {
         *forged.last_mut().unwrap() ^= 1;
         sealing.inner.put(&tampered, Bytes::from(forged)).await.unwrap();
         assert!(install(3).await.is_err(), "a page whose stored bytes differ from the root's digest is refused, however it was fetched");
+    }
+
+    #[tokio::test]
+    async fn a_renewed_oid_takes_its_tables_sketch_page_across_so_a_fresh_install_still_reads_the_sketches() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1, 2]))))
+            .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
+        let held = base.table_catalog().metadata(&table()).unwrap().hlls.clone();
+        assert!(!held.is_empty());
+        let before = base.sketch_page_key(oid(&table())).unwrap().expect("the sketched table names a sketch page");
+
+        let renew = |catalog: &BoundedCatalog| {
+            let renewed = catalog.table_catalog().with_renewed_oids([&table()]).unwrap();
+            catalog.with_allocations_of(&renewed).unwrap().step(Pos(3), &CatalogEvent::Advance).unwrap()
+        };
+        let (writer, follower) = (renew(&base), renew(&punctured(&base)));
+        let renewed = writer.table_catalog().entry(&table()).unwrap().oid;
+        assert_ne!(renewed, oid(&table()));
+        assert_eq!(writer.table_catalog().metadata(&table()).unwrap().sketched, base.table_catalog().metadata(&table()).unwrap().sketched,
+            "the renewal moves no sketch generation");
+        assert_eq!(writer.sketch_page_key(renewed).unwrap(), Some(before.clone()), "the page goes across to the new oid unchanged");
+        assert_eq!(writer.sketch_page_key(oid(&table())).unwrap(), None, "the old oid names no page");
+        assert_eq!(follower.next_page, writer.next_page, "the replica names the pages its writer names");
+        assert_eq!(follower.top_digest().unwrap(), writer.top_digest().unwrap(), "a replica that cannot read the page reaches its writer's root");
+
+        let root = written(&writer, &base, &store).await;
+        let fresh = installed(root, &store).await;
+        assert_eq!(fresh.top_digest().unwrap(), root.digest);
+        assert_eq!(fresh.table_catalog().entry(&table()).unwrap().oid, renewed);
+        assert_eq!(fresh.table_catalog().metadata(&table()).unwrap().hlls, held, "a fresh install reads the sketches under the new oid");
     }
 
     #[test]
