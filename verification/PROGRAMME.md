@@ -300,7 +300,7 @@ Placement, scheduling and encoded output can vary while answers at admissible cu
 The [catalog range refinement](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserves erasure refusals and the IID, committed coordinate and image observed at each admitted point in the query window.
 The [selected-version theorem](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean#L62) preserves canonical valid spans and their system ends under the admission, canonical output and query-window premises.
 For ordered input spans, the [range system-time law](rtdb/RTDB/Repr/Range.lean) derives each successful projection’s start at the committed version coordinate and its end below the read cap or at the unbounded sentinel.
-The [earlier range version audit](rtdb/evidence/W5-range-version-landed.md) covers the theorem before the system-time derivation.
+The [range version audit](rtdb/evidence/W5-range-answer-time-landed.md) includes the derived system bounds and the unified RTDB root.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
