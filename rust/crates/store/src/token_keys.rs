@@ -1,38 +1,25 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use rtdb_crypt::{Generation, Kms, tokens::{TokenKey, TokenKeys}};
+use rtdb_crypt::tokens::{TokenKey, TokenKeys};
 
 use crate::DatabaseKeys;
 use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
-use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
-use uuid::Uuid;
+use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, kernel::{Incarnation, KeyName}};
 
 use crate::objects::read_versioned_bytes;
 
 pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,
     prefix: String,
-    incarnation: Uuid,
+    domain: Incarnation,
     hint: AtomicU64,
 }
 
 impl StoredTokenKeys {
-    pub fn new(store: Arc<dyn ObjectStore>, prefix: String, incarnation: Uuid, initial_generation: u64) -> Self {
-        Self { store, prefix, incarnation, hint: AtomicU64::new(initial_generation) }
-    }
-
-    pub async fn rotate(&self, keys: &DatabaseKeys, next: u64, unreadable_by: i64) -> Result<()> {
-        let previous = next.checked_sub(1).ok_or_else(invalid_metadata)?;
-        let previous = self.get(previous).await?.ok_or_else(invalid_metadata)?;
-        keys.retire(previous.generation(), unreadable_by).await?;
-        self.install(keys, next).await?;
-        Ok(())
-    }
-
-    pub async fn destroy_retired(&self, keys: &DatabaseKeys, number: u64) -> Result<()> {
-        let key = self.get(number).await?.ok_or_else(invalid_metadata)?;
-        keys.destroy(key.generation()).await
+    /// Token key `n` is wrapped under generation `n` of `domain`, so destroying a data generation retires its tokens.
+    pub fn new(store: Arc<dyn ObjectStore>, prefix: String, domain: Incarnation, initial_generation: u64) -> Self {
+        Self { store, prefix, domain, hint: AtomicU64::new(initial_generation) }
     }
 
     fn path(&self, number: u64) -> Result<ObjectKey> {
@@ -45,13 +32,13 @@ impl StoredTokenKeys {
         &self, number: u64, keys: &DatabaseKeys, hold: Option<&dyn ObjectVersionHold>,
     ) -> Result<PhysicalObjectVersion> {
         let (bytes, version) = read_versioned_bytes(self.store.as_ref(), &self.path(number)?, TokenKey::MAX_ENCODED_BYTES, hold).await?;
-        self.decode(number, &bytes)?.verify_wrapping(keys).await?;
+        self.decode(number, &bytes)?.verify_wrapping(keys.service().as_ref()).await?;
         Ok(version)
     }
 
     fn decode(&self, number: u64, bytes: &[u8]) -> Result<TokenKey> {
         let key = TokenKey::decode(bytes)?;
-        if key.generation() != (Generation { database: self.incarnation, number }) {
+        if key.generation() != (KeyName { domain: self.domain, generation: number }) {
             return Err(invalid_metadata());
         }
         Ok(key)
@@ -62,11 +49,10 @@ impl StoredTokenKeys {
             self.store.protect_replay_object(&self.path(number)?).await?;
             return Ok(key);
         }
-        let generation = Generation {
-            database: self.incarnation,
-            number,
-        };
-        let proposed = TokenKey::create(keys, generation).await?;
+        if keys.domain() != self.domain {
+            return Err(invalid_metadata());
+        }
+        let proposed = TokenKey::create(keys.service().as_ref(), keys.name(number)).await?;
         let written = self
             .store
             .put(&self.path(number)?, proposed.encode().into())

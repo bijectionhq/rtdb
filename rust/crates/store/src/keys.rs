@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_crypt::{
-    Context, DataKey, Generation, KeyFailure, KeyService, Kms, ServicePlaintext, open_with_service,
+    Context, Destroyed, DestructionGrant, KeyService, ServicePlaintext, condemned_generation, open_with_service,
     seal_with_service,
 };
 use rtdb_types::{
@@ -57,57 +56,15 @@ impl DatabaseKeys {
         rtdb_crypt::sealed_service_record_size_bound(self.service.as_ref(), plaintext_bytes)
     }
 
-    fn generation(&self, generation: Generation) -> Result<KeyName> {
-        if generation.database != self.database {
-            return Err(Anomaly::fault("rtdb.store/key-database", "The generation names another database"));
+    pub async fn destroyed(&self, generation: u64) -> Result<bool> {
+        self.service.destroyed(self.name(generation)).await
+    }
+
+    /// Destroys the generation `grant` condemns, which must be one of this database's.
+    pub async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed> {
+        if condemned_generation(grant).domain != self.domain {
+            return Err(Anomaly::incorrect("rtdb.store/key-grant", "The destruction grant condemns another database's generation"));
         }
-        Ok(self.name(generation.number))
+        self.service.destroy(grant).await
     }
-}
-
-/// The token authority still speaks `Kms`. A key service has no deadline-armed retirement, and destroys only
-/// under a reclamation grant, so retirement and destruction refuse here.
-#[async_trait]
-impl Kms for DatabaseKeys {
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        self.service.max_wrapped_key_bytes()
-    }
-
-    async fn generation_destroyed(&self, generation: Generation) -> Result<bool> {
-        self.service.destroyed(self.generation(generation)?).await
-    }
-
-    async fn create(&self, generation: Generation) -> Result<()> {
-        self.service.create(self.generation(generation)?).await
-    }
-
-    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
-        self.service.wrap(self.generation(generation)?, key, context).await
-    }
-
-    async fn unwrap(&self, generation: Generation, wrapped: &[u8], context: &[u8]) -> Result<DataKey> {
-        self.service.unwrap(self.generation(generation)?, wrapped, context).await.map_err(Anomaly::from)
-    }
-
-    async fn retire(&self, _generation: Generation, _unreadable_by: i64) -> Result<()> {
-        Err(retirement_unsupported())
-    }
-
-    async fn check_readable(&self, generation: Generation) -> Result<()> {
-        if self.service.destroyed(self.generation(generation)?).await? {
-            return Err(KeyFailure::Destroyed.into());
-        }
-        Ok(())
-    }
-
-    async fn destroy(&self, _generation: Generation) -> Result<()> {
-        Err(retirement_unsupported())
-    }
-}
-
-pub fn retirement_unsupported() -> Anomaly {
-    Anomaly::unsupported(
-        "rtdb.store/key-retirement-unsupported",
-        "A key service retires a generation only under a reclamation grant",
-    )
 }

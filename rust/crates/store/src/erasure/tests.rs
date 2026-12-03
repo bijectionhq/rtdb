@@ -1,19 +1,19 @@
-use uuid::Uuid;
+use rtdb_types::kernel::Incarnation;
 
 use super::*;
 
 #[test]
 fn erasure_plan_rejects_position_generation_and_deadline_overflow() {
-    let old = Generation {
-        database: Uuid::nil(),
-        number: 1,
+    let old = KeyName {
+        domain: Incarnation([0; 32]),
+        generation: 1,
     };
     assert!(ErasurePlan::new(old, 0, 0, 0).is_err());
     assert!(ErasurePlan::new(old, u64::MAX, 0, 0).is_err());
     assert!(
         ErasurePlan::new(
-            Generation {
-                number: u64::MAX,
+            KeyName {
+                generation: u64::MAX,
                 ..old
             },
             1,

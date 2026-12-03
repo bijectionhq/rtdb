@@ -1,6 +1,5 @@
-use std::future::Future;
 
-use rtdb_crypt::{Generation, Kms, stored_frame_digest};
+use rtdb_crypt::{DestructionGrant, condemned_generation, stored_frame_digest};
 
 use crate::DatabaseKeys;
 use rtdb_types::{
@@ -12,8 +11,8 @@ use rtdb_types::{
 /// That root covers the preceding LSN, so the journal trims through it once the rotation commits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ErasurePlan {
-    old: Generation,
-    next: Generation,
+    old: KeyName,
+    next: KeyName,
     cut: u64,
     rotate_at: u64,
     trim_through: u64,
@@ -21,12 +20,12 @@ pub struct ErasurePlan {
 }
 
 impl ErasurePlan {
-    pub fn new(old: Generation, cut: u64, lease_micros: u64, drift_micros: u64) -> Result<Self> {
-        let next = old.number.checked_add(1).ok_or_else(invalid_plan)?;
+    pub fn new(old: KeyName, cut: u64, lease_micros: u64, drift_micros: u64) -> Result<Self> {
+        let next = old.generation.checked_add(1).ok_or_else(invalid_plan)?;
         Ok(Self {
             old,
-            next: Generation {
-                number: next,
+            next: KeyName {
+                generation: next,
                 ..old
             },
             cut,
@@ -38,7 +37,7 @@ impl ErasurePlan {
         })
     }
 
-    pub fn next_generation(self) -> Generation {
+    pub fn next_generation(self) -> KeyName {
         self.next
     }
 
@@ -67,43 +66,36 @@ impl ErasurePlan {
             unreadable_by,
         }
     }
-
-    /// Complete the journal and KMS work after observing an already committed rotation.
-    /// A successor resumes this before admitting old-generation delivery.
-    pub async fn finish_rotation<T>(
-        self,
-        keys: &DatabaseKeys,
-        rotation_committed_at: i64,
-        trim: impl FnOnce(u64) -> T,
-    ) -> Result<Retirement>
-    where
-        T: Future<Output = Result<()>> + Send,
-    {
-        let retirement = self.retirement(rotation_committed_at)?;
-        retirement.arm(keys).await?;
-        trim(self.trim_through).await?;
-        Ok(retirement)
-    }
 }
 
-/// The proof of an armed old-generation deadline. Destruction is retryable after that deadline.
+/// The old generation and the deadline after which a reader holding it may be refused.
+/// The key service destroys it only under a reclamation grant that condemns exactly that generation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Retirement {
-    generation: Generation,
+    generation: KeyName,
     unreadable_by: i64,
 }
 
 impl Retirement {
+    pub fn generation(self) -> KeyName {
+        self.generation
+    }
+
     pub fn unreadable_by(self) -> i64 {
         self.unreadable_by
     }
 
-    pub async fn arm(self, keys: &DatabaseKeys) -> Result<()> {
-        keys.retire(self.generation, self.unreadable_by).await
-    }
-
-    pub async fn destroy(self, keys: &DatabaseKeys) -> Result<()> {
-        keys.destroy(self.generation).await
+    /// Destroys the retired generation; repeatable. Refuses before the deadline and for a grant that condemns
+    /// another generation.
+    pub async fn destroy(self, keys: &DatabaseKeys, grant: &DestructionGrant, now: i64) -> Result<()> {
+        if condemned_generation(grant) != self.generation {
+            return Err(Anomaly::incorrect("rtdb.store/key-grant", "The destruction grant does not condemn the retired generation"));
+        }
+        if now < self.unreadable_by {
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, "rtdb.store/key-retirement-early",
+                "The retired generation stays readable until its deadline"));
+        }
+        keys.destroy(grant).await.map(drop)
     }
 }
 
