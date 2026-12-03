@@ -218,6 +218,8 @@ rule CollectionPass {
     -- Orphan collection and a disposal's sweep delete objects no record names, so each first writes a pass-scoped intent holding the seals of what it may delete, punctures what it deleted, and then removes the intent.
     -- A pass first finishes each intent older than one disposal pace, which a pass that crashed between its deletions and its punctures left: it punctures every object the intent names that is gone, and removes the intent; an object still stored was kept and stays open.
     -- A sweep that finds an intent too young to finish leaves the database unswept until a later pass finishes it.
+    -- Each ordinal of a publication keyring is assigned to one object name, and every in-store copy re-seals, so one keyring entry is named by one stored object; only a verbatim byte copy under another name could share it.
+    -- Every puncture site guards against one anyway: an entry the keyring records under another name that a current root of the lineage reaches is not punctured, and the skip is counted.
     -- See: db/src/domain/collection.rs (collect_db)
     when: CollectionPass(database)
 

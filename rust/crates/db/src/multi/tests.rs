@@ -2246,25 +2246,28 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 }
 
 /// An orphan pass that deletes an object and fails before puncturing it leaves its intent, and a later pass punctures
-/// the object from it. The orphan is a byte copy of a live unit, so it names that unit's entry in its keyring: once
-/// punctured, a copy of the live unit no longer opens.
+/// the object from it: a copy taken before either pass no longer opens.
 #[tokio::test]
 async fn an_orphan_pass_that_failed_before_its_punctures_has_the_next_pass_puncture_from_its_intent() {
-    use rtdb_storage::sealing::unit_store::{UnitStore, is_unit};
+    use rtdb_storage::sealing::{keyrings::PublicationKeys, unit::UnitHeader, unit_store::{UnitStore, is_unit}};
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
     let (_writer, _root, files) = flushed(&cell).await;
     let unit = files.iter().find(|file| is_unit(file)).expect("the flush sealed a data unit").clone();
-    let sealed = cell.store.get(&unit).await.unwrap();
+    let lineage = UnitHeader::parse(&unit, &cell.store.get(&unit).await.unwrap()).unwrap().seal.lineage;
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
+    let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
+        .sealing(Arc::clone(&keys), crate::domain::tags::TenureTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    cell.store.put(&orphan, sealed.clone()).await.unwrap();
-    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
+    sealing.put(&orphan, bytes::Bytes::from_static(b"uploaded under an ended tenure")).await.unwrap();
+    keys.publish().await.unwrap();
     let copy = Arc::new(MemoryStore::default());
-    copy.put(&unit, sealed).await.unwrap();
+    copy.put(&orphan, cell.store.get(&orphan).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
-    assert!(opened().get(&unit).await.is_ok());
+    assert!(opened().get(&orphan).await.is_ok());
     let intents = || {
         let store = cell.store.clone();
         async move {
@@ -2277,13 +2280,37 @@ async fn an_orphan_pass_that_failed_before_its_punctures_has_the_next_pass_punct
     assert!(cell.storage.collect_db(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
     assert!(cell.store.get(&orphan).await.is_err(), "the failed pass deleted the orphan");
     assert_eq!(intents().await, 1, "its intent stays");
-    assert!(opened().get(&unit).await.is_ok(), "nothing was punctured");
+    assert!(opened().get(&orphan).await.is_ok(), "nothing was punctured");
 
     failing.store(false, Ordering::SeqCst);
     cell.at(10 + 60_000_005);
     cell.storage.collect_db(DATABASE).await.unwrap();
-    assert!(opened().get(&unit).await.is_err(), "the next pass punctured the deleted orphan's entry");
+    assert!(opened().get(&orphan).await.is_err(), "the next pass punctured the deleted orphan's entry");
     assert_eq!(intents().await, 0);
+}
+
+/// An orphan that is a byte copy of a live unit shares that unit's keyring entry, which the keyring records under the
+/// live unit's name. Deleting the orphan leaves the entry unpunctured, so the live unit still opens.
+#[tokio::test]
+async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_not_puncture_it() {
+    use rtdb_storage::sealing::unit_store::{UnitStore, is_unit};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (_writer, _root, files) = flushed(&cell).await;
+    let unit = files.iter().find(|file| is_unit(file)).expect("the flush sealed a data unit").clone();
+    let sealed = cell.store.get(&unit).await.unwrap();
+    let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
+    cell.store.put(&orphan, sealed.clone()).await.unwrap();
+    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
+    let copy = Arc::new(MemoryStore::default());
+    copy.put(&unit, sealed).await.unwrap();
+    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,
+        Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
+
+    cell.storage.collect_db(DATABASE).await.unwrap();
+    assert!(cell.store.get(&orphan).await.is_err(), "the orphan goes");
+    assert!(opened().get(&unit).await.is_ok(), "the live unit's entry was not punctured");
+    assert!(cell.store.get(&unit).await.is_ok());
 }
 
 /// The first pass deletes the disposal record and the pages it retires, then fails on its keyring punctures, leaving the

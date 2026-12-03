@@ -214,6 +214,13 @@ impl UnitKeyrings {
         Ok(keyring.map(|keyring| keyring.objects().map(|(_, name)| name.to_owned()).collect()))
     }
 
+    /// The object name `ring` records for each ordinal, or `None` where the key home holds no such keyring.
+    pub async fn named_objects(&self, ring: KeyringId) -> Result<Option<BTreeMap<u32, String>>> {
+        let keyring = self.keyrings.read(home(ring.lineage), &keyring_name(ring.keyring)).await
+            .map_err(|error| Error::Task(format!("Keyring {} does not read: {error}", hex(&ring.keyring))))?;
+        Ok(keyring.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
+    }
+
     /// Retires `ring` once collection has deleted every object it covers, so that no copy of them opens again.
     pub async fn retire(&self, ring: KeyringId) -> Result<()> {
         self.keyrings.retire(home(ring.lineage), &keyring_name(ring.keyring)).await

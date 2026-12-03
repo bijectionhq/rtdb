@@ -476,6 +476,7 @@ impl DomainStorage {
             let punctured: Vec<(ObjectKey, Option<UnitSeal>)> = seals.into_iter()
                 .filter(|(key, _)| !left || deleted.contains(key))
                 .map(|(key, seal)| (key, Some(seal))).collect();
+            let punctured = self.unshared(family, db, punctured).await?;
             self.puncture_retired(db, &punctured, BTreeSet::new()).await?;
             if left {
                 collected.pending += 1;
@@ -517,6 +518,38 @@ impl DomainStorage {
     /// A published keyring names its objects, and is retired once none of them is stored. One that names none is
     /// retired once no tag of `db` names it, since no root reaches its objects and only `db`'s writers tag with it.
     /// A keyring the key home no longer holds, or never held, is passed over.
+    /// `deleted`, less each object whose keyring entry the keyring records under another name that a current root of
+    /// the lineage reaches: puncturing that entry would make the reachable object unreadable. Each ordinal of a
+    /// publication keyring is assigned to one name and every in-store copy re-seals, so only a verbatim byte copy under
+    /// another name could share an entry; this guards against one rather than relying on that.
+    async fn unshared(
+        &self, family: &mut Family<'_>, db: Uuid, deleted: Vec<(ObjectKey, Option<UnitSeal>)>,
+    ) -> Result<Vec<(ObjectKey, Option<UnitSeal>)>> {
+        let mut names: BTreeMap<KeyringId, Option<BTreeMap<u32, String>>> = BTreeMap::new();
+        let mut kept = Vec::with_capacity(deleted.len());
+        for (key, seal) in deleted {
+            if let Some(seal) = seal {
+                let ring = seal.ring();
+                if !names.contains_key(&ring) {
+                    names.insert(ring, self.units.keys().named_objects(ring).await?);
+                }
+                let named = names[&ring].as_ref().and_then(|named| named.get(&u32::from(seal.object)))
+                    .filter(|named| named.as_str() != key.as_str()).cloned();
+                if let Some(named) = named {
+                    let named = ObjectKey::new(named)?;
+                    family.refresh(db).await?;
+                    if family.reaches(&named, None).await? {
+                        tracing::warn!(metric = "rtdb_collection_shared_puncture_skipped", %db, object = %key, named = %named,
+                            "A deleted object's keyring entry names an object a current root reaches; it is not punctured");
+                        continue;
+                    }
+                }
+            }
+            kept.push((key, seal));
+        }
+        Ok(kept)
+    }
+
     async fn puncture_retired(
         &self, db: Uuid, deleted: &[(ObjectKey, Option<UnitSeal>)], tagged: BTreeSet<KeyringId>,
     ) -> Result<()> {
@@ -567,7 +600,7 @@ impl DomainStorage {
     /// Reads `db`'s own tags only, so a database whose tenures have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.store.as_ref();
-        self.finish_intents(db).await?;
+        self.finish_intents(family, db).await?;
         let tags = super::tags::of(store, db).await?;
         let ended_before = if family.disposed.contains(&db) {
             u64::MAX
@@ -603,15 +636,17 @@ impl DomainStorage {
             rings.extend(tags.iter().filter_map(|tag| tag.ring));
             deleted.push((key.clone(), seals.get(key).copied()));
         }
+        let count = deleted.len();
+        let deleted = self.unshared(family, db, deleted).await?;
         self.puncture_retired(db, &deleted, rings).await?;
         if let Some(intent) = intent { delete_missing_ok(store, &intent).await?; }
-        Ok(deleted.len())
+        Ok(count)
     }
 
     /// Finishes the intents a pass of `db` that crashed between its deletions and its punctures left: punctures each
     /// object one names that is gone, then removes it. An object still stored was kept by that pass and stays open.
     /// Only an intent older than one disposal pace counts as left, so a pass still running keeps its own.
-    async fn finish_intents(&self, db: Uuid) -> Result<()> {
+    async fn finish_intents(&self, family: &mut Family<'_>, db: Uuid) -> Result<()> {
         let store = self.store.as_ref();
         let before = Timestamp((self.options.clock)().0.saturating_sub(micros(self.options.disposal_pace)));
         for (intent, seals) in retirements::intents(store, db, before).await? {
@@ -623,6 +658,7 @@ impl DomainStorage {
                     Err(error) => return Err(error.into()),
                 }
             }
+            let gone = self.unshared(family, db, gone).await?;
             self.puncture_retired(db, &gone, BTreeSet::new()).await?;
             delete_missing_ok(store, &intent).await?;
         }
@@ -788,7 +824,7 @@ impl DomainStorage {
             prefixes.extend(super::erase_ledger::prefixes(self.domain.as_str(), inc));
             prefixes.push(super::erasure::patch_prefix(self.domain.as_str(), inc));
         }
-        self.finish_intents(inc).await?;
+        self.finish_intents(family, inc).await?;
         let mut listed = Vec::new();
         for prefix in prefixes {
             listed.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
@@ -812,9 +848,11 @@ impl DomainStorage {
             let seal = seals.get(&key).copied();
             deleted.push((key, seal));
         }
+        let count = deleted.len();
+        let deleted = self.unshared(family, inc, deleted).await?;
         self.puncture_retired(inc, &deleted, BTreeSet::new()).await?;
         if let Some(intent) = intent { delete_missing_ok(store, &intent).await?; }
-        Ok((deleted.len(), !kept && registry(inc).read(store).await?.bytes.is_none()))
+        Ok((count, !kept && registry(inc).read(store).await?.bytes.is_none()))
     }
 
     /// Removes the swept `inc` from its lineage: its manifest and its birth record once it has no fork child, and its
