@@ -5,13 +5,13 @@ use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::types::{
     ChecksumAlgorithm, CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier,
-    ObjectLockLegalHold, ObjectLockLegalHoldStatus, RequestPayer,
+    RequestPayer,
 };
 use bytes::Bytes;
 use object_store::path::Path;
 use rtdb_storage::reclaim::{Settled, deletion::GrantedDeletion};
 use rtdb_storage::{
-    Error, IoRegion, ObjectKey, ObjectVersionHold,
+    Error, IoRegion, ObjectKey,
     remote::{
         ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads,
         RemoteKeyLayout, S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version,
@@ -57,37 +57,6 @@ pub enum CreateAttemptPublication {
 }
 
 const RETIRED_VERSION_ATTRIBUTE: &str = "rtdb-retired-version";
-
-#[async_trait::async_trait]
-impl ObjectVersionHold for VersionedInventory {
-    async fn require_held(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()> {
-        let path = self.observed_path(key, version)
-            .map_err(|_| unavailable("The hold does not name an immutable version in this allocation"))?;
-        self.inspect((path.to_string(), version.version.clone()), |owner, (path, version)| async move {
-            if owner.legal_hold_status(&path, &version).await? != Some(ObjectLockLegalHoldStatus::On) {
-                return Err(unavailable("The exact S3 object version has no legal hold"));
-            }
-            Ok(())
-        }).await
-    }
-
-    async fn observe_held_current(&self, key: &ObjectKey) -> Result<(u64, PhysicalObjectVersion)> {
-        let path = self.object_path(key)?.to_string();
-        self.inspect(path, |owner, path| async move {
-            let head = owner.client.head_object().bucket(&owner.namespace.bucket).key(&path)
-                .set_request_payer(owner.request_payer.clone()).send().await
-                .map_err(|error| unavailable(format!("Reading current S3 object custody failed: {error}")))?;
-            if head.object_lock_legal_hold_status() != Some(&ObjectLockLegalHoldStatus::On) {
-                return Err(unavailable("The current S3 object version has no confirmed legal hold"));
-            }
-            let size = head.content_length().and_then(|size| u64::try_from(size).ok())
-                .ok_or_else(|| unavailable("S3 did not report the current object's length"))?;
-            let version = head.version_id().filter(|version| valid_object_version(version.as_bytes()))
-                .ok_or_else(|| unavailable("S3 did not report an exact current object version"))?;
-            Ok((size, PhysicalObjectVersion { namespace: owner.namespace.clone(), key: path, version: version.to_owned() }))
-        }).await
-    }
-}
 
 enum VersionedRetirementHead {
     Live(String),
@@ -153,71 +122,9 @@ fn version_error(key: &ObjectKey, error: Anomaly) -> Error {
 }
 
 impl VersionedInventory {
-    /// Validates an exact legal-hold target before contacting S3.
-    pub fn check_legal_hold_target(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()> {
-        self.observed_path(key, version).map(drop)
-    }
-
-    /// Turns the caller's selected version's legal hold on and confirms it from S3.
-    /// A confirmation error can leave that version held. Retry the same target.
-    pub async fn acquire_legal_hold(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()> {
-        let path = self.observed_path(key, version)?;
-        self.inspect((path.to_string(), version.version.clone()), |owner, (path, version)| async move {
-            let hold = ObjectLockLegalHold::builder().status(ObjectLockLegalHoldStatus::On).build();
-            tokio::time::timeout(std::time::Duration::from_secs(15), async {
-                owner.client.put_object_legal_hold().bucket(&owner.namespace.bucket)
-                    .key(&path).version_id(&version).legal_hold(hold)
-                    .set_request_payer(owner.request_payer.clone()).send().await
-                    .map_err(|error| unavailable(format!("Acquiring the S3 legal hold failed: {error}")))?;
-                if owner.legal_hold_status(&path, &version).await? != Some(ObjectLockLegalHoldStatus::On) {
-                    return Err(unavailable("S3 did not confirm the exact version's legal hold"));
-                }
-                Ok(())
-            }).await.map_err(|_| unavailable("S3 legal hold completion was not confirmed before the deadline"))?
-        }).await
-    }
-
     pub fn with_io_region(mut self, region: Arc<IoRegion>) -> Self {
         self.reads = region;
         self
-    }
-
-    /// Turns the caller's selected version's legal hold off and confirms the result from S3.
-    /// The caller authorizes the release.
-    pub async fn release_legal_hold(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()> {
-        let path = self.observed_path(key, version)?;
-        self.inspect((path.to_string(), version.version.clone()), |owner, (path, version)| async move {
-            match owner.legal_hold_status(&path, &version).await? {
-                None | Some(ObjectLockLegalHoldStatus::Off) => return Ok(()),
-                Some(ObjectLockLegalHoldStatus::On) => (),
-                _ => return Err(unavailable("S3 reported an unknown legal hold state")),
-            }
-            let hold = ObjectLockLegalHold::builder().status(ObjectLockLegalHoldStatus::Off).build();
-            match owner.client.put_object_legal_hold().bucket(&owner.namespace.bucket)
-                .key(&path).version_id(&version).legal_hold(hold)
-                .set_request_payer(owner.request_payer.clone()).send().await
-            {
-                Ok(_) => match owner.legal_hold_status(&path, &version).await? {
-                    None | Some(ObjectLockLegalHoldStatus::Off) => Ok(()),
-                    _ => Err(unavailable("S3 did not confirm release of the exact version's legal hold")),
-                },
-                Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchVersion") => Ok(()),
-                Err(error) => Err(unavailable(format!("Releasing the S3 legal hold failed: {error}"))),
-            }
-        }).await
-    }
-
-    async fn legal_hold_status(&self, path: &str, version: &str) -> Result<Option<ObjectLockLegalHoldStatus>> {
-        match self.client.get_object_legal_hold().bucket(&self.namespace.bucket)
-            .key(path).version_id(version).set_request_payer(self.request_payer.clone()).send().await
-        {
-            Ok(reply) => reply.legal_hold().and_then(|hold| hold.status()).cloned()
-                .map(Some).ok_or_else(|| unavailable("S3 did not report the exact object's legal hold state")),
-            Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchVersion") => Ok(None),
-            Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchObjectLockConfiguration") =>
-                Ok(Some(ObjectLockLegalHoldStatus::Off)),
-            Err(error) => Err(unavailable(format!("Reading the S3 legal hold failed: {error}"))),
-        }
     }
 
     pub(crate) fn new(client: Client, namespace: S3ObjectNamespace, root: ObjectKey, requester_pays: bool, scope_multipart_listing: bool) -> Self {
@@ -1057,6 +964,7 @@ mod tests {
                     .unwrap();
                 let query: BTreeMap<_, _> = url.query_pairs().collect();
                 assert_eq!(query.get(parameter).map(|value| value.as_ref()), Some(value));
+                assert!(!query.contains_key("legal-hold"));
                 if method == "DELETE" {
                     assert_eq!(
                         url.path_segments().unwrap().collect::<Vec<_>>().join("/"),

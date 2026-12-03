@@ -748,6 +748,12 @@ contract LedgerBackedObjectCollection {
         -- A retry or successor read preserves that first revision.
         -- A key effect reads back the committed grant and confirms destruction for its exact domain and generation.
 
+    @invariant ProviderProtectedVersions
+        -- History roots carry retention pins for S3 allocations.
+        -- For a versioned allocation, the S3 adapter removes only exact versions at the address named by the grant.
+        -- A provider refusal produces no settlement confirmation.
+        -- The adapter confirms absence of all readable data versions before reporting settlement.
+
     @invariant RecoverableRemoval
         -- A successor retries committed grants whose settlement has yet to reach the ledger.
         -- A provider write that finishes after confirmation leaves the granted name revoked.
