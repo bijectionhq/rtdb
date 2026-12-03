@@ -1,8 +1,143 @@
 use std::cmp::Ordering;
 
-use rtdb_types::{EventHeader, Iid, TemporalBounds, Timestamp, Value, kernel::ObjectRef};
+use rtdb_types::{
+    EventHeader, EventOp, Iid, Interval, TemporalBounds, Timestamp, Value,
+    kernel::{ObjectRef, Pos},
+};
 
 use crate::{base4_bucket, bloom::Bloom};
+
+use super::summary_step::{Bounds, BoundsSummary, join_summary};
+
+/// Header of one stored piece in a table's history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PieceHeader {
+    pub iid: Iid,
+    pub valid_time: Interval,
+    pub system_from: Timestamp,
+    pub recency: Option<Timestamp>,
+    pub position: Option<Pos>,
+    pub op: EventOp,
+}
+
+/// Conservative bounds over a nonempty page or a nonempty group of pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Summary(BoundsSummary);
+
+impl Summary {
+    fn of_header(header: PieceHeader) -> Self {
+        let may_hold_erase = header.op == EventOp::Erase;
+        let valid_time = if may_hold_erase {
+            Interval::ALL
+        } else {
+            header.valid_time
+        };
+        Self(BoundsSummary {
+            iid: point(u128::from_be_bytes(header.iid.0)),
+            valid_from: point(valid_time.lower().0),
+            valid_to: point(valid_time.upper().0),
+            system_from: point(header.system_from.0),
+            positions: header.position.map(|position| point(position.0)),
+            recency: header.recency.map(|recency| point(recency.0)),
+            may_hold_erase,
+        })
+    }
+
+    fn join(self, other: Self) -> Self {
+        Self(join_summary(self.0, other.0))
+    }
+
+    pub fn iid_range(self) -> (Iid, Iid) {
+        (
+            Iid(self.0.iid.lower.to_be_bytes()),
+            Iid(self.0.iid.upper.to_be_bytes()),
+        )
+    }
+
+    /// The inclusive range, or unknown if any row lacks an authenticated history position.
+    pub fn position_range(self) -> Option<(Pos, Pos)> {
+        self.0
+            .positions
+            .map(|range| (Pos(range.lower), Pos(range.upper)))
+    }
+
+    pub fn valid_from_range(self) -> (Timestamp, Timestamp) {
+        (
+            Timestamp(self.0.valid_from.lower),
+            Timestamp(self.0.valid_from.upper),
+        )
+    }
+
+    pub fn valid_to_range(self) -> (Timestamp, Timestamp) {
+        (
+            Timestamp(self.0.valid_to.lower),
+            Timestamp(self.0.valid_to.upper),
+        )
+    }
+
+    pub fn system_from_range(self) -> (Timestamp, Timestamp) {
+        (
+            Timestamp(self.0.system_from.lower),
+            Timestamp(self.0.system_from.upper),
+        )
+    }
+
+    /// The inclusive range, or unknown if any row lacks a recency bound.
+    pub fn recency_range(self) -> Option<(Timestamp, Timestamp)> {
+        self.0
+            .recency
+            .map(|range| (Timestamp(range.lower), Timestamp(range.upper)))
+    }
+
+    pub fn may_hold_erase(self) -> bool {
+        self.0.may_hold_erase
+    }
+
+    /// Projects the bounds used by page selection.
+    pub fn page(self, page_index: u32) -> PageSummary {
+        PageSummary {
+            page_index,
+            temporal: Some(TemporalSummary {
+                min_valid_from: self.valid_from_range().0,
+                max_valid_to: self.valid_to_range().1,
+                min_system_from: self.system_from_range().0,
+                max_system_from: self.system_from_range().1,
+            }),
+            recency: self.recency_range().map(|(_, upper)| upper),
+            iid_range: Some(self.iid_range()),
+            iid_filter: None,
+        }
+    }
+}
+
+fn point<T: Copy>(value: T) -> Bounds<T> {
+    Bounds {
+        lower: value,
+        upper: value,
+    }
+}
+
+/// Covers all headers in a page. An empty page has no summary.
+pub fn summarize(headers: impl IntoIterator<Item = PieceHeader>) -> Option<Summary> {
+    summarize_derived(headers.into_iter().map(Summary::of_header))
+}
+
+/// Covers the union of the inputs. Each unknown range remains unknown in the result.
+pub fn summarize_derived(inputs: impl IntoIterator<Item = Summary>) -> Option<Summary> {
+    inputs.into_iter().reduce(Summary::join)
+}
+
+/// Summarizes headers as they are decoded and returns the first decoding error.
+pub fn try_summarize<E>(
+    headers: impl IntoIterator<Item = Result<PieceHeader, E>>,
+) -> Result<Option<Summary>, E> {
+    headers
+        .into_iter()
+        .try_fold(None, |summary: Option<Summary>, header| {
+            let next = Summary::of_header(header?);
+            Ok(Some(summary.map_or(next, |summary| summary.join(next))))
+        })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemporalSummary {
@@ -36,29 +171,36 @@ pub struct PageSummary {
     pub iid_filter: Option<Bloom>,
 }
 
-/// The summary of one page's rows, `rows` in any order; `recency` is the page's recency bound.
-pub fn summarize(page_index: u32, rows: &[EventHeader], recency: Option<Timestamp>) -> PageSummary {
-    let Some(first) = rows.first() else {
-        return PageSummary { page_index, temporal: None, recency, iid_range: None, iid_filter: None };
-    };
-    let mut temporal = TemporalSummary {
-        min_valid_from: first.valid_time.lower(), max_valid_to: first.valid_time.upper(),
-        min_system_from: first.system_from, max_system_from: first.system_from,
-    };
-    let mut iid_range = (first.iid, first.iid);
-    let mut iid_filter = Bloom::with_capacity(rows.len());
-    for row in rows {
-        temporal.min_valid_from = temporal.min_valid_from.min(row.valid_time.lower());
-        temporal.max_valid_to = temporal.max_valid_to.max(row.valid_time.upper());
-        temporal.min_system_from = temporal.min_system_from.min(row.system_from);
-        temporal.max_system_from = temporal.max_system_from.max(row.system_from);
-        iid_range = (iid_range.0.min(row.iid), iid_range.1.max(row.iid));
-        iid_filter.insert(&row.iid);
-    }
-    PageSummary { page_index, temporal: Some(temporal), recency, iid_range: Some(iid_range), iid_filter: Some(iid_filter) }
-}
-
 impl PageSummary {
+    /// Summarizes one page and builds the IID filter from the same rows.
+    pub fn from_events(page_index: u32, rows: &[EventHeader], recency: Option<Timestamp>) -> Self {
+        let mut filter = Bloom::with_capacity(rows.len());
+        let summary = summarize(rows.iter().map(|row| {
+            filter.insert(&row.iid);
+            PieceHeader {
+                iid: row.iid,
+                valid_time: row.valid_time,
+                system_from: row.system_from,
+                recency,
+                position: None,
+                op: row.op,
+            }
+        }));
+        match summary {
+            Some(summary) => Self {
+                iid_filter: Some(filter),
+                ..summary.page(page_index)
+            },
+            None => Self {
+                page_index,
+                temporal: None,
+                recency,
+                iid_range: None,
+                iid_filter: None,
+            },
+        }
+    }
+
     fn may_hold(&self, iid: Iid) -> bool {
         self.iid_range.is_none_or(|(lower, upper)| lower <= iid && iid <= upper)
             && self.iid_filter.as_ref().is_none_or(|filter| filter.may_contain(&iid))
@@ -300,12 +442,12 @@ mod tests {
     #[test]
     fn a_summary_bounds_its_rows_and_its_filter_finds_every_iid() {
         let rows = [header(Iid([4; 16]), (5, 9), 3), header(Iid([2; 16]), (1, 20), 7), header(Iid([6; 16]), (2, 3), 1)];
-        let summary = summarize(4, &rows, Some(Timestamp(50)));
+        let summary = PageSummary::from_events(4, &rows, Some(Timestamp(50)));
         assert_eq!(summary.temporal, Some(TemporalSummary {
             min_valid_from: Timestamp(1), max_valid_to: Timestamp(20), min_system_from: Timestamp(1), max_system_from: Timestamp(7),
         }));
         assert_eq!(summary.iid_range, Some((Iid([2; 16]), Iid([6; 16]))));
-        let pages = [summary, summarize(5, &[], None)];
+        let pages = [summary, PageSummary::from_events(5, &[], None)];
         for row in &rows { assert_eq!(select_point_pages(&pages, row.iid), [&pages[0], &pages[1]]); }
         assert_eq!(select_point_pages(&pages, Iid([9; 16])), [&pages[1]]);
     }
@@ -324,6 +466,67 @@ mod tests {
         assert_eq!(select_point(&files, iid, ClassMask::CURRENT | ClassMask::HISTORICAL), [&files[1], &files[3]]);
         assert!(ClassMask::HEAD.contains(ClassMask::LIVE) && !ClassMask::HEAD.admits(FileClass::Historical));
     }
+
+    fn summary_row(id: u8, position: Option<Pos>, from: i64, to: i64) -> PieceHeader {
+        PieceHeader {
+            iid: Iid([id; 16]),
+            valid_time: Interval::from_micros(from, to).unwrap(),
+            system_from: Timestamp(i64::from(id)),
+            recency: Some(Timestamp(to)),
+            position,
+            op: EventOp::Put,
+        }
+    }
+
+    #[test]
+    fn metadata_summary_covers_rows_after_the_first() {
+        let a = summary_row(5, Some(Pos(40)), 10, 11);
+        let b = summary_row(1, Some(Pos(60)), -3, 35);
+        let summary = summarize([a, b]).unwrap();
+
+        assert_eq!(summary.iid_range(), (b.iid, a.iid));
+        assert_eq!(summary.position_range(), Some((Pos(40), Pos(60))));
+        assert_eq!(summary.valid_from_range(), (Timestamp(-3), Timestamp(10)));
+        assert_eq!(summary.valid_to_range(), (Timestamp(11), Timestamp(35)));
+        assert_eq!(summary.system_from_range(), (Timestamp(1), Timestamp(5)));
+        assert_eq!(
+            summary.recency_range(),
+            Some((Timestamp(11), Timestamp(35)))
+        );
+        assert_eq!(
+            summary,
+            summarize_derived([summarize([b]).unwrap(), summarize([a]).unwrap()]).unwrap()
+        );
+        assert_eq!(summarize([]), None);
+    }
+
+    #[test]
+    fn metadata_summary_leaves_unpositioned_history_unbounded() {
+        let mut erase = summary_row(2, None, 0, 1);
+        erase.op = EventOp::Erase;
+        erase.recency = None;
+        let known = summarize([summary_row(1, Some(Pos(9)), -1, 0)]).unwrap();
+        let unknown = summarize([erase]).unwrap();
+        let summary = summarize_derived([known, unknown]).unwrap();
+
+        assert!(summary.may_hold_erase());
+        assert_eq!(summary.position_range(), None);
+        assert_eq!(summary.recency_range(), None);
+        assert_eq!(summary.valid_from_range().0, Timestamp::MIN);
+        assert_eq!(summary.valid_to_range().1, Timestamp::MAX);
+    }
+
+    #[test]
+    fn metadata_page_bounds_cover_an_erase_outside_its_encoded_span() {
+        let mut marker = header(Iid([4; 16]), (5, 9), 3);
+        marker.op = EventOp::Erase;
+        let page = PageSummary::from_events(4, &[marker], Some(Timestamp::MAX));
+        let bounds = page.temporal.unwrap();
+        assert_eq!(bounds.min_valid_from, Timestamp::MIN);
+        assert_eq!(bounds.max_valid_to, Timestamp::MAX);
+        assert!(page.may_hold(marker.iid));
+    }
+
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "retains_later_valid_lower_bound",
+    "file": "rust/crates/trie/src/summary_step.rs",
+    "find": "if left <= right { left } else { right }",
+    "replace": "if left <= right { right } else { left }",
+    "theorem": "link_minimum_bound"
+  },
+  {
+    "name": "drops_inclusive_position_endpoint",
+    "file": "rust/crates/trie/src/summary_step.rs",
+    "find": "outer_lo <= inner_lo && inner_hi <= outer_hi",
+    "replace": "outer_lo <= inner_lo && inner_hi < outer_hi",
+    "theorem": "link_range_position_covers"
+  }
+]

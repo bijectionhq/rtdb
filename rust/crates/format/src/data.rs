@@ -518,6 +518,26 @@ impl EventBatch {
         self.put_type.get().map_or(Ok(0), LogicalType::retained_bytes)
     }
 
+    /// Summarizes one page using authenticated history positions supplied by its caller.
+    pub fn summary(
+        &self,
+        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_types::kernel::Pos>,
+    ) -> Result<Option<rtdb_trie::Summary>> {
+        let read = self.prepare_page_events()?;
+        rtdb_trie::try_summarize((0..self.len()).map(|index| {
+            let event = read(index)?;
+            let header = event.header();
+            Ok(rtdb_trie::PieceHeader {
+                iid: header.iid,
+                valid_time: header.valid_time,
+                system_from: header.system_from,
+                recency: event.recency,
+                position: position_of(header),
+                op: header.op,
+            })
+        }))
+    }
+
     /// The page's events read in place, each reading its document's cells only as an event batch encodes them.
     pub fn page_events(&self) -> Result<Vec<PageEvent>> {
         let mut events = Vec::with_capacity(self.len());
@@ -1510,6 +1530,60 @@ fn event_size() -> Anomaly { invalid("Event batch allocation exceeds addressable
 mod tests {
     use super::*;
     use rtdb_types::{EntityId, ScalarType};
+
+    #[test]
+    fn summary_uses_the_authenticated_history_coordinate() {
+        let events = [
+            StoredEvent {
+                position: Some(EventPosition {
+                    transaction: rtdb_types::TxId(17),
+                    ordinal: 1,
+                }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: Iid([1; 16]),
+                system_from: Timestamp(10),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Delete,
+                recency: None,
+            },
+            StoredEvent {
+                position: Some(EventPosition {
+                    transaction: rtdb_types::TxId(19),
+                    ordinal: 2,
+                }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: Iid([3; 16]),
+                system_from: Timestamp(13),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Erase,
+                recency: None,
+            },
+        ];
+        let batch = EventBatch::new(build_event_batch(&events, None, None).unwrap()).unwrap();
+        let summary = batch
+            .summary(|header| match header.position?.transaction.0 {
+                17 => Some(rtdb_types::kernel::Pos(40)),
+                19 => Some(rtdb_types::kernel::Pos(85)),
+                _ => None,
+            })
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            summary.position_range(),
+            Some((rtdb_types::kernel::Pos(40), rtdb_types::kernel::Pos(85)))
+        );
+        assert_eq!(summary.iid_range(), (events[0].iid, events[1].iid));
+        assert!(summary.may_hold_erase());
+        assert_eq!(
+            batch.summary(|_| None).unwrap().unwrap().position_range(),
+            None
+        );
+    }
 
     #[test]
     fn compacted_declaration_matches_the_empty_event_writer() {

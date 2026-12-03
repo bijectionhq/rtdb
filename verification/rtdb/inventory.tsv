@@ -261,6 +261,7 @@ rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compacti
 rust/crates/trie/src/leaf_sort_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_split_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/partition_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/trie/src/summary_step.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -1312,6 +1313,12 @@ verification/verus/owned_flight_decision/area.json	-	verus	retire	r-w9-retire-do
 verification/verus/owned_flight_decision/area.json	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/owned_flight_decision/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/owned_flight_decision/proof.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/page_summary/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+verification/verus/page_summary/area.json	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+verification/verus/page_summary/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+verification/verus/page_summary/laws.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+verification/verus/page_summary/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+verification/verus/page_summary/proof.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 verification/verus/prepared_landing_basis/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/prepared_landing_basis/area.json	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/prepared_landing_basis/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active

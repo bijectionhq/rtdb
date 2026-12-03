@@ -204,5 +204,11 @@
     "verification/verus/search_windows/laws.rs": {
       "scans_document": "RTDB.Query.SearchWindows.scansDocument"
     }
+  },
+  "page_summary": {
+    "rust/crates/trie/src/summary_step.rs": {
+      "minimum_bound": "RTDB.Repr.Summary.lowerBound",
+      "range_position_covers": "RTDB.Repr.Summary.includesPositionRange"
+    }
   }
 }

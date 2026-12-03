@@ -1,0 +1,47 @@
+{
+  "summary": "The production summary join covers both sources' IID, temporal, recency and position bounds and retains their erasure flag.",
+  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--rlimit", "40"],
+  "required_functions": {
+    "proof::production::join_summary": "rust/crates/trie/src/summary_step.rs",
+    "proof::laws::derived_summary_covers_each_input": "verification/verus/page_summary/laws.rs",
+    "proof::laws::unknown_position_stays_unknown": "verification/verus/page_summary/laws.rs"
+  },
+  "controls": {
+    "summarize_first_valid_from": {
+      "mutate": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "find": "valid_from: join_time(left.valid_from, right.valid_from),",
+        "replace": "valid_from: left.valid_from,"
+      }],
+      "expect": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "function": "join_summary",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "lose_unknown_position": {
+      "mutate": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "find": "(None, _) | (_, None) => None,",
+        "replace": "(None, _) | (_, None) => left.positions,"
+      }],
+      "expect": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "function": "join_summary",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "forget_right_erase": {
+      "mutate": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "find": "left.may_hold_erase || right.may_hold_erase",
+        "replace": "left.may_hold_erase"
+      }],
+      "expect": [{
+        "file": "rust/crates/trie/src/summary_step.rs",
+        "function": "join_summary",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}
