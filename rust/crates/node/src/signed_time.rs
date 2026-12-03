@@ -4,61 +4,46 @@ use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 
-#[cfg(feature = "multi")]
-pub use rtdb_db::{SignedTime, StampSource};
+pub use rtdb_tx::{ChallengeStamps as StampSource, StampedInterval as SignedTime};
 
-/// Without the Multi holder no timed Store is admitted, but the decision clock still names the same shapes.
-#[cfg(not(feature = "multi"))]
-mod standalone {
-    use async_trait::async_trait;
-    use rtdb_types::{Result, Timestamp};
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct SignedTime {
-        pub lower: Timestamp,
-        pub upper: Timestamp,
-    }
-
-    #[async_trait]
-    pub trait StampSource: Send + Sync {
-        async fn stamp(&self) -> Result<SignedTime>;
-    }
-}
-#[cfg(not(feature = "multi"))]
-pub use standalone::{SignedTime, StampSource};
-
-/// Signed time from `f + 1` members of the keepers' ensemble, each stamp over a fresh challenge.
+/// Signed time from `f + 1` members of the keepers' ensemble, over the challenge its caller draws.
 pub struct KeeperStamps(pub rtdb_stream_journal::Keepers);
 
 #[async_trait]
 impl StampSource for KeeperStamps {
-    async fn stamp(&self) -> Result<SignedTime> {
-        let mut challenge = [0; 32];
-        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
-            .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a stamp challenge"))?;
+    async fn stamp(&self, challenge: [u8; 32]) -> Result<SignedTime> {
         let stamps = self.0.stamp(challenge).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", format!("No signed time: {error:?}"))
         })?;
-        signed_over(&challenge, stamps.challenge(), stamps.bound())
+        let (lower, upper) = stamps.bound();
+        Ok(SignedTime { challenge: *stamps.challenge(), lower: Timestamp(lower), upper: Timestamp(upper) })
     }
 }
 
-/// The interval the keepers signed, but only over the challenge drawn for it: the bound proves nothing about now
-/// unless it answers a fresh challenge.
-fn signed_over(challenge: &[u8; 32], stamped: &[u8; 32], (lower, upper): (i64, i64)) -> Result<SignedTime> {
-    if stamped != challenge || lower > upper {
-        return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' stamp does not answer the drawn challenge"));
-    }
-    Ok(SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) })
-}
-
-/// A stamp source that always signs the same interval.
+/// A stamp source that signs the same interval over whatever challenge it is given.
 #[derive(Clone, Copy, Debug)]
-pub struct FixedStamps(pub SignedTime);
+pub struct FixedStamps {
+    pub lower: Timestamp,
+    pub upper: Timestamp,
+}
 
 #[async_trait]
 impl StampSource for FixedStamps {
-    async fn stamp(&self) -> Result<SignedTime> { Ok(self.0) }
+    async fn stamp(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+        Ok(SignedTime { challenge, lower: self.lower, upper: self.upper })
+    }
+}
+
+/// A stamp over a freshly drawn challenge; one answering any other challenge proves nothing about now.
+async fn fresh(stamps: &dyn StampSource) -> Result<SignedTime> {
+    let mut challenge = [0; 32];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
+        .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a stamp challenge"))?;
+    let stamp = stamps.stamp(challenge).await?;
+    if stamp.challenge != challenge || stamp.lower > stamp.upper {
+        return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' stamp does not answer the drawn challenge"));
+    }
+    Ok(stamp)
 }
 
 /// Admits timed Store appends for one database incarnation against signed time.
@@ -84,7 +69,7 @@ impl CertifiedDecisionClock {
     ) -> Result<()> {
         if !self.supports_timed_store(incarnation) { return Err(funding_unsupported()); }
         if decision_before > journal_cutoff.before() { return Err(late()); }
-        if self.stamps.stamp().await?.upper >= decision_before { return Err(late()); }
+        if fresh(self.stamps.as_ref()).await?.upper >= decision_before { return Err(late()); }
         Ok(())
     }
 }
@@ -98,15 +83,25 @@ mod tests {
     use super::*;
 
     fn clock(lower: i64, upper: i64) -> CertifiedDecisionClock {
-        CertifiedDecisionClock::new(Arc::new(FixedStamps(SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) })), [1; 16])
+        CertifiedDecisionClock::new(Arc::new(FixedStamps { lower: Timestamp(lower), upper: Timestamp(upper) }), [1; 16])
     }
 
     fn cutoff(before: i64) -> TimedJournalCutoff { TimedJournalCutoff::new(Timestamp(before), [9; 32]).unwrap() }
 
-    #[test]
-    fn a_stamp_over_another_challenge_is_refused() {
-        assert_eq!(signed_over(&[1; 32], &[1; 32], (10, 20)).unwrap(), SignedTime { lower: Timestamp(10), upper: Timestamp(20) });
-        assert_eq!(signed_over(&[1; 32], &[2; 32], (10, 20)).unwrap_err().code, "rtdb.clock/unanswered-challenge");
+    struct Replayed;
+
+    #[async_trait]
+    impl StampSource for Replayed {
+        async fn stamp(&self, _challenge: [u8; 32]) -> Result<SignedTime> {
+            Ok(SignedTime { challenge: [7; 32], lower: Timestamp(10), upper: Timestamp(20) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stamp_that_does_not_answer_its_challenge_is_refused() {
+        let clock = CertifiedDecisionClock::new(Arc::new(Replayed), [1; 16]);
+        let refused = clock.admit_timed_store([1; 16], Timestamp(100), cutoff(120)).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.clock/unanswered-challenge");
     }
 
     #[tokio::test]

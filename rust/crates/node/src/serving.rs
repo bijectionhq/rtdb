@@ -405,7 +405,7 @@ pub trait ServingDriver: Send + Sync {
 
     async fn transact_managed_appointment(
         &self, _request: Transact, _appointment: workload::ManagedAppointment,
-        _command: rtdb_tx::transact::AppointmentCommand, _clock: Arc<dyn rtdb_tx::DecisionClock>,
+        _command: rtdb_tx::transact::AppointmentCommand,
         _cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         Err(rtdb_tx::transact::funding_kernel_unavailable())
