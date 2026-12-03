@@ -4,7 +4,7 @@
   "required_functions": {
     "proof::production::encode": "rust/crates/crypt/src/aad.rs",
     "proof::production::prefix": "rust/crates/crypt/src/aad.rs",
-    "proof::production::bind_journal": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_log": "rust/crates/crypt/src/aad.rs",
     "proof::production::bind_position": "rust/crates/crypt/src/aad.rs",
     "proof::production::bind_coordinate": "rust/crates/crypt/src/aad.rs",
     "proof::production::bind_identity": "rust/crates/crypt/src/aad.rs",
