@@ -113,6 +113,8 @@ pub trait Residences: Send + Sync {
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;
+    /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
+    fn workers(&self) -> Option<Arc<MemberWorkers>> { None }
 }
 
 /// One database this node writes and serves: the head version its CAS installed.
@@ -201,7 +203,9 @@ impl Agent {
         let writer_key = WriterKey(identity.key().digest());
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
-            residences.storage().clone(), MemberWorkers::new(registers.clone(), pool.clone()), worker_client_tls(&identity)?,
+            residences.storage().clone(),
+            residences.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone())),
+            worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
         let cell = CellLifecycle::new(registers.clone(), logs, Arc::clone(&storage) as Arc<dyn Storage>, CellOptions {
