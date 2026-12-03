@@ -1,56 +1,36 @@
 # RTDB Multi on the writer-driven journal
 
-> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`): the lease, directory record, activation authority and root-stream mechanisms described here are deleted.
-
 Hosted and server Multi share the `MultiDatabase` and `MultiServing` engine.
-They use the signed writer-driven Logkeeper for application history.
-This document records the writer-driven journal adoption and hosted configuration.
-The kernel rollout changes the writer and activation contracts as specified below.
+The [control-plane cutover](control-plane-cutover.md) records the current journal and activation paths.
+Sections 0 and later archive the original writer-driven adoption, including its lease, activation stream and directory assignment.
 
 ## Kernel rollout
 
 The [unified design](../../verification/kernel/README.md) and [applied decisions](../../verification/kernel/DECISIONS.md) define the target.
-The current Multi cutover selects a `Hot` segment through a head-register seal, opens its authenticated root and fenced tail, and installs a `Cold` root when parking. [Control-plane cutover](control-plane-cutover.md)
-The claim, release and activation-stream sections below record the earlier writer-driven adoption.
 
-**Writer takeover.** Logkeeper's committed epoch is the fence for application writes.
-A preferred candidate seeds its next attempt from the observed epoch and claims with `seal(stream, epoch, Quiet{q_W})` when the holder has gone quiet.
-The keeper enforces the guard using elapsed local time.
-A release to the candidate or to any holder, or an observed Custody tenure, permits an unguarded claim.
-A planned handoff records `Release{to?, retire}` and the candidate verifies the expected release at the sealed head.
-On a fence, the holder withdraws and the next attempt uses the returned epoch and tenure.
-There is no competing-seal delay.
-A successful claimant catches up through the sealed head and installs its epoch in the reclamation ledger before appending, admitting durable roots or serving as writer.
-It acknowledges only after reading back its effect in the admitted epoch.
+**Writer takeover.** The versioned head register names the `Hot` segment and its single authorized writer.
+A candidate seals the observed head version to a segment for its own writer key.
+When the old head is hot, Logkeeper fences the preceding segment and recovers its end before comparing and updating the head.
+Keeper silence is checked against the prior segment's configuration.
+The departing writer can fence its own segment for planned handoff.
+Routing records identify candidate members, and the head register decides which writer can append.
+The winning node opens its authenticated basis and applies the fenced tail before accepting writes.
+An acknowledgement follows read-back of the admitted effect. [Logkeeper interface](../../rust/crates/journal-logkeeper/src/log.rs) · [Activation and takeover](../../rust/crates/multi/src/cell/lifecycle.rs)
 
-**Placement and clock observations.** The directory and gateway select and route to the preferred holder.
-They influence when a candidate attempts a claim.
-A holding record supplies the preferred member and the routing identity for a placement.
-The selected process obtains write authority through a journal claim.
-A change to the directory assignment can prompt a release and handoff.
-Directory placement does not supply a decision clock.
-A live holder can reconfigure the keeper ensemble without changing its epoch.
-A Custody tenure can repair the ensemble and the preferred writer can claim it immediately.
-Stream genesis and startup enforce `quiet_ms ≥ 4 × q_W`.
-Keeper clock stamps support system-time accuracy checks, while epoch admission and replay use the committed journal evidence.
-Under the G14.2 progress assumptions, a lost holder is replaced within the rate-adjusted quiet bound plus event delivery, seal and catch-up.
+**Handoff and park.** The departing writer fences its segment and withdraws.
+The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
+The target compares the old writer and exact predecessor version before claiming the successor.
+If another transition has moved the head, the target follows the current head.
+Parking seals an authenticated `Cold` root at the recovered end. [Departure](../../rust/crates/db/src/multi/adapter_submit.rs) · [Park](../../rust/crates/db/src/multi/park.rs)
 
-**Activation.** A conditional control append uses the sealed control head.
-A lossless successor publishes only after verifying the predecessor's terminal `End` and the exact installed cut.
-For declared loss, publication verifies the source cut and waits for the bounded serving lease to drain after committed closure is observed.
-The predecessor thereafter admits no by-name reads and sends no acknowledgements.
-Each process renews one serving lease lazily by reading the current ledger and activation binding.
-The lease bounds stale admission and acknowledgement for declared loss, and stale disclosure for erasure.
-It does not confer a writer epoch.
+**Activation and lineage.** A created database starts at a `Cold` head.
+A lossless cross-pool move continues after the exact predecessor `End` version and preserves its certified root and chain.
+A declared-loss successor records its loss birth against the checked terminal predecessor.
+Sharing forks adopt a checked `Fork` basis naming their parent's root digest and the inherited cut.
+Fresh reads and subsequent writers use the authenticated head and its committed history.
+RTDB records application effects and holds in that history. [Lineage, recovery and availability guarantees](rtdb-kernel-guarantees.adoc)
 
-**Journal records.** The release record carries a target and retirement intent.
-Logkeeper's conditional `End` makes retirement terminal.
-Each RTDB envelope carries its checked `replay_from` pointer to the most recent earlier `Announce`.
-Holds are RTDB history records.
-Bijection-authored timed originals enter as ordinary RTDB batches.
-See the [kernel guarantees](rtdb-kernel-guarantees.adoc) for recovery, lineage, noninterference and disposal.
-
-## 0. Decisions in force
+## 0. Original adoption decisions
 
 | Decision | Consequence here |
 | --- | --- |
@@ -515,7 +495,8 @@ Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these c
 
 ### 4.2 Writer sessions and fencing
 
-The kernel claim, catch-up, ledger install and read-back sequence is defined in [Kernel rollout](#kernel-rollout).
+The following claim-and-release sequence describes the original writer-driven adoption.
+The [kernel rollout](#kernel-rollout) describes the versioned head-register path.
 A live writer reconfigures its keeper ensemble under the same epoch.
 For a competing Writer claim, the keeper checks the quiet guard atomically with its promise.
 On `Fenced { current, tenure }`, the candidate withdraws and takes its next epoch from the returned observation.

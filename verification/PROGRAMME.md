@@ -563,7 +563,9 @@ The Flight Read route serves attached byte-table ranges from one admitted cut an
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
-The parent-root fetch helper caches a checked root by database and digest and reads the parent's current Cold head on a miss.
+Fork adoption names the parent's checked root digest and continues the parent positions from the inherited cut.
+The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
+On a cache miss the helper reads the parent's current Cold head. [Fork basis adoption](https://github.com/bijectionhq/rtdb/commit/49090b8ec87cbae43d609439f15ed4a9b513508f)
 A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
 The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
@@ -573,9 +575,11 @@ The live authenticated path must bind that same cut through the segment or Cold-
 
 Goal: state and witness the progress guarantees RTDB adopts, and verify the optional contracts the owner adopted.
 
-The [takeover progress profile](tla/RTDBTakeover_progress.cfg) checks Multi's guarded Writer claim and eventual writable service under its fairness assumptions.
+The [takeover progress profile](tla/RTDBTakeover_progress.cfg) checks the original guarded Writer claim and eventual writable service under its fairness assumptions.
 The [Kafka progress profile](tla/RTDBTakeover_kafka_progress.cfg) checks the sequenced Default claim.
 Both check that serving follows catch-up and that the new tenure covers acknowledged history.
+The Multi release gate must substantiate those obligations with the current keeper fence, head-version comparison and applied writer transition.
+It must also exercise an old acknowledgement or submission racing a version-pinned handoff, with a retry after the successor becomes writable. [Current Multi writer path](../dev/doc/rtdb-multi-writer-driven.md#kernel-rollout)
 
 | Earlier obligation | Current coverage |
 | --- | --- |
