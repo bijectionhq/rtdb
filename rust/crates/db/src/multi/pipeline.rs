@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::VecDeque,
     net::IpAddr,
     sync::Arc,
 };
@@ -11,13 +11,19 @@ use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
+    PipelineResolved, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
-use rtdb_index::branches::{BranchCut, BranchIndex, store::{KeyRange, StoreWriterClaim}};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_index::{
+    catalog::pressure::{Admission, admit_bytes},
+    head::HeadState,
+    store::{KeyRange, StoreWriterClaim},
+};
+use rtdb_query::read_set::{ReadSet, prefetch};
+use rtdb_stream_journal::Lsn as JournalPosition;
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
-    task::{JoinHandle, JoinSet},
+    task::JoinHandle,
 };
 
 use crate::replay::JournalCoordinates;
@@ -26,18 +32,18 @@ use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginal, TimedOrigin
 use crate::ServingPermit;
 
 use super::{
-    Entry, JournalAppend, JournalBudget, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
+    Entry, JournalAppend, JournalBudget, Lease, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
 };
 use super::timed_store::{TimedStoreAppend, TimedStoreReceipt};
 
 const CAPACITY: usize = 64;
-const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility", "branches",
+const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS];
 const CUSTODY_FEATURES: &[&str] = &[
     LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
-    COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility", "branches",
+    COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
 ];
 const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
@@ -62,13 +68,6 @@ enum Command {
     ConfirmRead(Reply<()>),
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
-    PublishRanked {
-        build: super::RankedBuild,
-        inventory: Vec<u8>,
-        files: Vec<bytes::Bytes>,
-        memory: Arc<rtdb_types::MemoryBudget>,
-        reply: Reply<()>,
-    },
     PublishStorePurgeFloor {
         since: Basis,
         keep_from: u64,
@@ -97,17 +96,9 @@ enum Command {
         reader: [u8; 32],
         receiver: StoreWatchReceiver,
     },
-    BoundJournal { limit: u64, reply: Reply<Option<rtdb_format::journal::ObjectId>> },
+    Flush(Reply<Option<JournalPosition>>),
+    Park(Reply<Parked>),
     ReleaseHold { id: [u8; 16], reply: Reply<bool> },
-    /// A deferred checkpoint built off the database lock, ready to announce.
-    AnnounceCheckpoint {
-        prepared: Result<super::deferred::PreparedCheckpoint>,
-        reply: Reply<Option<rtdb_format::journal::ObjectId>>,
-    },
-    Export { pin: Uuid, basis: Basis, until: Option<Timestamp>, reply: Reply<Vec<u8>> },
-    OpenExport { ticket: Vec<u8>, reply: Reply<PinnedExport> },
-    ReleaseExport { ticket: Vec<u8>, reply: Reply<()> },
-    Restore { export: PinnedExport, reply: Reply<BranchCut> },
     Retire(Reply<super::DeploymentRetirement>),
 }
 
@@ -128,19 +119,16 @@ impl Command {
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
             Self::PrepareState(reply) | Self::ConfirmRead(reply) | Self::SettleHolding(_, reply)
-            | Self::PublishRanked { reply, .. } | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
+            | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
             Self::Shutdown { reply, .. } => { reject!(reply); }
             Self::StoreVersionHold { reply, .. } => { reject!(reply); }
             Self::EnterHeldStoreRead { reply, .. } => { reject!(reply); }
             Self::FinishStoreWatch { .. } => {
                 tracing::warn!(code = %error.code, "Store watch recovery failed");
             }
-            Self::BoundJournal { reply, .. } | Self::AnnounceCheckpoint { reply, .. } => { reject!(reply); }
+            Self::Flush(reply) => { reject!(reply); }
+            Self::Park(reply) => { reject!(reply); }
             Self::ReleaseHold { reply, .. } => { reject!(reply); }
-            Self::Export { reply, .. } => { reject!(reply); }
-            Self::OpenExport { reply, .. } => { reject!(reply); }
-            Self::ReleaseExport { reply, .. } => { reject!(reply); }
-            Self::Restore { reply, .. } => { reject!(reply); }
             Self::Retire(reply) => { reject!(reply); }
         }
     }
@@ -238,17 +226,14 @@ impl WritePipeline {
         self.request(|reply| Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory, reply }).await
     }
 
-    pub async fn publish_ranked_catalog(
-        &self, build: super::RankedBuild, inventory: Vec<u8>, files: Vec<bytes::Bytes>,
-        memory: Arc<rtdb_types::MemoryBudget>,
-    ) -> Result<()> {
-        self.request(|reply| Command::PublishRanked { build, inventory, files, memory, reply }).await
+    /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `Announce`.
+    pub async fn flush(&self) -> Result<Option<JournalPosition>> {
+        self.request(Command::Flush).await
     }
 
-    /// Checkpoints between ordered writes once the retained journal suffix
-    /// reaches `limit` records.
-    pub async fn bound_journal(&self, limit: u64) -> Result<Option<rtdb_format::journal::ObjectId>> {
-        self.request(|reply| Command::BoundJournal { limit, reply }).await
+    /// Parks the database between ordered writes (`MultiDatabase::park`).
+    pub async fn park(&self) -> Result<Parked> {
+        self.request(Command::Park).await
     }
 
     /// Releases the journal hold `id` between ordered writes, and reports whether
@@ -261,7 +246,7 @@ impl WritePipeline {
         let (input, receive) = mpsc::channel(CAPACITY);
         let (lease_control, controls) = mpsc::channel(1);
         let append_settlement = Arc::new(Mutex::new(()));
-        let task = tokio::spawn(run(Arc::clone(&database), Arc::clone(&append_settlement), receive, input.downgrade(), controls));
+        let task = tokio::spawn(run(Arc::clone(&database), Arc::clone(&append_settlement), receive, controls));
         Self { input, lease_control, task, database, append_settlement, tokens: OnceCell::new() }
     }
 
@@ -355,26 +340,18 @@ impl WritePipeline {
     /// groups, and returns only once the residence covers every commit
     /// (`MultiDatabase::confirm_linearizable`).
     pub async fn confirm_read(&self) -> Result<()> {
-        if self.database.lock().await.confirm_cold_sql().await?.is_some() {
-            return Ok(());
-        }
         self.request(Command::ConfirmRead).await
     }
 
-    /// Captures the applied SQL view under the same settled append boundary that the journal confirms.
-    pub async fn confirmed_sql_view(&self, memory: &Arc<rtdb_types::MemoryBudget>)
-        -> Result<(BranchIndex, u64, Option<super::SqlCheckpoint>)>
-    {
+    /// The applied head and key generation, under the same settled append boundary that the journal confirms.
+    pub async fn confirmed_head(&self) -> Result<(HeadState, u64)> {
         let _settlement = self.append_settlement.lock().await;
         let mut database = self.database.lock().await;
-        if database.needs_cold_recovery() || !matches!(database.role(), Role::Writer(_)) {
+        if !matches!(database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
         database.confirm_linearizable().await?;
-        let index = database.durable_transactions().index().clone();
-        let generation = database.state().generation;
-        let checkpoint = database.sql_checkpoint(memory)?;
-        Ok((index, generation, checkpoint))
+        Ok((database.head(), database.state().generation))
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
@@ -395,28 +372,7 @@ impl WritePipeline {
     }
 
     async fn stop(&self, hold: Option<[u8; 16]>) -> Result<Option<super::ReleasedHolding>> {
-        if !self.database.lock().await.needs_cold_recovery() {
-            return self.request(|reply| Command::Shutdown { hold, reply }).await;
-        }
-        let (reply, result) = oneshot::channel();
-        self.lease_control.send(LeaseControl::Shutdown { hold, reply }).await.map_err(|_| pipeline_closed())?;
-        result.await.map_err(|_| pipeline_closed())?
-    }
-
-    pub async fn export(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>) -> Result<Vec<u8>> {
-        self.request(|reply| Command::Export { pin, basis, until, reply }).await
-    }
-
-    pub async fn open_export(&self, ticket: Vec<u8>) -> Result<PinnedExport> {
-        self.request(|reply| Command::OpenExport { ticket, reply }).await
-    }
-
-    pub async fn release_export(&self, ticket: Vec<u8>) -> Result<()> {
-        self.request(|reply| Command::ReleaseExport { ticket, reply }).await
-    }
-
-    pub async fn restore(&self, export: PinnedExport) -> Result<BranchCut> {
-        self.request(|reply| Command::Restore { export, reply }).await
+        self.request(|reply| Command::Shutdown { hold, reply }).await
     }
 
     pub async fn retire_deployment(&self) -> Result<super::DeploymentRetirement> {
@@ -446,6 +402,8 @@ pub(super) struct Append {
     pub(super) at: Lsn,
     pub(super) entry: Entry,
     pub(super) admit_before: Option<Timestamp>,
+    /// The unannounced bytes this batch reserved at admission, released once it applies.
+    pub(super) admission: Option<Admission>,
 }
 
 pub(super) struct Authority {
@@ -457,7 +415,6 @@ pub(super) struct Authority {
     next: Lsn,
     budget: JournalBudget,
     lease_established: bool,
-    restore_operation: Option<Uuid>,
 }
 
 pub(super) struct Appended {
@@ -478,18 +435,6 @@ impl PreparedWrite {
 }
 
 impl Authority {
-    pub(super) fn cold(database: &MultiDatabase, lease: Lease, next: Lsn, retained_records: u64, retained_bytes: u64, lease_established: bool) -> Self {
-        Self {
-            store: database.store.clone(),
-            stream: database.stream.clone(),
-            clock: Arc::clone(&database.clock),
-            drift_micros: database.options.drift_micros,
-            lease, next, lease_established, restore_operation: None,
-            budget: JournalBudget { byte_limit: database.stream.stream_quota_bytes,
-                retained_records, retained_bytes: Some(retained_bytes) },
-        }
-    }
-
     async fn append_funded(
         &self, write: Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
@@ -516,7 +461,7 @@ impl Authority {
     }
 
     pub(super) async fn prepare_timed(&self, write: Append, cutoff: rtdb_types::TimedJournalCutoff) -> Result<PreparedWrite> {
-        super::replay_protection::record(self.store.as_ref(), self.stream.kms.as_ref(), &write.entry.record).await?;
+        super::replay_protection::record(self.store.as_ref(), &write.entry.record).await?;
         let sealed = self.stream.prepare_timed_append(write.at, &write.entry, cutoff).await?;
         Ok(PreparedWrite { write, sealed })
     }
@@ -533,7 +478,7 @@ impl Authority {
         }
         self.check_timed_window(decision_before, original.cutoff).map_err(AttemptError::Local)?;
         let charge = sealed.retained_charge();
-        self.budget.admit(1, charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
+        self.budget.admit(charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
         let proof = self.stream.append_timed_original(sealed, || self.upper() < decision_before)
             .await.map_err(AttemptError::Journal)?;
         proof.value.verify_exact(original).map_err(AttemptError::Local)?;
@@ -545,7 +490,6 @@ impl Authority {
     }
 
     pub(super) fn check_timed_window(&self, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff) -> Result<()> {
-        if self.restore_operation.is_some() { return Err(no_writer()); }
         if cutoff.before().0 > self.lease.until || self.upper() >= decision_before {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The original timed append missed its admission bounds"));
         }
@@ -564,14 +508,6 @@ impl Authority {
         reserve: u64,
     ) -> std::result::Result<JournalAck<Appended>, AttemptError> {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
-        if let Some(operation) = self.restore_operation {
-            if !matches!(writes.as_slice(), [Append { at: Lsn(2), entry, .. }]
-                if matches!(&entry.record, Record::Checkpoint(checkpoint)
-                    if checkpoint.restore && checkpoint.recovery_operation == Some(operation)))
-            {
-                return Err(AttemptError::Local(no_writer()));
-            }
-        }
         let mut records = Vec::with_capacity(writes.len());
         for (offset, write) in writes.iter().enumerate() {
             if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
@@ -582,7 +518,7 @@ impl Authority {
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
-            super::replay_protection::record(self.store.as_ref(), self.stream.kms.as_ref(), &write.entry.record)
+            super::replay_protection::record(self.store.as_ref(), &write.entry.record)
                 .await.map_err(AttemptError::Local)?;
             let bytes = self
                 .stream
@@ -605,7 +541,7 @@ impl Authority {
         } else {
             use rtdb_format::journal::StoreHoldChange;
             match &writes[0].entry.record {
-                Record::Checkpoint(_) => JournalAppend::Checkpoint,
+                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } => JournalAppend::Flush,
                 Record::Lease { .. } if !self.lease_established => JournalAppend::EstablishLease,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
                 | Record::KeyRotate { .. } | Record::KeyRetirement { .. }
@@ -614,9 +550,8 @@ impl Authority {
                 _ => JournalAppend::Control,
             }
         };
-        let record_count = writes.len() as u64 + u64::from(reserve != 0);
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
-        self.budget.admit(record_count, bytes, append).map_err(AttemptError::Local)?;
+        self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let trace = dst_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, bytes))| {
@@ -706,63 +641,14 @@ pub(super) enum AttemptError {
     Journal(JournalError),
 }
 
-async fn while_cold<T>(
-    database: &Mutex<MultiDatabase>, epoch: Epoch, operation: impl Future<Output = Result<T>>,
-    controls: &mut mpsc::Receiver<LeaseControl>, pending: &mut Option<LeaseControl>,
-) -> Result<T> {
-    tokio::pin!(operation);
-    loop {
-        tokio::select! {
-            result = &mut operation => return result,
-            control = controls.recv() => match control {
-                Some(LeaseControl::Tick { assignment, reply }) => {
-                    let mut database = database.lock().await;
-                    let result = database.tick_during_cold_recovery(epoch, &assignment).await;
-                    let active = database.role() == Role::Writer(epoch);
-                    let _ = reply.send(result);
-                    if !active { return Err(no_writer()); }
-                }
-                Some(control @ LeaseControl::Shutdown { .. }) => {
-                    *pending = Some(control);
-                    return Err(no_writer());
-                }
-                None => return Err(pipeline_closed()),
-            }
-        }
-    }
-}
-
-async fn recover_cold_writer(
-    database: &Mutex<MultiDatabase>, recovery: super::cold_sql::ColdRecovery,
-    controls: &mut mpsc::Receiver<LeaseControl>, pending: &mut Option<LeaseControl>,
-) -> Result<()> {
-    let epoch = recovery.epoch;
-    let mut tasks = JoinSet::new();
-    let captured = recovery.clone();
-    tasks.spawn(async move { captured.replay().await });
-    let result = while_cold(database, epoch, async {
-        tasks.join_next().await.expect("one cold recovery task")
-            .map_err(|error| Anomaly::fault("rtdb/checkpoint-recovery", error.to_string()))
-    }, controls, pending).await;
-    let mut database = database.lock().await;
-    let result = match result {
-        Ok(replayed) => database.install_cold_recovery(&recovery, replayed).await,
-        Err(error) => Err(error),
-    };
-    if result.is_err() { database.cancel_cold_recovery(epoch); }
-    result
-}
-
 async fn run(
     database: Arc<Mutex<MultiDatabase>>,
     append_settlement: Arc<Mutex<()>>,
     mut input: mpsc::Receiver<Command>,
-    announcements: mpsc::WeakSender<Command>,
     mut controls: mpsc::Receiver<LeaseControl>,
 ) {
     let mut barrier = None;
     let mut pending = None;
-    let mut build = JoinSet::new();
     let mut closure_route = None;
     loop {
         let command = if let Some(control) = pending.take() {
@@ -799,59 +685,6 @@ async fn run(
                 }
             }
         };
-        let point = match &command {
-            Command::Transact(work) if work.scope.is_none() =>
-                database.lock().await.capture_point_read(&work.request),
-            Command::Status(key, _) => database.lock().await.capture_point_status(key),
-            _ => Ok(None),
-        };
-        let point = match point {
-            Ok(Some(read)) => while_cold(&database, read.epoch, read.read(), &mut controls, &mut pending).await.map(Some),
-            point => point.map(|_| None),
-        };
-        let decided = match point {
-            Ok(Some(facts)) => {
-                let mut database = database.lock().await;
-                match &command {
-                    Command::Transact(work) => {
-                        let features = database.write_features();
-                        Box::pin(database.finish_point_write(&work.request, facts, &work.claims, features)).await
-                    }
-                    Command::Status(key, _) => database.finish_point_status(key, facts).await.map(Some),
-                    _ => unreachable!("only transactions and status can capture a point"),
-                }
-            }
-            Err(error) if !error.is(AnomalyKind::ResourceExhausted) => Err(error),
-            _ => Ok(None),
-        };
-        match decided {
-            Ok(Some(receipt)) => {
-                match command {
-                    Command::Transact(work) => { let _ = work.reply.send(Ok(receipt)); }
-                    Command::Status(_, reply) => { let _ = reply.send(Ok(receipt)); }
-                    _ => unreachable!("only transactions and status can produce a receipt here"),
-                }
-                continue;
-            }
-            Err(error) => {
-                command.reject(error);
-                continue;
-            }
-            Ok(None) => {}
-        }
-        if !matches!(command, Command::ConfirmRead(_) | Command::Shutdown { .. }) {
-            let limit = match &command {
-                Command::BoundJournal { limit, .. } => Some(*limit),
-                _ => None,
-            };
-            let recovery = database.lock().await.capture_cold_recovery(limit);
-            if let Some(recovery) = recovery
-                && let Err(error) = recover_cold_writer(&database, recovery, &mut controls, &mut pending).await
-            {
-                command.reject(error);
-                continue;
-            }
-        }
         match command {
             Command::TimedStore(request, reply) => {
                 let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;
@@ -859,6 +692,10 @@ async fn run(
             }
             Command::Transact(work) if work.batchable() => {
                 Box::pin(burst(&database, &append_settlement, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
+                let _settlement = append_settlement.lock().await;
+                if let Err(error) = Box::pin(async { database.lock().await.flush_if_due().await }).await {
+                    tracing::warn!(code = %error.code, "A flush cut after a commit group did not finish; the next group retries it");
+                }
             }
             Command::Transact(work) => {
                 let result = Box::pin(async {
@@ -900,14 +737,9 @@ async fn run(
             }
             Command::Shutdown { hold, reply } => {
                 input.close();
-                build.shutdown().await;
                 let result = Box::pin(async { database.lock().await.shutdown_writer_inner(hold).await }).await;
                 let _ = reply.send(result);
                 return;
-            }
-            Command::PublishRanked { build, inventory, files, memory, reply } => {
-                let result = Box::pin(async { database.lock().await.publish_ranked_catalog(build, inventory, files, &memory).await }).await;
-                let _ = reply.send(result);
             }
             Command::PublishStorePurgeFloor { since, keep_from, retention_micros, reads, writer, request_memory: _request_memory, reply } => {
                 let result = Box::pin(async {
@@ -940,75 +772,12 @@ async fn run(
                 let result = database.lock().await.release_journal_hold(id).await;
                 let _ = reply.send(result);
             }
-            Command::BoundJournal { limit, reply } => {
-                let mut guard = database.lock().await;
-                if !build.is_empty() {
-                    answer_checkpoint(reply, Ok(None));
-                } else {
-                    match Box::pin(guard.retry_checkpoint_trim(limit)).await {
-                        Ok(None) => (),
-                        Ok(Some(manifest)) => {
-                            answer_checkpoint(reply, guard.reclaim_store_checkpoint_manifests().await.map(|()| Some(manifest)));
-                            continue;
-                        }
-                        Err(error) => {
-                            answer_checkpoint(reply, Err(error));
-                            continue;
-                        }
-                    }
-                    match Box::pin(guard.capture_checkpoint(limit)).await {
-                        Ok(Some(capture)) => {
-                            let builder = guard.checkpoint_builder();
-                            drop(guard);
-                            let announcements = announcements.clone();
-                            build.spawn(async move {
-                                // A failed build still reaches the pipeline, which then
-                                // accepts the next capture.
-                                let mut task = JoinSet::new();
-                                task.spawn(async move { builder.build(capture).await });
-                                let prepared = task.join_next().await.expect("one checkpoint build")
-                                    .unwrap_or_else(|error| Err(Anomaly::fault("rtdb/checkpoint-build", error.to_string())));
-                                let stopped = match announcements.upgrade() {
-                                    Some(input) => input.send(Command::AnnounceCheckpoint { prepared, reply }).await.is_err(),
-                                    None => true,
-                                };
-                                if stopped {
-                                    tracing::warn!("The writer pipeline stopped before announcing a built checkpoint; its manifest is collected as an orphan");
-                                }
-                            });
-                        }
-                        Ok(None) => answer_checkpoint(reply, guard.reclaim_store_checkpoint_manifests().await.map(|()| None)),
-                        Err(error) => answer_checkpoint(reply, Err(error)),
-                    }
-                }
-            }
-            Command::AnnounceCheckpoint { prepared, reply } => {
-                build.join_next().await.expect("a build posted its announcement").expect("checkpoint supervisor completed");
-                let result = match prepared {
-                    Ok(prepared) => Box::pin(async {
-                        let mut database = database.lock().await;
-                        let checkpoint = database.announce_checkpoint(prepared).await?;
-                        database.reclaim_store_checkpoint_manifests().await?;
-                        Ok(checkpoint.manifest())
-                    }).await,
-                    Err(error) => Err(error),
-                };
-                answer_checkpoint(reply, result);
-            }
-            Command::Export { pin, basis, until, reply } => {
-                let result = Box::pin(async { database.lock().await.export_ticket(pin, basis, until).await }).await;
+            Command::Flush(reply) => {
+                let result = Box::pin(async { database.lock().await.flush().await }).await;
                 let _ = reply.send(result);
             }
-            Command::OpenExport { ticket, reply } => {
-                let result = Box::pin(async { database.lock().await.open_export_ticket(&ticket).await }).await;
-                let _ = reply.send(result);
-            }
-            Command::ReleaseExport { ticket, reply } => {
-                let result = Box::pin(async { database.lock().await.release_export_ticket(&ticket).await }).await;
-                let _ = reply.send(result);
-            }
-            Command::Restore { export, reply } => {
-                let result = Box::pin(async { database.lock().await.restore_export(&export).await }).await;
+            Command::Park(reply) => {
+                let result = Box::pin(async { database.lock().await.park().await }).await;
                 let _ = reply.send(result);
             }
             Command::Retire(reply) => {
@@ -1016,14 +785,6 @@ async fn run(
                 let _ = reply.send(result);
             }
         }
-    }
-}
-
-/// Answers a journal bound check. A deferred build outlives the request that
-/// started it, so a failure whose caller stopped waiting is logged, not lost.
-fn answer_checkpoint(reply: Reply<Option<rtdb_format::journal::ObjectId>>, result: Result<Option<rtdb_format::journal::ObjectId>>) {
-    if let Err(Err(error)) = reply.send(result) {
-        tracing::warn!(code = %error.code, message = error.message.as_deref().unwrap_or(""), "A checkpoint failed with no caller left to report it to");
     }
 }
 
@@ -1307,6 +1068,43 @@ pub(super) enum Planned {
     Append(Append),
 }
 
+impl Planned {
+    fn holding(self, admission: Admission) -> Self {
+        match self {
+            Self::Append(write) => Self::Append(Append { admission: Some(admission), ..write }),
+            answer @ Self::Answer(_) => answer,
+        }
+    }
+}
+
+/// One prefetch round, for the single-operation funded and workload shapes, which resolve without further reads.
+async fn prefetch_once(
+    pipeline: &TransactPipeline, request: &Transact, labels: Option<&LabelScope>, admission: &mut Admission,
+) -> Result<ReadSet> {
+    let head = pipeline.head();
+    prefetch(&head, &pipeline.read_keys(request, labels), head.cut(), admission).await
+}
+
+/// Prefetches what `request` reads, within its admission, and resolves; a resolve that needs more reads runs another round charged to the same admission (§2.5).
+async fn resolve_rounds(
+    pipeline: &mut TransactPipeline,
+    request: &Transact,
+    labels: Option<&LabelScope>,
+    admission: &mut Admission,
+    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<PipelineResolved>,
+) -> Result<Decision> {
+    let mut keys = pipeline.read_keys(request, labels);
+    let mut reads = ReadSet::default();
+    loop {
+        let head = pipeline.head();
+        reads.merge(prefetch(&head, &keys, head.cut(), admission).await?);
+        match decide(pipeline, &reads)? {
+            PipelineResolved::Decided(decision) => return Ok(decision),
+            PipelineResolved::NeedReads(more) => keys = more,
+        }
+    }
+}
+
 impl MultiDatabase {
     pub fn supports_funded_transact(&self) -> bool {
         !self.activation_required() && self.authority().is_ok()
@@ -1337,7 +1135,7 @@ impl MultiDatabase {
 
     fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<()> {
         let state = self.durable_transactions();
-        let now = self.append_authority(epoch)?.upper().max(state.index().head().system_time.next()?).max(at);
+        let now = self.append_authority(epoch)?.upper().max(state.head().cut().system_time.next()?).max(at);
         appointment.check_current(state, now)
     }
 
@@ -1361,6 +1159,7 @@ impl MultiDatabase {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
         self.require_armed_rotation()?;
+        let mut held = self.admit(request)?;
         let record_limit = self.stream.timed_original_capacity().await?
             .ok_or_else(rtdb_tx::transact::funding_unsupported)?.saturating_sub(1024);
         let (mut funding, claims) = if let Some(appointment) = managed {
@@ -1385,9 +1184,10 @@ impl MultiDatabase {
         let features = if managed.is_some() { MANAGED_APPOINTMENT_FEATURES }
             else if scope.is_some() { SCOPED_FEATURES }
             else { self.write_features() };
-        let decision = self.writer.as_mut().ok_or_else(no_writer)?.pipeline
-            .decide_funded(request, now, features, &claims, scope, funding, record_limit)?;
-        let mut write = match plan(decision, lease, generation, coordinates)? {
+        let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
+        let reads = prefetch_once(pipeline, request, scope.map(|scope| scope.labels), &mut held).await?;
+        let decision = pipeline.decide_funded(request, &reads, now, features, &claims, scope, funding, record_limit)?;
+        let mut write = match plan(decision, lease, generation, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return self.project_receipt(receipt, scope),
             Planned::Append(write) => write,
         };
@@ -1432,8 +1232,8 @@ impl MultiDatabase {
 
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<()> {
         let Some(writer) = self.writer.as_ref() else { return Ok(()); };
-        let index = writer.pipeline.durable().index();
-        let Some(claim) = index.store_writer_claim_at(index.head().basis.position()) else { return Ok(()); };
+        let head = writer.pipeline.durable().head();
+        let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(()); };
         let Some(route) = writer.pipeline.next_closure_scan_route(*after)? else { return Ok(()); };
         *after = Some(route);
         let lease = self.authority()?;
@@ -1465,33 +1265,50 @@ impl MultiDatabase {
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
-        self.hydrate_cold_sql().await?;
+        let mut admission = self.admit(request)?;
         let now = self.sample_ordering_clock(request).await;
         let features = self.write_features();
-        let decide = |pipeline: &mut TransactPipeline| match scope {
-            Some(scope) => {
-                pipeline.decide_scoped(request, now, SCOPED_FEATURES, claims, scope)
-            }
-            None => pipeline.decide(request, now, features, claims),
+        let labels = scope.map(|scope| scope.labels);
+        let decide = |pipeline: &mut TransactPipeline, reads: &ReadSet| match scope {
+            Some(scope) => pipeline.decide_scoped(request, reads, now, SCOPED_FEATURES, claims, scope),
+            None => pipeline.decide(request, reads, now, features, claims),
         };
         if request.validates_only() {
-            let validation = match self.writer.as_mut().filter(|writer| !writer.recovering) {
-                Some(writer) => decide(&mut writer.pipeline)?,
-                None => decide(&mut self.new_pipeline()?)?,
+            let mut validating = match self.writer.as_ref().filter(|writer| !writer.recovering) {
+                Some(_) => None,
+                None => Some(self.new_pipeline()?),
             };
-            return match validation {
+            let pipeline = match validating.as_mut() {
+                Some(pipeline) => pipeline,
+                None => &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline,
+            };
+            return match resolve_rounds(pipeline, request, labels, &mut admission, decide).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
-                Decision::Append { .. } => {
-                    Err(order_error("Validation allocated a journal record"))
-                }
+                Decision::Append { .. } => Err(order_error("Validation allocated a journal record")),
             };
         }
         let lease = self.authority()?;
         self.require_armed_rotation()?;
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
-        let decision = decide(&mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline)?;
-        plan(decision, lease, generation, coordinates)
+        let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
+        let decision = resolve_rounds(pipeline, request, labels, &mut admission, decide).await?;
+        plan(decision, lease, generation, coordinates).map(|planned| planned.holding(admission))
+    }
+
+    /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
+    /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
+    pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
+        if self.parking {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
+                "The database is parking and admits no new batch"));
+        }
+        let head = self.durable_transactions().head();
+        let batch = request.admission_bytes();
+        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        let unannounced = head.live().retained_bytes().saturating_add(self.unannounced.reserved());
+        admit_bytes(unannounced, batch, max_l0, &self.options.limits).map_err(Anomaly::overloaded)?;
+        self.unannounced.reserve(batch)
     }
 
     async fn decide_group(
@@ -1499,7 +1316,6 @@ impl MultiDatabase {
         requests: &[Transact],
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
-        self.hydrate_cold_sql().await?;
         let lease = self.authority()?;
         self.require_armed_rotation()?;
         let generation = self.state().generation;
@@ -1507,12 +1323,16 @@ impl MultiDatabase {
         let features = self.write_features();
         let mut decisions = Vec::with_capacity(requests.len());
         for request in requests {
-            let now = self.sample_ordering_clock(request).await;
-            let decision = self.authority().and_then(|current| {
-                if current.epoch != lease.epoch { return Err(no_writer()); }
-                self.writer.as_mut().ok_or_else(no_writer)?.pipeline.decide(request, now, features, claims)
-            });
-            decisions.push(decision.and_then(|decision| plan(decision, lease, generation, coordinates)));
+            let decision = async {
+                let mut admission = self.admit(request)?;
+                let now = self.sample_ordering_clock(request).await;
+                if self.authority()?.epoch != lease.epoch { return Err(no_writer()); }
+                let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
+                let decide = |pipeline: &mut TransactPipeline, reads: &ReadSet| pipeline.decide(request, reads, now, features, claims);
+                let decision = resolve_rounds(pipeline, request, None, &mut admission, decide).await?;
+                plan(decision, lease, generation, coordinates).map(|planned| planned.holding(admission))
+            }.await;
+            decisions.push(decision);
         }
         Ok(decisions)
     }
@@ -1555,13 +1375,14 @@ impl MultiDatabase {
         let now = (self.clock)();
         let upper = self.append_authority(lease.epoch)?.upper();
         let state = self.durable_transactions();
-        let decision_time = now.max(state.index().head().system_time.next()?);
+        let decision_time = now.max(state.head().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
         let (mut transaction, admission) = match request.prepare(state, decision_time)? {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
         self.require_armed_rotation()?;
+        let mut held = self.admit(&transaction)?;
         let mut features = FEATURES.to_vec();
         let now = if matches!(admission.family(), workload::Family::CustodyWrite | workload::Family::OriginalFamilyWrite)
             && admission.cutoff().is_some()
@@ -1584,9 +1405,10 @@ impl MultiDatabase {
         };
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
-        let decision = self.writer.as_mut().ok_or_else(no_writer)?.pipeline
-            .decide_workload(&transaction, now, &features, &claims, &admission)?;
-        let mut write = match plan(decision, lease, generation, coordinates)? {
+        let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
+        let reads = prefetch_once(pipeline, &transaction, None, &mut held).await?;
+        let decision = pipeline.decide_workload(&transaction, &reads, now, &features, &claims, &admission)?;
+        let mut write = match plan(decision, lease, generation, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
         };
@@ -1636,6 +1458,7 @@ impl MultiDatabase {
             Append {
                 at: coordinates.lsn(position)?,
                 admit_before: None,
+                admission: None,
                 entry: Entry {
                     epoch: lease.epoch,
                     generation,
@@ -1661,7 +1484,6 @@ impl MultiDatabase {
             next: next(writer.acknowledged)?,
             budget: self.journal_budget(),
             lease_established: self.state().lease.is_some_and(|(epoch, _)| epoch == lease.epoch),
-            restore_operation: writer.restore_operation,
         })
     }
 
@@ -1685,9 +1507,10 @@ impl MultiDatabase {
             self.catch_up(through).await?;
         }
         let mut state = self.committed.take().ok_or_else(no_writer)?;
+        // Each admission drops here, once its batch is in the live index.
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
-                state.apply_entry(&self.stream, self.store.as_ref(), at, entry, charge).await?;
+                state.apply(at, entry, charge)?;
                 if at == through {
                     state.read_back(tail);
                 }
@@ -1733,9 +1556,9 @@ impl MultiDatabase {
             AttemptError::Journal(error) => super::journal_error(error),
             AttemptError::Local(error) => error,
         };
-        let pressure = anomaly.code == "rtdb/journal-checkpoint-pressure";
+        let pressure = anomaly.code == "rtdb/journal-flush-pressure";
         if pressure || self.stream.stream_quota_bytes.is_some() && anomaly.code == "rtdb/journal-full" {
-            self.note_checkpoint_pressure();
+            self.note_flush_pressure();
         }
         if let Some(writer) = &mut self.writer {
             tracing::debug!(database = %self.options.database, epoch = ?writer.lease.epoch,
@@ -1873,8 +1696,21 @@ impl MultiDatabase {
         }).await
     }
 
+    /// Appends one ordered group of control records and applies it on read-back.
+    pub(super) async fn commit_group(&mut self, lease: Lease, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+        Box::pin(async move {
+        let authority = self.append_authority(lease.epoch)?;
+        let JournalAck { value: Appended { accepted, .. }, permit } = authority
+            .append(writes, 0)
+            .await
+            .map_err(|error| self.begin_write_recovery(error))?;
+        self.publish_staged(lease, accepted, permit.as_ref())
+            .await
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
+        }).await
+    }
+
     pub(super) fn withdraw_writer(&mut self) {
-        self.cold_sql = None;
         if let Some(mut writer) = self.writer.take() {
             writer.pipeline.withdraw();
         }
@@ -1896,6 +1732,7 @@ pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinate
         Decision::Append { position, record } => Planned::Append(Append {
             at: coordinates.lsn(position)?,
             admit_before: None,
+            admission: None,
             entry: Entry {
                 epoch: lease.epoch,
                 generation,
@@ -1906,8 +1743,7 @@ pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinate
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::Checkpoint(checkpoint) if checkpoint.restore)
-        || matches!(record, Record::KeyRetirement { armed: true, .. })
+    matches!(record, Record::KeyRetirement { armed: true, .. })
 }
 
 fn journal_record(payload: Bytes, coordinates: JournalCoordinates) -> Result<Record> {
