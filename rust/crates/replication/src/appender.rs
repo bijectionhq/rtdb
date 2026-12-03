@@ -68,6 +68,18 @@ impl PendingWrite {
                 .checked_mul(size_of::<rtdb_format::db_log::DroppedSketches>())
                 .and_then(|length| length.checked_add(8192))
                 .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending sketch drop allocation size overflow")),
+            WriteBody::Kernel(ChainedBody::Removed(removed)) => removed
+                .names
+                .capacity()
+                .checked_add(removed.names.len())
+                .and_then(|names| names.checked_mul(size_of::<rtdb_types::kernel::ObjectName>()))
+                .and_then(|bytes| bytes.checked_add(8192))
+                .ok_or_else(|| {
+                    Anomaly::fault(
+                        "rtdb.replication/payload-size",
+                        "Pending removal allocation size overflow",
+                    )
+                }),
             WriteBody::Kernel(_) => Ok(8192),
         };
         match bytes.and_then(|bytes| memory.reserve(bytes)) {

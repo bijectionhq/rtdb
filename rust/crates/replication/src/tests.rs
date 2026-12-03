@@ -639,6 +639,57 @@ async fn admission_sketch_drop_reserves_and_appends_the_full_table_list() {
 }
 
 #[tokio::test]
+async fn admission_removal_reserves_and_appends_every_object_name() {
+    use crate::appender::{PendingWrite, WriteBody};
+    use rtdb_format::envelope::chained::{
+        ChainedBody, ChainedReplicaFrame, removal_encoded_len_bound,
+    };
+    use rtdb_types::kernel::{DatabaseId, ObjectName, Removed};
+
+    let names = (u64::MAX - 1499..=u64::MAX)
+        .map(|seq| ObjectName {
+            database_id: DatabaseId([3; 32]),
+            seq,
+        })
+        .collect::<Vec<_>>();
+    let body = ChainedBody::Removed(Removed { names });
+    let limited = MemoryBudget::new(1 << 14);
+    let queued = WriteBody::Kernel(body.clone());
+    assert!(PendingWrite::new(queued, None, &limited).is_err());
+    assert_eq!(limited.used_bytes(), 0);
+    assert!(removal_encoded_len_bound(usize::MAX).is_none());
+
+    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
+    let frame = ChainedReplicaFrame {
+        header: fixture.driver.fold.header(),
+        term: Term(i64::MAX),
+        sequence: TermSequence(i64::MAX),
+        body,
+    };
+    let (metadata, digest) = fixture
+        .logs
+        .append_kernel(frame.clone(), Timestamp(1), &fixture.memory)
+        .await
+        .unwrap();
+    assert_eq!(metadata.position, ReplicaPosition(0));
+    let records = fixture
+        .replica
+        .read_range(LogOffset(0), LogOffset(1))
+        .await
+        .unwrap();
+    assert_eq!(records.len(), 1);
+    assert!(records[0].payload.len() <= removal_encoded_len_bound(1500).unwrap());
+    assert_eq!(
+        rtdb_storage::log::stored_frame_digest(&records[0].payload),
+        digest
+    );
+    assert_eq!(
+        ChainedReplicaFrame::decode(records[0].payload.clone()).unwrap(),
+        frame
+    );
+}
+
+#[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
     let options = || LocalLogOptions { maximum_message_bytes: 1 << 20, queue_capacity: 2 };

@@ -57,6 +57,7 @@
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
+-- A queued catalog removal reserves memory for its full object-name set and its complete log frame before append.
 -- A published data, metadata or derived object with a seal names its lineage, its publication keyring and its object ordinal in that keyring before admission or catalog restore.
 -- A freshly flushed file's publication covers every page's IID, temporal and event position ranges.
 -- A flush for ordinal-format readers stores each row's frozen batch time and assigned event ordinal.

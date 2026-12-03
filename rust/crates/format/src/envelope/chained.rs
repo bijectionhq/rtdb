@@ -25,6 +25,15 @@ pub fn sketch_drop_encoded_len_bound(tables: usize) -> Option<usize> {
         .checked_add(RECORD_HEADER)
 }
 
+/// Bounds a removal frame before materializing its protobuf object names.
+pub fn removal_encoded_len_bound(names: usize) -> Option<usize> {
+    const RECORD_HEADER: usize = HEADER_LENGTH + 1 + 3 * (1 + 10);
+    const DATABASE_ID: usize = 1 + 1 + DIGEST_LENGTH;
+    const SEQUENCE: usize = 1 + 10;
+    const WRAPPED_NAME: usize = 1 + 1 + DATABASE_ID + SEQUENCE;
+    names.checked_mul(WRAPPED_NAME)?.checked_add(RECORD_HEADER)
+}
+
 pub(super) fn encode_header(header: Header, output: &mut impl BufMut) -> Result<()> {
     if header.replay_from == Some(Pos(0)) {
         return Err(super::invalid(

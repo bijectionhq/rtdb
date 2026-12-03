@@ -289,6 +289,9 @@ impl PartitionLogs {
                 .ok_or_else(size_overflow)?,
             ChainedBody::SketchesDropped(tables) => chained::sketch_drop_encoded_len_bound(tables.len())
                 .ok_or_else(size_overflow)?,
+            ChainedBody::Removed(removed) => {
+                chained::removal_encoded_len_bound(removed.names.len()).ok_or_else(size_overflow)?
+            }
             _ => 4096,
         };
         let payload = EncodedPayload::encode(size, memory, || frame.encode())?;
