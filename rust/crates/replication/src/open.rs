@@ -34,6 +34,7 @@ pub struct RecoveredPartition {
     pub announced: Option<Announced>,
     pub progress: AppliedProgress,
     pub fence: TermFence,
+    replay_after: ReplicaPosition,
     replay_tail: Option<PreparedReplay>,
 }
 
@@ -62,8 +63,8 @@ impl RecoveredPartition {
 
     /// Replay starts at the retained floor, which the leader trims through the previous announce.
     /// Transactions at or below the root's cut and kernel frames at or below its position are already in the root.
-    pub(crate) fn replica_start(&self, logs: &PartitionLogs) -> Result<ReplicaPosition> {
-        logs.replica_floor()
+    pub(crate) fn replica_start(&self) -> ReplicaPosition {
+        self.replay_after
     }
 
     /// Selects initial source progress for the configured log epoch while retaining persisted identities.
@@ -86,7 +87,13 @@ pub async fn open_from_root(
 ) -> Result<RecoveredPartition> {
     let work = async {
         let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
-        let announced = newest_announce(logs, logs.memory()).await?;
+        let after = logs.retained_replica_start().await?;
+        let announced = newest_announce(logs, after, logs.memory()).await?;
+        if announced.is_none() && after > logs.replica_floor()? {
+            return Err(invalid(
+                "The retained replica log has no recovery announcement",
+            ));
+        }
         let catalog = Arc::new(match &announced {
             Some(announced) => {
                 let root = root_of(kernel, &announced.announce);
@@ -152,9 +159,9 @@ pub async fn open_from_root(
             announced,
             progress,
             fence,
+            replay_after: after,
             replay_tail: None,
         };
-        let after = recovered.replica_start(logs)?;
         recovered.replay_tail = logs.recovery_tail(after).await?.map(|tail| PreparedReplay {
             logs: Arc::clone(logs),
             after,
@@ -234,16 +241,19 @@ fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Resu
 
 async fn newest_announce(
     logs: &PartitionLogs,
+    after: ReplicaPosition,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Announced>> {
     let head = logs.latest_replica_position()?;
-    let mut replay = logs.replica_replay(logs.replica_floor()?).await?;
+    let mut replay = logs.replica_replay(after).await?;
     let mut newest = None;
-    let mut read = logs.replica_floor()?;
+    let mut read = after;
     while read < head {
-        let Some(next) = replay.poll_head(std::time::Duration::ZERO).await? else {
-            break;
-        };
+        let next = replay
+            .poll_head(std::time::Duration::ZERO)
+            .await?
+            .ok_or_else(|| invalid("The retained scan ended before the observed replica head"))?;
+
         let reservation = memory.reserve(next.allocation_bound)?;
         let stored = replay
             .read_stored_head(
@@ -258,6 +268,11 @@ async fn newest_announce(
             ));
         }
         read = ReplicaPosition::from_epoch_offset(logs.replica_epoch, record.metadata.offset.0)?;
+        if read > head {
+            return Err(invalid(
+                "The retained scan passed the observed replica head",
+            ));
+        }
         if chained::decode_header(&record.payload).is_err() {
             continue;
         }
@@ -297,6 +312,63 @@ mod tests {
     use rtdb_types::{TableRef, Timestamp};
 
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_open_refuses_a_trimmed_log_without_a_retained_announcement() {
+        use bytes::Bytes;
+        use rtdb_storage::{
+            cache::BufferPool,
+            log::{Log, LogOffset, MemoryLog},
+        };
+        use rtdb_types::StorageEpoch;
+
+        let replica = Arc::new(MemoryLog::new(1 << 20));
+        for message in [
+            Bytes::from_static(b"trimmed"),
+            Bytes::from_static(b"retained"),
+        ] {
+            replica
+                .enqueue(message, Timestamp(17))
+                .await
+                .unwrap()
+                .durable()
+                .await
+                .unwrap();
+        }
+        replica.trim_before(LogOffset(1)).await.unwrap();
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            replica,
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            cache,
+            MemoryBudget::new(1 << 20),
+        )
+        .unwrap();
+        assert_eq!(
+            logs.retained_replica_start().await.unwrap(),
+            ReplicaPosition(0)
+        );
+        let error = open_from_root(
+            &logs,
+            [3; 16],
+            PageCache::new(1 << 20),
+            TrieConfig::default(),
+            &CancellationToken::new(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(
+            error.message.as_deref(),
+            Some("The retained replica log has no recovery announcement")
+        );
+    }
 
     #[test]
     fn recovery_open_without_an_image_keeps_the_first_source_record() {

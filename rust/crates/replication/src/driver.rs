@@ -561,7 +561,7 @@ impl ReplicationDriver {
         if applied.tx_key != recovered.progress.tx_key || applied.source_position != recovered.progress.source_position || applied.external_token != recovered.progress.external_token {
             return Err(invalid("Progress monitor does not describe the recovered partition"));
         }
-        let read_position = recovered.replica_start(&logs)?;
+        let read_position = recovered.replica_start();
         let track_catalog_cut = config.enabled;
         let initial = DriverStatus { role: Role::Following, highest_term: recovered.fence.highest_term(), replica_position: read_position,
             installed: None, first_erasure: None, announced: recovered.announced.clone(), promotion_failure: None,

@@ -144,6 +144,16 @@ impl PartitionLogs {
 
     pub fn source_floor(&self) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, -1) }
     pub fn replica_floor(&self) -> Result<ReplicaPosition> { ReplicaPosition::from_epoch_offset(self.replica_epoch, -1) }
+    pub(crate) async fn retained_replica_start(&self) -> Result<ReplicaPosition> {
+        let first_retained = self.replica.retained_floor().await?.unwrap_or(LogOffset(0));
+        if first_retained.0 < 0 {
+            return Err(Anomaly::fault(
+                "rtdb/journal-regressed",
+                "The provider reported a negative retained replica offset",
+            ));
+        }
+        ReplicaPosition::from_epoch_offset(self.replica_epoch, first_retained.0 - 1)
+    }
     pub(crate) fn storage(&self) -> &Arc<dyn ObjectStore> { &self.store }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub fn store(&self) -> &Arc<dyn ObjectStore> { &self.store }

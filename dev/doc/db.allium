@@ -37,6 +37,7 @@
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
 -- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.
 -- The first retained record can carry the announcement for the preceding cut.
+-- Opening a trimmed replica starts at the provider's retained floor and requires a retained recovery announcement.
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
 -- The announcement also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
