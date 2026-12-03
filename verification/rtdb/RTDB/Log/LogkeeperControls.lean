@@ -35,9 +35,9 @@ theorem committed_position_survives_port_projection :
   have installed := created.step (Step.wake _ 1 0 (fun _ => 0) genesis rfl rfl rfl rfl rfl)
   have written := installed.step (Step.write _ 1 7 genesis 1 rfl rfl)
   have first := written.step (Step.accept _ 0 1 () 1 7 genesis rfl (by decide) rfl rfl
-    rfl (by decide) rfl)
+    rfl rfl (by decide) rfl)
   have second := first.step (Step.accept _ 1 1 () 1 7 genesis rfl (by decide) rfl rfl
-    rfl (by decide) rfl)
+    rfl rfl (by decide) rfl)
   have committed := second.step (Step.commit _ 1 1 quorum genesis 1 rfl rfl two_of_three
     (by
       intro k member votes
@@ -45,8 +45,8 @@ theorem committed_position_survives_port_projection :
       rcases member with rfl | rfl | rfl <;> simp_all [quorum] <;> decide)
     (by decide) (by decide))
   have invoked := committed.step (Step.invoke _ 42 rfl)
-  have firstReply := invoked.step (Step.respond _ 42 0 1 genesis 6 rfl rfl (by decide))
-  have secondReply := firstReply.step (Step.respond _ 42 1 1 genesis 6 rfl rfl (by decide))
+  have firstReply := invoked.step (Step.respond _ 42 0 1 genesis 6 rfl rfl (by decide) rfl)
+  have secondReply := firstReply.step (Step.respond _ 42 1 1 genesis 6 rfl rfl (by decide) rfl)
   have reached := secondReply.step (Step.answerQuorum _ 42 6 1 1 genesis quorum 1
     rfl rfl rfl rfl two_of_three (by
       intro k member votes
@@ -61,7 +61,8 @@ theorem committed_position_survives_port_projection :
   have writerFactPresent : writerFact ∈ state.facts := List.Mem.tail _ List.mem_cons_self
   refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_⟩
   · refine ⟨⟨1, [7], fun _ => 7, .committed 1⟩, ?_, 0, [7], by decide, ?_⟩
-    · exact ⟨rfl, ⟨⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩, rfl⟩⟩
+    · exact ⟨rfl, ⟨⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩, rfl,
+        fun _ lost => by cases lost⟩⟩
     · intro i inRange
       have zero : i = 0 := by simpa using inRange
       subst i
