@@ -19,7 +19,7 @@ pub use port::StreamLog;
 pub use proof::{
     Archive, Authority, Cut, Inclusion, JournalTrustAnchor, MemberBound, Stamp, VerifiedArchive,
     VerifiedChain, VerifiedCut, VerifiedLeaf, VerifiedStamps, verify_archive, verify_authority,
-    verify_cut, verify_end, verify_inclusion, verify_stamps,
+    verify_cut, verify_cut_with_genesis, verify_end, verify_inclusion, verify_stamps,
 };
 pub use stamp::{KeeperId, KeeperTransport, stamp};
 

@@ -23,6 +23,23 @@ pub fn verify_cut(
     Ok(cut)
 }
 
+/// Authenticate the requested prefix and return the full digest of its genesis.
+/// The digest stays fixed as the authority chain advances.
+pub fn verify_cut_with_genesis(
+    anchor: &JournalTrustAnchor,
+    stream: StreamId,
+    size: Lsn,
+    proof: &Cut,
+) -> Result<(VerifiedCut, [u8; 32])> {
+    let cut = verify_cut(anchor, stream, size, proof)?;
+    let digest = proof
+        .authority
+        .genesis
+        .digest()
+        .map_err(|_| JournalError::Corrupted)?;
+    Ok((cut, digest))
+}
+
 /// Verify that the authority chain permanently ended at the requested size.
 pub fn verify_end(
     anchor: &JournalTrustAnchor,
@@ -74,7 +91,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terminal_verification_requires_a_signed_end_and_inclusion_binds_the_read_bytes() {
+    fn cut_verification_binds_genesis_end_and_the_selected_read_bytes() {
         let payload = b"one committed record";
         let leaf = Leaf::new(payload);
         let root = Sha256Tree::leaf(&leaf.bytes());
@@ -160,9 +177,11 @@ mod tests {
             },
         };
         let live = cut(vec![seal.clone()], live_head);
-        assert!(verify_cut(&anchor, stream, Lsn(1), &live).is_ok());
+        let (live_cut, genesis_digest) =
+            verify_cut_with_genesis(&anchor, stream, Lsn(1), &live).unwrap();
+        assert_eq!(genesis_digest, genesis.digest().unwrap());
         assert_eq!(
-            verify_cut(&anchor, stream, Lsn(0), &live),
+            verify_cut_with_genesis(&anchor, stream, Lsn(0), &live),
             Err(JournalError::Corrupted)
         );
         assert_eq!(
@@ -171,7 +190,11 @@ mod tests {
         );
 
         let ended = cut(vec![seal, end], end_head);
+        let (_, ended_genesis_digest) =
+            verify_cut_with_genesis(&anchor, stream, Lsn(1), &ended).unwrap();
+        assert_eq!(ended_genesis_digest, genesis_digest);
         let prefix = verify_end(&anchor, stream, Lsn(1), &ended).unwrap();
+        assert_ne!(prefix.chain().digest(), live_cut.chain().digest());
         let inclusion = Inclusion {
             cut: ended,
             at: Lsn(1),
