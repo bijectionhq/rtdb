@@ -26,7 +26,7 @@ mod store_floor;
 pub use fork_pins::PinnedRoot;
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
-pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
+pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation};
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
@@ -172,6 +172,45 @@ pub fn index_key(value: &Value) -> Option<&[u8]> {
     }
 }
 
+/// One definition of a table, at the transaction that set it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "DefinedWire", into = "DefinedWire")]
+pub(crate) struct Defined {
+    pub(crate) basis: Basis,
+    /// `None` only for a definition folded before definitions carried their time.
+    pub(crate) system_time: Option<Timestamp>,
+    pub(crate) definition: BranchTable,
+}
+
+impl Defined {
+    fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum DefinedWire {
+    Timed(Basis, BranchTable, Timestamp),
+    Untimed(Basis, BranchTable),
+}
+
+impl From<DefinedWire> for Defined {
+    fn from(wire: DefinedWire) -> Self {
+        match wire {
+            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition },
+            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition },
+        }
+    }
+}
+
+impl From<Defined> for DefinedWire {
+    fn from(defined: Defined) -> Self {
+        match defined.system_time {
+            Some(time) => Self::Timed(defined.basis, defined.definition, time),
+            None => Self::Untimed(defined.basis, defined.definition),
+        }
+    }
+}
+
 /// The predecessor this database was forked from, in a form the catalog top page can carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkLineage {
@@ -306,7 +345,7 @@ pub struct FoldMeta {
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) store_writer_fences: Map<u64, StoreWriterState>,
     #[serde(with = "entries")]
-    definitions: Map<TableRef, Arc<Vec<(Basis, BranchTable)>>>,
+    definitions: Map<TableRef, Arc<Vec<Defined>>>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
@@ -403,7 +442,14 @@ impl FoldMeta {
     fn apply_effect(&mut self, effect: FoldMetaEffect) -> Result<()> {
         match effect {
             FoldMetaEffect::Define { table, definition } => {
-                Arc::make_mut(self.definitions.entry(table).or_default()).push((self.head.basis, definition));
+                let history = self.definitions.get(&table).map_or(0, |history| history.len());
+                if history >= self.limits.definitions_per_table {
+                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/definition-history-full",
+                        "The table's definition history is full; no definition a reader can still reach is evicted")
+                        .with_context("table", table.to_string().into()));
+                }
+                let defined = Defined { basis: self.head.basis, system_time: Some(self.head.system_time), definition };
+                Arc::make_mut(self.definitions.entry(table).or_default()).push(defined);
                 self.changed_catalog = Some(self.head.basis);
             }
             FoldMetaEffect::CreateCustodyGroup { group } => self.create_custody_group(group)?,
@@ -452,7 +498,6 @@ impl FoldMeta {
         let limits = &self.limits;
         let full = [
             ("tables", self.definitions.len() > limits.tables),
-            ("definitions", self.definitions.values().any(|history| history.len() > limits.definitions_per_table)),
             ("custody-groups", self.custody.len() > limits.custody_groups),
             ("custody-placements", self.used_custody_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
@@ -505,7 +550,21 @@ impl FoldMeta {
     }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.definitions.get(table)?.iter().rev().find(|(at, _)| *at <= basis).map(|(_, definition)| definition)
+        self.definitions.get(table)?.iter().rev().find(|defined| defined.basis <= basis).map(|defined| &defined.definition)
+    }
+
+    /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
+    /// An as-of read resolves its tables' definitions here at its cut's system time.
+    pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
+        self.definitions.get(table)?.iter().rev().find(|defined| defined.set_by(time)).map(|defined| &defined.definition)
+    }
+
+    /// The tables live at system time `time`, with their definitions then.
+    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.definitions.keys().filter_map(move |table| {
+            let definition = self.definition_at(table, time)?;
+            (!definition.dropped).then_some((table, definition))
+        })
     }
 
     /// The live definition of `table` at the head.
@@ -516,14 +575,14 @@ impl FoldMeta {
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         self.definitions.get(table)?.iter().rev()
-            .skip_while(|(basis, _)| *basis > at)
-            .take_while(|(_, definition)| !definition.dropped && definition.indexes.get(&index.name) == Some(index))
-            .last().map(|(basis, _)| *basis)
+            .skip_while(|defined| defined.basis > at)
+            .take_while(|defined| !defined.definition.dropped && defined.definition.indexes.get(&index.name) == Some(index))
+            .last().map(|defined| defined.basis)
     }
 
     /// The basis of the newest definition of `table`, if any.
     pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
-        self.definitions.get(table)?.last().map(|(at, _)| *at)
+        self.definitions.get(table)?.last().map(|defined| defined.basis)
     }
 
     /// Admits the column types a Classic write puts into a table at the head.
@@ -555,7 +614,7 @@ impl FoldMeta {
 
     /// Retained definitions also carry visibility rules for historical reads.
     pub fn has_visibility_history(&self) -> bool {
-        self.definitions.values().any(|history| history.iter().any(|(_, definition)| definition.visibility.is_some()))
+        self.definitions.values().any(|history| history.iter().any(|defined| defined.definition.visibility.is_some()))
     }
 
     pub fn physical_iid(&self, _table: &TableRef, id: &EntityId) -> Iid { id.iid() }
@@ -662,6 +721,75 @@ mod tests {
         assert!(meta.table(&table).is_none());
         assert_eq!(meta.tables(cut(1).basis).count(), 1);
         assert!(meta.require_applied(cut(3).basis).is_err());
+        Ok(())
+    }
+
+    fn declared(columns: &[(&str, rtdb_types::ScalarType)]) -> BranchTable {
+        let fields = columns.iter().map(|(name, ty)| ((*name).to_owned(), LogicalType::Scalar(ty.clone()))).collect();
+        BranchTable { schema: TableSchema::default().declare(&fields).unwrap(), ..BranchTable::default() }
+    }
+
+    fn timed(position: u64, time: i64) -> Cut {
+        Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }
+    }
+
+    #[test]
+    fn an_as_of_read_before_an_alter_resolves_the_old_definition() -> Result<()> {
+        use rtdb_types::ScalarType::{I64, Utf8};
+        let table = TableRef::new("public", "docs");
+        let old = declared(&[("_id", I64)]);
+        let altered = declared(&[("_id", I64), ("name", Utf8)]);
+        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?
+            .apply(FoldMetaEffect::Define { table: table.clone(), definition: old.clone() })?
+            .advance(timed(2, 300))?
+            .apply(FoldMetaEffect::Define { table: table.clone(), definition: altered.clone() })?;
+        assert_eq!(meta.definition_at(&table, Timestamp(99)), None);
+        assert_eq!(meta.definition_at(&table, Timestamp(100)), Some(&old));
+        assert_eq!(meta.definition_at(&table, Timestamp(299)), Some(&old));
+        assert_eq!(meta.definition_at(&table, Timestamp(300)), Some(&altered));
+        assert_eq!(meta.tables_at(Timestamp(200)).map(|(_, definition)| definition.schema.columns()).collect::<Vec<_>>(), [old.schema.columns()]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_definition_keeps_its_time_through_the_root_encoding_and_an_untimed_one_still_decodes() {
+        let defined = Defined { basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default() };
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&defined, &mut bytes).unwrap();
+        assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), defined);
+        let mut untimed = Vec::new();
+        ciborium::into_writer(&(defined.basis, BranchTable::default()), &mut untimed).unwrap();
+        assert_eq!(ciborium::from_reader::<Defined, _>(untimed.as_slice()).unwrap(), Defined { system_time: None, ..defined });
+    }
+
+    #[test]
+    fn a_full_definition_history_refuses_the_ddl_rather_than_evicting() -> Result<()> {
+        let limits = FoldMetaLimits { definitions_per_table: 2, ..FoldMetaLimits::default() };
+        let table = TableRef::new("public", "docs");
+        let define = |generation| FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation, ..BranchTable::default() } };
+        let meta = FoldMeta::new([1; 16]).with_limits(limits).advance(timed(1, 100))?.apply(define(1))?
+            .advance(timed(2, 200))?.apply(define(2))?
+            .advance(timed(3, 300))?;
+        let refused = meta.apply(define(3)).unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!(meta.definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
+        assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
+        Ok(())
+    }
+
+    #[test]
+    fn a_custody_group_change_after_a_read_does_not_reach_it() -> Result<()> {
+        let (early, late) = ([1; 16], [2; 16]);
+        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: early })?
+            .advance(timed(2, 300))?
+            .apply(FoldMetaEffect::RevokeCustodyGroup { group: early })?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: late })?;
+        assert_eq!(meta.custody_group_at(early, Timestamp(200)), Some(CustodyGroupAt::Live));
+        assert_eq!(meta.custody_group_at(early, Timestamp(300)), Some(CustodyGroupAt::Revoked(timed(2, 300).basis)));
+        assert_eq!(meta.custody_group_at(late, Timestamp(200)), None);
+        assert!(meta.has_custody_groups_at_time(Timestamp(200)));
+        assert!(!meta.has_custody_groups_at_time(Timestamp(99)));
         Ok(())
     }
 

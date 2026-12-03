@@ -507,10 +507,11 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
 fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &LabelScope) -> Result<Option<StoredEvent>> {
     let ScopedHoldCommand::Retain(hold) = command else { return Ok(None); };
     let table = &hold.publication_table;
-    let Some(visibility) = view.meta().table(table).and_then(|definition| definition.visibility.clone()) else {
+    let cut = view.exact(hold.basis)?;
+    let Some(visibility) = view.meta().definition_at(table, cut.system_time)
+        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let cut = view.exact(hold.basis)?;
     let events = rtdb_index::store::StoreReads::point(view.reads, table, hold.publication_id.iid())?;
     let version = events.iter()
         .filter(|event| event.system_from <= cut.system_time)

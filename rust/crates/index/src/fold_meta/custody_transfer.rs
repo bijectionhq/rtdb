@@ -83,8 +83,8 @@ impl FoldMeta {
         next.scoped_holds = Map::new();
         next.definitions = self.definitions.iter().map(|(table, history)| {
             let mut history = Arc::clone(history);
-            for (written, _) in Arc::make_mut(&mut history) {
-                *written = rebase(*written);
+            for defined in Arc::make_mut(&mut history) {
+                defined.basis = rebase(defined.basis);
             }
             (table.clone(), history)
         }).collect();

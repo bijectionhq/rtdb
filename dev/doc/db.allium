@@ -3079,6 +3079,11 @@ value FoldMeta {
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
     -- Stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
     -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
+    -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.
+    -- A read at a cut below the head resolves its tables' definitions and the custody groups it reads as they stood at the cut's system time, never as they stand at the head.
+    -- A definition folded before definitions carried their time is treated as in force at every system time.
+    -- A table's definition history keeps every definition it was given, up to 256.
+    -- A definition beyond that is refused as busy (`rtdb/definition-history-full`), so no definition a reader can still reach is ever evicted.
     -- See: index/src/fold_meta.rs
     encoded: Bytes
 }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, EntityId, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, EntityId, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -9,6 +9,14 @@ use crate::store::store_table;
 use super::{FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement}, custody_release::CustodyRelease, entries};
 
 pub type CustodyGroupId = [u8; 16];
+
+/// A custody group as a read at one system time sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CustodyGroupAt {
+    Live,
+    /// Revoked by the transaction at this basis.
+    Revoked(Basis),
+}
 
 pub struct CustodyInventory {
     pub group: CustodyGroupId,
@@ -30,6 +38,12 @@ pub(super) struct CustodyGroup {
     #[serde(default)]
     created: Option<Basis>,
     pub(super) revoked: Option<Basis>,
+    /// The system times of `created` and `revoked`, which a read at a system time resolves the group's state by.
+    /// `None` beside a set basis only for a group folded before custody changes carried their time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created_at: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revoked_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) original: Option<CustodyOccurrence>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
@@ -41,6 +55,16 @@ pub(super) struct CustodyGroup {
 }
 
 impl CustodyGroup {
+    /// The group's state at system time `time`, or `None` before it was created.
+    fn at(&self, time: Timestamp) -> Option<CustodyGroupAt> {
+        let by = |changed: Option<Timestamp>| changed.is_none_or(|changed| changed <= time);
+        if self.created.is_some() && !by(self.created_at) { return None; }
+        Some(match self.revoked.filter(|_| by(self.revoked_at)) {
+            Some(revoked) => CustodyGroupAt::Revoked(revoked),
+            None => CustodyGroupAt::Live,
+        })
+    }
+
     pub(super) fn occurrence(&self, group: CustodyGroupId, commitment: [u8; 32]) -> Option<&CustodyOccurrence> {
         self.occurrences().find(|occurrence| occurrence.commitment(group) == commitment)
     }
@@ -99,6 +123,16 @@ impl FoldMeta {
     }
 
     pub fn latest_custody_revocation(&self) -> Option<Basis> { self.latest_custody_revocation }
+
+    /// The state of custody group `group` current at system time `time`; `None` if it did not exist then.
+    /// An as-of read resolves the groups it reads here at its cut's system time.
+    pub fn custody_group_at(&self, group: CustodyGroupId, time: Timestamp) -> Option<CustodyGroupAt> {
+        self.custody.get(&group)?.at(time)
+    }
+
+    pub fn has_custody_groups_at_time(&self, time: Timestamp) -> bool {
+        self.custody.values().any(|group| group.at(time).is_some())
+    }
 
     pub fn require_classic_write(&self, table: &TableRef) -> Result<()> {
         if self.table(table).is_some_and(|definition| definition.visibility.is_some())
@@ -176,7 +210,7 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/custody-fold", "Invalid resolved custody group creation"));
         }
         self.custody.insert(id, Arc::new(CustodyGroup {
-            created: Some(self.head.basis), ..CustodyGroup::default()
+            created: Some(self.head.basis), created_at: Some(self.head.system_time), ..CustodyGroup::default()
         }));
         Ok(())
     }
@@ -191,6 +225,7 @@ impl FoldMeta {
             return Ok(());
         }
         group.revoked = Some(self.head.basis);
+        group.revoked_at = Some(self.head.system_time);
         self.latest_custody_revocation = Some(self.head.basis);
         Ok(())
     }
