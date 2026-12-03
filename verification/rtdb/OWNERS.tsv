@@ -461,6 +461,7 @@ verification/lean/ordinary_stamped_held_composition.py	r-w9-retire-docs
 verification/lean/ordinary_store_bound_supply.py	r-w9-retire-docs
 verification/lean/ordinary_store_selection.py	r-w9-retire-docs
 verification/lean/ordinary_store_stamp.py	r-w9-retire-docs
+verification/lean/test_branch_index_basis.py	r-w9-retire-docs
 verification/maude/Resolution.maude	r-w1-log-link
 verification/mcrl2/CheckpointDiscovery.mcrl2	r-w9-retire-docs
 verification/multi/**	eg-multi-agent

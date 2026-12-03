@@ -7,13 +7,13 @@ import re
 import subprocess
 
 from branch_index_store_put import BRANCH, ROOT, TX, require_in_order, section
+from branch_index_store_put_delete import BASIS, KERNEL_BASIS, require_wire_basis
 
 
 OPERATIONS = 'rust/crates/tx/src/transact/operations.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
 WINNER = 'rust/crates/index/src/branches/winner.rs'
-BASIS = 'rust/crates/types/src/rtdb_v1.rs'
-INPUTS = (BRANCH, TX, OPERATIONS, PUBLICATION, WINNER, BASIS)
+INPUTS = (BRANCH, TX, OPERATIONS, PUBLICATION, WINNER, BASIS, KERNEL_BASIS)
 
 DROP = 'generation: cut.basis.position(), dropped: true,'
 SCHEMA = '                definition.schema = schema;'
@@ -26,10 +26,7 @@ VISIBLE = '.filter(|definition| !definition.dropped)'
 
 
 def lower(files):
-    require_in_order(files[BASIS],
-                     '#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]\n'
-                     'pub struct Basis {\n    incarnation: [u8; 16],\n    position: u64,\n}',
-                     'pub fn position(self) -> u64 { self.position }')
+    require_wire_basis(files)
     operations = files[OPERATIONS]
     require_in_order(operations, 'for (index, op) in ops.iter().enumerate()', 'Op::Put { branch, table, rows',
                      'self.write_definition(table)?', 'self.write(branch, table, row.id.clone(), valid, Some(image))?',

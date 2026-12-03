@@ -13,7 +13,8 @@ STORE = 'rust/crates/index/src/branches/store.rs'
 WINNER = 'rust/crates/index/src/branches/winner.rs'
 OPERATIONS = 'rust/crates/tx/src/transact/operations.rs'
 BASIS = 'rust/crates/types/src/rtdb_v1.rs'
-INPUTS = (BRANCH, STORE, WINNER, TX, OPERATIONS, BASIS)
+KERNEL_BASIS = 'rust/crates/types/src/kernel.rs'
+INPUTS = (BRANCH, STORE, WINNER, TX, OPERATIONS, BASIS, KERNEL_BASIS)
 
 NEWEST = 'events.iter().rev()'
 WITH_IMAGE = NEWEST + '.filter(|(_, event)| event.image.is_some())'
@@ -25,12 +26,30 @@ NONEMPTY_VALUE = 'Some(event) => Ok(Some(value_of(event)?).filter(|value| !value
 POINT_CANDIDATES = 'let events = rows.events.get(id).into_iter().flat_map(|events| '
 
 
+def require_wire_basis(files):
+    source = files[BASIS]
+    name = 'Basis'
+    attributes = ''
+    if not re.search(r'^pub struct Basis \{', source, re.M):
+        if not re.search(r'^pub use crate::kernel::(?:WireBasis as Basis|\{[^}]*\bWireBasis as Basis\b[^}]*\});$',
+                         source, re.M):
+            raise ValueError('rtdb_v1::Basis must re-export kernel::WireBasis')
+        source = files[KERNEL_BASIS]
+        name = 'WireBasis'
+        attributes = '#[serde(rename = "Basis")]\n'
+
+    require_in_order(source,
+                     '#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]\n'
+                     f'{attributes}pub struct {name} {{\n    incarnation: [u8; 16],\n    position: u64,\n}}',
+                     f'impl {name} {{')
+    implementation = section(source, f'impl {name} {{', '\n}')
+    if not re.search(r'^    pub fn position\(self\) -> u64 \{\s*self\.position\s*\}', implementation, re.M):
+        raise ValueError(f'{name}::position must return the wire position')
+
+
 def lower(files):
     # Within one incarnation, Basis's derived ordering compares its u64 position.
-    require_in_order(files[BASIS],
-                     '#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]\n'
-                     'pub struct Basis {\n    incarnation: [u8; 16],\n    position: u64,\n}',
-                     'pub fn position(self) -> u64 { self.position }')
+    require_wire_basis(files)
     branch = files[BRANCH]
     require_in_order(branch, 'At::Exactly(basis) => self.exact(basis)', 'pub fn exact(&self',
                      'self.require_incarnation(basis)?;', 'self.times.get(&basis.position())',
