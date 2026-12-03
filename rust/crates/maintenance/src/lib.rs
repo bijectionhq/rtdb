@@ -20,8 +20,8 @@ pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserv
 pub use gc::CollectionObserver;
 pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures};
 pub use job::{
-    CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, HORIZON_REWRITES_PER_PLAN, RecencyMode, available_jobs,
-    available_jobs_erasing, capped_files_remain,
+    CapRewrite, CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, HORIZON_REWRITES_PER_PLAN, JobRank, RecencyMode,
+    available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain, has_derived_files,
 };
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};

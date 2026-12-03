@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_format::{keys::TrieKey, log::proto::publication};
+use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}, fold_meta::FoldMeta};
 use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
@@ -99,6 +99,19 @@ impl CompactionJob {
             && self.inputs[0].meta.class == FileClass::Historical
     }
 
+    /// Whether this job rewrites one file a fork ancestor's cap still covers, which materializes the fork's image.
+    pub fn is_cap_rewrite(&self) -> bool {
+        self.erasure.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap.is_some())
+    }
+
+    /// Where the planner orders this job, `indexed` saying whether its table's files carry derived indexes.
+    pub fn rank(&self, indexed: bool) -> JobRank {
+        if self.erasure.is_some() { JobRank::Erasure }
+        else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
+        else if self.is_horizon_rewrite() { JobRank::Horizon }
+        else { JobRank::Compaction }
+    }
+
     /// The names the job's `Publish` retires.
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
 
@@ -114,14 +127,51 @@ impl CompactionJob {
     }
 }
 
+/// The order the planner offers jobs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum JobRank {
+    Erasure,
+    /// A cap rewrite of a table whose files carry derived indexes: its partition's accelerators stand aside until the
+    /// last capped file is gone.
+    RestoreIndexes,
+    Compaction,
+    Horizon,
+    /// A cap rewrite of a table no accelerator answers for.
+    Materialize,
+}
+
+/// A rewrite of one file a fork ancestor's cap covers, by whether its table's files carry derived indexes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapRewrite { Indexed, Unindexed }
+
+/// Whether any of `tries` carries a derived file an accelerator answers from. Entity history is not one: the primary
+/// scan reads it itself.
+pub fn has_derived_files(tries: &TableTries) -> bool {
+    tries.descriptors().iter().flat_map(|descriptor| &descriptor.artefacts)
+        .any(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() != rtdb_format::entity_history::KIND))
+}
+
+/// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, whether that file's
+/// table carries derived indexes. A re-seal, which copies its file under the same trie key, is not one.
+pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &PublishRecord) -> Result<Option<CapRewrite>> {
+    let publication = record.publication();
+    let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
+    let tries = catalog.tries(&publication.table).await?;
+    let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
+    if meta.inherited_cap(tries.admitted()[index]).is_none() { return Ok(None) }
+    let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
+    if resealed { return Ok(None) }
+    Ok(Some(if has_derived_files(&tries) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
+}
+
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an
 /// erase source.
 pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
     available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>), None).await
 }
 
-/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, erasure rewrites first
-/// and horizon rewrites last, and every job dropping what `horizon` makes unreachable.
+/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, in [`JobRank`] order, and
+/// every job dropping what `horizon` makes unreachable.
 pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>, horizon: Option<Timestamp>)
     -> Result<Vec<CompactionJob>>
 {
@@ -130,8 +180,10 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     let revoked: BTreeSet<[u8; 16]> = meta.as_ref().map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
     let revocations: BTreeSet<Pos> = meta.as_ref().map(|meta| meta.inherited_revocations().map(|(_, at)| at).collect()).unwrap_or_default();
     let mut jobs = Vec::new();
+    let mut indexed = BTreeSet::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
+        if has_derived_files(&tries) { indexed.insert(table.clone()); }
         let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
             (Some(witness), Some(since)) => match erasures.erases(table, since, witness).await? {
                 Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures), &revocations)?,
@@ -141,7 +193,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
         };
         jobs.extend(table_jobs(&tries, base, &revoked, mask.as_ref(), horizon, meta.as_ref())?);
     }
-    jobs.sort_by_key(|job| (job.erasure.is_none(), job.is_horizon_rewrite()));
+    jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
     Ok(jobs)
 }
 
@@ -306,4 +358,50 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         });
     }
     Ok(jobs)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::kernel::{Incarnation, ObjectRef};
+
+    use super::*;
+
+    fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
+        let name = ObjectName { incarnation: Incarnation([1; 32]), seq };
+        let metadata = ObjectName { incarnation: Incarnation([2; 32]), seq };
+        CompactionInput {
+            meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
+            admitted: Pos(1),
+            trie: CatalogTrie::notification(TrieKey::l0(Pos(seq)).unwrap(), 0, None).unwrap(),
+            edges: [Edge { name: Name::Obj(name), digest: [0; 32] }, Edge { name: Name::Obj(metadata), digest: [0; 32] }],
+            cap,
+        }
+    }
+
+    fn job(table: &str, inputs: Vec<CompactionInput>, erasure: Option<EraseMask>, horizon: Option<Timestamp>) -> CompactionJob {
+        let table = TableRef::new("public", table);
+        CompactionJob {
+            output: TrieKey::l0(Pos(99)).unwrap(), table, base: Pos(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
+            revoked_custody: BTreeSet::new(), erasure, horizon,
+        }
+    }
+
+    #[test]
+    fn an_indexed_tables_cap_rewrites_are_planned_after_erasures_and_before_compaction_and_an_unindexed_tables_last() {
+        let mask = EraseMask::new(Pos(1), TableRef::new("public", "plain"), Vec::new(), Arc::new(NoErasures));
+        let capped = Some(Timestamp(5));
+        let mut jobs = vec![
+            job("plain", vec![input(1, FileClass::Current, capped)], None, None),
+            job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None),
+            job("plain", vec![input(6, FileClass::Historical, None)], None, Some(Timestamp(9))),
+            job("indexed", vec![input(7, FileClass::Historical, capped)], None, Some(Timestamp(9))),
+            job("plain", vec![input(8, FileClass::Current, None)], Some(mask), None),
+        ];
+        let indexed = BTreeSet::from([TableRef::new("public", "indexed")]);
+        jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
+        let ranks: Vec<_> = jobs.iter().map(|job| (job.rank(indexed.contains(&job.table)), job.inputs[0].meta.object.name.seq)).collect();
+        assert_eq!(ranks, [
+            (JobRank::Erasure, 8), (JobRank::RestoreIndexes, 7), (JobRank::Compaction, 2), (JobRank::Horizon, 6), (JobRank::Materialize, 1),
+        ], "a capped historical file under the horizon still ranks as its table's cap rewrite");
+    }
 }

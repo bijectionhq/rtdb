@@ -20,6 +20,7 @@ use rtdb_index::{
     head::HeadState,
     store::{KeyRange, StoreWriterClaim},
 };
+use rtdb_maintenance::CapRewrite;
 use rtdb_query::read_set::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_stream_journal::Lsn as JournalPosition;
@@ -742,7 +743,12 @@ async fn run(
                 if upload.is_some() {
                     let class = {
                         let database = database.lock().await;
-                        DerivedClass::of(&record, |erase| database.erasure_deadline(erase))
+                        let head = database.head();
+                        let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record).await.unwrap_or_else(|error| {
+                            tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+                            None
+                        });
+                        DerivedClass::of(&record, |erase| database.erasure_deadline(erase), rewrite)
                     };
                     if let Err((_, reply)) = waiting.offer(class, record, reply) {
                         let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
@@ -816,7 +822,7 @@ async fn finish_cut(
 }
 
 /// Which derived publications a flush cut admits first once it is announced: by deadline, so a backlog of compactions
-/// never holds an erasure past its δ_e.
+/// never holds an erasure past its δ_e, then the cap rewrites that give a fork's accelerators back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum DerivedClass {
     /// A rewrite that absorbs an erase, admitted by that erase's δ_e: a fork child has one open for each erase of its
@@ -824,13 +830,20 @@ pub(super) enum DerivedClass {
     Erasure { deadline: Timestamp },
     /// A rewrite that moves files to the current key generation, one for one.
     Reseal,
+    /// A cap rewrite of a table whose files carry derived indexes, which its partition's accelerators wait for.
+    RestoreIndexes,
     Compaction,
     /// A rewrite that removes one file the compaction horizon emptied, which frees storage and nothing else.
     Horizon,
+    /// A cap rewrite of a table no accelerator answers for.
+    Materialize,
 }
 
 impl DerivedClass {
-    pub(super) fn of(record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Result<Timestamp>) -> Self {
+    /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
+    pub(super) fn of(
+        record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
+    ) -> Self {
         let publication = record.publication();
         if let Some(erase) = publication.absorbs_erase {
             let deadline = deadline_of(erase).unwrap_or_else(|error| {
@@ -839,6 +852,11 @@ impl DerivedClass {
                 Timestamp::MIN
             });
             Self::Erasure { deadline }
+        } else if let Some(rewrite) = rewrite {
+            match rewrite {
+                CapRewrite::Indexed => Self::RestoreIndexes,
+                CapRewrite::Unindexed => Self::Materialize,
+            }
         } else if publication.horizon.is_some() && publication.tail.is_none() && publication.inputs.len() == 1
             && publication.outputs.is_empty()
         {
@@ -1900,7 +1918,11 @@ mod waiting_tests {
     }
 
     fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
-        let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")));
+        offer_rewrite(waiting, record, deadline, None);
+    }
+
+    fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
+        let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
         assert!(waiting.offer(class, record, oneshot::channel().0).is_ok());
     }
 
@@ -1941,6 +1963,23 @@ mod waiting_tests {
         offer(&mut waiting, record(2, None), None);
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
         assert_eq!(classes, [DerivedClass::Compaction, DerivedClass::Horizon]);
+    }
+
+    #[test]
+    fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_reseals_and_before_compactions_and_an_unindexed_one_last() {
+        let mut waiting = Waiting::default();
+        offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Unindexed));
+        offer(&mut waiting, record(2, None), None);
+        let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
+        offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
+        offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
+        offer(&mut waiting, record(0, None), None);
+        offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
+        let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+        assert_eq!(classes, [
+            DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Reseal, DerivedClass::RestoreIndexes,
+            DerivedClass::Compaction, DerivedClass::Horizon, DerivedClass::Materialize,
+        ]);
     }
 
     #[test]
