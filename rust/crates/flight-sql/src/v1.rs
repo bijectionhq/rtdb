@@ -6,7 +6,7 @@ use prost::{Message, Name};
 use rtdb_node::serving::{ROW_VISIBILITY, ServingDriver, ServingScope};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, REVIEWED_CUSTODY_PLACEMENT, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status, metadata::MetadataMap};
 
@@ -235,8 +235,6 @@ impl Service {
                             if driver.features().contains(&ROW_CUSTODY) {
                                 if database.read_only() || driver.current_custody(&call.cancellation).await.is_err() {
                                     features.retain(|feature| feature != ROW_CUSTODY);
-                                } else if self.reviewed_custody_writer(&call, &database).await.is_ok() {
-                                    features.push(REVIEWED_CUSTODY_PLACEMENT.into());
                                 }
                             }
                         } else if database.wire_linearizable_reads() {
@@ -375,10 +373,7 @@ impl Service {
         let mut transaction = transact::request(request, call.memory())?;
         transaction.request_memory = Some(call.request_reservation());
         if transaction.uses_reviewed_custody() {
-            if !driver.features().contains(&ROW_CUSTODY) {
-                return Err(error::unsupported(REVIEWED_CUSTODY_PLACEMENT));
-            }
-            self.authenticate_reviewed_custody(call, &database, &transaction).await?;
+            return Err(error::anomaly(rtdb_node::serving::branches_retired()));
         }
         let receipt = match self.serving_scope(call, driver)? {
             Some(scope) => driver.transact_scoped(transaction, scope, &call.cancellation).await,

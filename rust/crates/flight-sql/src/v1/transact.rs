@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
 use rtdb_tx::transact::{
     self as tx, Cell, CountRange, Declaration, GroupedCount, Guard, IndexDefinition, Op, Row, Transact, Version,
-    CustodyPlacement, CustodyReservation, CustodyReview, CustodyTarget, DerivedCustodyReservation,
+    CustodyPlacement, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
     ValidTime, ValidTimeBound, When, Window,
     RankedIndexDefinition, RankedIndexKind,
 };
@@ -165,17 +165,13 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 Op::PlaceCustodyRow { table, row, placement }
             }
             WireOp::ReserveReviewedCustodyPlacement(reserve) => {
+                if reserve.source.is_some() || !reserve.read_proof.is_empty() {
+                    return Err(error::anomaly(rtdb_node::serving::branches_retired()));
+                }
                 let (group, reservation) = decode_custody_reservation(
                     reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
                 )?;
-                let source = reserve.source.ok_or_else(|| error::incorrect("Missing reviewed source cut"))?;
-                main(&source.branch)?;
-                let source = CustodyReview {
-                    basis: basis(source.basis.ok_or_else(|| error::incorrect("Missing reviewed Basis"))?)?,
-                    valid_at: Timestamp(source.valid_at_micros),
-                    inventory_sha256: commitment(&source.inventory_sha256)?,
-                };
-                Op::ReserveReviewedCustodyPlacement { group, reservation, source, read_proof: reserve.read_proof }
+                Op::ReserveReviewedCustodyPlacement { group, reservation }
             }
             WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_node::serving::branches_retired())),
         },

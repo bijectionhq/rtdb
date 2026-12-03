@@ -16,7 +16,7 @@ use rtdb_node::{
         MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
-use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, OriginalClosureRequest, Outcome, Transact};
+use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest, Outcome};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -432,7 +432,6 @@ impl Service {
         basis: Basis,
         generation: Option<u64>,
         contributors: CustodyContributors,
-        review: Option<(&str, &proto::CustodyReviewSelection)>,
     ) -> Result<(Vec<u8>, proto::CustodyReadInventory), Status> {
         if !contributors.is_empty() && generation.is_none() {
             return Err(unavailable());
@@ -449,8 +448,7 @@ impl Service {
         let expires_at = self.0.node.now().0.checked_add(120_000_000)
             .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
-        let reviewed_source_sha256 = None;
-        if !contributors.is_empty() || review.is_some() {
+        if !contributors.is_empty() {
             let driver = database.serving_driver().ok_or_else(unavailable)?;
             let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
@@ -459,66 +457,19 @@ impl Service {
                 let written_at = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
                 inventory.contributors.push(confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?);
             }
-            if review.is_some() {
-                return Err(error::anomaly(rtdb_node::serving::branches_retired()));
-            }
         }
         let proof = CustodyReadProof {
             basis,
             key_generation: generation,
             expires_at,
             contributors: contributors.into_iter().collect(),
-            reviewed_source_sha256,
+            reviewed_source_sha256: None,
         };
         let sealed = issuer
             .seal_custody_read(&proof, route.proof_owner(&owner), session_binding(call))
             .await
             .map_err(error::anomaly)?;
         Ok((sealed, inventory))
-    }
-
-    pub(super) async fn reviewed_custody_writer(
-        &self, call: &Call, database: &Arc<Database>,
-    ) -> Result<(&CustodyProviderRoute, CustodyResponseOwner, rtdb_tx::transact::CustodyWriterFence), Status> {
-        let route = self.custody_route(call)?;
-        let owner = route.acquire(self, call, database).await?;
-        let writer = owner.response_release(&SystemClock, &call.cancellation).map_err(error::anomaly)?
-            .original_writer_fence().await.map_err(error::anomaly)?;
-        Ok((route, owner, writer))
-    }
-
-    pub(super) async fn authenticate_reviewed_custody(
-        &self, call: &Call, database: &Arc<Database>, request: &Transact,
-    ) -> Result<(), Status> {
-        let (route, owner, writer) = self.reviewed_custody_writer(call, database).await?;
-        self.authenticate_reviewed_custody_as(call, database, route, &owner, &writer, request).await
-    }
-
-    pub(super) async fn authenticate_reviewed_custody_as(
-        &self, call: &Call, database: &Arc<Database>, route: &CustodyProviderRoute, owner: &CustodyResponseOwner,
-        writer: &rtdb_tx::transact::CustodyWriterFence, request: &Transact,
-    ) -> Result<(), Status> {
-        if !request.requires.first().is_some_and(|guard| writer.authenticates(guard)) {
-            return Err(unavailable());
-        }
-        for op in &request.ops {
-            let Op::ReserveReviewedCustodyPlacement { group, reservation, source, read_proof } = op else { continue; };
-            let cutoff = request.window.before.ok_or_else(|| error::incorrect("A reviewed reservation needs the read proof cutoff"))?;
-            let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let tokens = database.token_authority().await.map_err(error::anomaly)?;
-            let proof = tokens.open_custody_read(read_proof, route.proof_owner(owner), session_binding(call)).await.map_err(error::anomaly)?;
-            let reviewed_source = source.commitment(*group, reservation.original, reservation.source);
-            if proof.basis != source.basis || proof.expires_at < cutoff || cutoff <= self.0.node.now()
-                || proof.reviewed_source_sha256 != Some(reviewed_source)
-                || !proof.contributors.contains(&(*group, reservation.source))
-            {
-                return Err(unavailable());
-            }
-            let groups = proof.contributors.iter().map(|(group, _)| *group).collect();
-            let generation = proof.key_generation.ok_or_else(unavailable)?;
-            driver.check_custody_release_delivery(&groups, writer, Some(generation), &call.cancellation).await.map_err(error::anomaly)?;
-        }
-        self.check_attachment(call, database)
     }
 
     pub(super) fn authorize_scoped_custody(&self, call: &Call) -> Result<&CustodyProviderRoute, Status> {

@@ -3700,6 +3700,17 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
         .await
         .unwrap_err();
     error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
+    let reviewed = v1::Op {
+        op: Some(v1::op::Op::ReserveReviewedCustodyPlacement(v1::ReserveReviewedCustodyPlacement {
+            placement: Some(Default::default()),
+            source: Some(v1::CustodyReviewCut { branch: "review".into(), ..Default::default() }),
+            read_proof: vec![1],
+        })),
+    };
+    let status = transact_wire(&mut client, v1::TransactRequest { key: vec![4; 16], ops: vec![reviewed], ..Default::default() })
+        .await
+        .unwrap_err();
+    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
     for action in ["rtdb.v1.OriginalFamilyLanding", "rtdb.v1.ManagedOriginalFamilyReadback", "rtdb.v1.OriginalPrivateReplay"] {
         let status = client.action(action, Bytes::new()).await.unwrap_err();
         error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");

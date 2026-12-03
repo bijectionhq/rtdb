@@ -566,13 +566,8 @@ impl Service {
             }
             None => None,
         };
-        if request.custody_review.is_some() && (
-            !request.custody_release_evidence || !request.track || request.page.is_some()
-                || visibility.is_some()
-                || !matches!(selection, Some(Selection::Exactly(_)))
-                || driver.is_none_or(|driver| !driver.features().contains(&rtdb_tx::transact::ROW_CUSTODY))
-        ) {
-            return Err(error::unsupported(rtdb_tx::transact::REVIEWED_CUSTODY_PLACEMENT));
+        if request.custody_review.is_some() {
+            return Err(error::anomaly(rtdb_node::serving::branches_retired()));
         }
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
@@ -843,9 +838,8 @@ impl Service {
                 (Some(proof), None)
             } else {
                 let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("custody release proof"))?;
-                let review = request.custody_review.as_ref().map(|review| (source.branch.as_str(), review));
                 let (proof, inventory) = self.custody_read_proof(call, &database, issuer, page.basis, key_generation,
-                    contributors, review).await?;
+                    contributors).await?;
                 (Some(proof), Some(inventory))
             }
         } else { (None, None) };
