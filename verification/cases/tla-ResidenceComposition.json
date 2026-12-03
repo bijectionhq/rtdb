@@ -18,17 +18,10 @@
       "violation": "RetainedCutsReadable"
     },
     {
-      "config": "verification/tla/ResidenceComposition.cfg",
-      "source": "verification/tla/ResidenceComposition.tla",
-      "tool": "tlc",
+      "config": "verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg",
       "order": 831,
       "name": "tlc-residence-composition-ignore-recovery",
-      "violation": "RetainedCutsReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_recovery\""
-      },
-      "check_only": "RetainedCutsReadable"
+      "violation": "RetainedCutsReadable"
     },
     {
       "order": 832,
