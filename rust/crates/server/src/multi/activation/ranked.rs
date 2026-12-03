@@ -599,7 +599,7 @@ mod tests {
         use rtdb_db::{MultiDatabase, MultiOptions, PortableBackup, Role};
         use rtdb_node::{Clock, MultiServing, SystemClock};
         use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Row, Transact};
-        use rtdb_types::{EntityId, Interval, MemoryBudget, TableRef, rtdb_v1::MAIN_BRANCH};
+        use rtdb_types::{EntityId, Interval, MemoryBudget, TableRef};
         use rtdb_stream_journal::{Journal as _, StreamJournal};
         use rtdb_stream_journal::testing::{self, Cluster, Options};
         use tokio_util::sync::CancellationToken;
@@ -658,7 +658,6 @@ mod tests {
             .await.unwrap();
         assert_eq!(declared.outcome, Outcome::Then);
         let receipt = serving.transact_local(write(17, vec![Op::Put {
-                branch: MAIN_BRANCH.into(),
                 table,
                 if_absent: false,
                 rows: vec![Row {

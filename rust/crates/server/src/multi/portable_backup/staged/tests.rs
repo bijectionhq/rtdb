@@ -610,13 +610,13 @@ async fn stage_round_trip(source_state: SourceState) {
     if planned {
         use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream, SourceAdmission}};
         use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
-        use rtdb_types::{EntityId, StructFields, TableRef, Value as CellValue, rtdb_v1::MAIN_BRANCH};
+        use rtdb_types::{EntityId, StructFields, TableRef, Value as CellValue};
 
         let write = |key| Transact {
             key: vec![key; 16],
             require: Vec::new(), window: Window::default(), guards: Vec::new(),
             ops: vec![Op::Put {
-                branch: MAIN_BRANCH.into(), table: TableRef::new("public", "move_writes"), if_absent: false,
+                table: TableRef::new("public", "move_writes"), if_absent: false,
                 rows: vec![Row {
                     id: EntityId::Integer(i64::from(key)), valid: None, custody_group: None,
                     protected_columns: Vec::new(), custody_payload: None,

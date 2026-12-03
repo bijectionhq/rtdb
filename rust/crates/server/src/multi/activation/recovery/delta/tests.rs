@@ -7,7 +7,7 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_storage::MemoryStore;
 use rtdb_stream_journal::{Journal, Lsn, StreamJournal, testing::{Cluster, FaultJournal, Options}};
 use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
-use rtdb_types::{EntityId, MemoryBudget, PhysicalObjectVersion, S3ObjectNamespace, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+use rtdb_types::{EntityId, MemoryBudget, PhysicalObjectVersion, S3ObjectNamespace, StructFields, TableRef, Value};
 use uuid::Uuid;
 
 use super::{HostedDurability, LossPolicy, PreparedDelta, PreparedWatermark, SourceAdmission};
@@ -83,7 +83,7 @@ async fn prepared_source_drain_waits_for_an_admitted_append_and_refuses_a_stale_
         async move {
             driver.transact_local(Transact {
                 key: vec![7; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
-                ops: vec![Op::Put { branch: MAIN_BRANCH.into(), table: TableRef::new("public", "writes"), if_absent: false,
+                ops: vec![Op::Put { table: TableRef::new("public", "writes"), if_absent: false,
                     rows: vec![Row { id: EntityId::Integer(1), valid: None, custody_group: None, protected_columns: Vec::new(),
                         custody_payload: None, cells: StructFields::from([("value".into(), Cell::Value(Value::I64(1)))]) }] }],
                 otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,

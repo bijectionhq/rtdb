@@ -2257,7 +2257,7 @@ mod tests {
         use rtdb_stream_journal::Lsn;
         use rtdb_db::{ActivationScope, TimedStoreAppend, WritePipeline};
         use rtdb_tx::transact::{StoreAppend, StoreWrite, Window};
-        use rtdb_types::{TimedJournalCutoff, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};
+        use rtdb_types::{TimedJournalCutoff, Timestamp};
 
         fn write(request: u8, key: &[u8], value: Vec<u8>, window: Window) -> Transact {
             Transact {
@@ -2330,9 +2330,13 @@ mod tests {
             let authorization = database.tx_status(&preview.key).await.unwrap();
             assert_eq!(authorization.basis.position() + 1, result.receipt.basis.position());
             assert_eq!(database.tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
-            let (index, _) = database.fresh_view().await.unwrap();
-            let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, index.head().system_time).unwrap();
-            assert_eq!(view.store_value(b"authorization").unwrap(), Some(result.evidence.original.payload_sha256.as_slice()));
+            let (head, _) = database.fresh_view().await.unwrap();
+            let read = rtdb_index::store::StoreRead {
+                range: rtdb_index::store::KeyRange { start: b"authorization".to_vec(), end: Some(b"authorizatioo".to_vec()) },
+                after: None, limit: 1, projection: rtdb_index::store::Projection::Values, filter: None, reverse: false,
+            };
+            let page = rtdb_node::serving::store_page(&head, head.cut(), &read, &rtdb_types::MemoryBudget::new(8 << 20)).await.unwrap();
+            assert_eq!(page.entries[0].value.as_deref(), Some(result.evidence.original.payload_sha256.as_slice()));
         }
         assert_eq!(residence().tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
         let retry = pipeline.append_timed_store(TimedStoreAppend {
@@ -2822,7 +2826,6 @@ mod tests {
             requires: vec![],
             otherwise: vec![],
             ops: vec![Op::Put {
-                branch: rtdb_types::rtdb_v1::MAIN_BRANCH.into(),
                 table: TableRef::new("public", "docs"),
                 if_absent: false,
                 rows: vec![Row {

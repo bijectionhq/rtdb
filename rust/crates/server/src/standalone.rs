@@ -26,7 +26,7 @@ use rtdb_storage::{
 };
 use rtdb_types::{
     Anomaly, Result, Timestamp,
-    rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH},
+    rtdb_v1::{Basis, Claim, ClaimEvidence},
 };
 use serde::{Deserialize, Serialize};
 use tokio_rustls::rustls;
@@ -152,11 +152,7 @@ impl Target {
 
     fn token_evidence(&self) -> ClaimEvidence {
         ClaimEvidence {
-            scope: ClaimScope {
-                branch: MAIN_BRANCH.to_owned(),
-                basis: Basis::new(*self.id.as_bytes(), 0),
-                layer: Layer::Merged,
-            },
+            scope: rtdb_node::serving::claim_scope(Basis::new(*self.id.as_bytes(), 0)),
             footprint: Default::default(),
         }
     }

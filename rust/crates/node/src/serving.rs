@@ -698,7 +698,7 @@ pub(crate) async fn store_size_snapshot(
 const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
 
 /// One Store page at `cut`, read as a prefetched range of the store relation.
-pub(crate) async fn store_page(
+pub async fn store_page(
     head: &HeadState, at: Cut, read: &StoreRead, memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<StorePage> {
     let keys = rtdb_index::store::read_keys(read);
@@ -715,6 +715,24 @@ pub(crate) async fn point_histories(
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
     let mut admission = Admission::reserve(memory, bytes)?;
     prefetch(head, &keys, at, &mut admission).await
+}
+
+/// The current image at the head of every entity `keys` reach, with the basis of the batch that wrote it.
+/// Small system relations (the deployment catalog, recovery cursors) read this way instead of through SQL.
+pub async fn current_images(
+    head: &HeadState, keys: BTreeSet<ReadKey>, bytes: u64, memory: &Arc<rtdb_types::MemoryBudget>,
+) -> Result<Vec<(Basis, Arc<StructFields<Value>>)>> {
+    let cut = head.cut();
+    let mut admission = Admission::reserve(memory, bytes)?;
+    let reads = prefetch(head, &keys, cut, &mut admission).await?;
+    let mut images = Vec::new();
+    for history in reads.histories() {
+        let Some(current) = history.iter().find(|event| event.valid_time.contains(cut.system_time)) else { continue };
+        let StoredOperation::Put(cells) = &current.operation else { continue };
+        let written = Basis::new(cut.basis.incarnation(), head.batch_at(current.system_from).await?);
+        images.push((written, Arc::new(cells.clone())));
+    }
+    Ok(images)
 }
 
 pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {

@@ -2,10 +2,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_crypt::tokens::DeploymentErasureEvidence;
 use rtdb_db::{DeploymentRetirement, MultiDatabase};
+use rtdb_query::read_set::ReadKey;
 use rtdb_tx::transact::{Cell, Guard, Op, Outcome, Receipt, Row, Transact, Version, Window};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value,
-    rtdb_v1::{At, Basis, Layer, MAIN_BRANCH, ManagedCheckpointReservation,
+    rtdb_v1::{Basis, ManagedCheckpointReservation,
         ManagedCheckpointTarget, PinnedCheckpointIdentity},
 };
 use sha2::{Digest, Sha256};
@@ -135,7 +136,6 @@ impl Catalog {
     ) -> Result<Receipt> {
         let [
             Op::Put {
-                branch,
                 table: relation,
                 rows,
                 ..
@@ -146,7 +146,6 @@ impl Catalog {
             return Err(invalid_catalog());
         };
         if *self.incarnation.as_bytes() != incarnation
-            || branch.as_str() != MAIN_BRANCH
             || relation != &table()
             || rows.len() != 1
             || !request.otherwise.is_empty()
@@ -156,12 +155,10 @@ impl Catalog {
         match suffix {
             [] => (),
             [Op::Put {
-                branch,
                 table,
                 rows: reverse,
                 if_absent: true,
-            }] if branch.as_str() == MAIN_BRANCH
-                && table == &incarnations()
+            }] if table == &incarnations()
                 && reverse.len() == 1
                 && matches!(rows[0].cells.get("database"),
                     Some(Cell::Value(Value::Uuid(uuid))) if reverse[0].id == EntityId::Uuid(*uuid))
@@ -203,15 +200,11 @@ impl Catalog {
     }
 
     pub(super) async fn read_deployment(&self, name: &str, database: Uuid) -> Result<Deployment> {
-        let mut control = self.database.lock().await;
-        let (index, generation) = control.fresh_view().await?;
-        let at = index.head().system_time;
-        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Local, at)?;
-        let row = view.row(&table(), &EntityId::String(name.to_owned()), at).ok_or_else(conflict)?;
-        let image = row.image_at(at).ok_or_else(invalid_catalog)?;
-        let deployment = decode_deployment(row.cut.basis, &image.cells)?;
-        control.check_generation(generation).await?;
-        check_identity(deployment, database)
+        let id = EntityId::String(name.to_owned());
+        let key = ReadKey::Point { table: table(), iid: id.iid() };
+        let [(written, cells)] = <[_; 1]>::try_from(current(&mut *self.database.lock().await, key).await?)
+            .map_err(|_| conflict())?;
+        check_identity(decode_deployment(written, &cells)?, database)
     }
 
     /// Selects a stable incarnation before any provisioner opens its data stream.
@@ -540,22 +533,29 @@ pub(super) fn identity(kind: &[u8], namespace: Uuid, name: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
+/// The deployment catalog is a few rows per deployment, so a whole-table range read stays inside its reservation.
+const CATALOG_READ_BYTES: usize = 8 << 20;
+
 async fn read(control: &mut MultiDatabase) -> Result<BTreeMap<String, Deployment>> {
-    let (index, generation) = control.fresh_view().await?;
-    let at = index.head().system_time;
-    let view = index.view(MAIN_BRANCH, At::Latest, Layer::Local, at)?;
-    let table = table();
+    let key = ReadKey::Range { table: table(), lo: Vec::new(), hi: Vec::new() };
     let mut entries = BTreeMap::new();
-    for id in view.ids(&table) {
-        let EntityId::String(name) = id else {
+    for (written, cells) in current(control, key).await? {
+        let Some(Value::Utf8(name)) = cells.get("_id") else {
             return Err(invalid_catalog());
         };
-        let row = view.row(&table, id, at).ok_or_else(invalid_catalog)?;
-        let image = row.image_at(at).ok_or_else(invalid_catalog)?;
-        entries.insert(name.clone(), decode_deployment(row.cut.basis, &image.cells)?);
+        entries.insert(name.clone(), decode_deployment(written, &cells)?);
     }
-    control.check_generation(generation).await?;
     Ok(entries)
+}
+
+async fn current(control: &mut MultiDatabase, key: ReadKey) -> Result<Vec<(Basis, Arc<StructFields<Value>>)>> {
+    let (head, generation) = control.fresh_view().await?;
+    let memory = rtdb_types::MemoryBudget::new(CATALOG_READ_BYTES);
+    let images = rtdb_node::serving::current_images(
+        &head, std::collections::BTreeSet::from([key]), CATALOG_READ_BYTES as u64, &memory,
+    ).await?;
+    control.check_generation(generation).await?;
+    Ok(images)
 }
 
 fn decode_deployment(written: Basis, cells: &StructFields<Value>) -> Result<Deployment> {
@@ -869,14 +869,12 @@ async fn write(
         require: Vec::new(),
         window: Window::default(),
         guards: vec![Guard::Version {
-            branch: MAIN_BRANCH.into(),
             table: table(),
             id: id.clone(),
             valid_at: None,
             expect,
         }],
         ops: vec![Op::Put {
-            branch: MAIN_BRANCH.into(),
             table: table(),
             rows: vec![Row {
                 id,
@@ -901,14 +899,12 @@ async fn write(
             .as_bytes()
             .to_vec();
         request.guards.push(Guard::Version {
-            branch: MAIN_BRANCH.into(),
             table: incarnations(),
             id: id.clone(),
             valid_at: None,
             expect: Version::Absent,
         });
         request.ops.push(Op::Put {
-            branch: MAIN_BRANCH.into(),
             table: incarnations(),
             rows: vec![Row {
                 id,
