@@ -36,7 +36,7 @@
 //! `Gone{MOVED, rescope.pool}`; `Gone` is `Gone{DROPPED}`, or `Gone{LOST, rescope.database_id = successor}` when the
 //! name binds the successor `named/<db>` records for a declared loss (another database bound to the name is
 //! `Gone{REBOUND}`). An unknown id is `Gone` with no cause. Anomalies map through `rtdb_adapter::anomaly_refusal`,
-//! then: `rtdb/name-taken` and other forbidden requests are `Forbidden`; incorrect ones (a window past the tier's cap)
+//! then: `rtdb/name-taken` is `NameTaken{name}`, never `Forbidden`, and forbidden requests are `Forbidden`; incorrect ones (a window past the tier's cap)
 //! are `Unsupported{feature: <code>}`; the rest `Unavailable`.
 
 use std::sync::Arc;
@@ -45,7 +45,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
-use rtdb_adapter::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
+use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_directory::{Cell, Db, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
 use rtdb_journal_logkeeper::log::WriterKey;
@@ -692,8 +692,10 @@ fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> R
 pub fn refusal(error: &Anomaly) -> Reason {
     if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
     if let Some(reason) = anomaly_refusal(error) { return reason; }
-    // TODO(name_taken): answer `Refusal.name_taken` (38) once storage adds it to rtdb.adapter.v1; Forbidden until then.
-    if error.code == "rtdb/name-taken" { return Reason::Forbidden(Empty {}); }
+    if error.code == "rtdb/name-taken" {
+        let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();
+        return Reason::NameTaken(NameTaken { name });
+    }
     match error.category {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
@@ -784,7 +786,8 @@ mod tests {
     #[test]
     fn anomalies_map_to_adapter_refusals() {
         assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "")), Reason::KeyConflict(Empty {}));
-        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", "")), Reason::Forbidden(Empty {}));
+        let taken = Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", "").with_context("name", "ledger".into());
+        assert_eq!(refusal(&taken), Reason::NameTaken(NameTaken { name: "ledger".into() }), "a taken name is not an authorization refusal");
         assert_eq!(refusal(&Anomaly::incorrect("rtdb.multi/history-window", "")),
             Reason::Unsupported(Unsupported { feature: "rtdb.multi/history-window".into() }));
         assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "")), unavailable());

@@ -223,7 +223,8 @@ impl Control {
     /// The route carries `tier`; a retry with the same pool and tier finds its own route and goes on. A route to the
     /// same pool with another tier is rewritten only while the name binds nothing there.
     pub async fn route_new(&self, name: &str, pool: &Pool, tier: Tier) -> Result<()> {
-        let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"));
+        let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"))
+            .with_context("name", name.to_string().into());
         let wanted = RouteRecord::new(pool.clone(), tier);
         let observed = self.registers.route(&self.cell, name).await?;
         if let Some(route) = &observed {

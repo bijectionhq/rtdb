@@ -56,6 +56,7 @@ The table must have been declared erasable; otherwise the erase refuses `NotEras
 A byte-range predicate refuses `Unsupported` until the engine resolves it to keys at the latest cut.
 
 The lifecycle actions `create`, `drop`, `fork` and `restore` are each idempotent under a retry key, and are served by the control plane rather than a database route.
+A create, fork or kept restore whose name another database holds or is moving refuses `NameTaken` with the name; `Forbidden` is kept for authorization.
 `create` makes a parked database with its history window, `fork` makes a child at a cut, and `restore` goes back in place, keeping the undone head as a fork when `keep_undone` names one.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.

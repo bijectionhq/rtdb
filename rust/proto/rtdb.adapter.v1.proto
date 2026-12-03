@@ -617,6 +617,10 @@ message Refusal {
   // The request names a feature RTDB does not serve yet, such as
   // "erase.family" or "erase.predicate". Nothing was applied.
   message Unsupported { string feature = 1; }
+  // A create, fork or kept restore names a database name another database
+  // holds or is moving. This is not an authorization refusal: the caller may
+  // choose another name. Nothing was applied.
+  message NameTaken { string name = 1; }
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
@@ -666,6 +670,7 @@ message Refusal {
     // The hold id names a hold from another cursor, or a pin of that name
     // holds another time. Nothing was applied; the request is invalid as sent.
     Empty hold_conflict = 37;
+    NameTaken name_taken = 38;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;
