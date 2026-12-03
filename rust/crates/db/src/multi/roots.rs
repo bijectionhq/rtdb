@@ -5,7 +5,10 @@
 //! A root carries the position its image is exact at and the last masking position at or below it, from which the next
 //! segment's genesis takes its `masking_base`.
 
+use std::sync::Arc;
+
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use rtdb_storage::sealing::unit_store::UploadTag as _;
 use rtdb_format::journal::Record;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
@@ -183,9 +186,14 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
 }
 
-/// Writes `root` as `db`'s root object at its `through`. A repeat with the same bytes is a completed retry.
-pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) -> Result<()> {
-    store.put(&root_key(db, root.through)?, root.object()?).await?;
+/// Writes `root` as `db`'s root object at its `through`, tagged for the writer of tenure `epoch` as every upload is.
+/// A writer writes it before the `Announce` that names it: until then nothing references it, so a crash leaves an
+/// orphan its tag lets collection take, and an announced root always has its object.
+/// A repeat with the same bytes is a completed retry.
+pub(crate) async fn put_root(store: &Arc<dyn ObjectStore>, db: Uuid, epoch: u64, root: &RootRef) -> Result<()> {
+    let key = root_key(db, root.through)?;
+    crate::domain::TenureTag::new(Arc::clone(store), db, Some(epoch)).tag(&key).await?;
+    store.put(&key, root.object()?).await?;
     Ok(())
 }
 
@@ -283,12 +291,12 @@ mod tests {
 
     #[tokio::test]
     async fn the_newest_root_is_the_last_one_listed() {
-        let store = rtdb_store::MemoryStore::default();
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0) };
-            put_root(&store, db, &root).await.unwrap();
+            put_root(&store, db, 1, &root).await.unwrap();
         }
-        assert_eq!(newest_root(&store, db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
+        assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
     }
 }

@@ -3273,7 +3273,9 @@ value RootObject {
     -- Every root a writer cuts is also an object `db/<db>/roots/<through>`, `through` in twenty digits, so the newest root of an awake database is the last name one listing returns.
     -- Its `through` is the position its image is exact at: a data root's `FlushCut`, or for a root a writer cuts with nothing appended, the end the log recovered.
     -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
-    -- A root object is written after its Announce appends; a lost one leaves the previous root newest, which the next root supersedes.
+    -- A writer writes the root object before the Announce that names it, tagged for its tenure as every upload is, so an announced root always has its object.
+    -- A crash between the two leaves an orphan that nothing references; its tag lets collection take it once the tenure has ended.
+    -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live tenure stay until a root reaches them.
     -- See: db/src/multi/roots.rs
     announce: Announce
     through: trie_cat/Position

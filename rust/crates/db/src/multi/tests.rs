@@ -3810,4 +3810,33 @@ async fn collection_walks_each_databases_newest_root_object_whatever_its_registr
     assert!(pages.iter().any(|page| walk.reaches(&page.key)), "the root object alone reaches the current root's pages");
 }
 
+#[tokio::test]
+async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "older root")).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.transact(&put(2, 2, "newer root")).await.unwrap();
+    writer.flush().await.unwrap();
+    let mut listed = Vec::new();
+    for prefix in ["~objects", "catalog"] {
+        listed.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
+    }
+    let walk = cell.storage.walk().await.unwrap();
+    let current: Vec<_> = listed.into_iter().filter(|key| walk.reaches(key)).collect();
+    drop(walk);
+
+    let newest = super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.store.delete(&super::roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
+    cell.storage.walk().await.unwrap().finish().await.unwrap();
+
+    for key in current {
+        assert!(cell.store.get(&key).await.is_ok(), "{key} the current root reaches survives a pass whose newest root object is stale");
+    }
+    writer.transact(&put(3, 3, "after the pass")).await.unwrap();
+}
+
 mod seated;
