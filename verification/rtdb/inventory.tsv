@@ -31,13 +31,13 @@ rust/crates/crypt/src/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	rewrite	r-w7-erase	envelope / framing_decoders (with W2)	design	active
 rust/crates/crypt/src/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 rust/crates/db/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-holder	fold	design	active
-rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	rewrite	eg-multi-holder	envelope / framing_decoders (with W2)	design	active
-rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
@@ -46,7 +46,7 @@ rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	rewrite	
 rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	eg-multi-holder	fold	design	active
 rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	eg-multi-holder	fold	design	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_held_index_apply	verus	keep	eg-multi-holder	active hosted production proof in hosted_held_index_apply	inferred	active
-rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
@@ -63,7 +63,7 @@ rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	ve
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -104,7 +104,7 @@ rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-re
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/index/src/branches/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
-rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -116,7 +116,7 @@ rust/crates/index/src/branches/store/epoch_presence/admission.rs	erase_kernel	ve
 rust/crates/index/src/branches/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/page.rs (a774d655cb)	inferred	retired
 rust/crates/index/src/branches/store/page.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/index/src/branches/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/page.rs (a774d655cb)	inferred	retired
-rust/crates/index/src/branches/store/page.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/index/src/branches/store/page.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/page.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/page.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -125,7 +125,7 @@ rust/crates/index/src/branches/store/page.rs	retired_store_range	verus	move	r-w9
 rust/crates/index/src/branches/store/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/range.rs (a774d655cb)	inferred	retired
 rust/crates/index/src/branches/store/range.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/index/src/branches/store/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/range.rs (a774d655cb)	inferred	retired
-rust/crates/index/src/branches/store/range.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/index/src/branches/store/range.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/range.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/range.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -133,7 +133,7 @@ rust/crates/index/src/branches/store/range.rs	hosted_same_incarnation_writer_rep
 rust/crates/index/src/branches/store/range.rs	retired_store_range	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/range.rs (a774d655cb)	design	retired
 rust/crates/index/src/branches/store/range.rs	store_append_application	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/range.rs (a774d655cb)	design	retired
 rust/crates/index/src/branches/store/replayed_row.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
-rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -154,7 +154,7 @@ rust/crates/index/src/branches/store/writer_fence.rs	store_append_application	ve
 rust/crates/index/src/branches/visibility.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
 rust/crates/index/src/branches/winner.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/index/src/branches/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/visibility/winner.rs (d698104063)	inferred	retired
-rust/crates/index/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/index/src/branches/winner.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/winner.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/winner.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -279,10 +279,10 @@ rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r
 rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	retire	r-w4-temporal	whole-state checkpoint decoder retired at 8075cc1083	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
-rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w4-temporal	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/tx/src/transact/publication.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active
 rust/crates/tx/src/transact/publication.rs	hosted_held_index_apply	verus	keep	r-w4-temporal	active hosted production proof in hosted_held_index_apply	inferred	active
-rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w4-temporal	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_multikey_replay	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_pages	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -1126,7 +1126,7 @@ verification/verus/hosted_held_event_page/laws.rs	-	verus	keep	r-w9-retire-docs	
 verification/verus/hosted_held_event_page/laws.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
 verification/verus/hosted_held_event_page/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 verification/verus/hosted_held_event_page/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -1137,7 +1137,7 @@ verification/verus/hosted_held_index_apply/area.json	-	verus	keep	r-w9-retire-do
 verification/verus/hosted_held_index_apply/area.json	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 verification/verus/hosted_held_index_apply/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 verification/verus/hosted_held_index_apply/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
-verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
@@ -1148,19 +1148,19 @@ verification/verus/hosted_held_visible_rows/area.json	hosted_held_visible_rows	v
 verification/verus/hosted_held_visible_rows/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 verification/verus/hosted_held_visible_rows/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 verification/verus/hosted_held_visible_rows/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 verification/verus/hosted_held_visible_rows/proof.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/area.json	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
-verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/area.json	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+verification/verus/hosted_ordinary_checkpoint_prefix/area.json	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	-	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
+verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_ordinary_multikey_replay/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_ordinary_multikey_replay/area.json	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_ordinary_multikey_replay/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
@@ -1171,7 +1171,7 @@ verification/verus/hosted_ordinary_multikey_replay/proof.rs	hosted_ordinary_mult
 verification/verus/hosted_ordinary_record_opening/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 verification/verus/hosted_ordinary_record_opening/area.json	hosted_ordinary_record_opening	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 verification/verus/hosted_ordinary_record_opening/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
-verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_record_opening	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
 verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
@@ -1187,7 +1187,7 @@ verification/verus/hosted_ordinary_replay_pages/proof.rs	hosted_ordinary_replay_
 verification/verus/hosted_ordinary_replay_prefix/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 verification/verus/hosted_ordinary_replay_prefix/area.json	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 verification/verus/hosted_ordinary_replay_prefix/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
-verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active

@@ -18,3 +18,9 @@ The runner used `--output-json --multiple-errors 5 --no-external-by-default` on 
 The production basis decision is included by path.
 The resolver's async choice, Arrow codecs, storage recovery, and production crate compilation are outside this run.
 No RTDB build or test suite was run.
+
+## Block coordinate retired
+
+`LandingBasis` and `same_stage_order` no longer carry a block coordinate: one position space names the landing basis by its predecessor and replica coordinates.
+The `attach-other-block` control is removed and `attach-other-revision` mutates the two-coordinate comparison.
+The area has not been re-run since; its baseline and controls are unverified at the current source.

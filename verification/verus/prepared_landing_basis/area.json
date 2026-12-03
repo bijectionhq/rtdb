@@ -100,31 +100,13 @@
       ],
       "min_verified_functions": 1
     },
-    "attach-other-block": {
-      "defect": "A private generation can attach to another block.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/prepared_order.rs",
-          "find": "\n    base == prepared_base && block == prepared_block && assigned == prepared\n}",
-          "replace": "\n    base == prepared_base && assigned == prepared\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/prepared_order.rs",
-          "function": "same_stage_order",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 1
-    },
     "attach-other-revision": {
       "defect": "A private generation can attach to an order with a different assigned revision.",
       "mutate": [
         {
           "file": "rust/crates/index/src/prepared_order.rs",
-          "find": "\n    base == prepared_base && block == prepared_block && assigned == prepared\n}",
-          "replace": "\n    base == prepared_base && block == prepared_block && assigned.0 == prepared.0\n}"
+          "find": "\n    base == prepared_base && assigned == prepared\n}",
+          "replace": "\n    base == prepared_base && assigned.0 == prepared.0\n}"
         }
       ],
       "expect": [
