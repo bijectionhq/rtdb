@@ -101,11 +101,20 @@ impl ServingScope {
             Some(basis) if after > 0 => source_cut(head, storage, memory, &self.labels, basis).await?.basis,
             _ => Basis::new(projected_head.incarnation(), 0),
         };
+        let raw_head = head.cut().basis;
+        let bound = head.meta.feed_bound(raw_after.position(), raw_head.position())?;
+        let upper = match bound.stop {
+            Some(stop) => {
+                let cap = Cut { basis: Basis::new(raw_head.incarnation(), stop.position), system_time: stop.cap };
+                upper.min(projected(head, storage, memory, &self.labels, cap).await?.position())
+            }
+            None if bound.through < raw_head.position() => upper.min(after),
+            None => upper,
+        };
         let descending = request.order == ChangeOrder::Descending;
-        let applied = source.batches(&request.tables, raw_after.position(), u64::MAX).await?;
+        let applied = source.batches(&request.tables, raw_after.position(), bound.through).await?;
         let mut groups = Vec::new();
         let mut more = false;
-        let mut restored = None;
         let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
             Box::new(applied.iter().rev())
         } else {
@@ -114,7 +123,6 @@ impl ServingScope {
         for batch in ordered {
             let projected = projected(head, storage, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
-            restored = restored.or(batch.restored);
             let writes = &batch.writes;
             let before = super::point_histories(
                 head, storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
@@ -140,7 +148,7 @@ impl ServingScope {
                 more = true;
                 break;
             }
-            groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows, restored: restored.take() });
+            groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
         }
         let through = match (descending, more, groups.last()) {
             (true, true, Some(group)) => group.cut.basis.position().saturating_sub(1),
@@ -149,6 +157,7 @@ impl ServingScope {
             _ => upper.max(after),
         };
         Ok(ChangePage {
+            restored: bound.restored,
             scoped_custody: Some((head.cut().basis, BTreeSet::new())),
             groups,
             through: Basis::new(projected_head.incarnation(), through),

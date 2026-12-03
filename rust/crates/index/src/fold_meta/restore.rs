@@ -61,6 +61,16 @@ pub enum FeedRestore {
     Through(u64),
 }
 
+/// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any
+/// batch, and the position it reads through. A page stops at the next restore's `position`, recorded as `stop`, so
+/// that the next page from there reports that restore before reading past its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeedBound {
+    pub restored: Option<RestoreMark>,
+    pub through: u64,
+    pub stop: Option<RestoreMark>,
+}
+
 impl<K> Restore<K> {
     pub fn mark(&self) -> RestoreMark { RestoreMark { position: self.position, cap: self.cap, at: self.at } }
 }
@@ -193,10 +203,27 @@ impl FoldMeta {
         }
     }
 
-    /// The newest restore a change feed over `(after, upper]` crosses, which the first batch it reads above the
-    /// restore reports as a discontinuity.
-    pub fn restore_within(&self, after: u64, upper: u64) -> Option<RestoreMark> {
-        self.restores.iter().rev().find(|restore| after <= restore.position && restore.at < upper).map(Restore::mark)
+    /// The page a change feed resuming after `after` reads below `upper`.
+    /// Refuses `rtdb/feed-restored` for a cursor inside a restore's undone interval. A cursor at a restore's position
+    /// gets its marker whether or not any batch past the record is selected; when `upper` stops short of the record,
+    /// the page reads nothing and stays at the cursor rather than land inside the undone interval.
+    pub fn feed_bound(&self, after: u64, upper: u64) -> Result<FeedBound> {
+        self.check_feed_resume(after)?;
+        let restored = match self.feed_restore(after, upper) {
+            FeedRestore::Marker(mark) => Some(mark),
+            FeedRestore::Through(_) => None,
+        };
+        if let Some(mark) = restored && upper < mark.at {
+            return Ok(FeedBound { restored, through: after, stop: None });
+        }
+        let next = self.restores.iter()
+            .filter(|restore| match restored {
+                Some(mark) => restore.position >= mark.at,
+                None => restore.position > after,
+            })
+            .filter(|restore| restore.position < upper)
+            .min_by_key(|restore| restore.position);
+        Ok(FeedBound { restored, through: next.map_or(upper, |restore| restore.position), stop: next.map(Restore::mark) })
     }
 }
 
@@ -223,6 +250,23 @@ mod tests {
             assert_eq!(restored.feed_restore(after, 12), FeedRestore::Marker(mark), "a cursor at {after} rebuilds from the cap");
         }
         assert_eq!(restored.feed_restore(10, 12), FeedRestore::Through(12), "a cursor at the record has crossed it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_feed_page_reports_the_marker_even_with_no_batch_past_the_record_and_never_ends_inside_it() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        let mark = restored.restores()[0].mark();
+        assert_eq!(restored.feed_bound(1, 12)?, FeedBound { restored: None, through: 3, stop: Some(mark) },
+            "a page from below the cap ends at the cap");
+        assert_eq!(restored.feed_bound(3, 12)?, FeedBound { restored: Some(mark), through: 12, stop: None },
+            "a page from the cap carries the marker whatever it selects past the record");
+        assert_eq!(restored.feed_bound(3, 10)?, FeedBound { restored: Some(mark), through: 10, stop: None },
+            "a page from the cap ending exactly at the record still carries the marker");
+        assert_eq!(restored.feed_bound(3, 7)?, FeedBound { restored: Some(mark), through: 3, stop: None },
+            "a page that would end inside the undone interval stays at the cap");
+        assert_eq!(restored.feed_bound(5, 12).unwrap_err().code, "rtdb/feed-restored");
+        assert_eq!(restored.feed_bound(10, 12)?, FeedBound { restored: None, through: 12, stop: None });
         Ok(())
     }
 
@@ -257,9 +301,6 @@ mod tests {
     #[test]
     fn a_feed_past_a_restore_sees_it_and_one_resuming_inside_what_it_undid_is_refused() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.restore_within(2, 12), Some(restore::<[u8; 16]>(300).mark()),
-            "a consumer from before the restore's time reads across it as a discontinuity");
-        assert_eq!(restored.restore_within(10, 12), None, "one already past it reads on");
         assert!(restored.check_feed_resume(3).is_ok());
         let refused = restored.check_feed_resume(5).unwrap_err();
         assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");

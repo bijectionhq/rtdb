@@ -7,7 +7,6 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     head::{Cut, HeadState},
     store::{StoreReads, watch::{StoreWatchIndex, store_key}},
-    fold_meta::RestoreMark,
     visibility::written_basis,
 };
 use rtdb_query::ReadKey;
@@ -58,8 +57,6 @@ pub(crate) struct AppliedBatch {
     pub cut: Cut,
     pub previous: Cut,
     pub writes: Vec<BatchWrite>,
-    /// The restore this batch is the first read above, when the read crossed one.
-    pub restored: Option<RestoreMark>,
 }
 
 pub(crate) struct BatchWrite {
@@ -84,8 +81,8 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 }
 
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
-/// ascending by position. The first batch above a restore the read crosses reports it; a read resuming after a batch
-/// a restore undid refuses `rtdb/feed-restored`.
+/// ascending by position. A read resuming after a batch a restore undid refuses `rtdb/feed-restored`; a change page
+/// bounds `upper` and reports the marker by `FoldMeta::feed_bound` before it reads.
 pub(crate) async fn read(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
@@ -96,7 +93,6 @@ pub(crate) async fn read(
     if upper <= after {
         return Ok(Vec::new());
     }
-    let mut crossing = head.meta.restore_within(after, upper);
     let window = Window {
         after,
         upper,
@@ -177,9 +173,7 @@ pub(crate) async fn read(
     let cuts = batch_cuts(head, storage, recent, by_batch.keys().copied()).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
-        let restored = crossing.filter(|restore| position > restore.at);
-        if restored.is_some() { crossing = None; }
-        AppliedBatch { cut, previous, writes, restored }
+        AppliedBatch { cut, previous, writes }
     }).collect())
 }
 
@@ -274,7 +268,7 @@ mod tests {
 
     fn batch(position: u64, time: i64) -> ChangedBatch {
         let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
-        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10), restored: None }
+        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
     }
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
@@ -321,6 +315,34 @@ mod tests {
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
+    /// record at 10, through `until`.
+    async fn page_from_the_cap(until: u64) -> crate::serving::ChangePage {
+        use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
+        let (head, storage) = head_without_the_later_docs_file().await;
+        let restore = rtdb_index::fold_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let memory = MemoryBudget::new(1 << 20);
+        let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
+        let request = Changes {
+            tables: BTreeSet::from([TableRef::new("public", "untouched")]),
+            after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
+            order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
+        };
+        change_page(source, &request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_change_page_from_the_cap_reports_the_marker_with_no_selected_batch_and_ending_exactly_at_the_record() {
+        let mark = rtdb_index::fold_meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let page = page_from_the_cap(10).await;
+        assert!(page.groups.is_empty(), "no batch past the record is selected");
+        assert_eq!((page.restored, page.through.position()), (Some(mark), 10), "the marker comes with the page that crosses the record");
+        let short = page_from_the_cap(5).await;
+        assert_eq!((short.restored, short.through.position()), (Some(mark), 2),
+            "a page that would end inside the undone interval carries the marker and stays at the cap");
+    }
 
     #[tokio::test]
     async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {

@@ -122,8 +122,15 @@ const CHANGE_FILE_BYTES: u64 = 32 << 20;
 pub struct ChangedBatch {
     pub cut: Cut,
     pub previous: Cut,
-    /// The restore this batch is the first read above, when a read from files crossed one.
+}
+
+/// One read of the change feed from the files: the restore marker its cursor crosses, reported ahead of its batches,
+/// the position it read through, and the batches it read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChanges {
     pub restored: Option<RestoreMark>,
+    pub through: Pos,
+    pub batches: Vec<ChangedBatch>,
 }
 
 #[derive(Clone)]
@@ -148,9 +155,10 @@ pub struct NativeServingHandle {
 }
 
 impl NativeServingHandle {
-    /// The batches of `(from, to]` from the flushed files, for a change-feed cursor older than the log's trim floor.
+    /// The batches of `(from, to]` from the flushed files, for a change-feed cursor older than the log's trim floor,
+    /// read through no further than the next restore's position.
     /// Refuses `rtdb/change-feed-compacted` only when `from` is below the history floor.
-    pub fn changes_from_files(&self, from: Pos, to: Pos) -> impl futures::Stream<Item = Result<ChangedBatch>> + Send + 'static {
+    pub fn changes_from_files(&self, from: Pos, to: Pos) -> impl std::future::Future<Output = Result<FileChanges>> + Send + 'static {
         let head = self.view.borrow().head.clone();
         change_files::changes(head, Arc::clone(&self.storage), Arc::clone(&self.memory), from, to, CHANGE_FILE_BYTES)
     }
@@ -590,7 +598,7 @@ impl NativeServing {
         };
         self.timed_source = None;
         if installed != source || receipt.basis.position() != position { return Err(invalid()); }
-        self.record_batch(ChangedBatch { cut: self.fold.cut(), previous, restored: None });
+        self.record_batch(ChangedBatch { cut: self.fold.cut(), previous });
         let meta = Some(Arc::clone(&self.fold.head().meta));
         Ok(AppliedRecord { reply: source.map(|source| (source, Ok(receipt))), staged: applied.staged, meta })
     }

@@ -896,7 +896,7 @@ impl ServingDriver for MultiServing {
                     }
                     drop(head);
                     let remaining = request.wait.saturating_sub(start.elapsed());
-                    if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
+                    if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
                         self.database.lock().await.check_generation(generation).await?;
                         page.key_generation = Some(generation);
                         return Ok(page);
@@ -1234,7 +1234,7 @@ impl ServingDriver for MultiServing {
                         }
                         drop(head);
                         let remaining = request.wait.saturating_sub(start.elapsed());
-                        if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
+                        if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
                             return Ok(page);
                         }
                         applied.changed(Instant::now() + remaining).await?;

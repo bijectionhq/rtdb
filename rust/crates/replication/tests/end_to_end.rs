@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures::TryStreamExt;
 use rtdb_format::{
     database::proto::DatabaseConfig,
     envelope::{SourceBody, SourceMessage},
@@ -97,8 +96,8 @@ impl CompactionPublisher for LeaderPublisher {
 async fn changes(serving: &NativeServingHandle, from: Pos, to: Pos) -> Vec<ChangedBatch> {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            match serving.changes_from_files(from, to).try_collect::<Vec<_>>().await {
-                Ok(batches) => break batches,
+            match serving.changes_from_files(from, to).await {
+                Ok(read) => break read.batches,
                 Err(error) if error.code == "rtdb/change-feed-unflushed" => tokio::time::sleep(Duration::from_millis(5)).await,
                 Err(error) => panic!("{error:?}"),
             }

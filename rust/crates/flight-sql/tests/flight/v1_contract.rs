@@ -3345,10 +3345,10 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored", "The database was restored before this position"));
         }
         Ok(ChangePage {
+            restored: self.restore,
             scoped_custody: None,
             groups: vec![ChangeGroup {
                 cut,
-                restored: self.restore,
                 rows: vec![ChangeRow {
                     table: TableRef::new("public", "wire_applied"),
                     id: EntityId::Integer(2),

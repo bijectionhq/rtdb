@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use futures::{Stream, StreamExt, stream};
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{
     catalog::{Limits, UnannouncedBudget},
@@ -14,7 +13,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use super::ChangedBatch;
+use super::{ChangedBatch, FileChanges};
 
 pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
 
@@ -22,32 +21,29 @@ pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
 const ROW_BYTES: u64 = 64;
 
 /// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose position
-/// ranges meet `(from, to]`.
-/// The first batch above a restore the range crosses reports it, and a range resuming after a batch a restore undid
-/// refuses `rtdb/feed-restored`.
+/// ranges meet `(from, to]`, bounded and marked by `FoldMeta::feed_bound`: a cursor at a restore's position gets its
+/// marker whatever the range selects, and a range stops at the next restore's position.
 /// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
-pub(super) fn changes(
+pub(super) async fn changes(
     head: HeadState, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
-) -> impl Stream<Item = Result<ChangedBatch>> + Send + 'static {
-    stream::once(async move { batches(&head, &storage, &memory, from, to, bytes).await })
-        .flat_map(|read| stream::iter(match read {
-            Ok(batches) => batches.into_iter().map(Ok).collect::<Vec<_>>(),
-            Err(error) => vec![Err(error)],
-        }))
-}
-
-async fn batches(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
-) -> Result<Vec<ChangedBatch>> {
+) -> Result<FileChanges> {
     let floor = head.catalog.fold().history_floor;
     if from.0 < floor {
         return Err(Anomaly::new(AnomalyCategory::NotFound, CHANGE_FEED_COMPACTED,
             format!("Changes after {} are older than the history floor {floor}", from.0))
             .with_context("history-floor", floor.into()));
     }
-    head.meta.check_feed_resume(from.0)?;
+    if to <= from { return Ok(FileChanges { restored: None, through: from, batches: Vec::new() }); }
+    let bound = head.meta.feed_bound(from.0, to.0)?;
+    let through = Pos(bound.through);
+    let batches = batches(&head, &storage, &memory, from, through, bytes).await?;
+    Ok(FileChanges { restored: bound.restored, through, batches })
+}
+
+async fn batches(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
+) -> Result<Vec<ChangedBatch>> {
     if to <= from { return Ok(Vec::new()); }
-    let mut crossing = head.meta.restore_within(from.0, to.0);
     let table = batches_table();
     let flushed = head.catalog.flushed(&table).unwrap_or_default();
     if to > flushed {
@@ -79,9 +75,7 @@ async fn batches(
     let before = prefetch(head, storage, &before, head.cut(), &mut admission).await?.batch_time(from.0)?;
     let mut previous = cut(from.0, before.unwrap_or(Timestamp::MIN));
     Ok(rows.into_iter().map(|(position, time)| {
-        let restored = crossing.filter(|restore| position > restore.at);
-        if restored.is_some() { crossing = None; }
-        let batch = ChangedBatch { cut: cut(position, time), previous, restored };
+        let batch = ChangedBatch { cut: cut(position, time), previous };
         previous = batch.cut;
         batch
     }).collect())
@@ -96,7 +90,6 @@ fn batch_time(value: Option<&Value>) -> Result<Timestamp> {
 
 #[cfg(test)]
 mod tests {
-    use futures::TryStreamExt;
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta};
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
@@ -120,7 +113,7 @@ mod tests {
     async fn read(head: HeadState, from: u64, to: u64) -> Result<Vec<ChangedBatch>> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
-        changes(head, storage, MemoryBudget::new(1 << 20), Pos(from), Pos(to), 1 << 20).try_collect().await
+        Ok(changes(head, storage, MemoryBudget::new(1 << 20), Pos(from), Pos(to), 1 << 20).await?.batches)
     }
 
     /// A head whose `rtdb$batches` table has two flushed files, of batches 1 and 2 and of batches 4 and 5, with the
@@ -157,7 +150,7 @@ mod tests {
     async fn a_change_feed_does_not_open_files_that_start_after_its_upper_bound() {
         let (head, store) = head_without_the_later_file().await;
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
-        let batches: Vec<ChangedBatch> = changes(head, storage, MemoryBudget::new(1 << 20), Pos(0), Pos(2), 1 << 20).try_collect().await.unwrap();
+        let batches = changes(head, storage, MemoryBudget::new(1 << 20), Pos(0), Pos(2), 1 << 20).await.unwrap().batches;
         assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
     }
 
@@ -166,5 +159,29 @@ mod tests {
         assert_eq!(read(head(5), 4, 8).await.unwrap_err().code, CHANGE_FEED_COMPACTED);
         assert_eq!(read(head(5), 5, 8).await.unwrap_err().code, "rtdb/change-feed-unflushed");
         assert!(read(head(5), 5, 5).await.unwrap().is_empty(), "an empty range at the floor reads nothing");
+    }
+
+    /// `head(0)` restored at position 10 back to the batch at 3, at time 30.
+    fn restored_head() -> HeadState {
+        let head = head(0);
+        let meta = head.meta.advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap()
+            .restored(rtdb_index::fold_meta::Restore { position: 3, cap: Timestamp(30), at: 10, through: 9, root: [9; 32], kept: None })
+            .unwrap();
+        HeadState { meta: Arc::new(meta), ..head }
+    }
+
+    async fn read_restored(from: u64, to: u64) -> Result<FileChanges> {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        changes(restored_head(), storage, MemoryBudget::new(1 << 20), Pos(from), Pos(to), 1 << 20).await
+    }
+
+    #[tokio::test]
+    async fn a_file_read_from_the_cap_reports_the_marker_with_no_batch_and_never_ends_inside_the_undone_interval() {
+        let mark = rtdb_index::fold_meta::RestoreMark { position: 3, cap: Timestamp(30), at: 10 };
+        let short = read_restored(3, 7).await.unwrap();
+        assert_eq!((short.restored, short.through, short.batches.len()), (Some(mark), Pos(3), 0),
+            "a read from the cap that selects no batch still carries the marker, and stays at the cap");
+        assert_eq!(read_restored(5, 10).await.unwrap_err().code, "rtdb/feed-restored");
     }
 }

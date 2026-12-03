@@ -341,7 +341,7 @@ impl ServingDriver for DefaultServing {
         loop {
             let view = self.handle.view(At::Latest, cancellation).await?;
             let page = scope.changes(self.change_source(&view), &request).await?;
-            if !page.groups.is_empty() || request.until.is_some() && page.complete || tokio::time::Instant::now() >= deadline {
+            if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || tokio::time::Instant::now() >= deadline {
                 return self.open_change_page(&view, page).await;
             }
             match tokio::time::timeout_at(deadline, self.handle.after(view.head.cut().basis, cancellation)).await {
@@ -386,6 +386,7 @@ impl ServingDriver for DefaultServing {
             let head = view.head.cut().basis;
             let page = change_page(self.change_source(&view), &request).await?;
             if !page.groups.is_empty()
+                || page.restored.is_some()
                 || request.until.is_some_and(|until| until <= head)
                 || tokio::time::Instant::now() >= deadline
             {

@@ -190,6 +190,9 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
 }
 
 pub struct ChangePage {
+    /// The restore the page's cursor crosses, reported ahead of every group: every batch after its time up to its
+    /// record reads as never written. A cursor at its position reads on without a rebuild.
+    pub restored: Option<RestoreMark>,
     pub scoped_custody: Option<(Basis, custody_release::CustodyContributors)>,
     pub groups: Vec<ChangeGroup>,
     pub through: Basis,
@@ -201,9 +204,6 @@ pub struct ChangePage {
 pub struct ChangeGroup {
     pub cut: Cut,
     pub rows: Vec<ChangeRow>,
-    /// The restore between the previous group and this one: every batch after its time up to it reads as never
-    /// written, so a consumer rebuilds from its time rather than apply this group over what it holds.
-    pub restored: Option<RestoreMark>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -267,7 +267,8 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
     if after > head {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
     }
-    let upper = until.unwrap_or(u64::MAX).min(head);
+    let bound = source.head.meta.feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let applied = source.batches(&request.tables, after, upper).await?;
     let order: Box<dyn Iterator<Item = &batches::AppliedBatch> + Send> = if descending {
@@ -292,7 +293,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
             let previous = before.point(&write.table, write.event.iid)?;
             append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
         }
-        page.push(ChangeGroup { cut: batch.cut, rows, restored: batch.restored });
+        page.push(ChangeGroup { cut: batch.cut, rows });
     }
     let through = match (descending, next, page.last()) {
         (true, Some(next), _) => next,
@@ -301,6 +302,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
         _ => upper.max(after),
     };
     Ok(ChangePage {
+        restored: bound.restored,
         scoped_custody: None,
         groups: page,
         through: Basis::new(incarnation, through),

@@ -1044,7 +1044,7 @@ impl Service {
                     let page = driver.changes_workload_root(change.clone(), cut.basis, &call.cancellation)
                         .await.map_err(error::anomaly)?;
                     let remaining = wait.saturating_sub(started.elapsed());
-                    let answered = !page.groups.is_empty() || until.is_some() && page.complete || remaining.is_zero();
+                    let answered = !page.groups.is_empty() || page.restored.is_some() || until.is_some() && page.complete || remaining.is_zero();
                     let Some(applied) = applied.as_mut().filter(|_| !answered) else {
                         break (page, cut);
                     };
@@ -1104,11 +1104,11 @@ impl Service {
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
             let incarnation = page.through.incarnation();
+            if let Some(mark) = page.restored {
+                service.check_attachment(&call, &database)?;
+                yield restored_frame(incarnation, mark);
+            }
             for group in page.groups {
-                if let Some(mark) = group.restored {
-                    service.check_attachment(&call, &database)?;
-                    yield restored_frame(incarnation, mark);
-                }
                 for row in group.rows.into_iter().filter(|_| !progress_only) {
                     service.check_attachment(&call, &database)?;
                     let erased = row.kind == ChangeKind::Erased;
@@ -1165,7 +1165,7 @@ impl Service {
     }
 }
 
-/// The metadata-only frame a change stream yields ahead of the first group above a restore.
+/// The metadata-only frame a change stream yields ahead of every group of a page whose cursor crosses a restore.
 fn restored_frame(incarnation: [u8; 16], mark: RestoreMark) -> FlightData {
     trailer(proto::ChangesFrame {
         frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
