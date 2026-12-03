@@ -541,8 +541,8 @@
       "mutate": [
         {
           "file": "rust/crates/replication/src/replay_progress.rs",
-          "find": "    let source = offered_source.unwrap_or(previous_source);",
-          "replace": "    let source = match &completed { Some((tx, _)) => *tx, None => previous_source };"
+          "find": "    Ok(AppliedUpdate { source, completed })",
+          "replace": "    let source = match &completed { Some((tx, _)) => *tx, None => source };\n    Ok(AppliedUpdate { source, completed })"
         }
       ],
       "expect": [
