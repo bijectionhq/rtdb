@@ -92,12 +92,21 @@ async fn build_batches_at(
             Ok(Some((Box::new(LiteralBatchCursor { relation, width: runtime.schema().len(), next: 0, execution }), false)))
         }
         RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && crate::system_schema::definition(&scan.table.name.table).is_none() => {
-            let cursor = crate::scan::ScanCursor::new(scan.clone(), execution.clone(), pushdowns).await?;
             let template = runtime.operators().template(|| operator_template(&runtime))?;
-            let batches: BoxBatchCursor = match template.as_ref() {
-                OperatorTemplate::Scan { filter: Some(predicates) } => cursor.filtered(predicates, execution)?,
-                OperatorTemplate::Scan { filter: None } => Box::new(cursor),
-                _ => return Err(template_mismatch()),
+            let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
+            let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
+            let batches: BoxBatchCursor = if let Some((column, labels)) = labels {
+                let scoped = crate::label_scope::open(scan, &column, labels, execution.clone(), pushdowns).await?;
+                match filter {
+                    Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(scoped, predicates, execution)),
+                    None => scoped,
+                }
+            } else {
+                let cursor = crate::scan::ScanCursor::new(scan.clone(), execution.clone(), pushdowns).await?;
+                match filter {
+                    Some(predicates) => cursor.filtered(predicates, execution)?,
+                    None => Box::new(cursor),
+                }
             };
             Ok(Some((batches,false)))
         }

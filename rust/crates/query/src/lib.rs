@@ -9,6 +9,8 @@ mod context;
 mod read_capture;
 mod read_set;
 pub use read_set::{CountRange, ReadKey, ReadSet, prefetch, projected_basis};
+mod label_scope;
+pub use label_scope::LabelFilter;
 mod parameters;
 pub use parameters::BoundParameters;
 mod cursor;

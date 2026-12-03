@@ -508,6 +508,7 @@ pub struct QueryContext {
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     pub(crate) spatial_refinement: bool,
     shared_plans: Option<Arc<crate::SharedPlans>>,
+    label_filter: Option<Arc<crate::LabelFilter>>,
 }
 
 #[async_trait::async_trait]
@@ -535,7 +536,7 @@ impl QueryContext {
         } else {
             SpillRegion::new(options.spill_limit_bytes)?
         });
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, execution_observer: None, tracer: None, trace_parent: None, application_name: None, operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, execution_observer: None, tracer: None, trace_parent: None, application_name: None, operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None }))
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: std::time::Instant) -> Arc<Self> {
@@ -588,6 +589,16 @@ impl QueryContext {
         self
     }
     pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.shared_plans.as_ref() }
+
+    /// Scans opened from this context drop the row versions of `filter`'s governed tables whose label it does not read.
+    pub fn with_label_filter(mut self: Arc<Self>, filter: crate::LabelFilter) -> Arc<Self> {
+        Arc::make_mut(&mut self).label_filter = Some(Arc::new(filter));
+        self
+    }
+    pub(crate) fn label_filter(&self, table: &QualifiedTable) -> Option<(&str, &Arc<crate::LabelFilter>)> {
+        let filter = self.label_filter.as_ref()?;
+        Some((filter.column(table)?, filter))
+    }
 
     pub fn with_query_cpu(mut self: Arc<Self>, counter: Option<Arc<crate::QueryCpu>>) -> Arc<Self> {
         if let Some(counter) = counter { Arc::make_mut(&mut self).query_cpu = Some(counter); }
