@@ -689,7 +689,7 @@ def capture_production(source):
 def verify_replica_boundary(args, source):
     driver = source / "rust/crates/replication/src/driver.rs"
     original = driver.read_bytes()
-    anchor = "        let observed_term = record.envelope.term;"
+    anchor = "                let term = record.envelope.term;"
     env = os.environ | {
         "CARGO_TARGET_DIR": str(ROOT / "target"),
         "CARGO_PROFILE_DEV_DEBUG": "0",
@@ -697,8 +697,8 @@ def verify_replica_boundary(args, source):
     }
     controls = {
         "baseline": None,
-        "forge": ("        let _forged = AdmittedReplica(record.clone());", "E0423"),
-        "apply-raw": ("        if false { self.apply_admitted(record.clone()).await?; }", "E0308"),
+        "forge": ("                let _forged = AdmittedReplica(record.clone());", "E0423"),
+        "apply-raw": ("                if false { self.apply_admitted(record.clone()).await?; }", "E0308"),
     }
     for name, control in controls.items():
         driver.write_bytes(original)
@@ -1087,19 +1087,26 @@ def verify_trie_removal_readback(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("native acknowledgement did not wait for the installed prefix")
 
-    driver = source / "rust/crates/replication/src/driver.rs"
-    original = driver.read_bytes()
+    catalog_apply = source / "rust/crates/replication/src/driver/catalog_apply.rs"
+    original = catalog_apply.read_bytes()
     try:
-        replace_once(driver,
-                     "leader.trie_removals.push(AppliedTrieRemoval { sequence, position: record.metadata.position, deletions, _record: record });",
-                     "complete_record(&mut leader.pending, Some(sequence), Ok(Applied::TrieRemoval(record.metadata.position)));")
+        replace_once(
+            catalog_apply,
+            "leader.trie_removals.push(AppliedTrieRemoval {\n"
+            "                        sequence,\n"
+            "                        position: record.metadata.position,\n"
+            "                        deletions,\n"
+            "                        _record: record,\n"
+            "                    });",
+            "complete_record(&mut leader.pending, Some(sequence), Ok(Applied::TrieRemoval(record.metadata.position)));",
+        )
         checked = run_case(command, source / "rust", args.evidence, "rust-trie-removal-readback-early", env)
         if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
             or "trie removal replied before the installed prefix" not in checked.stdout
             or "0 passed; 1 failed" not in checked.stdout):
             raise ValueError("an early receipt did not fail at the installed-prefix assertion")
     finally:
-        driver.write_bytes(original)
+        catalog_apply.write_bytes(original)
     print("rust-trie-removal-readback: installed receipt passed, early receipt failed")
 
 
@@ -1764,6 +1771,7 @@ def main():
         "rust/crates/replication/src/blocks.rs",
         "rust/crates/replication/src/appender.rs",
         "rust/crates/replication/src/driver.rs",
+        "rust/crates/replication/src/driver/catalog_apply.rs",
         "rust/crates/replication/src/logs.rs",
         "rust/crates/replication/src/tests.rs",
         "rust/crates/format/src/keys.rs",
