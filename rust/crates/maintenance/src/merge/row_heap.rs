@@ -63,9 +63,12 @@ verus! {
             ==> ordered_keys(rank(pages, heads[parent(child)]), rank(pages, #[trigger] heads[child]))
     }
 
+    pub open spec fn all_heads<T>(active: Seq<T>, acceptable: spec_fn(T) -> bool) -> bool {
+        forall|i: int| 0 <= i < active.len() ==> acceptable(#[trigger] active[i])
+    }
+
     pub open spec fn minimum(heads: Seq<Head>, pages: Seq<Seq<Key>>) -> bool {
-        forall|i: int| 0 <= i < heads.len()
-            ==> ordered_keys(rank(pages, heads[0]), rank(pages, #[trigger] heads[i]))
+        all_heads(heads, |candidate: Head| ordered_keys(rank(pages, heads[0]), rank(pages, candidate)))
     }
 
     spec fn ordered_except(heads: Seq<Head>, pages: Seq<Seq<Key>>, start: int, hole: int) -> bool {

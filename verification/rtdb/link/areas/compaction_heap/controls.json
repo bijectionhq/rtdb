@@ -1,0 +1,9 @@
+[
+  {
+    "name": "skips_the_last_heap_head",
+    "file": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "find": "0 <= i < active.len()",
+    "replace": "0 <= i && i < active.len() as int - 1",
+    "theorem": "link_all_heads"
+  }
+]

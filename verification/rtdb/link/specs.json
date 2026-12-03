@@ -248,5 +248,10 @@
     "rust/crates/index/src/row_address.rs": {
       "ordered_starts": "RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered"
     }
+  },
+  "compaction_heap": {
+    "rust/crates/maintenance/src/merge/row_heap.rs": {
+      "all_heads": "RTDB.Repr.Heap.everyHead"
+    }
   }
 }

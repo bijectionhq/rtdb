@@ -20,6 +20,13 @@ inductive Take : List (List α) → α → List (List α) → Prop where
 def eligible (key : α → Nat) (pages : List (List α)) (row : α) : Prop :=
   ∀ candidate ∈ heads pages, key row ≤ key candidate
 
+def everyHead (active : List α) (acceptable : α → Prop) : Prop :=
+  ∀ candidate ∈ active, acceptable candidate
+
+theorem eligible_from_heads (key : α → Nat) (pages : List (List α)) (row : α) :
+    eligible key pages row ↔ everyHead (heads pages) (fun candidate => key row ≤ key candidate) :=
+  Iff.rfl
+
 def canFinish (pages : List (List α)) : Prop := pages.flatten.length ≤ 0
 
 inductive Drain (key : α → Nat) : List (List α) → List α → Prop where
@@ -192,5 +199,6 @@ theorem fail_closed (previous candidate : Nat) (notIncreasing : candidate ≤ pr
 #print axioms any_eligible_head_lower_bounds_the_input
 #print axioms front_can_be_taken
 #print axioms a_nonempty_input_has_a_head
+#print axioms eligible_from_heads
 
 end RTDB.Repr.Heap
