@@ -160,6 +160,8 @@ The S3 adapter now executes and settles a removal addressed to an exact immutabl
 Multi checkpoint export records a named hold in the database's own history until release or the first folded system time at or above its expiry.
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
 While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
+The 35-day bound applies to history pins.
+A fork-basis pin retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
 Opening the manifest checks the source, live pin and current file identities, and reports `rtdb/export-superseded` for a file replaced since export.
 The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
@@ -400,7 +402,8 @@ The holder schedules forced destruction 40 seconds before the unreadability dead
 It reports the incarnations whose roots still name the generation or whose notices are still pending.
 New session leases on a capped key expire by the recorded unreadability deadline. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Destroy time](../rust/crates/index/src/fold_meta/erasure.rs) · [Lease cap](../rust/crates/storage/src/reclaim/key_ledger.rs)
 A held pre-erase view may still need its first provider open during that 40-second interval.
-The standalone cold-view control reaches a destroyed key while the held view is still before its confirmed deadline, violating G11.2. [Cold held view and late disclosure controls](rtdb/evidence/W7-cold-hold-controls.md)
+The standalone preview of the cold-view control reached a destroyed key while the held view was still before its confirmed deadline.
+The release receipt needs the same control on an ancestor of main. [Cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
 Unit opens can use a cached generation key until its 30-second lease expires.
 The local plaintext cache renews an expired key lease before returning a hit, and a failed renewal for a destroyed generation evicts its entries.
 Local eviction invalidates plaintext insertions that were prepared before eviction, and the unit-key cache rechecks a pending unwrap that raced revocation.
@@ -421,6 +424,8 @@ The composed path still needs coverage for the inherited bound, deadline refusal
 An erasure rewrite can retire inherited files still retained by an ended ancestor's tombstone.
 The holder appends the replacement publication before recording the exact condemned copies and deadline in the domain's collection record.
 The collector checks outside-family reachability before deleting a due copy and reports a live sibling that still reaches it. [Publication path](../rust/crates/db/src/multi/flush.rs) · [Condemned-copy collection](../rust/crates/db/src/domain/collection/condemned.rs)
+For a disposed ancestor, the generation grant uses the last installed epoch of that key domain.
+A refused generation destroy keeps the deadline obligation pending. [Ancestor generation retirement](../rust/crates/db/src/multi/key_reclaim.rs)
 The deadline proof needs a recoverable obligation across a crash after the publication and before the collection record.
 The collection proof also needs to fence fresh outside-family references from the final reachability scan through deletion.
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
