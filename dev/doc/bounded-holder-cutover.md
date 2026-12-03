@@ -330,14 +330,16 @@ Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`
 
 A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { inc, name }> }` calls.
 It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and announces the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
-`keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database and the name, and folding the same record pins the head's root for it, so no kept fork exists without its name and a retry keeps the same one.
-The control plane binds the name and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
+`keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
+A retry of a restore that landed reads the kept fork from `last_restored`.
+The holder refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
 It needs the writer, so the agent seals the tenure after it.
 A restore cannot be undone; the kept fork can be read.
-Folding it applies `FoldMeta::restored`: definitions and custody groups as set by the cap, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
-The holder refuses a compaction publish planned at or before the record, whose job read the files uncapped.
+Folding it applies `FoldMeta::restored`: definitions as set by the cap, custody groups created after the cap dropped unless revoked or released, every revocation, transfer, release and grant kept, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
+Folding it also advances the catalog to the record's position, so the root announced after it plans from there, and the holder refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
+`restore_to` appends the record only from a `FlushedPoint`, the head `flushed_point` leaves flushed into its announced root with the database held, so replay's `rtdb/restore-unflushed` refusal never meets a record the holder wrote.
 The feeds mark the first batch above a restore with it (`ChangedBatch.restored`, `AppliedBatch.restored`, `ChangeGroup.restored`), and refuse `rtdb/feed-restored`, carrying the cap, to a consumer resuming inside what it undid.
-The Flight change encoding does not carry the marker yet.
+Over Flight, a metadata-only frame whose `app_metadata` is `ChangesFrame { restored: ChangesRestored { position, cap_micros, at } }` precedes that group's rows, and is sent for a progress-only request too.
 The lifecycle's `RestoreAt` and `Restore` requests are the control plane's, over `Holding::restore_to`.
 
 `MultiDatabase::pin_time(name, time, expires)` appends `HistoryPin { name, time, expires }` (wire tag 33), folded into `FoldMeta.pins`, and `release_pin(name)` appends `HistoryPinReleased` (tag 34).

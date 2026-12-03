@@ -131,6 +131,15 @@ impl CustodyGroup {
         Some(child)
     }
 
+    /// This group after a restore of its own incarnation to the cut `(position, time)`: `None` for a group created
+    /// after the cut that has been neither revoked nor released, and otherwise the group as it stands, its revocation and
+    /// releases included whatever their time.
+    pub(super) fn restored_at(&self, position: u64, time: Timestamp) -> Option<Self> {
+        let created_after = self.created.is_some_and(|created| created.position() > position)
+            || self.created_at.is_some_and(|created| created > time);
+        (!created_after || self.revoked.is_some() || !self.releases.is_empty()).then(|| self.clone())
+    }
+
     pub(super) fn in_child(&self, incarnation: [u8; 16]) -> Self {
         let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
         let releases = self.releases.iter().filter(|(_, release)| release.phase.terminal())

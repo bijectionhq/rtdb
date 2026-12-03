@@ -167,13 +167,17 @@ contract DomainCollection {
     @invariant RestoreInPlace
         -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
         -- The holder runs it under its own tenure: it flushes and announces its head, then appends `Restored { cap, position, at, root, kept }`.
-        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database and the name, so a kept fork never exists without the name it is bound to.
-        -- From that record on, the definitions and custody groups are those set by c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
+        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
+        -- The holder refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
+        -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
+        -- Every state that removes access carries through as well: custody revocations, transfers out, releases and the grants that condemn keys, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
+        -- The holder appends `Restored` only from a head it has flushed into the root it announced, with the database held, so folding the record never meets live rows.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and every descendant, forks taken before the restore included, receives its notice.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
-        -- Compaction rewrites the capped files in the background, a job planned before the restore is refused, and history after c that nothing references any more is collected as usual.
+        -- The catalog advances to the record's position, so a root announced after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.
         -- A change feed reading across the restore reports it on the first batch above it, with c and the record's position, and one resuming after a batch the restore undid is refused `rtdb/feed-restored` and rebuilds from c.
+        -- Over Flight, the report is a metadata-only `ChangesFrame { restored }` frame ahead of that batch's rows.
 
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.

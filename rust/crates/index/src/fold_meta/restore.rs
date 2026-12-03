@@ -1,10 +1,11 @@
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the incarnation, its journal, its keys and every piece of monotone or erasure state: erase
-//! deadlines, notices, ancestors, holds and pins, grants and the Store floors.
-//! It rolls the definitions and custody groups back to those set by the restore's time, and caps every file the
-//! catalog admitted up to the restore as a fork caps its parent's, so the history after that time reads as never
-//! written; erases are never capped, so an erase between that time and the restore stays applied.
+//! deadlines, notices, ancestors, holds and pins, grants, custody revocations and transfers, and the Store floors.
+//! It rolls the definitions back to those set by the restore's time, drops the custody groups created after it that
+//! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
+//! parent's, so the history after that time reads as never written; erases are never capped, so an erase between that
+//! time and the restore stays applied.
 
 use std::sync::Arc;
 
@@ -52,29 +53,83 @@ impl Restore {
 
 impl FoldMeta {
     /// This fold restored by `restore`, whose record lies above its head.
+    /// Only the definitions and the custody groups' creations take their value at the restore's time, so a revocation,
+    /// a transfer or a condemned key after it stays in force.
     pub fn restored(&self, restore: Restore) -> Result<Self> {
-        let Restore { position, cap, at, .. } = restore;
-        let mut next = self.clone();
-        if let Some(kept) = &restore.kept {
-            next.pin_fork(kept.child, super::PinnedRoot { at: restore.through, root: restore.root })?;
-        }
+        let (position, cap, at) = (restore.position, restore.cap, restore.at);
         if at <= self.head.basis.position() || position > self.head.basis.position() || cap >= self.head.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
-        let incarnation = self.head.basis.incarnation();
-        let definitions = self.definitions.iter().filter_map(|(table, history)| {
+        let mut pinned = self.clone();
+        if let Some(kept) = &restore.kept {
+            pinned.pin_fork(kept.child, super::PinnedRoot { at: restore.through, root: restore.root })?;
+        }
+        let FoldMeta {
+            head,
+            lineage,
+            store_history_floor,
+            last_store_reading,
+            store_writer_fences,
+            definitions,
+            custody,
+            custody_transfers,
+            inherited_custody,
+            latest_custody_revocation,
+            used_custody_placements,
+            scoped_holds,
+            store_holds,
+            attached,
+            format_floor,
+            grants,
+            history_window_micros,
+            ancestors,
+            fork_pins,
+            pins,
+            mut fork_caps,
+            mut restores,
+            erase_by,
+            erasures_closed_through,
+            changed_catalog: _,
+            limits,
+        } = pinned;
+        let definitions = definitions.iter().filter_map(|(table, history)| {
             let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let custody = self.custody.iter()
-            .filter_map(|(group, record)| Some((*group, Arc::new(record.in_child_at(incarnation, position, cap)?))))
+        let custody = custody.iter()
+            .filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?))))
             .collect::<Map<_, _>>();
-        let mut restores = self.restores.clone();
         restores.push(restore);
         if restores.len() > MAX_RESTORES { restores.remove(0); }
-        let mut fork_caps = self.fork_caps.clone();
         fork_caps.push(ForkCap { at, position, system_time: cap });
-        Ok(Self { definitions, custody, restores, fork_caps, changed_catalog: Some(self.head.basis), ..next })
+        Ok(Self {
+            head,
+            lineage,
+            store_history_floor,
+            last_store_reading,
+            store_writer_fences,
+            definitions,
+            custody,
+            custody_transfers,
+            inherited_custody,
+            latest_custody_revocation,
+            used_custody_placements,
+            scoped_holds,
+            store_holds,
+            attached,
+            format_floor,
+            grants,
+            history_window_micros,
+            ancestors,
+            fork_pins,
+            pins,
+            fork_caps,
+            restores,
+            erase_by,
+            erasures_closed_through,
+            changed_catalog: Some(head.basis),
+            limits,
+        })
     }
 
     /// The restores this fold keeps, oldest first.
@@ -138,6 +193,28 @@ mod tests {
         let refused = restored.check_feed_resume(5).unwrap_err();
         assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
         assert!(restored.check_feed_resume(10).is_ok() && restored.check_feed_resume(11).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn a_revocation_after_the_restores_time_stays_in_force_and_a_group_created_after_it_is_gone() -> Result<()> {
+        use crate::fold_meta::{CustodyGroupAt, FoldMetaEffect};
+        let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
+        let (revoked, created_late) = ([5; 16], [6; 16]);
+        let meta = at(1, 100).apply(FoldMetaEffect::CreateCustodyGroup { group: revoked })?
+            .advance(cut(5, 500))?
+            .apply(FoldMetaEffect::RevokeCustodyGroup { group: revoked })?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: created_late })?
+            .advance(cut(9, 900))?;
+        let restored = meta.restored(restore(300))?;
+        for time in [500, 900, 901, 10_000] {
+            assert!(matches!(restored.custody_group_at(revoked, Timestamp(time)), Some(CustodyGroupAt::Revoked(_))),
+                "the group revoked after the restore's time reads revoked at {time}");
+        }
+        assert_eq!(restored.latest_custody_revocation(), meta.latest_custody_revocation());
+        for time in [300, 500, 10_000] {
+            assert_eq!(restored.custody_group_at(created_late, Timestamp(time)), None);
+        }
         Ok(())
     }
 }

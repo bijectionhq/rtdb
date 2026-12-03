@@ -32,39 +32,67 @@ impl MultiDatabase {
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
     /// on above it. Erases are never undone, and descendants keep receiving this database's erasure notices.
     /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for
-    /// the fork, whose database is derived from this one and the name, so there is never a kept fork without its name
-    /// and a retry keeps the same one. The control plane binds the name to it from the answer or from
-    /// [`MultiDatabase::last_restored`], and creates its log from the root, as for any fork.
+    /// the fork, whose database is derived from this one, the name and the head it keeps, so there is never a kept fork
+    /// without its name and two restores keeping one name keep two forks. A retry of a restore that landed reads its
+    /// fork from [`MultiDatabase::last_restored`]. The control plane binds the name to it, refusing a name another
+    /// database holds, and creates its log from the root, as for any fork.
     /// It fences itself: it appends under the holder's own tenure, so a holder whose tenure has moved on is refused
     /// before any effect, and it holds the database for the whole restore, so no write interleaves with it. It needs
     /// the writer, so the caller seals the tenure after it, not before.
     /// Refuses `rtdb/basis-retired` outside [`MultiDatabase::restorable_range`], `rtdb/restore-unflushed` (Busy)
-    /// when rows remain above the flushed head, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
+    /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
+    /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         Box::pin(async move {
             self.refresh().await?;
             let tenure = self.authority()?;
-            let point = self.fork_point(time).await?;
-            let Some(cap) = point.cap else { return Ok(Restored { cap: time, at: point.at, root: point.root, kept: None }) };
-            let kept = keep_undone.map(|name| KeptFork { child: kept_id(self.options.database, &name), name });
-            let head = self.state().transactions.head().clone();
-            if head.cut().basis.position() > point.at || !head.live().is_empty() {
-                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-unflushed",
-                    "Rows remain above the restore's flush; restore again"));
-            }
+            let point = match self.flushed_point(time).await? {
+                Undo::Nothing(unchanged) => return Ok(unchanged),
+                Undo::Above(point) => point,
+            };
+            let kept = keep_undone.map(|name| self.kept_fork(name, point.at)).transpose()?;
             if let Some(kept) = &kept {
-                head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
+                point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = crate::head::batch_at(&head, &self.options.buffers, cap).await?;
-            let record = Record::Restored { cap: cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
+            let position = crate::head::batch_at(&point.head, &self.options.buffers, point.cap).await?;
+            let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.append_control(tenure, record).await?;
             self.register_roots(tenure, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.announce_catalog(tenure).await {
                 tracing::warn!(code = %error.code, "The announce after a restore did not finish; the next flush announces the caps");
             }
-            Ok(Restored { cap, at: point.at, root: point.root, kept })
+            Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
         }).await
+    }
+
+    /// The head a restore to `time` undoes, flushed and announced as [`MultiDatabase::fork_point`] leaves it, with no
+    /// row above its root: the only head a `Restored` is appended from.
+    async fn flushed_point(&mut self, time: Timestamp) -> Result<Undo> {
+        let point = self.fork_point(time).await?;
+        let Some(cap) = point.cap else {
+            return Ok(Undo::Nothing(Restored { cap: time, at: point.at, root: point.root, kept: None }));
+        };
+        let head = self.state().transactions.head().clone();
+        if head.cut().basis.position() > point.at || !head.live().is_empty() {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-unflushed",
+                "Rows remain above the restore's flush; restore again"));
+        }
+        Ok(Undo::Above(FlushedPoint { head, at: point.at, root: point.root, cap }))
+    }
+
+    /// The fork that keeps the head at `at` under `name`. Refuses `rtdb/name-taken` when an earlier restore's kept fork
+    /// holds the name and is still pinned here; whether any other database holds it only the control plane can see,
+    /// and it checks that when it binds the name.
+    fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
+        let meta = &self.state().transactions.head().meta;
+        let taken = meta.restores().iter().filter_map(|restore| restore.kept.as_ref())
+            .any(|kept| kept.name == name && meta.fork_pin(&kept.child).is_some());
+        if taken {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
+                "An earlier restore's kept fork still holds this name"));
+        }
+        Ok(KeptFork { child: kept_id(self.options.database, &name, at), name })
     }
 
     /// The head's last restore, from its fold.
@@ -76,13 +104,30 @@ impl MultiDatabase {
     }
 }
 
-/// The database a restore of `database` keeps its undone head in under `name`.
-fn kept_id(database: Uuid, name: &str) -> Uuid {
+/// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head
+/// above the last one's record, so two restores keeping one name never derive one database.
+fn kept_id(database: Uuid, name: &str, at: u64) -> Uuid {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.restore-kept.v2");
+    hash.update(b"rtdb.db.restore-kept.v3");
     hash.update(database.as_bytes());
+    hash.update(at.to_be_bytes());
     hash.update((name.len() as u64).to_be_bytes());
     hash.update(name.as_bytes());
     let digest: [u8; 32] = hash.finalize().into();
     Uuid::from_bytes(digest[..16].try_into().expect("sixteen bytes"))
+}
+
+/// What a restore to a time undoes: nothing, at the head's own time, or the head of a [`FlushedPoint`].
+enum Undo {
+    Nothing(Restored),
+    Above(FlushedPoint),
+}
+
+/// A head with every row flushed into the root announced through `at`, whose top-page digest is `root`, and `cap`, the
+/// system time below it that a restore goes back to.
+struct FlushedPoint {
+    head: rtdb_index::head::HeadState,
+    at: u64,
+    root: Digest,
+    cap: Timestamp,
 }
