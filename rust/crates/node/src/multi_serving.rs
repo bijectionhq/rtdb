@@ -21,7 +21,7 @@ use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, QuerySource, QueryView, ROW_VISIBILITY,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
-    WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
+    WorkloadReadCut, change_page, claim_scope, cut::{self, Reads}, require_unlabelled_store,
 };
 use crate::{Database, DatabaseCatalog};
 
@@ -203,7 +203,7 @@ impl MultiFollower {
     pub async fn query_ranked_artefacts(&self, _database: &str, source: QuerySource, now: Timestamp,
         observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<MultiFollowerProgress>)> {
-        self.query(source.at, now, observe_progress, cancellation).await
+        self.query(source, now, observe_progress, cancellation).await
     }
 
     async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
@@ -225,9 +225,9 @@ impl MultiFollower {
     }
 
     pub async fn query(
-        &self, at: At, now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
+        &self, source: QuerySource, now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<MultiFollowerProgress>)> {
-        let view = self.query_view(at, now, cancellation).await?;
+        let view = self.query_view(source, now, cancellation).await?;
         let progress = self.progress(view.cut, observe_progress, cancellation).await?;
         Ok((view, progress))
     }
@@ -236,22 +236,22 @@ impl MultiFollower {
     pub async fn retained_view(
         &self, basis: Basis, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.query_view(At::Exactly(basis), now, cancellation).await
+        self.query_view(QuerySource { at: At::Exactly(basis), reads: Reads::Unknown }, now, cancellation).await
     }
 
     async fn query_view(
-        &self, at: At, _now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let at = self.confirmed(at).await?;
+                let at = self.confirmed(source.at).await?;
                 if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
                     return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
                 }
                 let (head, generation) = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 Ok(QueryView {
-                    snapshot: cut::snapshot(&head, selected)?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
                 })
             }).await.ok_or_else(interrupted)?
@@ -588,7 +588,7 @@ impl MultiServing {
                     return Err(crate::serving::custody::protected_scan_pending());
                 }
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
-                let snapshot = cut::snapshot(head, selected)?;
+                let snapshot = cut::snapshot(head, selected, &source.reads).await?;
                 drop(reply);
                 let claim = if track {
                     Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -989,7 +989,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                let snapshot = crate::serving::cut::snapshot(&head, selected)?;
+                let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
                     snapshot,
@@ -1610,13 +1610,13 @@ mod tests {
             ..rows[0].clone()
         });
         let first = writer.transact(&initial).await.unwrap();
-        let original = crate::serving::cut::snapshot(&writer.head(), writer.head().cut()).unwrap();
+        let original = cut::snapshot(&writer.head(), writer.head().cut(), &Reads::Unknown).await.unwrap();
         let follower_node = IpAddr::from([127, 0, 0, 2]);
         let follower = Arc::new(MultiServing::new(open(follower_node, Identity::from_static("urn:rtdb:test:2")), Arc::clone(&memory), Arc::clone(&buffers)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
-        let select = |at, progress| reader.query(at, Timestamp(10), progress, &cancellation);
+        let select = |at, progress| reader.query(QuerySource { at, reads: Reads::Unknown }, Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
             range: rtdb_index::store::KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_index::store::Projection::Keys,
@@ -1712,7 +1712,7 @@ mod tests {
 
         let view = driver
             .query(
-                QuerySource { at: At::Linearizable },
+                QuerySource { at: At::Linearizable, reads: Reads::Unknown },
                 true,
                 Timestamp(11),
                 &cancel,
@@ -1867,7 +1867,7 @@ mod tests {
         let receipt = driver.transact_scoped(labelled(2, 1, 1), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.transact(labelled(3, 2, 2), &cancel).await.unwrap();
-        let source = QuerySource { at: At::Linearizable };
+        let source = QuerySource { at: At::Linearizable, reads: Reads::Unknown };
         let view = driver.query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
         assert_ne!(view.cut.basis.incarnation(), raw.basis.incarnation());

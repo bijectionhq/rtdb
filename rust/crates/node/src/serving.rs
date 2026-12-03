@@ -38,9 +38,10 @@ pub use visibility::{ServingScope, ROW_VISIBILITY};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct QuerySource {
     pub at: At,
+    pub reads: cut::Reads,
 }
 
 pub struct WorkloadReadCut {
@@ -147,7 +148,6 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
 }
 
 pub struct ChangePage {
-    pub read_custody: Option<Arc<rtdb_replication::LocalErasureRead>>,
     pub scoped_custody: Option<(Basis, custody_release::CustodyContributors)>,
     pub groups: Vec<ChangeGroup>,
     pub through: Basis,
@@ -255,7 +255,6 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
         _ => upper.max(after),
     };
     Ok(ChangePage {
-        read_custody: None,
         scoped_custody: None,
         groups: page,
         through: Basis::new(incarnation, through),

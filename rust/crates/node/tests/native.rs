@@ -3817,7 +3817,7 @@ async fn default_sealed_local_erase_waits_for_the_original_generation_and_resume
         let mut sql = node.session("xtdb", Arc::new(Authority)).unwrap();
         index_sql(&mut sql, "INSERT INTO erase_rows (_id, value) VALUES (1, 10), (2, 20)").await;
         index_flush(&node, &database).await;
-        let view = serving.query(QuerySource { at: At::Linearizable },
+        let view = serving.query(QuerySource { at: At::Linearizable, reads: rtdb_node::serving::cut::Reads::Unknown },
             false, node.now(), &cancel).await.unwrap();
         let generation = view.key_generation.unwrap();
         // A SQL reader of the pre-erasure catalog registers nothing; the erasure floor refuses it once installed.
@@ -3881,7 +3881,7 @@ async fn default_local_restore_activates_an_independent_branch_and_recovers_its_
         index_sql(&mut session, "INSERT INTO restore_rows (_id, value) VALUES (1, 10)").await;
         let primary = node.catalog().database("xtdb").unwrap();
         index_flush(&node, &primary).await;
-        let at = |at| QuerySource { at };
+        let at = |at| QuerySource { at, reads: rtdb_node::serving::cut::Reads::Unknown };
         let source = primary.serving_driver().unwrap().query(at(At::Linearizable), false, node.now(), &cancellation).await.unwrap().cut.basis;
         let ticket = node.export_default_checkpoint("xtdb", uuid::Uuid::new_v4(), source, None, None, &cancellation).await.unwrap();
         let restored = node.restore_default_checkpoint("xtdb", "restored", &ticket, provisioned.path(), &cancellation).await.unwrap();

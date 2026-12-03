@@ -64,7 +64,7 @@ impl ServingScope {
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
         let view = QueryView {
-            snapshot: super::cut::snapshot(head, raw)?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
+            snapshot: super::cut::snapshot(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: Some(raw.basis),
             label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), key_generation: None,
@@ -142,7 +142,6 @@ impl ServingScope {
             _ => upper.max(after),
         };
         Ok(ChangePage {
-            read_custody: None,
             scoped_custody: Some((head.cut().basis, BTreeSet::new())),
             groups,
             through: Basis::new(projected_head.incarnation(), through),

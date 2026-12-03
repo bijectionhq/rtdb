@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, ReceiverClockObservation, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{QuerySource, QueryView, ServingDriver, ServingScope, ranked_ivf}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{QuerySource, QueryView, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -187,7 +187,7 @@ impl Service {
             let (view, progress) = if request.verify_ranked_artefacts {
                 route.reader.query_ranked_artefacts(&call.database, source, now, request.observe_applied_position, &call.cancellation).await
             } else {
-                route.reader.query(source.at, now, request.observe_applied_position, &call.cancellation).await
+                route.reader.query(source, now, request.observe_applied_position, &call.cancellation).await
             }.map_err(error::follower)?;
             return Ok(SelectedQuery { view, storage: None, follower: follower_progress(route, progress) });
         }
@@ -431,7 +431,7 @@ impl Service {
         };
         let now = self.0.node.now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-        let (query_source, clock, offset) = applied_source(selection, continuation, now)?;
+        let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
         let (view, storage) = replica.driver.query_sql(
             query_source,
             now,
@@ -681,7 +681,7 @@ impl Service {
         };
         let mut ranked_catalog = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
-            let (source, _, offset) = applied_source(selection, continuation, read.time)?;
+            let (source, _, offset) = applied_source(selection, continuation, read.time, Reads::Unknown)?;
             let At::Exactly(basis) = source.at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
             };
@@ -692,7 +692,7 @@ impl Service {
         } else if let Some(driver) = driver {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-            let (query_source, clock, offset) = applied_source(selection, continuation, now)?;
+            let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
             let SelectedQuery { view, storage, follower } = if let Some(ranked) = &ranked_ivf {
                 let (view, catalog, progress) = self.ranked_view(call, driver, query_source, &ranked.target, now, request.observe_applied_position).await?;
                 ranked_catalog = Some(catalog);
@@ -892,6 +892,7 @@ fn applied_source(
     selection: Option<&Selection>,
     continuation: Option<PageToken>,
     now: Timestamp,
+    reads: Reads,
 ) -> Result<(QuerySource, Timestamp, u64), Status> {
     let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(error::anomaly);
     let (at, clock, offset) = match continuation {
@@ -904,7 +905,11 @@ fn applied_source(
             Some(Selection::AsOfMicros(time)) => (At::AsOf(Timestamp(*time)), Timestamp(*time), 0),
         },
     };
-    Ok((QuerySource { at }, clock, offset))
+    Ok((QuerySource { at, reads }, clock, offset))
+}
+
+fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
+    Reads::Sql { database: call.database.clone(), sql: request.sql.clone() }
 }
 
 struct Parameters {

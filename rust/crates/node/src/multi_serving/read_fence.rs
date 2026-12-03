@@ -108,7 +108,7 @@ mod tests {
     }
 
     fn linearizable() -> QuerySource {
-        QuerySource { at: At::Linearizable }
+        QuerySource { at: At::Linearizable, reads: crate::serving::cut::Reads::Unknown }
     }
 
     /// One database on a Logkeeper cluster, opened by several nodes. Each node
@@ -344,7 +344,7 @@ mod tests {
         let subscriber = nodes.serving(nodes.database(SUBSCRIBER, 3, &clock(300)));
         let reader = subscriber.assign_follower().await.unwrap();
         let (view, _) =
-            within(reader.query(At::Linearizable, Timestamp(1000), false, &cancellation))
+            within(reader.query(linearizable(), Timestamp(1000), false, &cancellation))
                 .await
                 .unwrap();
         assert_eq!(view.cut.basis, first);
@@ -356,7 +356,7 @@ mod tests {
             .await
             .unwrap()
             .basis;
-        let (stale, _) = within(reader.query(At::Latest, Timestamp(1000), false, &cancellation))
+        let (stale, _) = within(reader.query(QuerySource { at: At::Latest, ..linearizable() }, Timestamp(1000), false, &cancellation))
             .await
             .unwrap();
         assert_eq!(
@@ -365,7 +365,7 @@ mod tests {
         );
 
         nodes.partition(SUBSCRIBER);
-        let refusal = within(reader.query(At::Linearizable, Timestamp(1000), false, &cancellation))
+        let refusal = within(reader.query(linearizable(), Timestamp(1000), false, &cancellation))
             .await
             .err()
             .unwrap();
@@ -377,7 +377,7 @@ mod tests {
         nodes.cluster.heal();
 
         let (fresh, _) =
-            within(reader.query(At::Linearizable, Timestamp(1000), false, &cancellation))
+            within(reader.query(linearizable(), Timestamp(1000), false, &cancellation))
                 .await
                 .unwrap();
         assert_eq!(

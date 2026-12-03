@@ -4688,7 +4688,7 @@ async fn open_journal_sql(
     attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<crate::JournalQueryCapture> {
     let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
-    let (view, storage) = driver.query_sql(crate::serving::QuerySource { at }, now, cancellation).await.map_err(|error| {
+    let (view, storage) = driver.query_sql(crate::serving::QuerySource { at, reads: crate::serving::cut::Reads::Unknown }, now, cancellation).await.map_err(|error| {
         if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {

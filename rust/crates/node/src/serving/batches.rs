@@ -65,12 +65,12 @@ pub(crate) async fn read(
         from: if after == 0 { Timestamp::MIN } else { reads::batch_time(head, storage, after).await? },
         through: if upper == current.basis.position() { current.system_time } else { reads::batch_time(head, storage, upper).await? },
     };
-    let snapshot = super::cut::snapshot(head, current)?;
     let tables = if tables.is_empty() {
-        snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
+        head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
     } else {
         tables.iter().cloned().collect()
     };
+    let snapshot = super::cut::snapshot(head, current, &super::cut::Reads::Tables(tables.clone())).await?;
     let mut admission = reads::admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();

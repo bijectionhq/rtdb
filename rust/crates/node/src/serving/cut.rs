@@ -1,8 +1,30 @@
-use std::sync::Arc;
+use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_index::{Snapshot, head::{Cut, HeadState}};
+use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, rtdb_v1::{At, Basis}};
+
+/// The tables a read scans, which its snapshot makes resident.
+#[derive(Clone, Debug)]
+pub enum Reads {
+    Tables(Vec<TableRef>),
+    /// SQL against `database`: the tables binding it looks up, or every table when it does not bind here.
+    Sql { database: String, sql: String },
+    /// The statements are not known when the snapshot is cut, as for a session capture: every table.
+    Unknown,
+}
+
+impl Reads {
+    fn tables(&self, head: &HeadState) -> Vec<TableRef> {
+        match self {
+            Self::Tables(tables) => tables.clone(),
+            Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql)
+                .unwrap_or_else(|| head.catalog.tables().cloned().collect()),
+            Self::Unknown => head.catalog.tables().cloned().collect(),
+        }
+    }
+}
 
 /// The cut `at` selects against `head`. `Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
@@ -30,10 +52,51 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
 }
 
-/// The head's own snapshot at the head; below it the current catalog capped at the cut's system time.
-pub fn snapshot(head: &HeadState, cut: Cut) -> Result<Snapshot> {
-    if cut == head.cut() { return Ok(head.snapshot.clone()); }
-    head.snapshot.clone().with_system_time_cap(Some(cut.system_time))
+/// The head's snapshot with the files of the tables `reads` scans, capped at the cut's system time below the head.
+pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snapshot> {
+    let snapshot = head.make_resident(&reads.tables(head)).await?.snapshot;
+    if cut == head.cut() { return Ok(snapshot); }
+    snapshot.with_system_time_cap(Some(cut.system_time))
+}
+
+/// The stored tables binding `sql` looks up. This catalog has no system tables, so a statement reading one does
+/// not bind here, and its execution binds it against the full catalog.
+fn named_tables(snapshot: &Snapshot, database: &str, sql: &str) -> Option<Vec<TableRef>> {
+    let catalog = Lookups { snapshot, database, named: RefCell::default() };
+    for statement in rtdb_sql::parse(sql).ok()? {
+        statement.bind(&catalog, &rtdb_sql::PrepareOptions::default()).ok()?;
+    }
+    Some(catalog.named.into_inner().into_iter().collect())
+}
+
+struct Lookups<'a> {
+    snapshot: &'a Snapshot,
+    database: &'a str,
+    named: RefCell<BTreeSet<TableRef>>,
+}
+
+impl Lookups<'_> {
+    fn binding(&self, name: QualifiedTable) -> TableBinding {
+        let columns = self.snapshot.column_types(&name.table);
+        let oid = self.snapshot.table_entry(&name.table).map(|entry| entry.oid as i32);
+        TableBinding { name, oid, columns }
+    }
+}
+
+impl Catalog for Lookups<'_> {
+    fn default_database(&self) -> &str { self.database }
+    fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.database.to_owned()]) }
+    fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
+        if name.database != self.database || !self.snapshot.contains_table(&name.table) { return Ok(None); }
+        self.named.borrow_mut().insert(name.table.clone());
+        Ok(Some(self.binding(name.clone())))
+    }
+    fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
+        if database != self.database { return Ok(Vec::new()); }
+        Ok(self.snapshot.tables().into_iter()
+            .map(|table| self.binding(QualifiedTable { database: database.to_owned(), table }))
+            .collect())
+    }
 }
 
 fn require_incarnation(head: Cut, basis: Basis) -> Result<()> {
