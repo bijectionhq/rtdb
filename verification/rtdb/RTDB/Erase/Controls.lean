@@ -78,6 +78,20 @@ theorem drop_marker_substitutes_absence :
   · simp [answer, rows, liveEvents, RTDB.Erase.Temporal.keepMarker, erases,
       Event.earlier, Event.time, Event.ordinal, Operation.isErase, Operation.erasesAt]
 
+open RTDB.Core.Temporal in
+theorem newest_cut_changes_a_held_erasure_answer :
+    let write : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 42 ⟨0, 10⟩⟩
+    let marker : Event Nat Nat := ⟨1, ⟨2, 0⟩, .eraseBefore 2⟩
+    let later : Event Nat Nat := ⟨1, ⟨3, 0⟩, .put 99 ⟨0, 10⟩⟩
+    let history := [write, marker, later]
+    let held : Basis := ⟨1, 1, 10⟩
+    let newest : Basis := ⟨3, 3, 10⟩
+    let window : Window := ⟨⟨0, 10⟩, ⟨0, 10⟩, false⟩
+    let meets := fun iid => iid == 1
+    (answer history held meets window).toOption.map (List.map Row.value) = some [42] ∧
+      (answer history newest meets window).toOption.map (List.map Row.value) = some [99] := by
+  constructor <;> cbv
+
 theorem minimum_rewrite_bound_keeps_erased_material :
     Scope.retainRow false (min 7 9) (some 8) = some true ∧
       Scope.retainRow false (Scope.greatestBound [7, 9]) (some 8) = some false := by

@@ -1,4 +1,6 @@
 import RTDB.Core.Temporal.Refusal
+import RTDB.Erase.Reclamation
+import RTDB.Erase.Views
 
 namespace RTDB.Erase.Temporal
 
@@ -114,5 +116,27 @@ theorem unaffected_entity_exact (history : List (Event Key Value)) (basis : Basi
       intro same
       exact independent ((beq_iff_eq.mp selected).symm.trans same.symm)
     simp [keepMarker, erases, different]
+
+open RTDB.Reclaim in
+theorem held_view_exact_before_deadline (history held : List (Event Key Value))
+    (basis : Basis) (meets : Key → Bool) (window : Window)
+    (cut applied eraseAt : Nat) (touches inherited : Bool) {wall deadline : Int}
+    {ledger : State} {id : RootId} {root : Root} {needs : RTDB.Core.KeyName → Prop}
+    (valid : ledger.inv) (live : ledger.live id root)
+    (covered : ∀ key, needs key → Reach ledger.edges (ledger.expand root.target) (.key key))
+    (captured : basis.seen = basis.cut)
+    (complete : held.filter (inCut basis) = history.filter (inCut basis))
+    (before : wall < deadline) :
+    (∀ key, needs key → ¬ ledger.closed (.key key)) ∧
+      (if Views.withheld cut applied eraseAt touches (decide (deadline ≤ wall)) inherited then
+        .error .erasedUnderView else answer held basis meets window) =
+        .ok ((rows history basis).filterMap (project window)) := by
+  have sameRows : rows held basis = rows history basis := by
+    simp only [rows, liveEvents, complete]
+  have clearGate :
+      Views.withheld cut applied eraseAt touches (decide (deadline ≤ wall)) inherited = false := by
+    simp [Views.withheld, Int.not_le.mpr before]
+  exact ⟨fun key needed => Reclamation.recovery_root_keeps_its_keys valid live (covered key needed),
+    by simp [clearGate, fresh_never_refuses (events := held) captured, sameRows]⟩
 
 end RTDB.Erase.Temporal
