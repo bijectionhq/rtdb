@@ -599,6 +599,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
 
 #[test]
 fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
+    use ::store::derive::{Derive, DeriveInterval, DeriveLevel, DeriveMode};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::CONTRIBUTION};
 
     let mut state = TransactState::new(INCARNATION);
@@ -619,20 +620,37 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
         key.extend_from_slice(&[0; 16]);
         key.extend_from_slice(&ordinal.to_be_bytes());
         let carrier = [2, ordinal as u8];
-        let value = if ordinal == 32 { [&[3][..], &[9; 32], &carrier].concat() } else { carrier.to_vec() };
+        let value = if ordinal == 0 { [&[3][..], &[9; 32], &carrier].concat() } else { carrier.to_vec() };
         StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
     };
     let close_request = |key| admit(request(key, vec![Op::StoreAddressCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
         closes: vec![close.clone()],
     }]));
-    let original = admit(store_append(5, 1, vec![], (0..33).map(contribution).collect(), Window::default()));
+    let mut original = admit(store_append(5, 1, vec![], (0..33).map(contribution).collect(), Window::default()));
+    let [Op::Store(append)] = original.ops.as_mut_slice() else { panic!("expected Store contributors"); };
+    // The last contributor has a complete native certificate, so the
+    // terminal page alone cannot establish coverage of the earlier prefix.
+    let row = [route.place_prefix(16).as_slice(), &route.relation, &[0, 1], &[2, 32, 0, 1]].concat();
+    let mut event = [row.as_slice(), &[2]].concat();
+    let key_stamp = Some(u32::try_from(event.len()).unwrap());
+    event.extend_from_slice(&[0; 16]);
+    event.extend_from_slice(&32u64.to_be_bytes());
+    append.writes.push(StoreWrite { key: event, key_stamp, value_stamp: None, value: Some(vec![91]) });
+    let manifest = [row.as_slice(), &[4]].concat();
+    append.derives.push(Derive {
+        manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+        mode: DeriveMode::Replace { interval: DeriveInterval::fixed(20, i64::MAX), entries: Vec::new() },
+    }.encode());
     let mut invalid_capsule = original.clone();
     let [Op::Store(append)] = invalid_capsule.ops.as_mut_slice() else { panic!("expected Store contributors"); };
-    append.writes[32].value.as_mut().unwrap()[1..33].fill(0);
+    append.writes[0].value.as_mut().unwrap()[1..33].fill(0);
     assert_eq!(refused(&state, &invalid_capsule, 2, 20), "rtdb.store/closure-contribution");
     let prepared = plan(&state, &original, 2, 20, DEFAULT);
     let TransactionRecord::Tx(original_tx) = prepared.record() else { panic!("expected a Store write"); };
+    let certificate_prefix = route.namespace_at_relation(rtdb_index::branches::store::closure_fence::MARKER_PUBLICATION);
+    assert!(original_tx.effects.iter().any(|effect| matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&certificate_prefix)))));
     let mut missing_contributor = original_tx.clone();
     missing_contributor.effects.pop();
     assert!(state.apply(2, TransactionRecord::Tx(missing_contributor)).is_err());
@@ -643,13 +661,14 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
     commit(&mut state, 5, &close_request(8));
 
     let mut pipeline = TransactPipeline::new(state.clone(), 6, 1).unwrap();
-    for (position, scanned_count) in [(6, 32), (7, 1), (8, 0)] {
+    for (position, scanned_count, native) in [(6, 32, None), (7, 1, None), (8, 0, Some(0))] {
         let Some(Decision::Append { position: ordered, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
             else { panic!("expected a private closure scan page"); };
         assert_eq!(ordered, position);
         assert!(pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
         let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("expected closure scan record"); };
         assert_eq!(address_close::scan::scanned_count(&tx), scanned_count);
+        assert_eq!(address_close::scan::native_completed_count(&tx), native);
         let mut missing = tx.clone();
         missing.effects.pop();
         let mut stripped = tx.clone();
@@ -869,6 +888,7 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     }).collect::<BTreeSet<_>>();
     edges.insert(fresh_expiry.clone());
     assert_eq!(deleted, edges);
+    assert_eq!(address_close::scan::native_completed_count(&scanned), Some(3));
     let mut omitted_expiry = scanned.clone();
     omitted_expiry.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
         if event.image.is_none() && event.id == EntityId::Binary(fresh_expiry.clone())));
@@ -914,6 +934,7 @@ fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
             let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap()
                 else { panic!("expected marker scan transaction"); };
             assert_eq!(address_close::scan::scanned_count(&scanned), 0);
+            assert_eq!(address_close::scan::native_completed_count(&scanned), Some(0));
             assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. } if event.image.is_some())));
             state.apply(position, TransactionRecord::Tx(scanned)).unwrap();
             pipeline.acknowledge(position).unwrap();

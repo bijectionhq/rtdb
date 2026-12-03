@@ -64,6 +64,20 @@ fn a_marker_scan_continuation_needs_the_exact_last_key() {
     assert(exact && !substituted);
 }
 
+fn native_route_completion_requires_exact_effects_across_every_page() {
+    let local = marker_scan_page::covers_native_contributor(true, false);
+    let external = marker_scan_page::covers_native_contributor(true, true);
+    let absent_proof = marker_scan_page::covers_native_contributor(false, false);
+    let first = marker_scan_page::preserves_native_coverage(false, false, local);
+    let uncovered_prefix = marker_scan_page::preserves_native_coverage(true, false, local);
+    let uncovered_page = marker_scan_page::preserves_native_coverage(true, true, external);
+    let continuing = marker_scan_page::publishes_native_completion(false, first);
+    let finished = marker_scan_page::publishes_native_completion(true, first);
+    let finished_uncovered = marker_scan_page::publishes_native_completion(true, uncovered_prefix);
+    assert(local && !external && !absent_proof && first && !uncovered_prefix && !uncovered_page
+        && !continuing && finished && !finished_uncovered);
+}
+
 fn fact_retirement_reader_key_must_advance(prior: &[u8; 32]) {
     let duplicate = retirement_page::advances_retirement_reader_key(prior, prior);
     assert(!duplicate);

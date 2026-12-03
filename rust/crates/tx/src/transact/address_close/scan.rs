@@ -1,13 +1,15 @@
 use ::store::order::prefix_successor;
-use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead, closure_fence::{SCANNED, SCAN_PROGRESS, SCAN_ROUTES}};
+use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead,
+    closure_fence::{SCANNED, SCAN_NATIVE_COMPLETION, SCAN_PROGRESS, SCAN_ROUTES}};
 
 use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}};
 
 mod page;
-use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page};
+use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, covers_native_contributor, preserves_native_coverage,
+    publishes_native_completion};
 
-const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v1\0";
+const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
 type OrderedPosition = [u8; 24];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +18,46 @@ struct Cursor {
     closure: OrderedPosition,
     after: Option<OrderedPosition>,
     exhausted: bool,
+    input_sha256: [u8; 32],
+    native: Option<NativeCoverage>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct NativeCoverage {
+    contributors: u64,
+    transcript_sha256: [u8; 32],
+}
+
+impl NativeCoverage {
+    fn start(original: [u8; 16], route: ClosureRoute, closure: OrderedPosition, input_sha256: [u8; 32]) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.store/closure-native-prefix/v1\0");
+        hash.update(original);
+        hash.update(route.queue_source());
+        hash.update(closure);
+        hash.update(input_sha256);
+        Self { contributors: 0, transcript_sha256: hash.finalize().into() }
+    }
+
+    fn advance(self, count: usize, page: [u8; 32], retired: [u8; 32]) -> Result<Self> {
+        let contributors = self.contributors.checked_add(u64::try_from(count).map_err(|_| invalid())?).ok_or_else(invalid)?;
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.store/closure-native-page/v1\0");
+        hash.update(self.transcript_sha256);
+        hash.update(contributors.to_be_bytes());
+        hash.update(page);
+        hash.update(retired);
+        Ok(Self { contributors, transcript_sha256: hash.finalize().into() })
+    }
+}
+
+/// A terminal native scan is evidence about the Store's exact inventoried
+/// effects. Custody and any external derivatives settle separately.
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
+struct NativeCompletion {
+    published: Basis,
+    input_sha256: [u8; 32],
+    coverage: NativeCoverage,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -36,8 +78,8 @@ struct ScannedPage {
     retired: [u8; 32],
 }
 
-/// A bounded page and any exact marker tombstones prepared at the writer's
-/// acknowledged predecessor. Cursor progress never certifies route coverage.
+/// A bounded page and its exact tombstones prepared at the acknowledged
+/// predecessor. Scans may advance through uncovered effects.
 pub(in crate::transact) struct PreparedScan {
     route: ClosureRoute,
     predecessor: BranchCut,
@@ -46,7 +88,7 @@ pub(in crate::transact) struct PreparedScan {
 }
 
 pub(in crate::transact) fn receipt_namespace() -> [u8; 32] {
-    Sha256::digest(b"rtdb.store/closure-scan/receipt/v1").into()
+    Sha256::digest(b"rtdb.store/closure-scan/receipt/v2").into()
 }
 
 pub(in crate::transact) fn is_scan(request: &CanonicalRequest) -> bool {
@@ -87,6 +129,12 @@ pub(in crate::transact) fn next_route(index: &BranchIndex, after: Option<Closure
 
 fn point(key: &[u8]) -> KeyRange {
     KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) }
+}
+
+fn completion_key(route: ClosureRoute, closure: OrderedPosition) -> Vec<u8> {
+    let mut key = route.scan_key(SCAN_NATIVE_COMPLETION);
+    key.extend_from_slice(&closure);
+    key
 }
 
 fn ordered_suffix(key: &[u8], prefix: &[u8]) -> Result<OrderedPosition> {
@@ -130,6 +178,21 @@ impl PreparedScan {
             {
                 return Err(invalid());
             }
+            if saved.exhausted {
+                let key = completion_key(route, saved.closure);
+                let completion = page(&view, point(&key), None, 1)?.entries.into_iter().next();
+                match (saved.native, completion) {
+                    (None, None) => (),
+                    (Some(coverage), Some(receipt)) if receipt.key == key && receipt.written == entry.written => {
+                        let raw = receipt.value.as_deref().ok_or_else(invalid)?;
+                        let actual = encoding::decode::<NativeCompletion>(raw).map_err(|_| invalid())?;
+                        if actual != (NativeCompletion { published: entry.written, input_sha256: saved.input_sha256, coverage }) {
+                            return Err(invalid());
+                        }
+                    }
+                    _ => return Err(invalid()),
+                }
+            }
             Ok(saved)
         }).transpose()?;
 
@@ -160,11 +223,19 @@ impl PreparedScan {
         let on_inventory = |position: OrderedPosition| [prefix.as_slice(), &position].concat();
         let start = prefix.clone();
         let range = KeyRange { start, end: Some(on_inventory(closure)) };
-        let prior = cursor.filter(|saved| saved.closure == closure).and_then(|saved| saved.after);
-        let inventory = page(&view, range, prior.map(on_inventory), SCAN_PAGE_ENTRIES)?;
+        let input_sha256: [u8; 32] = Sha256::digest(input).into();
+        let previous = cursor.filter(|saved| saved.closure == closure);
+        if previous.is_some_and(|saved| saved.input_sha256 != input_sha256) { return Err(invalid()); }
+        let prior = previous.and_then(|saved| saved.after);
+        // Cursor and tombstone validation use the acknowledged predecessor.
+        // The inventory itself remains fixed at the Original close.
+        let close_cut = Basis::new(predecessor.basis.incarnation(), version(closure));
+        let inventory_view = index.view(MAIN_BRANCH, At::Exactly(close_cut), Layer::Merged, predecessor.system_time)?;
+        let inventory = page(&inventory_view, range, prior.map(on_inventory), SCAN_PAGE_ENTRIES)?;
         let mut after = prior;
         let mut carriers = Vec::new();
         let mut marker_retirements = BTreeSet::new();
+        let mut observed_complete = true;
         for entry in inventory.entries {
             let position = ordered_suffix(&entry.key, &prefix)?;
             original_entry(&entry, position, predecessor.basis)?;
@@ -176,7 +247,9 @@ impl PreparedScan {
             let pointer = ContributionKey::open(&entry.key).ok_or_else(invalid)?;
             let value = entry.value.ok_or_else(invalid)?;
             let carrier = pointer.carrier(&value).ok_or_else(invalid)?;
-            match pointer.retireable_markers(carrier, &view, entry.written)? {
+            let effects = pointer.retireable_markers(carrier, &view, entry.written)?;
+            observed_complete &= covers_native_contributor(effects.is_some(), value.starts_with(&[3]));
+            match effects {
                 Some(markers) => marker_retirements.extend(markers),
                 None if exact_fact => return Ok(None),
                 None => (),
@@ -188,12 +261,21 @@ impl PreparedScan {
         if !admits_marker_scan_page(carriers.len(), resume.is_some(), resume == after.map(on_inventory).as_deref()) {
             return Err(invalid());
         }
-        let through = Cursor { original: predecessor.basis.incarnation(), closure, after, exhausted: inventory.resume.is_none() };
         let frozen = encoding::encode(&(input, &carriers)).map_err(|_| invalid())?;
         let marker_retirements: Vec<_> = marker_retirements.into_iter().collect();
         let retired = encoding::encode(&marker_retirements).map_err(|_| invalid())?;
-        let page = ScannedPage { original: predecessor.basis, before: prior, through,
-            count: carriers.len(), digest: Sha256::digest(&frozen).into(), retired: Sha256::digest(&retired).into() };
+        let digest = Sha256::digest(&frozen).into();
+        let retired = Sha256::digest(&retired).into();
+        let original = predecessor.basis.incarnation();
+        let prior_native = previous.and_then(|saved| saved.native);
+        let native = if preserves_native_coverage(previous.is_some(), prior_native.is_some(), observed_complete) {
+            let prefix = prior_native.unwrap_or_else(|| NativeCoverage::start(original, route, closure, input_sha256));
+            Some(prefix.advance(carriers.len(), digest, retired)?)
+        } else {
+            None
+        };
+        let through = Cursor { original, closure, after, exhausted: inventory.resume.is_none(), input_sha256, native };
+        let page = ScannedPage { original: predecessor.basis, before: prior, through, count: carriers.len(), digest, retired };
         Ok(Some(Self { route, predecessor, page, marker_retirements }))
     }
 
@@ -227,6 +309,14 @@ impl PreparedScan {
                 ids: self.marker_retirements.into_iter().map(EntityId::Binary).collect(), valid: None });
         }
         ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+        if publishes_native_completion(self.page.through.exhausted, self.page.through.native.is_some()) {
+            let through = self.page.through;
+            let coverage = through.native.ok_or_else(invalid)?;
+            let completion = NativeCompletion { published: cut.basis, input_sha256: through.input_sha256, coverage };
+            let raw = encoding::encode(&completion).map_err(|_| invalid())?;
+            let row = store_row(EntityId::Binary(completion_key(self.route, through.closure)), raw);
+            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![row], if_absent: true });
+        }
         candidate.execute(&ops, &key, None)?;
         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
             replayed: false, erasure: None, decision_clock: None, store_reading: None };
@@ -283,4 +373,17 @@ pub(in crate::transact) fn scanned_count(tx: &ResolvedTransact) -> usize {
     });
     let Some(Value::Binary(bytes)) = page else { panic!("expected scan page"); };
     encoding::decode::<ScannedPage>(bytes).unwrap().count
+}
+
+#[cfg(test)]
+pub(in crate::transact) fn native_completed_count(tx: &ResolvedTransact) -> Option<u64> {
+    let receipt = tx.effects.iter().find_map(|effect| match effect {
+        BranchEffect::Write { event, .. } if matches!(&event.id, EntityId::Binary(key) if key.starts_with(SCAN_NATIVE_COMPLETION)) =>
+            event.image.as_ref()?.cells.get(VALUE_COLUMN),
+        _ => None,
+    })?;
+    let Value::Binary(bytes) = receipt else { panic!("expected native completion"); };
+    let receipt = encoding::decode::<NativeCompletion>(bytes).unwrap();
+    assert_eq!(receipt.published, tx.receipt.basis);
+    Some(receipt.coverage.contributors)
 }

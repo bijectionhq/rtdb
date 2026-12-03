@@ -18,6 +18,10 @@
     "proof::marker_scan_page::admits_marker_scan_page": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::an_empty_marker_scan_is_terminal_only": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_scan_continuation_needs_the_exact_last_key": "verification/verus/erase_kernel/proof.rs",
+    "proof::marker_scan_page::covers_native_contributor": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::marker_scan_page::preserves_native_coverage": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::marker_scan_page::publishes_native_completion": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::native_route_completion_requires_exact_effects_across_every_page": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::advances_retirement_reader_key": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::fact_retirement_reader_key_must_advance": "verification/verus/erase_kernel/proof.rs",
     "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
@@ -53,6 +57,54 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "count_an_external_capsule_as_native_coverage": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    exact_effects && !has_capsule\n}",
+          "replace": "    exact_effects\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "covers_native_contributor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_an_uncovered_prior_page": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    (!resuming || previous_complete) && observed_complete\n}",
+          "replace": "    observed_complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "preserves_native_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_native_completion_before_exhaustion": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    exhausted && complete\n}",
+          "replace": "    complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "publishes_native_completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_a_non_unit_claim_emission": {
       "mutate": [
         {
