@@ -10,7 +10,8 @@ The kernel rollout changes the writer and activation contracts as specified belo
 ## Kernel rollout
 
 The [unified design](../../verification/kernel/README.md) and [applied decisions](../../verification/kernel/DECISIONS.md) define the target.
-The numbered sections below record the earlier writer-driven adoption.
+The current Multi cutover selects a `Hot` segment through a head-register seal, opens its authenticated root and fenced tail, and installs a `Cold` root when parking. [Control-plane cutover](control-plane-cutover.md)
+The claim, release and activation-stream sections below record the earlier writer-driven adoption.
 
 **Writer takeover.** Logkeeper's committed epoch is the fence for application writes.
 A preferred candidate seeds its next attempt from the observed epoch and claims with `seal(stream, epoch, Quiet{q_W})` when the holder has gone quiet.

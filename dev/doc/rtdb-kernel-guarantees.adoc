@@ -126,9 +126,11 @@ Kafka discharges the journal and request premises for operations on another part
 Multi still needs the corresponding Logkeeper premises and the same-tenant fork erasure composition.
 
 G16 Name binding and lineage::
-At each control position a name resolves to at most one active incarnation.
-A conditional control append changes the binding, and a retired or superseded incarnation cannot commit or reuse its identity.
-Multi orders name changes in its activation stream.
+At each control observation a name resolves to at most one active incarnation.
+A conditional update changes the binding, and a retired or superseded incarnation cannot commit or reuse its identity.
+Multi's head-register cutover changes name bindings by compare-and-swap in the cell's name registry.
+Creation establishes its head before publishing the name, and disposal ends the head before dropping the binding.
+The G16 gate needs concurrent creation, orphan cleanup and wake to preserve that ordering and keep a successful name attached to a live head.
 Default mode orders `Attach` and `Detach` operations in its primary database's history.
 A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
 A declared-loss successor can wake only when the domain's loss record names that exact incarnation.

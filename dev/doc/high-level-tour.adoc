@@ -123,14 +123,14 @@ This is a lifecycle in itself 😃
 
 === Native RTDB kernel rollout
 
-RTDB's target uses the journal epoch as the application write fence in both modes.
-Default mode claims a sequenced term on the replica log.
-Multi claims a Logkeeper `Writer` tenure on the database's log. The keepers alone decide: they grant the claim at once after the previous holder's `release`, or after the genesis `q_W` of quiet, and refuse it otherwise.
-There is no lease, guard, directory assignment or activation authority; route hints in the cell's table only say where to try first.
-The candidate installs from the newest announced root, applies through the claimed head, and only then appends or serves as writer.
+Default mode uses the sequenced replica-log term as the application write fence.
+The Multi head-register cutover assigns a writer to one `Hot` segment through a conditional Logkeeper seal.
+For a takeover, keepers fence the preceding segment under its authenticated writer authority or after the configured quiet period.
+The cell's member records provide routing hints.
+The winning writer opens the authenticated root and applies the fenced tail before it appends or serves as writer.
 An acknowledgement follows read-back of its admitted batch.
-A holder closes its bounded serving view (Λ) and stops appending before it sends a release, and never serves again under a released tenure.
-See Logkeeper `docs/endgame/SPEC.md` (revision 3) for the design and link:control-plane-cutover.md[the control-plane cutover] for what RTDB implements.
+To park, the holder closes admission, recovers the fenced tail and installs a `Cold` root at that exact end.
+The new agent path still needs its live Logkeeper transport. link:control-plane-cutover.md[Control-plane cutover] · link:https://github.com/bijectionhq/logkeeper/blob/8c311e5bd24d77e3258d9b1e089c94f2343ed843/docs/endgame/SPEC-r4-authority.md[Head-register design]
 
 === JVM log processor
 
