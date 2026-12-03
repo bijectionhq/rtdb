@@ -164,7 +164,7 @@ impl Service {
                     vec!["managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY]
                 };
                 if !custody_reader && driver.supports_query_tokens() && database.wire_tokens_supported() {
-                    features.extend(["query.track", "query.page", RECEIVER_CLOCK, APPLIED_POSITION, changes::APPLIED_POSITIONS]);
+                    features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS]);
                 }
                 if !custody_reader && driver.features().contains(&rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS) {
                     features.push(rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS);
@@ -253,7 +253,6 @@ impl Service {
                                 }
                             }
                             if database.serving_driver().is_some() {
-                                features.push(RECEIVER_CLOCK.into());
                                 if database.serving_driver().is_some_and(|driver| driver.supports_ranked_ivf()) {
                                     features.push(RANKED_IVF.into());
                                 }

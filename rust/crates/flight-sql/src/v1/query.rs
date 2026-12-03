@@ -17,7 +17,7 @@ use arrow_flight::FlightData;
 use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_crypt::tokens::{PageToken, ReceiverClockObservation, TokenIssuer};
+use rtdb_crypt::tokens::{PageToken, TokenIssuer};
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{QuerySource, QueryView, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
@@ -593,11 +593,7 @@ impl Service {
                 return Err(error::incorrect("Ranked IVF supplies its own query body and returns a single bounded window"));
             }
         }
-        if request.observe_receiver_clock && (
-            driver.is_none_or(|driver| !driver.supports_query_tokens())
-                || visibility.is_some()
-                || !database.wire_tokens_supported()
-        ) {
+        if request.observe_receiver_clock {
             return Err(error::unsupported(super::RECEIVER_CLOCK));
         }
         if request.observe_applied_position && (
@@ -818,18 +814,6 @@ impl Service {
             let value = claim.into_bytes();
             Some(proto::Claim { value })
         } else { None };
-        let receiver_clock = if request.observe_receiver_clock && continuation.is_none() {
-            let issuer = issuer.as_ref().ok_or_else(|| error::unsupported(super::RECEIVER_CLOCK))?;
-            let observed_at = self.0.node.receiver_time().await.map_err(error::anomaly)?;
-            let proof = issuer.seal_receiver_clock(ReceiverClockObservation {
-                basis: page.basis,
-                system_time: cut,
-                observed_at,
-                request: request_hash,
-                session: Sha256::digest(call.session.id.as_bytes()).into(),
-            }).await.map_err(error::anomaly)?;
-            Some(proto::ReceiverClockObservation { observed_at_micros: observed_at.0, proof })
-        } else { None };
         let (custody_release_proof, custody_release_inventory) = if request.custody_release_evidence {
             let contributors = custody_contributors.ok_or_else(|| error::unsupported("complete custody release inventory"))?;
             if visibility.is_some() {
@@ -852,7 +836,7 @@ impl Service {
             system_time_micros: cut.0,
             claim,
             next: None,
-            receiver_clock,
+            receiver_clock: None,
             custody_release_proof,
             custody_release_inventory,
             applied_position,

@@ -3206,13 +3206,16 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     ] {
         let mut request = input(sql);
         request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
-        request.observe_receiver_clock = true;
         let (rows, trailer) = query(&mut client, request).await;
         assert_eq!(ints(&rows), [expected]);
         assert_eq!(trailer.basis, original.basis);
         assert_eq!(trailer.system_time_micros, original.system_time_micros);
-        assert!(!trailer.receiver_clock.unwrap().proof.is_empty());
+        assert!(trailer.receiver_clock.is_none());
     }
+    let mut observed = input("SELECT _id FROM ranked_rows");
+    observed.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
+    observed.observe_receiver_clock = true;
+    assert!(get::<_, v1::QueryTrailer>(&mut client, observed).await.is_err(), "a query no longer observes the receiver clock");
     for (text, expected) in [("receipt", vec![1]), ("absent", vec![])] {
         let mut request = input(&format!(
             "SELECT SEARCH_TOKEN_COUNT(body) FROM ranked_rows WHERE MATCH(body, '{text}')"
