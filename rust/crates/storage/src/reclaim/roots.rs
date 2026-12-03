@@ -8,7 +8,10 @@ use rtdb_reclaim::{
     Age, Cuts, Dropped, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, ReadOutcome,
     RootError, RootId, RootTable, Target,
 };
-use rtdb_types::Anomaly;
+use rtdb_types::{
+    Anomaly,
+    kernel::{Cut, Pos},
+};
 use uuid::Uuid;
 
 use crate::{Error, IoRegion, ObjectStore, Result, allocation::ObjectAllocator};
@@ -280,6 +283,21 @@ impl ReadRoot {
         }
     }
 
+    /// Pins this slot for work on the supplied catalog cut.
+    /// The caller obtains the cut from the authenticated catalog and retains the permit through the work.
+    pub fn begin_io_for(&self, expected: Cut) -> Result<Arc<RootIo>> {
+        let held = Cut {
+            incarnation: self.session.ledger.database(),
+            through: Pos(self.cut),
+        };
+        if held != expected {
+            return Err(Error::Closed(
+                "The held view does not cover this catalog cut".into(),
+            ));
+        }
+        self.begin_io()
+    }
+
     pub(crate) fn begin_io(&self) -> Result<Arc<RootIo>> {
         let mut table = self.session.table.lock();
         let permit = table.begin_io(self.local).map_err(|error| {
@@ -303,7 +321,8 @@ impl Drop for ReadRoot {
     }
 }
 
-pub(crate) struct RootIo {
+/// An admitted operation that keeps its local root protected until the last permit holder drops.
+pub struct RootIo {
     session: Arc<SessionRoots>,
     permit: Option<IoPermit>,
 }

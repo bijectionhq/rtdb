@@ -1049,6 +1049,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn io_region_a_catalog_permit_requires_the_exact_incarnation_and_cut() {
+        use rtdb_types::kernel::{Cut, Pos};
+
+        let (ledger, roots) = acknowledged_session().await;
+        let older = roots.admit(2, 0).unwrap();
+        let newer = roots.admit(3, 0).unwrap();
+        let earlier_catalog = Cut {
+            incarnation: ledger.database(),
+            through: Pos(2),
+        };
+        let later_catalog = Cut {
+            through: Pos(3),
+            ..earlier_catalog
+        };
+        let mut foreign_catalog = earlier_catalog;
+        foreign_catalog.incarnation.0[0] ^= 1;
+
+        assert!(matches!(
+            older.begin_io_for(later_catalog),
+            Err(Error::Closed(_))
+        ));
+        assert!(matches!(
+            older.begin_io_for(foreign_catalog),
+            Err(Error::Closed(_))
+        ));
+        assert!(matches!(
+            newer.begin_io_for(earlier_catalog),
+            Err(Error::Closed(_))
+        ));
+        older.close();
+        assert!(matches!(
+            older.begin_io_for(earlier_catalog),
+            Err(Error::Closed(_))
+        ));
+
+        let permit = newer.begin_io_for(later_catalog).unwrap();
+        newer.close();
+        assert!(roots.holds_local());
+        drop(permit);
+        assert!(!roots.holds_local());
+    }
+
+    #[tokio::test]
     async fn io_region_releases_a_closed_root_after_cancelled_provider_work_drains() {
         let (_, roots) = acknowledged_session().await;
         let root = roots.admit(2, 0).unwrap();
