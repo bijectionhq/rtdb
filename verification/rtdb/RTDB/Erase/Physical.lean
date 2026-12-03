@@ -34,6 +34,21 @@ theorem confirmed_receipt_blocks_recovery {inventory : Inventory Unit Key} {live
   apply erasure_complete_unrecoverable _ plaintextDrained erased
   exact fun name key removed wrap => irreversible key (settledPlan key (scopeComplete name key removed wrap))
 
+theorem erasure_receipt_blocks_recovery_from_exact_replicas {inventory : Inventory Unit Key}
+    {replicas : Inventory (Replica × Unit) Key} {live : Key → Prop} {tainted : Unit → Prop}
+    {settled : Key → Bool} {plan issued : Receipts.ErasureReceipt Key}
+    (receipt : Receipts.issue_receipt plan settled = some issued)
+    (scopeComplete : ∀ name key, tainted name → inventory.wraps name key → key ∈ plan.destroyed)
+    (sameWraps : ∀ replica name key, replicas.wraps (replica, name) key → inventory.wraps name key)
+    (irreversible : ∀ key, settled key = true → ¬ live key)
+    (plaintextDrained : ∀ copy, tainted copy.2 → ¬ replicas.plaintext copy)
+    {replica : Replica} {name : Unit} (erased : tainted name) :
+    ¬ replicas.recoverable live (replica, name) :=
+  confirmed_receipt_blocks_recovery (tainted := fun copy => tainted copy.2) receipt
+    (fun copy key removed wrapped =>
+      scopeComplete copy.2 key removed (sameWraps copy.1 copy.2 key wrapped))
+    irreversible plaintextDrained erased
+
 def predecessor_scope (inventory : List RTDB.Core.KeyName) (domain : RTDB.Core.Incarnation)
     (successor : Nat) : List RTDB.Core.KeyName :=
   inventory.filter fun key => decide (key.domain = domain ∧ key.generation < successor)

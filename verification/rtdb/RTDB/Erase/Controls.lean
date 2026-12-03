@@ -52,6 +52,14 @@ theorem disposal_receipt_after_terminal_rejected (log : RTDB.Writer.TerminalLog)
   · intro effective
     exact (Nat.not_le_of_lt late) (log.end_terminal ended owner epoch receiptAt effective)
 
+theorem retaining_plaintext_replica_survives_key_destruction :
+    let replicas : Physical.Inventory (Nat × Nat) Nat :=
+      ⟨fun _ => False, fun copy => copy = (1, 2), fun _ key => key = 5⟩
+    let plan : Receipts.ErasureReceipt Nat := ⟨3, 4, 6, [5], [7], 10, true⟩
+    Receipts.issue_receipt plan (· == 5) = some plan ∧
+      replicas.recoverable (fun _ => False) (1, 2) :=
+  ⟨rfl, Or.inl rfl⟩
+
 open RTDB.Core.Temporal in
 theorem drop_marker_substitutes_absence :
     let write : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 42 ⟨0, 10⟩⟩
