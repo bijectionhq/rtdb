@@ -222,10 +222,10 @@ Tracking returns an authenticated claim at the reported basis, using row or inde
 The current implementation accepts `main` with the merged layer.
 Query and Changes bases are scoped to the database incarnation.
 The temporal read driver encodes system-time boundaries as positions in the shared basis format.
-Claims and continuations use KMS-wrapped database keys.
+Claims and continuations are sealed under token keys wrapped by a key service generation.
 New tokens use the current generation, and earlier tokens remain redeemable while their generation and view are readable.
-For shared object storage, set `RTDB_V1_TOKEN_KEY_VAULT` to the same private durable key vault on every serving node.
-Local storage keeps its token keys in `.rtdb-token-keys` in the configured storage directory unless an explicit vault is configured.
+Token keys live in the node's key service, which a server opens from its `domainStorage` section, so every serving node of a domain shares them.
+Without one, only an in-memory database issues tokens, under a volatile key service.
 
 `RTDB_SEARCH(table, column, query[, analyzer])` returns matching rows with `_score` in descending score order.
 `RTDB_NEAREST(table, column, vector, limit)` returns the nearest vectors with `_distance` in ascending cosine-distance order.

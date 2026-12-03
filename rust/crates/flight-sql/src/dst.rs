@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_crypt::LocalKms;
+use rtdb_crypt::{KeyService, LocalKeyService};
 use rtdb_db::{Assigned, MultiDatabase, MultiOptions, Role};
 use rtdb_format::journal::ObjectId;
 use rtdb_journal_logkeeper::{
@@ -85,7 +85,7 @@ pub struct Fixture {
     database: Uuid,
     stream: StreamId,
     clock: Arc<VirtualClock>,
-    kms: Arc<LocalKms>,
+    keys: Arc<dyn KeyService>,
     objects: Arc<ScheduledObjects>,
     keepers: testing::Cluster,
     ensemble: [KeeperId; 3],
@@ -107,10 +107,7 @@ impl Fixture {
 
     async fn start_with_grants(seed: u64, io: Io, ordered_writer_grants: bool) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
-        let kms = Arc::new(LocalKms::new({
-            let clock = clock.clone();
-            move || clock.now().0
-        }));
+        let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
         let objects = Arc::new(ScheduledObjects {
             io: io.clone(),
             store: MemoryStore::default(),
@@ -130,7 +127,7 @@ impl Fixture {
             database: Uuid::from_u128((0x5254_4442_4453_5401 << 64) | u128::from(seed)),
             stream,
             clock,
-            kms,
+            keys,
             objects,
             keepers,
             ensemble,
@@ -166,7 +163,7 @@ impl Fixture {
             options,
             journal.clone(),
             self.objects.clone(),
-            self.kms.clone(),
+            self.keys.clone(),
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal);

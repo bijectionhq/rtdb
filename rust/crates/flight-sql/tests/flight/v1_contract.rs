@@ -411,9 +411,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
-    let kms: Arc<dyn rtdb_crypt::Kms> = Arc::new(rtdb_crypt::LocalKms::new(|| 0));
-    let key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), rtdb_crypt::Generation { database, number: 0 }).await.unwrap();
-    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, kms, Arc::new(FixtureTokenKeys(key)));
+    let tokens = fixture_tokens(database).await;
     let memory = MemoryBudget::new(1 << 27);
     let driver = Arc::new(AppliedFixture {
         applied: AppliedState::new(),
@@ -615,27 +613,23 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 
 #[tokio::test]
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
-    use rtdb_crypt::{Generation, Kms, LocalKms};
+    use rtdb_crypt::{KeyService, LocalKeyService};
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
     use rtdb_storage::cache::BufferPool;
-    use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
-    let kms_time = Arc::new(AtomicI64::new(0));
-    let kms: Arc<dyn Kms> = Arc::new(LocalKms::new({
-        let time = Arc::clone(&kms_time);
-        move || time.load(Ordering::SeqCst)
-    }));
-    let token_gen = Generation { database, number: 0 };
-    let data_gen = Generation { database, number: 1 };
-    let successor_gen = Generation { database, number: 2 };
-    let token_key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), token_gen).await.unwrap();
-    kms.create(data_gen).await.unwrap();
-    kms.create(successor_gen).await.unwrap();
+    let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+    let token_gen = fixture_generation(database, 0);
+    let data_gen = fixture_generation(database, 1);
+    let successor_gen = fixture_generation(database, 2);
+    let token_key = rtdb_crypt::tokens::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
+    keys.create(data_gen).await.unwrap();
+    keys.create(successor_gen).await.unwrap();
 
-    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, Arc::clone(&kms), Arc::new(FixtureTokenKeys(token_key)));
+    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key)));
     let memory = MemoryBudget::new(1 << 27);
     let inner = Arc::new(AppliedFixture {
         applied: AppliedState::new(),
@@ -649,7 +643,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     struct FencedExactDriver {
         inner: Arc<AppliedFixture>,
-        kms: Arc<dyn Kms>,
+        keys: Arc<dyn KeyService>,
         database: uuid::Uuid,
         active_generation: AtomicU64,
         delivery_calls: AtomicUsize,
@@ -687,8 +681,9 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                 self.paused.notify_one();
                 self.resume.notified().await;
             }
-            if let Some(number) = generation {
-                self.kms.check_readable(Generation { database: self.database, number }).await?;
+            if let Some(number) = generation
+                && self.keys.destroyed(fixture_generation(self.database, number)).await? {
+                return Err(rtdb_crypt::erased_under_view());
             }
             Ok(())
         }
@@ -720,9 +715,9 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let fenced = Arc::new(FencedExactDriver {
         inner: Arc::clone(&inner),
-        kms: Arc::clone(&kms),
+        keys: Arc::clone(&keys),
         database,
-        active_generation: AtomicU64::new(data_gen.number),
+        active_generation: AtomicU64::new(data_gen.generation),
         delivery_calls: AtomicUsize::new(0),
         pause_on_call: AtomicUsize::new(0),
         paused: tokio::sync::Notify::new(),
@@ -839,8 +834,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
-    kms.retire(data_gen, 10).await.unwrap();
-    kms_time.store(10, Ordering::SeqCst);
+    keys.destroy(&condemn(data_gen)).await.unwrap();
     fenced.resume.notify_one();
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
@@ -852,7 +846,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(retired_err.code(), tonic::Code::NotFound);
     error(retired_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
 
-    fenced.active_generation.store(successor_gen.number, Ordering::SeqCst);
+    fenced.active_generation.store(successor_gen.generation, Ordering::SeqCst);
     let (batches, _): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, multi_batch_query.clone()).await.unwrap();
     let mut ids = ints(&batches);
     ids.sort();
@@ -891,8 +885,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    kms.retire(token_gen, 20).await.unwrap();
-    kms_time.store(20, Ordering::SeqCst);
+    keys.destroy(&condemn(token_gen)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
     error(token_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
@@ -1618,9 +1611,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
         workload_grants: Some(WorkloadGrantConfig::new("cell".into(), "workload-".into()).unwrap()),
     }), memory.clone(), clock.clone(), Arc::new(Issuer(memory.clone()))).await.unwrap();
     let uuid = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
-    let kms: Arc<dyn rtdb_crypt::Kms> = Arc::new(rtdb_crypt::LocalKms::new(|| 0));
-    let key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), rtdb_crypt::Generation { database: uuid, number: 0 }).await.unwrap();
-    let tokens = rtdb_crypt::tokens::TokenAuthority::new(uuid, kms, Arc::new(FixtureTokenKeys(key)));
+    let tokens = fixture_tokens(uuid).await;
     let provisioned = Arc::new(Mutex::new(Vec::new()));
     let resources = Arc::new(AppliedFixtureResources {
         native: Default::default(),
@@ -2369,6 +2360,13 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     use rtdb_types::{EntityId, TableRef, rtdb_v1::{Claim, ClaimRegion}};
 
     let root = tempfile::tempdir().unwrap();
+    let keys: Arc<dyn rtdb_crypt::KeyService> = Arc::new(rtdb_crypt::LocalKeyService::default());
+    let resources = || {
+        let keys = Arc::clone(&keys);
+        Some(Box::new(move |clock: Arc<dyn Clock>| {
+            Arc::new(fixture_resources(clock).with_key_service(keys)) as Arc<dyn rtdb_node::ResourceFactory>
+        }) as FixtureResources)
+    };
     let options = || NodeOptions {
         membership: Membership::Durable {
             primary: DatabaseConfig {
@@ -2391,7 +2389,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
     let first = {
-        let running = Running::start_with_options(None, FlightConfig::default(), &[], None, options()).await;
+        let running = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), None, resources()).await;
         let mut client = Client::connect(&running.server, None).await;
         client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
         let (rows, first) = query(&mut client, request.clone()).await;
@@ -2408,13 +2406,13 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
         client.update("UPDATE wire_rows SET n = 200 WHERE _id = 2", None).await;
         let latest = v1::QueryRequest { page: None, track: false, ..request.clone() };
         assert_eq!(ints(&query(&mut client, latest).await.0), [10, 200]);
-        database.apply_token_key_rotation(1, i64::MAX).await.unwrap();
+        assert_eq!(database.destroy_retired_token_key(1).await.unwrap_err().code, "rtdb/token-key-destruction");
         running.stop().await;
         first
     };
 
     request.page.as_mut().unwrap().after = first.next.clone().unwrap();
-    let rerouted = Running::start_with_options(None, FlightConfig::default(), &[], None, options()).await;
+    let rerouted = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), None, resources()).await;
     let mut client = Client::connect(&rerouted.server, None).await;
     let (rows, second) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [20]);
@@ -2943,12 +2941,48 @@ struct AppliedFixture {
 
 struct FixtureTokenKeys(rtdb_crypt::tokens::TokenKey);
 
+fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_crypt::ServiceGeneration {
+    rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_incarnation(database), generation }
+}
+
+/// A token authority whose one key is generation 0 of `database`'s domain in a volatile key service.
+async fn fixture_tokens(database: uuid::Uuid) -> rtdb_crypt::tokens::TokenAuthority {
+    let keys: Arc<dyn rtdb_crypt::KeyService> = Arc::new(rtdb_crypt::LocalKeyService::default());
+    let generation = fixture_generation(database, 0);
+    let key = rtdb_crypt::tokens::TokenKey::create(keys.as_ref(), generation).await.unwrap();
+    rtdb_crypt::tokens::TokenAuthority::new(database, keys, generation.domain, Arc::new(FixtureTokenKeys(key)))
+}
+
+fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::DestructionGrant {
+    use rtdb_storage::reclaim::kernel::{
+        EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
+    };
+    struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
+    impl SourceWatermarks for Empty {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
+    }
+    impl Edges for Empty {
+        fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
+    }
+    let producer = rtdb_types::kernel::Incarnation([99; 32]);
+    let name = Name::Key(generation);
+    let initial = install(&State::new(generation.domain), 1).unwrap();
+    let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
+        .unwrap();
+    let released = release_allocation(&allocated, producer, &name).unwrap();
+    let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
+    rtdb_crypt::DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+}
+
 #[async_trait]
 impl rtdb_crypt::tokens::TokenKeys for FixtureTokenKeys {
     async fn current(&self) -> Result<rtdb_crypt::tokens::TokenKey> { Ok(self.0.clone()) }
 
     async fn get(&self, number: u64) -> Result<Option<rtdb_crypt::tokens::TokenKey>> {
-        Ok((number == self.0.generation().number).then(|| self.0.clone()))
+        Ok((number == self.0.generation().generation).then(|| self.0.clone()))
     }
 }
 
@@ -3572,9 +3606,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 #[tokio::test]
 async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and_changes() {
     let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
-    let kms: Arc<dyn rtdb_crypt::Kms> = Arc::new(rtdb_crypt::LocalKms::new(|| 0));
-    let key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), rtdb_crypt::Generation { database, number: 0 }).await.unwrap();
-    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, kms, Arc::new(FixtureTokenKeys(key)));
+    let tokens = fixture_tokens(database).await;
     let driver = Arc::new(AppliedFixture {
         applied: AppliedState::new(),
         tokens,
@@ -3901,7 +3933,7 @@ impl rtdb_node::serving::custody_release::OriginalCarrierObservations for Custod
 
 #[tokio::test]
 async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_owners() {
-    use rtdb_crypt::{Generation, Kms, LocalKms};
+    use rtdb_crypt::{KeyService, LocalKeyService};
     use rtdb_node::serving::{NativeServingAuthority, QuerySource, custody_release::{
         CustodyCarrierAuthority, CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
     }};
@@ -3909,18 +3941,14 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     use tokio_util::sync::CancellationToken;
 
     let incarnation = [74; 16];
-    let kms_time = Arc::new(AtomicI64::new(0));
-    let kms: Arc<dyn Kms> = Arc::new(LocalKms::new({
-        let time = Arc::clone(&kms_time);
-        move || time.load(Ordering::SeqCst)
-    }));
-    let selected = Generation { database: uuid::Uuid::from_bytes(incarnation), number: 1 };
-    let successor = Generation { number: 2, ..selected };
-    kms.create(selected).await.unwrap();
-    kms.create(successor).await.unwrap();
+    let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+    let selected = fixture_generation(uuid::Uuid::from_bytes(incarnation), 1);
+    let successor = rtdb_crypt::ServiceGeneration { generation: 2, ..selected };
+    keys.create(selected).await.unwrap();
+    keys.create(successor).await.unwrap();
     let resources = rtdb_node::NativeResources::default().with_native_serving_authority(
         "xtdb", NativeServingAuthority { incarnation, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
-            kms: Arc::clone(&kms), generation: successor.number,
+            keys: Arc::clone(&keys), generation: successor,
         }) },
     );
     let running = Running::start_with_resources(
@@ -3966,12 +3994,11 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     let writer = rtdb_tx::transact::CustodyWriterFence {
         table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: observed.system_time, written: observed.basis,
     };
-    driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.number), &cancellation).await.unwrap();
-    kms.retire(selected, 10).await.unwrap();
-    kms_time.store(10, Ordering::SeqCst);
-    assert_eq!(driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.number), &cancellation)
+    driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation).await.unwrap();
+    keys.destroy(&condemn(selected)).await.unwrap();
+    assert_eq!(driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation)
         .await.unwrap_err().code, "rtdb/erased-under-view");
-    driver.check_custody_release_delivery(&Default::default(), &writer, Some(successor.number), &cancellation).await.unwrap();
+    driver.check_custody_release_delivery(&Default::default(), &writer, Some(successor.generation), &cancellation).await.unwrap();
     let owner = catalog.original_custody_response_owner("xtdb").unwrap();
     let release = owner.response_release(&rtdb_node::SystemClock, &cancellation).unwrap();
     let source = || QuerySource { at: At::Linearizable, reads: rtdb_node::serving::cut::Reads::Unknown };
