@@ -596,7 +596,8 @@ async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l
     pending.put(table(), StructFields::from([("_id".into(), Value::I64(2)), ("staged".into(), Value::I64(20))]), Interval::ALL).unwrap();
     let staged = [Arc::new(pending.stage().unwrap())];
     let uncovered = state.value().snapshot().with_staged(&staged).unwrap();
-    let key = TrieKey::l0(uncovered.through()).unwrap();
+    let applied = uncovered.live().latest_completed_tx().unwrap();
+    let key = TrieKey::l0(Pos(u64::try_from(applied.tx_id.0).unwrap())).unwrap();
     let covering = CatalogTrie::notification(key, 0, None).unwrap();
     state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
     let covered = state.value().snapshot().with_staged(&staged).unwrap();
@@ -624,7 +625,9 @@ async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
     state.apply(&applied.stage().unwrap()).unwrap();
-    let covering = CatalogTrie::notification(TrieKey::l0(state.value().snapshot().through()).unwrap(), 0, None).unwrap();
+    let applied = state.value().live().latest_completed_tx().unwrap();
+    let key = TrieKey::l0(Pos(u64::try_from(applied.tx_id.0).unwrap())).unwrap();
+    let covering = CatalogTrie::notification(key, 0, None).unwrap();
     state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
     let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
     let docs = Value::Utf8("docs".into());
