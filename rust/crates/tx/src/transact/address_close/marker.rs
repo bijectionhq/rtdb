@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, is_contribution_key}, store_table}};
+use rtdb_index::branches::{BranchEvent, BranchView, store::{StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, is_contribution_key}, epoch_claim::epoch_claim_value, store_table}};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -184,8 +184,19 @@ impl<'a> ContributionKey<'a> {
                 {
                     return Ok(None);
                 }
-            } else if original_value(current, written) != Some(emission.value(carrier.id)) {
-                return Ok(None);
+            } else {
+                let value = original_value(current, written);
+                let matches = match emission {
+                    Emission::EpochClaimEnter | Emission::EpochClaimLeave => {
+                        let delta = if emission == Emission::EpochClaimEnter { 1 } else { -1 };
+                        value.and_then(|value| epoch_claim_value(value, delta)).is_some_and(|input| match self.kind {
+                            ContributionKind::Epoch => input.as_slice() == self.input,
+                            ContributionKind::Fact => input[..48] == self.route.queue_source(),
+                        })
+                    },
+                    _ => value == Some(emission.value(carrier.id)),
+                };
+                if !matches { return Ok(None); }
             }
             let EntityId::Binary(key) = id else { unreachable!("The emitted key is Binary"); };
             retire.push(key);
@@ -249,6 +260,8 @@ enum Emission {
     ClaimLeave = 3,
     Expiry = 4,
     Compact = 5,
+    EpochClaimEnter = 6,
+    EpochClaimLeave = 7,
 }
 
 impl Emission {
@@ -258,8 +271,8 @@ impl Emission {
         match self {
             Self::MarkerEnter | Self::Compact => &[1],
             Self::MarkerLeave => &[],
-            Self::ClaimEnter => &ENTER,
-            Self::ClaimLeave => &LEAVE,
+            Self::ClaimEnter | Self::EpochClaimEnter => &ENTER,
+            Self::ClaimLeave | Self::EpochClaimLeave => &LEAVE,
             Self::Expiry => carrier,
         }
     }
@@ -357,9 +370,12 @@ impl<'a> MarkerPublications<'a> {
         }
         if (!legacy || !epoch_tag.is_empty()) && (compact_paths.is_empty()
             || !entries.iter().all(|entry| {
-                (epoch_tag.is_empty() || entry.kind != EntryKind::Claim)
-                    && (line.layout.admits_entry(entry, stamp.micros, &epoch_tag)
-                        || line.layout.admits_compact_entry(entry, compact_paths, &epoch_tag))
+                if entry.kind == EntryKind::Claim && !epoch_tag.is_empty() {
+                    line.layout.admits_epoch_claim(entry, &epoch_owner)
+                } else {
+                    line.layout.admits_entry(entry, stamp.micros, &epoch_tag)
+                        || line.layout.admits_compact_entry(entry, compact_paths, &epoch_tag)
+                }
             })
             || !removed.clone().all(|write| is_expired(write) || line.layout.compact_marker(&write.key, compact_paths)))
         {
@@ -367,7 +383,7 @@ impl<'a> MarkerPublications<'a> {
         }
         let encoded_stamp = stamp.encode();
         let Some(emissions) = listed.map(|write| {
-            line.layout.emission(write, &encoded_stamp, manifest_ordinal).or_else(|| {
+            line.layout.emission(write, &encoded_stamp, manifest_ordinal, &epoch_owner).or_else(|| {
                 ((!legacy || !epoch_tag.is_empty()) && line.layout.compact_marker(&write.key, compact_paths)
                     && write.value.as_deref() == Some(&[1][..]))
                     .then_some(Emission::Compact)
@@ -511,6 +527,13 @@ impl<'a> CarrierLayout<'a> {
             && self.compact_marker(&entry.identity, paths)
     }
 
+    fn admits_epoch_claim(&self, entry: &DeriveEntry, owner: &[u8]) -> bool {
+        entry.key_stamp.is_none() && entry.key_instants.is_empty() && entry.value_instants.is_empty()
+            && self.claim_identity(&entry.identity)
+            && epoch_claim_value(&entry.enter_value, 1).is_some_and(|input| input.as_slice() == owner)
+            && epoch_claim_value(&entry.leave_value, -1).is_some_and(|input| input.as_slice() == owner)
+    }
+
     fn claim_identity(&self, key: &[u8]) -> bool {
         let Some(tail) = self.catalog_tail(key, b"owned.claim\x00\x01") else { return false; };
         let Some(path_end) = derive::segment_end(tail, 0) else { return false; };
@@ -546,7 +569,7 @@ impl<'a> CarrierLayout<'a> {
         match emission {
             Emission::MarkerEnter | Emission::MarkerLeave => emitted_identity(key, stamp, manifest)
                 .is_some_and(|identity| marker_identity(identity, &self.index, &self.carrier_segment)),
-            Emission::ClaimEnter | Emission::ClaimLeave => emitted_identity(key, stamp, manifest)
+            Emission::ClaimEnter | Emission::ClaimLeave | Emission::EpochClaimEnter | Emission::EpochClaimLeave => emitted_identity(key, stamp, manifest)
                 .and_then(|edge| edge.get(..edge.len().checked_sub(derive::INSTANT_BYTES)?))
                 .is_some_and(|identity| self.claim_identity(identity)),
             Emission::Expiry => self.expiry_time(key).is_some_and(|(_, created)| created == ordered_i64(derive::stamp_micros(stamp))),
@@ -554,15 +577,20 @@ impl<'a> CarrierLayout<'a> {
         }
     }
 
-    fn emission(&self, write: &derive::EmittedWrite, stamp: &[u8; 16], manifest: u64) -> Option<Emission> {
+    fn emission(&self, write: &derive::EmittedWrite, stamp: &[u8; 16], manifest: u64, epoch_owner: &[u8]) -> Option<Emission> {
         let value = write.value.as_deref()?;
         let key = write.key.as_slice();
         if self.emitted_key(Emission::Expiry, key, stamp, manifest) {
             return (value == self.carrier).then_some(Emission::Expiry);
         }
         if self.emitted_key(Emission::ClaimEnter, key, stamp, manifest) {
-            let delta = i64::from_be_bytes(value.try_into().ok()?);
+            let delta = i64::from_be_bytes(value.get(..8)?.try_into().ok()?);
             if !admits_native_claim_delta(delta) { return None; }
+            if !epoch_owner.is_empty() {
+                let input = epoch_claim_value(value, delta)?;
+                return (input.as_slice() == epoch_owner).then_some(if delta > 0 { Emission::EpochClaimEnter } else { Emission::EpochClaimLeave });
+            }
+            if value.len() != 8 { return None; }
             return Some(if delta > 0 { Emission::ClaimEnter } else { Emission::ClaimLeave });
         }
         if self.emitted_key(Emission::MarkerEnter, key, stamp, manifest) && native_marker_value(Some(value)) {
@@ -622,12 +650,12 @@ fn lease_emissions_cannot_name_another_relation_or_creation() {
         key: derive::edged_key(&keys::claim_group(place, relation, "by_slot", b"token"), 20, &stamp, ordinal),
         value: Some((-1i64).to_be_bytes().to_vec()),
     };
-    assert!(matches!(layout.emission(&edge("lease"), &stamp, ordinal + 1), Some(Emission::ClaimLeave)));
-    assert!(layout.emission(&edge("other"), &stamp, ordinal + 1).is_none());
+    assert!(matches!(layout.emission(&edge("lease"), &stamp, ordinal + 1, &[]), Some(Emission::ClaimLeave)));
+    assert!(layout.emission(&edge("other"), &stamp, ordinal + 1, &[]).is_none());
     let old_expiry = derive::EmittedWrite {
         key: keys::expiry_entry(place, "lease", 19, &carrier), value: Some(encoded.clone()),
     };
-    assert!(layout.emission(&old_expiry, &stamp, ordinal + 1).is_none());
+    assert!(layout.emission(&old_expiry, &stamp, ordinal + 1, &[]).is_none());
 }
 
 #[test]

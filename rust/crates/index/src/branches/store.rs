@@ -18,6 +18,7 @@ use super::{BranchCut, BranchEffect, BranchEvent, BranchIndex, BranchView, Writt
 
 pub mod closure_fence;
 mod effect_key;
+pub mod epoch_claim;
 mod page;
 mod range;
 mod replayed_row;
@@ -444,6 +445,7 @@ pub fn resolve_derives_capturing(
                 // Total: the outcome never depends on the manifest (P8).
                 let applied = match &derive.mode {
                     derive::DeriveMode::Replace { interval, entries } => {
+                        epoch_claim::prepare(view, work, &derive.manifest_prefix, &mut previous, entries)?;
                         let valid = derive::resolve_interval(*interval, stamp.micros);
                         derive::apply(&derive.manifest_prefix, &previous, valid, entries, stamp_bytes, ordinal)
                     },

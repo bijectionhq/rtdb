@@ -1267,6 +1267,100 @@ fn epoch_compact_scan_keeps_a_reused_key_owned_by_the_successor() {
 }
 
 #[test]
+fn a_reused_epoch_claim_is_counted_again_after_settlement() {
+    use ::store::{derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
+    use rtdb_index::branches::store::closure_fence::CONTRIBUTION;
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let relation = "lease";
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: keys::relation_id(relation) };
+    let place = ::store::layout::Place { partition: route.partition, world: route.world };
+    let family_token = [8; 32];
+    let claim_group = keys::claim_group(place, relation, "by_slot", b"slot");
+    let input = |epoch: u64| [route.partition.as_slice(), &route.world, &route.relation, &family_token, &epoch.to_be_bytes()].concat();
+    let stamped = |mut key: Vec<u8>, value: Vec<u8>| {
+        let key_stamp = Some(u32::try_from(key.len()).unwrap());
+        key.extend_from_slice(&[0; 24]);
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let put = |key, row: u8, epoch, at| {
+        let id = keys::FactId::Binary(vec![row]);
+        let carrier = id.encode();
+        let row = keys::fact(place, relation, &id);
+        let manifest = [row.as_slice(), &[4]].concat();
+        let input = input(epoch);
+        let value = |delta: i64| [&delta.to_be_bytes()[..], b"BEC1", &input].concat();
+        let derive = Derive {
+            manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries: vec![DeriveEntry {
+                kind: EntryKind::Claim, identity: claim_group.clone(), key_stamp: None, key_instants: vec![], value_instants: vec![],
+                enter_value: value(1), leave_value: value(-1),
+            }] },
+        };
+        admit(request(key, vec![Op::Store(StoreAppend {
+            writes: vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
+                stamped([route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat(),
+                    [&[5, 0, 2][..], &carrier, &[9; 16]].concat())],
+            bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
+        })]))
+    };
+    let put_first = put(2, 1, 0, 20);
+    assert_eq!(commit(&mut state, 2, &put_first).outcome, Outcome::Then);
+    let close = admit(request(3, vec![Op::StoreAddressCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route],
+            excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
+    }]));
+    commit(&mut state, 3, &close);
+    assert_eq!(refused(&state, &put(4, 1, 1, 40), 4, 40), "rtdb.store/derivative-building");
+    let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
+    let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
+        else { panic!("expected a claim closure page"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected a scan"); };
+    assert_eq!(address_close::scan::native_completed_count(&scanned), Some(1));
+    state.apply(4, TransactionRecord::Tx(scanned)).unwrap();
+
+    let order: [u8; 24] = [StoreStamp { micros: 30, version: 3 }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
+        .concat().try_into().unwrap();
+    let mut close = EpochCloseRetirementRequest {
+        original: INCARNATION, source: route, family_token, epoch: 0, close_micros: 30, close_version: 3,
+        close_ordinal: 1 << 63, hold_window_micros: 120_000_000, at: 4, retire_ns: 130_000_000_000,
+    };
+    let original = OriginalEpochClose::authenticate(state.index(), close.clone()).unwrap().unwrap();
+    let predecessors = EpochPredecessorRoster::empty(INCARNATION);
+    let (observed_key, digest) = address_close::scan::custody_fence_point(INCARNATION, order, &input(0),
+        original.policy_sha256(), original.routes_sha256(), predecessors).unwrap();
+    let write = |key, value| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
+    let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
+    commit(&mut state, 5, &admit(store_append(5, 4, vec![point(&observed_key)],
+        vec![write(observed_key, digest.to_vec())], Window::default())));
+    close.at = 5;
+    let close = OriginalClosureRequest::Epoch(close);
+    let ready = close.native_readiness(state.index(), 5, route.partition).unwrap().unwrap();
+    let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &order, &route.partition].concat();
+    let report = serde_json::to_vec(&serde_json::json!({"close": close, "partition": route.partition,
+        "native_commitment": ready.coverage.commitment, "predecessors": predecessors,
+        "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32],
+        "presenter": {"written": basis(1).to_bytes(), "store_generation": generation}})).unwrap();
+    commit(&mut state, 6, &admit(store_append(6, 5, vec![point(&receipt_key)], vec![write(receipt_key, report)], Window::default())));
+
+    assert_eq!(refused(&state, &put(7, 1, 0, 70), 7, 70), "rtdb.store/epoch-claim-owner");
+    assert_eq!(commit(&mut state, 7, &put(7, 1, 1, 70)).outcome, Outcome::Then);
+    let second = plan(&state, &put(8, 2, 1, 80), 8, 80, DEFAULT);
+    let TransactionRecord::Tx(tx) = second.record() else { panic!("expected a duplicate claim decision"); };
+    assert!(matches!(tx.receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLAIM));
+    assert!(tx.effects.is_empty());
+}
+
+#[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, SCAN_ROUTES}};

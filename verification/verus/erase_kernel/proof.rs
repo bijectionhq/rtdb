@@ -16,6 +16,8 @@ mod closure_floor;
 mod survivor_readiness;
 #[path = "../../../rust/crates/tx/src/transact/address_close/settlement/admission.rs"]
 mod settlement_admission;
+#[path = "../../../rust/crates/index/src/branches/store/epoch_claim/decision.rs"]
+mod epoch_claim_decision;
 
 use vstd::prelude::*;
 
@@ -59,6 +61,15 @@ fn an_epoch_close_retires_only_a_compact_marker_owned_by_its_epoch() {
     let unproven = marker_emission::epoch_compact_disposition(true, true, None, 2, 4, 3);
     let late = marker_emission::epoch_compact_disposition(true, true, Some(true), 2, 4, 3);
     assert(closed == Retire && successor == Keep && unproven == Pending && late == Pending);
+}
+
+fn a_prior_epoch_claim_is_discarded_only_after_its_close_is_serving_ready() {
+    use epoch_claim_decision::PriorClaim::{Drop, Keep, Pending, WrongOwner};
+    let settled = epoch_claim_decision::prior_claim(true, true, false);
+    let pending = epoch_claim_decision::prior_claim(true, false, false);
+    let live = epoch_claim_decision::prior_claim(false, true, true);
+    let unrelated = epoch_claim_decision::prior_claim(false, true, false);
+    assert(settled == Drop && pending == Pending && live == Keep && unrelated == WrongOwner);
 }
 
 fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {

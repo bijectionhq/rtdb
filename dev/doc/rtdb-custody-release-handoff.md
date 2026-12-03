@@ -495,6 +495,10 @@ The derive's reuse identity binds the sorted cohort of address inputs, while the
 Each compact emission publishes a receiver-owned cohort at the same Original write position.
 The scanner retires the marker only if the current cohort names the closing epoch and the marker was written by its close cut.
 An authenticated successor cohort leaves its compact marker in place.
+An isolated local unique claim carries `signed delta[8] || BEC1 || partition[16] || world[16] || relation[16] || family token[32] || epoch[8]` on each edge, using big-endian integers.
+Claim counting still consumes its leading delta.
+The ordered resolver checks the new claim against its active slot and strips cached claim segments only when their original close and matching partition retirement fence admit that change.
+The epoch scanner retires each signed record only at its certified Original publication and epoch.
 A funded timed row publication can carry the same certificate in its accepted primary append.
 Journal replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).

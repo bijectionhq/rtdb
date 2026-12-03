@@ -21,6 +21,8 @@
     "proof::compact_marker_retirement_requires_a_permanent_carrier_and_an_old_write": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::epoch_compact_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::an_epoch_close_retires_only_a_compact_marker_owned_by_its_epoch": "verification/verus/erase_kernel/proof.rs",
+    "proof::epoch_claim_decision::prior_claim": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+    "proof::a_prior_epoch_claim_is_discarded_only_after_its_close_is_serving_ready": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
     "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -79,6 +81,27 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "drop_a_masked_claim_before_retirement": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "find": "    if !ready {\n        PriorClaim::Pending\n    } else if masked {\n        PriorClaim::Drop",
+          "replace": "    if masked {\n        PriorClaim::Drop\n    } else if !ready {\n        PriorClaim::Pending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "function": "prior_claim",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "function": "prior_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "retire_a_successor_epochs_compact_marker": {
       "mutate": [
         {

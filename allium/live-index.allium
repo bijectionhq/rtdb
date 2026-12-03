@@ -64,6 +64,9 @@
 --   An epoch-indexed carrier refreshes reused ordered markers when its complete epoch cohort changes.
 --   The receiver binds each refreshed compact marker to its cohort in the same append.
 --   An epoch scan keeps a compact marker enrolled to another cohort that excludes the closed epoch.
+--   An isolated local claim carries the same address epoch on both signed count edges.
+--   The ordering resolver drops the old claim segments from the derive input after their exact epoch close and partition retirement fence admit the replacement.
+--   A successor claim is counted from its own positive edge.
 --   A by-ID page uses the exact same-route contribution inventory and the carrier's original logical ID.
 --   Empty or uncertified by-ID pages leave the deciding cursor pending.
 --   The published scanner record does not attest deletion of retained marker bytes or coverage of any unsupported route.
