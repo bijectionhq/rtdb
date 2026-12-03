@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_reclaim::{
-    AllocationRecord, AllocationStatus, Cuts, Digest, Edge, EdgeSet, Epoch, Incarnation, Name,
-    Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State, StateImage, Target,
+    AllocationRecord, AllocationStatus, Cuts, Digest, DisposalImage, Edge, EdgeSet, Epoch,
+    Incarnation, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
+    StateImage, Target, TerminalState, TerminalStateImage, erase::TerminalReadback,
 };
 use rtdb_types::{
     Anomaly, Result, Timestamp,
@@ -35,6 +36,49 @@ struct KeySettlement {
     domain: Digest,
     generation: u64,
     first_revision: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalImage {
+    ledger: Image,
+    disposal: TerminalMarker,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalMarker {
+    incarnation: Digest,
+    final_position: Position,
+    last_record_digest: Digest,
+    terminal_digest: Digest,
+    deadline: i64,
+}
+
+impl From<DisposalImage> for TerminalMarker {
+    fn from(image: DisposalImage) -> Self {
+        Self {
+            incarnation: image.terminal.incarnation.0,
+            final_position: image.terminal.final_database_position,
+            last_record_digest: image.terminal.last_record_digest,
+            terminal_digest: image.terminal.terminal_digest,
+            deadline: image.deadline,
+        }
+    }
+}
+
+impl From<TerminalMarker> for DisposalImage {
+    fn from(marker: TerminalMarker) -> Self {
+        Self {
+            terminal: TerminalReadback {
+                incarnation: Incarnation(marker.incarnation),
+                final_database_position: marker.final_position,
+                last_record_digest: marker.last_record_digest,
+                terminal_digest: marker.terminal_digest,
+            },
+            deadline: marker.deadline,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,7 +182,15 @@ fn unique_names(names: Vec<WireName>) -> Result<BTreeSet<Name>> {
 }
 
 pub(super) fn encode(state: &State, key_settlements: &KeySettlements) -> Result<Bytes> {
-    let mut image = Image::from(state.to_image());
+    Ok(
+        serde_json::to_vec(&image_with_settlements(state.to_image(), key_settlements))
+            .map_err(invalid)?
+            .into(),
+    )
+}
+
+fn image_with_settlements(state: StateImage, key_settlements: &KeySettlements) -> Image {
+    let mut image = Image::from(state);
     image.key_settlements = key_settlements
         .iter()
         .map(|(key, revision)| KeySettlement {
@@ -147,7 +199,7 @@ pub(super) fn encode(state: &State, key_settlements: &KeySettlements) -> Result<
             first_revision: *revision,
         })
         .collect();
-    Ok(serde_json::to_vec(&image).map_err(invalid)?.into())
+    image
 }
 
 pub(super) fn decode(
@@ -159,21 +211,61 @@ pub(super) fn decode(
     let records = std::mem::take(&mut image.key_settlements);
     let state = State::restore(database, image.try_into()?)
         .map_err(|error| invalid(format!("Invalid durable ledger state: {error:?}")))?;
-    let settlements = unique_map(records.into_iter().map(|record| {
+    let settlements = decode_key_settlements(records, revision, |name| state.is_settled(name))?;
+    Ok((state, settlements))
+}
+
+fn decode_key_settlements(
+    records: Vec<KeySettlement>,
+    revision: u64,
+    is_settled: impl Fn(&Name) -> bool,
+) -> Result<KeySettlements> {
+    unique_map(records.into_iter().map(|record| {
         let key = KeyName {
             domain: Incarnation(record.domain),
             generation: record.generation,
         };
         if record.first_revision == 0
             || record.first_revision > revision
-            || !state.is_settled(&Name::Key(key))
+            || !is_settled(&Name::Key(key))
         {
             return Err(invalid(
                 "The ledger image contains an invalid key settlement revision",
             ));
         }
         Ok((key, record.first_revision))
-    }))?;
+    }))
+}
+
+pub(super) fn encode_terminal(
+    state: &TerminalState,
+    key_settlements: &KeySettlements,
+) -> Result<Bytes> {
+    let image = state
+        .to_image()
+        .encode_with(|ledger, disposal| TerminalImage {
+            ledger: image_with_settlements(ledger, key_settlements),
+            disposal: disposal.into(),
+        });
+    Ok(serde_json::to_vec(&image).map_err(invalid)?.into())
+}
+
+pub(super) fn decode_terminal(
+    database: Incarnation,
+    revision: u64,
+    bytes: &[u8],
+) -> Result<(TerminalState, KeySettlements)> {
+    let mut image: TerminalImage = serde_json::from_slice(bytes).map_err(invalid)?;
+    let records = std::mem::take(&mut image.ledger.key_settlements);
+    let state = TerminalState::restore(
+        database,
+        TerminalStateImage::from_authenticated_parts(
+            image.ledger.try_into()?,
+            image.disposal.into(),
+        ),
+    )
+    .map_err(|error| invalid(format!("Invalid durable terminal ledger state: {error:?}")))?;
+    let settlements = decode_key_settlements(records, revision, |name| state.is_settled(name))?;
     Ok((state, settlements))
 }
 
@@ -468,6 +560,48 @@ impl TryFrom<RootRecord> for Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ledger_terminal_codec_preserves_the_exact_authenticated_pair() {
+        let database = Incarnation([9; 32]);
+        let active = State::new(database);
+        let mut ledger = active.to_image();
+        ledger.epoch = Some(2);
+        ledger.head = 3;
+        let disposal = DisposalImage {
+            terminal: TerminalReadback {
+                incarnation: database,
+                final_database_position: ledger.head,
+                last_record_digest: [4; 32],
+                terminal_digest: [5; 32],
+            },
+            deadline: 120,
+        };
+        let state = TerminalState::restore(
+            database,
+            TerminalStateImage::from_authenticated_parts(ledger, disposal),
+        )
+        .unwrap();
+        let bytes = encode_terminal(&state, &KeySettlements::new()).unwrap();
+        assert_eq!(
+            decode_terminal(database, 1, &bytes).unwrap(),
+            (state, KeySettlements::new()),
+        );
+        assert!(decode(database, 1, &bytes).is_err());
+        assert!(
+            decode_terminal(
+                database,
+                1,
+                &encode(&active, &KeySettlements::new()).unwrap()
+            )
+            .is_err()
+        );
+
+        let mut mismatched: TerminalImage = serde_json::from_slice(&bytes).unwrap();
+        mismatched.disposal.final_position += 1;
+        let bytes = serde_json::to_vec(&mismatched).unwrap();
+        assert!(decode_terminal(database, 1, &bytes).is_err());
+    }
 
     #[test]
     fn ledger_image_preserves_shared_name_width_and_source_identity() {
