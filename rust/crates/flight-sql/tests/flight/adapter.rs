@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use arrow_array::RecordBatch;
 use arrow_flight::{FlightData, FlightDescriptor, SchemaAsIpc};
@@ -6,9 +9,10 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter::{Outcome, Rows, proto};
-use rtdb_flight_sql::{AdapterCall, AdapterRead, AdapterRoute, FlightConfig};
+use rtdb_adapter::{Outcome, Rows, SubmitResult, WriterBinding, proto};
+use rtdb_flight_sql::{AdapterCall, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
 use rtdb_node::SessionIdentity;
+use rtdb_types::kernel::{Epoch, Incarnation};
 use tonic::Code;
 
 use super::{Client, Running};
@@ -35,10 +39,24 @@ impl AdapterRoute for SurvivingRead {
 }
 
 fn read_request() -> Vec<FlightData> {
+    adapter_request(
+        "rtdb.adapter.v1.read",
+        [proto::ReadRequest {
+            incarnation: Some(Bytes::from_static(&[17; 32])),
+            at: Some(11),
+            ..Default::default()
+        }],
+    )
+}
+
+fn adapter_request(
+    command: &str,
+    requests: impl IntoIterator<Item = impl Message>,
+) -> Vec<FlightData> {
     let schema = Rows::schema();
     let options = IpcWriteOptions::default();
-    let mut command: FlightData = SchemaAsIpc::new(&schema, &options).into();
-    command.flight_descriptor = Some(FlightDescriptor::new_cmd("rtdb.adapter.v1.read"));
+    let mut schema_frame: FlightData = SchemaAsIpc::new(&schema, &options).into();
+    schema_frame.flight_descriptor = Some(FlightDescriptor::new_cmd(command.to_owned()));
     let (_, batch) = IpcDataGenerator::default()
         .encode(
             &RecordBatch::new_empty(schema),
@@ -47,15 +65,13 @@ fn read_request() -> Vec<FlightData> {
             &mut CompressionContext::default(),
         )
         .unwrap();
-    let mut frame: FlightData = batch.into();
-    frame.app_metadata = proto::ReadRequest {
-        incarnation: Some(Bytes::from_static(&[17; 32])),
-        at: Some(11),
-        ..Default::default()
-    }
-    .encode_to_vec()
-    .into();
-    vec![command, frame]
+    let batch: FlightData = batch.into();
+    std::iter::once(schema_frame)
+        .chain(requests.into_iter().map(|request| FlightData {
+            app_metadata: request.encode_to_vec().into(),
+            ..batch.clone()
+        }))
+        .collect()
 }
 
 #[tokio::test]
@@ -197,4 +213,105 @@ async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
     drop(client);
     running.stop().await;
     assert!(lifetime.upgrade().is_none());
+}
+
+#[derive(Debug, Default)]
+struct OrderedSubmit {
+    bindings: AtomicUsize,
+    submissions: Mutex<Vec<i64>>,
+}
+
+#[async_trait::async_trait]
+impl AdapterSubmitRoute for OrderedSubmit {
+    async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding> {
+        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(call.principal.user(), Some("xtdb"));
+        self.bindings.fetch_add(1, Ordering::Relaxed);
+        Ok(WriterBinding {
+            incarnation: Incarnation([17; 32]),
+            epoch: Epoch(9),
+        })
+    }
+
+    async fn submit(
+        &self,
+        call: &AdapterCall,
+        writer: WriterBinding,
+        request: proto::SubmitRequest,
+        _: Rows,
+    ) -> Outcome<SubmitResult> {
+        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(writer.epoch, Epoch(9));
+        let time = request.requested_micros.unwrap();
+        self.submissions.lock().unwrap().push(time);
+        Ok(SubmitResult::Validated(proto::Validated {
+            cut: Some(proto::Cut {
+                incarnation: Bytes::copy_from_slice(&writer.incarnation.0),
+                position: time as u64,
+                time_micros: Some(time),
+            }),
+            ..Default::default()
+        }))
+    }
+}
+
+#[tokio::test]
+async fn adapter_submit_uses_one_authenticated_writer_binding() {
+    let submit = Arc::new(OrderedSubmit::default());
+    let running = Running::start_with_placements(
+        Some("secret"),
+        FlightConfig {
+            adapter_submit: Some(submit.clone()),
+            ..Default::default()
+        },
+        &["tenant"],
+    )
+    .await;
+    let mut client =
+        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let requests = || {
+        adapter_request(
+            "rtdb.adapter.v1.submit",
+            [51, 52].map(|time| proto::SubmitRequest {
+                incarnation: Bytes::from_static(&[17; 32]),
+                retry_key: Bytes::from(vec![time as u8; 16]),
+                requested_micros: Some(time),
+                ..Default::default()
+            }),
+        )
+    };
+
+    let mut invalid = requests();
+    invalid[0].app_metadata = Bytes::from_static(b"unexpected schema metadata");
+    let request = client.request(stream::iter(invalid));
+    assert_eq!(
+        client.client.do_exchange(request).await.unwrap_err().code(),
+        Code::InvalidArgument
+    );
+    assert_eq!(submit.bindings.load(Ordering::Relaxed), 0);
+
+    let request = client.request(stream::iter(requests()));
+    let response: Vec<_> = client
+        .client
+        .do_exchange(request)
+        .await
+        .unwrap()
+        .into_inner()
+        .try_collect()
+        .await
+        .unwrap();
+    let [_, first, second] = response.as_slice() else {
+        panic!("expected the schema and two Submit replies");
+    };
+    for (reply, requested_time) in [first, second].into_iter().zip([51, 52]) {
+        let reply = proto::SubmitReply::decode(reply.app_metadata.clone()).unwrap();
+        let Some(proto::submit_reply::Outcome::Validated(validated)) = reply.outcome else {
+            panic!("expected a validated Submit reply");
+        };
+        assert_eq!(validated.cut.unwrap().position, requested_time as u64);
+        assert_eq!(validated.requested_micros, Some(requested_time));
+    }
+    assert_eq!(submit.bindings.load(Ordering::Relaxed), 1);
+    assert_eq!(*submit.submissions.lock().unwrap(), [51, 52]);
+    running.stop().await;
 }

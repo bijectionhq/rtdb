@@ -855,13 +855,13 @@ impl FlightService for Service {
             return Err(unsupported());
         }
         #[cfg(feature = "multi")]
-        if let Some(route) = &self.0.config.adapter_route
+        if (self.0.config.adapter_route.is_some() || self.0.config.adapter_submit.is_some())
             && matches!(&self.0.binding, Binding::Ordinary)
             && !self.0.config.store_only
         {
             let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
             return rtdb_types::boxed(|| {
-                self.adapter_read_exchange(call, route.clone(), request.into_inner())
+                self.adapter_exchange(call, request.into_inner())
             }).await;
         }
         let call = self.call(&request, 0).await?;

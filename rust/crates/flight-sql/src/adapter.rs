@@ -4,7 +4,11 @@ use std::sync::{Arc, OnceLock};
 use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
-use rtdb_adapter::{Outcome, ReadStream, Verb, proto::ReadRequest, read_exchange};
+use rtdb_adapter::{
+    Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
+    proto::{ReadRequest, SubmitRequest},
+    read_exchange, submit_exchange,
+};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
@@ -21,6 +25,55 @@ use crate::{
 #[async_trait::async_trait]
 pub trait AdapterRoute: Debug + Send + Sync {
     async fn read(&self, call: AdapterCall, request: ReadRequest) -> Outcome<AdapterRead>;
+}
+
+#[async_trait::async_trait]
+pub trait AdapterSubmitRoute: Debug + Send + Sync {
+    async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding>;
+
+    async fn submit(
+        &self,
+        call: &AdapterCall,
+        writer: WriterBinding,
+        request: SubmitRequest,
+        rows: Rows,
+    ) -> Outcome<SubmitResult>;
+}
+
+struct AdmittedSubmit {
+    call: AdapterCall,
+    route: Arc<dyn AdapterSubmitRoute>,
+    binding: Outcome<WriterBinding>,
+}
+
+#[async_trait::async_trait]
+impl SubmitBackend for AdmittedSubmit {
+    fn bind_writer(&self) -> Outcome<WriterBinding> {
+        self.binding.clone()
+    }
+
+    async fn submit(
+        &self,
+        writer: WriterBinding,
+        request: SubmitRequest,
+        rows: Rows,
+    ) -> Outcome<SubmitResult> {
+        self.route.submit(&self.call, writer, request, rows).await
+    }
+}
+
+enum RegisteredRoute {
+    Read(Arc<dyn AdapterRoute>),
+    Submit(Arc<dyn AdapterSubmitRoute>),
+}
+
+impl RegisteredRoute {
+    fn access(&self) -> DatabaseAccess {
+        match self {
+            Self::Read(_) => DatabaseAccess::Read,
+            Self::Submit(_) => DatabaseAccess::Write,
+        }
+    }
 }
 
 pub struct AdapterCall {
@@ -68,10 +121,9 @@ impl Service {
         Ok(database)
     }
 
-    pub(crate) async fn adapter_read_exchange(
+    pub(crate) async fn adapter_exchange(
         &self,
         mut call: Call,
-        route: Arc<dyn AdapterRoute>,
         mut requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         if !call.session.caller.verified_credential {
@@ -79,11 +131,6 @@ impl Service {
                 "The adapter requires verified credentials",
             )));
         }
-        let principal = call.session.caller.principal.clone();
-        principal
-            .authorize_database(&call.database, DatabaseAccess::Read)
-            .map_err(|error| call.error(status(error)))?;
-        let database = self.adapter_attachment(&mut call)?;
         let first = call
             .cancellation
             .run_until_cancelled(requests.message())
@@ -91,25 +138,64 @@ impl Service {
             .ok_or_else(cancelled)?
             .map_err(|error| call.error(error))?
             .ok_or_else(|| call.error(Status::invalid_argument("Missing adapter command frame")))?;
-        if first
+        let verb = first
             .flight_descriptor
             .as_ref()
-            .and_then(Verb::from_descriptor)
-            != Some(Verb::Read)
-        {
-            return Err(call.error(unsupported()));
+            .and_then(Verb::from_descriptor);
+        let route = match verb {
+            Some(Verb::Read) => self
+                .0
+                .config
+                .adapter_route
+                .clone()
+                .map(RegisteredRoute::Read),
+            Some(Verb::Submit) => self
+                .0
+                .config
+                .adapter_submit
+                .clone()
+                .map(RegisteredRoute::Submit),
+            _ => None,
         }
+        .ok_or_else(|| call.error(unsupported()))?;
+        let principal = call.session.caller.principal.clone();
+        principal
+            .authorize_database(&call.database, route.access())
+            .map_err(|error| call.error(status(error)))?;
+        let database = self.adapter_attachment(&mut call)?;
+        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
 
         let admitted = AdapterCall {
-            database: database.clone(),
+            database,
             principal,
             cancellation: call.cancellation.clone(),
         };
+        let memory = call.memory().clone();
+        let requests: Output<FlightData> =
+            Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
+        match route {
+            RegisteredRoute::Read(route) => {
+                self.adapter_read_exchange(call, route, admitted, first, requests)
+                    .await
+            }
+            RegisteredRoute::Submit(route) => {
+                self.adapter_submit_exchange(call, route, admitted, first, requests)
+                    .await
+            }
+        }
+    }
+
+    async fn adapter_read_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let database = admitted.database.clone();
         let delivery = Arc::new(OnceLock::new());
         let published_delivery = delivery.clone();
-        let memory = call.memory().clone();
-        let requests = requests.map(move |frame| retain_frame(frame?, &memory, 32));
-        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
         let mut frames = read_exchange(
             move |request| async move {
                 let read = route.read(admitted, request).await?;
@@ -151,6 +237,41 @@ impl Service {
                 let grant = read_grant(&call, view.as_ref()).await?;
                 service.check_attachment(&call, &database)?;
                 call.handoff(grant, cutoff)?;
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+
+    async fn adapter_submit_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterSubmitRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        Verb::from_frame(&first).map_err(|error| call.error(error))?;
+        let database = admitted.database.clone();
+        let binding = call
+            .cancellation
+            .run_until_cancelled(route.bind_writer(&admitted))
+            .await
+            .ok_or_else(cancelled)?;
+        let backend = AdmittedSubmit {
+            call: admitted,
+            route,
+            binding,
+        };
+        let mut frames =
+            submit_exchange(backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let service = self.clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                service.check_attachment(&call, &database)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });

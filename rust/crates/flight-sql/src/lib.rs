@@ -1,7 +1,7 @@
 #[cfg(feature = "multi")]
 mod adapter;
 #[cfg(feature = "multi")]
-pub use adapter::{AdapterCall, AdapterRead, AdapterReadDelivery, AdapterRoute};
+pub use adapter::{AdapterCall, AdapterRead, AdapterReadDelivery, AdapterRoute, AdapterSubmitRoute};
 mod auth;
 mod config;
 mod error;
