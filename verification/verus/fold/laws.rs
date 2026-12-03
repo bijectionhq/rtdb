@@ -1,7 +1,21 @@
-use crate::{ack::may_acknowledge, ready::readiness};
+use crate::{ack::may_acknowledge, admission_bounds::fold_matches, ready::{Readiness, readiness}};
 use vstd::prelude::*;
 
 verus! {
+
+pub fn admit_requires_fold(announced: &[u8; 32], decoded: &[u8; 32])
+    requires announced@ != decoded@,
+{
+    let matches = fold_matches(announced, decoded);
+    assert(!matches);
+}
+
+pub fn readiness_has_no_grant(cut: u64, head: u64, linearizable: bool, target: u64)
+    requires !linearizable || cut <= head,
+{
+    let verdict = readiness(cut, head, linearizable, Some(cut), target, true);
+    assert(verdict == Readiness::Writable(cut));
+}
 
 pub fn sealed_but_unapplied_is_never_writable(cut: u64, seal: u64)
     requires cut < seal,

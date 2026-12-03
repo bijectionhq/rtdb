@@ -6,6 +6,7 @@
   "required_functions": {
     "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
     "proof::admission_bounds::announced_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::admission_bounds::fold_matches": "rust/crates/fold/src/admission_bounds.rs",
     "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
     "proof::applied_watermark::replay_preserves_original_watermark_and_receipt": "verification/verus/fold/applied_watermark.rs",
     "proof::catalog_cut_boundary::completed_prefix": "rust/crates/replication/src/catalog_cut.rs",
@@ -25,6 +26,8 @@
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
+    "proof::laws::admit_requires_fold": "verification/verus/fold/laws.rs",
+    "proof::laws::readiness_has_no_grant": "verification/verus/fold/laws.rs",
     "proof::laws::sealed_but_unapplied_is_never_writable": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
     "proof::offset_coverage::a_trimmed_prefix_reports_its_first_required_record": "verification/verus/fold/offset_coverage.rs",
@@ -77,6 +80,23 @@
     "proof::writer_recovery::writer_waits_for_the_recovered_prefix": "verification/verus/fold/writer_recovery.rs"
   },
   "controls": {
+    "skip_fold_check": {
+      "defect": "The first differing digest byte is treated as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "find": "                assert(announced@ != decoded@);\n            }\n            return false;",
+          "replace": "                assert(announced@ != decoded@);\n            }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "function": "fold_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "claim_opens_from_stale_tip": {
       "defect": "A Kafka claim based on a superseded tip can open a term.",
       "mutate": [

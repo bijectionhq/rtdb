@@ -16,6 +16,33 @@ pub(crate) fn announced_in_evidence(floor: u64, head: u64, at: u64, through: u64
     floor > 0 && floor <= at && at <= head && through < at
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (announced@ == decoded@),
+))]
+pub(crate) fn fold_matches(announced: &[u8; 32], decoded: &[u8; 32]) -> bool {
+    let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= 32,
+            forall|past: int| 0 <= past < index ==> #[trigger] announced@[past] == decoded@[past],
+        decreases 32 - index,
+    ))]
+    while index < 32 {
+        if announced[index] != decoded[index] {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(announced@[index as int] != decoded@[index as int]);
+                assert(announced@ != decoded@);
+            }
+            return false;
+        }
+        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(announced@ =~= decoded@); }
+    true
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn expected_suffix(

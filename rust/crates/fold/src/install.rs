@@ -1,7 +1,7 @@
 use rtdb_types::{TableRef, kernel::{Entry, Incarnation, KeyName}};
 
 use crate::{
-    admission_bounds::{SuffixVerdict, announced_in_evidence, suffix_verdict},
+    admission_bounds::{SuffixVerdict, announced_in_evidence, fold_matches, suffix_verdict},
     codec::{Codec, Decoded, supported_codec},
     cursor::{ChainEntry, Cursor, Decision},
     digest::Digest,
@@ -164,7 +164,7 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     {
         return Err(Refusal::HeaderMismatch);
     }
-    if announced.fold != decoded.fold {
+    if !fold_matches(&announced.fold, &decoded.fold) {
         return Err(Refusal::FoldMismatch);
     }
     image_complete(announced.through, summary.tables)?;
@@ -487,10 +487,8 @@ mod tests {
             admit(&summary(&announced, &mismatched)),
             Err(Refusal::RootMismatch)
         );
-        let mismatched = ImageHeader {
-            fold: [8; 32],
-            ..header()
-        };
+        let mut mismatched = header();
+        mismatched.fold[31] ^= 1;
         assert_eq!(
             admit(&summary(&announced, &mismatched)),
             Err(Refusal::FoldMismatch)
