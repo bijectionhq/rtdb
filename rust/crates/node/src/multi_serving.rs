@@ -599,15 +599,14 @@ impl MultiServing {
         database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
     }
 
-    /// Refuses a cut below `head` that the history window no longer covers. The floor is the newest announced root
-    /// rather than the oldest retained one, which this residence does not learn.
+    /// Refuses a cut below `head` that neither the history floor nor the history window still covers.
     async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource, now: Timestamp) -> Result<()> {
         if selected == head.cut() || source.continues() { return Ok(()); }
-        let (window, root) = {
+        let (window, floor) = {
             let database = self.database.lock().await;
-            (database.history_window(), database.job_root())
+            (database.history_window(), database.history_floor())
         };
-        cut::within_history(selected, root.map(|root| root.through), window, now)
+        cut::within_history(selected, floor, window, now)
     }
 
     /// `head` with a guard on its root, for a read that finishes within the call.
@@ -2240,15 +2239,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_a_history_window_an_exact_read_from_the_newest_root_on_is_still_served() {
+    async fn without_a_history_window_an_exact_read_from_the_history_floor_on_is_still_served() {
         let (cell, clock, writer) = windowed_writer(Duration::ZERO).await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
-        let (through, _) = writer.database().lock().await.retained_root(None).await.unwrap();
-        assert!(second.basis.position() >= through, "the second write is at or after the newest root");
+        writer.database().lock().await.retained_root(None).await.unwrap();
+        let floor = writer.database().lock().await.history_floor();
+        assert!(first.system_time < floor && floor <= second.system_time, "the only root reaches through the second write");
         clock.store(30, Ordering::Relaxed);
         writer.transact(write(3, "three", None), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);

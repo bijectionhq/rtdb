@@ -67,11 +67,10 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
 }
 
-/// Refuses `cut` when its system time is earlier than `now - window`, unless it is at or after the batch position
-/// `rooted_through` of the newest root. Without a root nothing has been compacted, so every cut is still readable.
-pub fn within_history(cut: Cut, rooted_through: Option<u64>, window: Duration, now: Timestamp) -> Result<()> {
-    let earliest = Timestamp(now.0.saturating_sub(i64::try_from(window.as_micros()).unwrap_or(i64::MAX)));
-    if cut.system_time >= earliest || rooted_through.is_none_or(|through| cut.basis.position() >= through) {
+/// Refuses `cut` when its system time is earlier than both the database's history `floor` and `now - window`.
+pub fn within_history(cut: Cut, floor: Timestamp, window: Duration, now: Timestamp) -> Result<()> {
+    let earliest = floor.min(Timestamp(now.0.saturating_sub(i64::try_from(window.as_micros()).unwrap_or(i64::MAX))));
+    if cut.system_time >= earliest {
         return Ok(());
     }
     Err(Anomaly::incorrect("rtdb/history-window",
@@ -185,16 +184,20 @@ mod tests {
     use super::{Reads, snapshot, within_history, within_residency};
 
     #[test]
-    fn a_cut_before_the_window_is_readable_only_from_the_newest_root_on() {
-        let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
+    fn a_cut_is_readable_from_the_earlier_of_the_history_floor_and_the_window() {
+        let cut = |time| Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(time) };
         let window = Duration::from_micros(100);
-        within_history(cut(3, 900), Some(5), window, Timestamp(1_000)).unwrap();
-        within_history(cut(5, 10), Some(5), window, Timestamp(1_000)).unwrap();
-        within_history(cut(3, 10), None, window, Timestamp(1_000)).unwrap();
-        let refused = within_history(cut(4, 899), Some(5), window, Timestamp(1_000)).unwrap_err();
-        assert_eq!(refused.code, "rtdb/history-window");
-        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Incorrect);
-        assert_eq!(refused.context["earliest-system-time"], 900);
+        let now = Timestamp(1_000);
+        within_history(cut(900), Timestamp(950), window, now).unwrap();
+        within_history(cut(500), Timestamp(500), window, now).unwrap();
+        within_history(cut(10), Timestamp::MIN, window, now).unwrap();
+        within_history(cut(500), Timestamp(500), Duration::ZERO, now).unwrap();
+        for (floor, window, earliest) in [(950, window, 900), (500, window, 500), (500, Duration::ZERO, 500)] {
+            let refused = within_history(cut(earliest - 1), Timestamp(floor), window, now).unwrap_err();
+            assert_eq!(refused.code, "rtdb/history-window");
+            assert_eq!(refused.category, rtdb_types::AnomalyCategory::Incorrect);
+            assert_eq!(refused.context["earliest-system-time"], earliest);
+        }
     }
 
     #[test]
