@@ -7,6 +7,18 @@
     "--crate-type=lib"
   ],
   "min_verified_functions": 10,
+  "required_functions": {
+    "proof::admission::admits_request": "rust/crates/db/src/multi/store_hold/admission.rs",
+    "proof::admission::admits_retained_span": "rust/crates/db/src/multi/store_hold/admission.rs",
+    "proof::admission::admits_delivery": "rust/crates/db/src/multi/store_hold/admission.rs",
+    "proof::egress_gate::admits_egress": "rust/crates/flight-sql/src/server/egress_gate.rs",
+    "proof::egress_gate::admits_restrict": "rust/crates/flight-sql/src/server/egress_gate.rs",
+    "proof::held_read_uses_the_declared_version": "verification/verus/retained_store_delivery/proof.rs",
+    "proof::retained_window_spans_checked_floor": "verification/verus/retained_store_delivery/proof.rs",
+    "proof::delivery_requires_same_writer_and_registered_turn": "verification/verus/retained_store_delivery/proof.rs",
+    "proof::egress_requires_open_socket_live_cutoff_and_grants": "verification/verus/retained_store_delivery/proof.rs",
+    "proof::restrict_requires_open_socket_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
+  },
   "controls": {
     "exact_read_accepts_later_version": {
       "mutate": [
