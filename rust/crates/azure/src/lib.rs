@@ -1,11 +1,12 @@
 mod connection;
 mod copy;
 mod credential;
-mod process;
-mod powershell;
+mod desktop;
 mod managed;
 mod managed_error;
-mod desktop;
+mod powershell;
+mod process;
+mod retirement;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,7 +73,12 @@ impl AzureConfig {
     /// `storage_root` must already contain the storage version and epoch.
     /// Default credential commands may occupy the caller's thread for up to 30 seconds per attempted provider.
     /// The owner closes and joins `io` after store consumers finish and before shutting down the runtime.
-    pub async fn open(&self, storage_root: &ObjectKey, remotes: &dyn AzureCredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+    pub async fn open(
+        &self,
+        storage_root: &ObjectKey,
+        remotes: &dyn AzureCredentialResolver,
+        io: Arc<IoRegion>,
+    ) -> Result<Arc<dyn ObjectStore>> {
         if self.storage_account.is_empty() || self.container.is_empty() { return Err(invalid("Azure requires an account and container")); }
         let prefix = self.object_prefix(storage_root)?;
         let credentials = self.resolve_credentials(remotes)?;
@@ -87,7 +93,21 @@ impl AzureConfig {
             .with_credentials(credentials);
         let client = builder.clone().with_http_connector(connector.clone()).build().map_err(invalid)?;
         ensure_container(&client, &connection.account, &connection.endpoint, &self.container).await?;
-        let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io).with_catalog_ledger()?;
+        let mut container = connection.endpoint;
+        container
+            .path_segments_mut()
+            .map_err(|_| invalid("Azure endpoint cannot contain a relative path"))?
+            .pop_if_empty()
+            .push(&self.container);
+        let retirement = retirement::AllocationRetirement::new(
+            connection.account,
+            container,
+            Arc::clone(client.credentials()),
+        )
+        .map_err(invalid)?;
+        let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io)
+            .with_catalog_ledger()?
+            .with_exact_allocation_deletion(Arc::new(retirement));
         Ok(Arc::new(store))
     }
 
@@ -131,4 +151,3 @@ async fn ensure_container(client: &MicrosoftAzure, account: &str, endpoint: &url
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb.azure/invalid-config", error.to_string()) }
-

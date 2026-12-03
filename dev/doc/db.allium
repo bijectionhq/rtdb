@@ -1104,6 +1104,9 @@ config {
 -- A follower that reopens loads the latest reported checkpoint and applies its retained suffix.
 -- In the Rust partition owner, trie collection preserves the data and metadata of live and nascent tries in the latest installed checkpoint.
 -- Recovery derives that protection from the restored catalog. Block adoption derives it from the persisted table blocks.
+-- Azure allocation settlement verifies all exact-name inventory pages for snapshots and live and soft-deleted blob versions.
+-- GCS allocation settlement verifies the absence of live, versioned and soft-deleted generations at the exact granted object name.
+-- An unavailable provider inventory or a retained version leaves the grant pending.
 -- The native Classic S3 provider defaults to the legacy escaped key layout.
 -- The literal Classic S3 profile records its layout in a distinct provider configuration type.
 -- Its reads, listings, publications, and internal staging keys use literal storage paths.

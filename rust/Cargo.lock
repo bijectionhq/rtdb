@@ -5326,7 +5326,9 @@ dependencies = [
  "rtdb-storage",
  "rtdb-types",
  "serde",
+ "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]

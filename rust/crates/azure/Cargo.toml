@@ -24,7 +24,7 @@ openssl = "0.10.79"
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "stream"] }
 futures.workspace = true
 base64.workspace = true
-quick-xml = "=0.39.4"
+quick-xml = { version = "=0.39.4", features = ["serialize"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
