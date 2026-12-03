@@ -4490,6 +4490,11 @@ mod tests {
         assert_ne!(selected, Iid(10u128.to_be_bytes()), "a UUID is hashed like every other ID");
     }
 
+    fn fixture_l0(live: &rtdb_index::LiveIndex) -> TrieKey {
+        let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
+        TrieKey::l0(rtdb_types::kernel::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
+    }
+
     fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {
         live_table_with_values((1..=3).map(Value::I64))
     }
@@ -4961,7 +4966,7 @@ mod tests {
         let scorer = rtdb_text::Scorer::new(query, None);
 
         let replaced = crate::ResolvedSearchRow { version, origin: None, visibility: bounds,
-            location: crate::SearchRowLocation::Persisted { trie: TrieKey::l0(state.value().live().through()).unwrap(), page: 0, row: 0 } };
+            location: crate::SearchRowLocation::Persisted { trie: fixture_l0(state.value().live()), page: 0, row: 0 } };
         let reread = verifier.verify_ranked(&BTreeSet::from([version.iid]), Some(vec![replaced]), ColumnId(0), None, &scorer)
             .await.unwrap().unwrap();
         assert_eq!(reread.len(), 1);
@@ -5417,7 +5422,7 @@ mod tests {
         let captured = state.value();
         let snapshot = captured.snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-        let trie = CatalogTrie::notification(TrieKey::l0(captured.live().through()).unwrap(), 0, None).unwrap();
+        let trie = CatalogTrie::notification(fixture_l0(captured.live()), 0, None).unwrap();
         let key = trie.data_key(&slug).unwrap();
         for (index, event) in events.iter_mut().enumerate() {
             let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
@@ -5475,7 +5480,7 @@ mod tests {
         let (state, table, events) = live_table();
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(captured.live().through()).unwrap();
+        let trie = fixture_l0(captured.live());
         let put_fields = captured.live().tables()[&table].column_types().clone();
         let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         let mut children = [None; 4];
@@ -5526,7 +5531,7 @@ mod tests {
         }
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(captured.live().through()).unwrap();
+        let trie = fixture_l0(captured.live());
         let mut put_fields = captured.live().tables()[&table].column_types().clone();
         put_fields.insert("unselected".into(), LogicalType::Scalar(ScalarType::Utf8));
         let page = build_event_batch(&events, Some(put_fields), None).unwrap();
@@ -5847,7 +5852,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
         let put_fields = value.live().tables()[&table].column_types().clone();
@@ -5941,7 +5946,7 @@ mod tests {
         let (state, table, events) = live_table();
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let origins = [0, 1, 2].map(|row| rtdb_types::EventOrigin::at([1; 16], row, trie.through()));
         let mut first = events[0].clone();
         first.entity_key = Some(vec![1].into());
@@ -6010,7 +6015,7 @@ mod tests {
         let (state, table, events) = live_table();
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let older = events[0].clone();
         let newer = StoredEvent { system_from: Timestamp(175), ..older.clone() };
         let erase = StoredEvent { system_from: Timestamp(180), operation: StoredOperation::Erase, ..older.clone() };
@@ -6072,7 +6077,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let snapshot = value.snapshot();
         for read_ahead in [false, true] {
@@ -6113,7 +6118,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         store.delete(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         let snapshot = value.snapshot();
@@ -6138,7 +6143,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -6166,7 +6171,7 @@ mod tests {
         let (state, table, events) = live_table_with_values([Value::Utf8("wide".into())]);
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let trie = fixture_l0(value.live());
         let put_fields = value.live().tables()[&table].column_types().clone();
         let mut event = events[0].clone();
         event.operation = StoredOperation::Put(StructFields::from([
