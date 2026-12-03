@@ -302,12 +302,15 @@ pub enum DueKind {
     Collect,
     /// The erasure-verification sample.
     Sweep,
+    /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
+    /// fold past the expiry drops the pin and the next root and collection let its history go.
+    PinExpiry,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep,
+        Self::Collect, Self::Sweep, Self::PinExpiry,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -322,6 +325,7 @@ impl DueKind {
             Self::Erasure => "erasure",
             Self::Collect => "collect",
             Self::Sweep => "sweep",
+            Self::PinExpiry => "pin_expiry",
         }
     }
 
@@ -947,6 +951,14 @@ mod tests {
         assert_eq!(Tier::Standard.max_history_window(), Duration::from_secs(35 * 86_400));
         assert_eq!(Tier::Free.default_history_window(), Duration::from_secs(86_400));
         assert_eq!(Tier::Standard.default_history_window(), Duration::from_secs(7 * 86_400));
+    }
+
+    #[test]
+    fn a_pin_expiry_marker_round_trips_as_a_database_timer() {
+        let expiry = DueMarker::of_db(Pool::new("p"), 9, DueKind::PinExpiry, db(3));
+        assert!(expiry.key().contains("/pin_expiry/"));
+        assert_eq!(DueMarker::parse(&expiry.key()).unwrap(), expiry);
+        assert_eq!(expiry.db(), Some(db(3)));
     }
 
     #[test]

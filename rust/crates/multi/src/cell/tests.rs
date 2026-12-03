@@ -960,6 +960,22 @@ async fn an_awake_marker_on_a_cold_head_signs_its_floor_once_and_survives_a_refu
     assert!(x.lifecycle.writing().is_empty(), "nothing woke it");
 }
 
+#[tokio::test]
+async fn a_pin_expiry_wakes_a_parked_database_so_a_fold_drops_the_pin() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert!(matches!(head(&x.log, db).await.head, Head::Cold { .. }), "a database is born parked");
+    let expiry = DueMarker::of_db(p.clone(), now_ms(), DueKind::PinExpiry, db);
+    registers.arm(&expiry, "x").await.expect("arm");
+    runner.fire(&expiry, now_ms()).await.expect("pin expiry");
+    assert!(matches!(head(&x.log, db).await.head, Head::Hot { writer, .. } if writer == key(1)), "the timer woke it");
+    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled");
+}
+
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
 #[tokio::test]
 async fn a_sweep_beside_a_disposed_drop_arms_nothing() {

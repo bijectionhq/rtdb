@@ -338,7 +338,9 @@ impl Runner {
                 // The erase job: storage only, on this pool node, waking no database.
                 self.requests.erase(db).await?;
             }
-            DueKind::Sweep => match self.head(subject()?).await? {
+            // A Hot writer folds witnessed time and drops the pin on its own; reaching it, or waking a parked database,
+            // is what makes a fold past the expiry happen.
+            DueKind::Sweep | DueKind::PinExpiry => match self.head(subject()?).await? {
                 // Wake it, or reach its writer: the open re-folds what is owed and runs it.
                 Some(Head::Hot { .. } | Head::Cold { .. }) => {
                     self.requests.wake(subject()?, false).await?;

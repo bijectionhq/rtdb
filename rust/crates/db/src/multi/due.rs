@@ -1,7 +1,8 @@
 //! What a database owes while no writer may be running, as the `due/` timers the control plane arms
 //! (SPEC r4 §5.5). A timer never seals: on fire it sends a request into the pool, and the act re-reads what it depends on.
 //!
-//! A pin needs no timer: it expires by folded time, at the next fold past it.
+//! A pin expires by folded time, at the next fold past it, so a parked database would keep an expired pin's history
+//! until something woke it: its `PinExpiry` timer is that something.
 
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ impl MultiDatabase {
     /// - `Erasure`: now, while an erase is open, for its erase job.
     /// - `Sweep`: a sampled verification, `SWEEP_EVERY` after now, while any erasure deadline is owed.
     /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
+    /// - `PinExpiry`: at each holding pin's expiry.
     pub async fn due(&self, root_moved: bool) -> Result<Vec<Due>> {
         let now = (self.clock)();
         let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().filter_map(|obligation| match obligation.reason {
@@ -41,6 +43,7 @@ impl MultiDatabase {
         if root_moved {
             due.push(Due { kind: DueKind::Collect, at: now });
         }
+        due.extend(self.state().transactions.head().meta.pins().map(|(_, pin)| Due { kind: DueKind::PinExpiry, at: pin.expires }));
         due.sort_by_key(|due| (due.at, due.kind));
         due.dedup();
         Ok(due)
