@@ -77,7 +77,7 @@ pub async fn rewrite(
         outputs.push(descriptor);
     }
     let publication = Publication {
-        table: table.clone(),
+        table_oid: catalog.table_catalog().require_entry(table)?.oid,
         base,
         inputs: files.to_vec(),
         tail: None,

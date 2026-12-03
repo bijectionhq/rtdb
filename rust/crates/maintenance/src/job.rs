@@ -3,7 +3,7 @@ use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}, fold_meta::FoldMeta};
 use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
 use crate::erase_mask::{EraseMask, ErasedSource, NoErasures};
 
@@ -164,12 +164,14 @@ pub enum CapRewrite { Indexed, Unindexed }
 pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
     let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
-    let tries = catalog.tries(&publication.table).await?;
+    let table = catalog.published_table(record).map_err(|refusal|
+        Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
+    let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
     if meta.inherited_cap(tries.admitted()[index]).is_none() { return Ok(None) }
     let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
     if resealed { return Ok(None) }
-    Ok(Some(if meta.declares_accelerators(&publication.table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
+    Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
 }
 
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an

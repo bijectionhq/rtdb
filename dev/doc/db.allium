@@ -3286,6 +3286,7 @@ rule HolderFlushCut {
 
 rule FoldPublish {
     -- Every node folds every Publish at its journal position, in order, so every node reaches the same catalog at the same position.
+    -- A Publish names its table by the oid the table registry gave it and never by name; the catalog resolves the oid through the registry, and refuses one the registry gives no table.
     -- A file publication applies when its inputs are live and admitted at or below its base, its outputs are fresh, and any tail it claims starts at the table's flushed position.
     -- A publication of any kind, ordinary compaction, horizon rewrite, cap rewrite, re-seal or derived file, is refused when it was planned before its table's latest erase, or when it consumes or extends a file admitted before that erase, unless it witnesses that erase as the one whose mask it applied.
     -- The table's latest erase is enough: an erase names entities of particular tables, and a publication only rewrites one table's files.

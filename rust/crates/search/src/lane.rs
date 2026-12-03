@@ -236,7 +236,8 @@ impl ArtefactBuilder for SearchBuilder {
         } else {
             self.stage(job, source, snapshot, cancellation).await?
         };
-        let decision = rtdb_index::publish_derived_file(self.store.as_ref(), publisher, snapshot.trie_catalog(), &definition.table, base, &job.tries(),
+        let entry = snapshot.table_catalog().require_entry(&definition.table)?;
+        let decision = rtdb_index::publish_derived_file(self.store.as_ref(), publisher, snapshot.trie_catalog(), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
         self.runtime.clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });

@@ -55,6 +55,7 @@ impl FlushPolicy {
 ///
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
+/// `catalog`'s registry holds every frozen table's oid, which its publication names it by.
 pub async fn flush_cut(
     frozen: &FrozenLive,
     through: Pos,
@@ -106,9 +107,10 @@ pub async fn flush_cut(
         if flushed == through {
             continue;
         }
+        let table_oid = catalog.table_catalog().require_entry(table)?.oid;
         let file = write_l0(live, through, store, memory, seed, &mut names).await?;
         let publication = Publication {
-            table: table.clone(),
+            table_oid,
             base: through,
             inputs: Vec::new(),
             tail: Some((flushed, through)),
@@ -435,7 +437,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = BoundedCatalog::empty(
             Incarnation([3; 32]),
-            TableCatalog::default(),
+            TableCatalog::default().with_system_tables().unwrap(),
             &store,
             rtdb_types::ObjectNameKey::for_tests(),
             PageCache::new(MemoryBudget::new(1 << 20)),
@@ -487,7 +489,7 @@ mod tests {
             .unwrap();
         assert_eq!(records.len(), 1);
         let record = records.into_iter().next().unwrap();
-        assert_eq!(record.publication().table, batches_table());
+        assert_eq!(catalog.published_table(&record).unwrap(), &batches_table());
         assert_eq!(record.publication().tail, Some((Pos(0), Pos(3))));
         assert_eq!(
             record.wire().outputs[0].trie_key.as_deref(),
@@ -521,8 +523,6 @@ mod tests {
         );
         assert_eq!(summary.may_hold_erase, Some(false));
         let applied = catalog
-            .with_allocations_of(&catalog.table_catalog().with_entries_for([record.publication().table.clone()]).unwrap())
-            .unwrap()
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(
@@ -563,12 +563,14 @@ mod tests {
             Interval::ALL,
         )
         .unwrap();
-        let live = head.live().apply(&tx.stage().unwrap()).unwrap();
+        let staged = tx.stage().unwrap();
+        let live = head.live().apply(&staged).unwrap();
         let frozen = live.freeze(key).unwrap();
+        let catalog = head.catalog.with_allocations_of(&staged.register_tables(head.snapshot.table_catalog()).unwrap()).unwrap();
         let records = flush_cut(
             &frozen,
             Pos(1),
-            &head.catalog,
+            &catalog,
             &store,
             &memory,
             head.snapshot.stats_seed(),
@@ -577,7 +579,7 @@ mod tests {
         .unwrap();
         let names = records
             .iter()
-            .map(|record| record.publication().table.clone())
+            .map(|record| catalog.published_table(record).unwrap().clone())
             .collect::<Vec<_>>();
         assert_eq!(names, [batches_table(), table]);
         let summary = records[1].wire().outputs[0].summary.as_ref().unwrap();

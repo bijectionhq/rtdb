@@ -337,10 +337,10 @@ impl Record {
     }
 
     /// The `Publish` record adding derived files to live tries: see `crate::derived_publication`.
-    pub fn derived(table: &rtdb_types::TableRef, base: kernel::Pos,
+    pub fn derived(table_oid: u32, base: kernel::Pos,
         derivations: Vec<(kernel::ObjectName, Vec<crate::log::proto::publication::DerivedFile>)>) -> Result<Self>
     {
-        crate::derived_publication(table, base, derivations).map(Self::Publish)
+        crate::derived_publication(table_oid, base, derivations).map(Self::Publish)
     }
 
     pub fn permits_fresh_restore(&self) -> bool {

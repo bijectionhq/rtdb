@@ -211,7 +211,7 @@ impl MultiDatabase {
         let upload = CutUpload::new(
             cut.at,
             head.live().freeze(cut.hi)?,
-            Arc::clone(&head.catalog),
+            Arc::new(head.with_staged_allocations()?),
             head.snapshot.stats_seed(),
             self.sealing(),
             Arc::clone(&self.flush_cut.memory),
@@ -389,8 +389,10 @@ impl MultiDatabase {
         let publication = record.publication();
         let own = crate::head::incarnation(self.options.database);
         let catalog = Arc::clone(&self.state().transactions.head().catalog);
+        let table = catalog.published_table(record).map_err(|refusal|
+            Anomaly::fault("rtdb/publication-table", format!("A compaction names no registered table: {:?}", refusal.0)))?;
         let mut files = Vec::new();
-        for descriptor in catalog.tries(&publication.table).await?.descriptors() {
+        for descriptor in catalog.tries(table).await?.descriptors() {
             if !descriptor.object_names().any(|name| publication.inputs.contains(&name)) { continue; }
             for (name, sealed) in descriptor.sealed_objects().filter(|(name, _)| name.incarnation != own) {
                 files.push((ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?, sealed));

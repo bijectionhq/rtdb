@@ -368,7 +368,7 @@ mod tests {
         };
         let publication = crate::PublishRecord::new(
             &rtdb_types::kernel::Publication {
-                table: rtdb_types::TableRef::new("public", "inventory"),
+                table_oid: 7,
                 base: Pos(12),
                 inputs: vec![],
                 tail: Some((Pos(12), Pos(14))),

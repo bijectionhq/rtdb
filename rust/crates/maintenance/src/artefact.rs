@@ -99,11 +99,12 @@ pub trait ArtefactPublisher: rtdb_index::DerivedPublisher {}
 impl<T: rtdb_index::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
 
 /// Drops every derived file of the definition versions `records` were built for, which have left force, from the table's live tries.
-async fn retire_derived(publisher: &dyn ArtefactPublisher, table: &TableRef, base: rtdb_types::kernel::Pos, records: &[(TrieKey, ArtefactRecord)]) -> Result<()> {
+async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_format::catalog::TableEntry, base: rtdb_types::kernel::Pos, records: &[(TrieKey, ArtefactRecord)]) -> Result<()> {
+    let table = &entry.table;
     let retirements = records.iter().map(|(_, record)| rtdb_format::Retirement::of(record).ok_or_else(|| Anomaly::fault(
         "rtdb.maintenance/derived-version-invalid", format!("A derived file of {table} names a negative definition version"))))
         .collect::<Result<BTreeSet<_>>>()?;
-    match rtdb_index::retire_derived(publisher, table, base, retirements.into_iter().collect()).await? {
+    match rtdb_index::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await? {
         Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => Ok(()),
         refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived retirement: {refused:?}"))),
     }
@@ -271,7 +272,7 @@ impl Retirement {
             let outcome: Result<()> = async {
                 let mut records = retired_artefacts(snapshot.trie_catalog(), &table, &self.kind, definitions, basis);
                 records.retain(|(_, record)| !builder.retire_with_owner(record));
-                if !records.is_empty() { retire_derived(self.publisher.as_ref(), &table, base, &records).await?; }
+                if !records.is_empty() { retire_derived(self.publisher.as_ref(), entry, base, &records).await?; }
                 let prefix = ObjectKey::new(entry.slug.artefacts_prefix()).map_err(crate::invalid)?;
                 let listed = self.store.list(Some(&prefix)).await.map_err(crate::invalid)?;
                 for key in stray_artefacts(snapshot.trie_catalog(), &table, &entry.slug, &self.kind, definitions, basis, listed.iter().map(|object| &object.key)) {

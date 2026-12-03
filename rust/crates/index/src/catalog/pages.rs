@@ -825,7 +825,7 @@ impl BoundedCatalog {
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
         let publication = record.publication();
-        let cat = match self.table_cat(&publication.table) {
+        let cat = match self.published_table(record).and_then(|table| self.table_cat(table)) {
             Ok(cat) => cat,
             Err(refusal) => return refusal.0,
         };
@@ -844,7 +844,7 @@ impl BoundedCatalog {
         next.require_registered(e.named_tables())?;
         match e {
             CatalogEvent::Publish(record) => {
-                let table = &record.publication().table;
+                let table = self.published_table(record)?;
                 let cat = self.table_cat(table)?.publish(at, record)?;
                 next.put_table(table, cat);
             }
@@ -911,7 +911,10 @@ impl BoundedCatalog {
         event: &CatalogEvent,
     ) -> Result<std::result::Result<Self, CatalogRefusal>> {
         let table = match event {
-            CatalogEvent::Publish(record) => &record.publication().table,
+            CatalogEvent::Publish(record) => match self.published_table(record) {
+                Ok(table) => table,
+                Err(refusal) => return Ok(Err(refusal)),
+            },
             CatalogEvent::RetireTables(batch) => {
                 let retirement = TableRetirement { at, as_of: batch.as_of() };
                 let mut next = self.clone();
@@ -1093,6 +1096,12 @@ impl BoundedCatalog {
     }
 
     /// The table's fold state: its resident leaves under its current scalars.
+    /// The table a publication names by its oid, which the registry resolves; a publication carries no table name.
+    pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
+        let oid = record.publication().table_oid;
+        self.schema.table_of(oid).ok_or(CatalogRefusal(Decision::UnregisteredOid(oid)))
+    }
+
     fn table_cat(&self, table: &TableRef) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
@@ -1526,9 +1535,10 @@ mod tests {
     fn table() -> TableRef { TableRef::new("public", "docs") }
     /// The registry the database's allocator would hold once transactions had written each table these tests name.
     fn registry() -> TableCatalog {
-        TableCatalog::default().with_entries_for(["docs", "other", "archive", "still_live", "secret_table"]
+        TableCatalog::default().with_entries_for(["docs", "other", "archive", "still_live", "secret_table", "later"]
             .map(|name| TableRef::new("public", name))).unwrap()
     }
+    fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
     fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { incarnation: incarnation(), seq }, digest: [seq as u8; 32] } }
     fn l0(seq: u64) -> publication::File {
         publication::File {
@@ -1540,7 +1550,7 @@ mod tests {
         }
     }
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent {
-        let publication = Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+        let publication = Publication { table_oid: oid(&table()), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
             outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
@@ -1553,7 +1563,7 @@ mod tests {
             .step(Pos(7), &flush(5, 6, 2)).unwrap();
         let compact = |base, inputs: &[u64], out, horizon| {
             let publication = Publication {
-                table: table(), base: Pos(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
+                table_oid: oid(&table()), base: Pos(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
                 tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon,
             };
             PublishRecord::new(&publication, vec![l0(out)]).unwrap()
@@ -1591,7 +1601,7 @@ mod tests {
             _ => panic!("Invalid catalog fixture position {at}"),
         };
         let publication = Publication {
-            table: table(), base: Pos(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
+            table_oid: oid(&table()), base: Pos(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
             outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Pos(lo), Pos(hi))),
             drop_markers_below: prune.map(Pos), absorbs_erase: witness.map(Pos), horizon: None,
         };
@@ -1683,7 +1693,7 @@ mod tests {
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let later = TableRef::new("public", "later");
         let publication = Publication {
-            table: later.clone(), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
+            table_oid: oid(&later), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
             outputs: vec![output(200)], drop_markers_below: None, absorbs_erase: None, horizon: None,
         };
         let record = rtdb_format::PublishRecord::new(&publication, vec![l0(200)]).unwrap();
@@ -1775,7 +1785,7 @@ mod tests {
                 version: None,
             });
             let publication = Publication {
-                table: table(), base, inputs, tail, outputs: vec![output(sequence)],
+                table_oid: oid(&table()), base, inputs, tail, outputs: vec![output(sequence)],
                 drop_markers_below: None, absorbs_erase: None, horizon: None,
             };
             CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
@@ -1827,7 +1837,7 @@ mod tests {
             file
         };
         for seq in 1..=200u64 {
-            let publication = Publication { table: table(), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
+            let publication = Publication { table_oid: oid(&table()), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
                 outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None, horizon: None };
             let record = rtdb_format::PublishRecord::new(&publication, vec![sealed(seq, 1 + seq / 101)]).unwrap();
             catalog = catalog.step(Pos(seq + 1), &CatalogEvent::Publish(record)).unwrap();
@@ -1903,7 +1913,7 @@ mod tests {
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let live_table = TableRef::new("public", "still_live");
         let live = Publication {
-            table: live_table.clone(),
+            table_oid: oid(&live_table),
             base: Pos(1),
             inputs: vec![],
             tail: Some((Pos(0), Pos(1))),
@@ -2009,7 +2019,7 @@ mod tests {
         let empty = BoundedCatalog::empty(incarnation(), registry, store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(cache));
         let mut catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: names.clone(), at: Pos(1) }).unwrap();
         for (offset, table) in names.iter().enumerate() {
-            let publication = Publication { table: table.clone(), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
+            let publication = Publication { table_oid: registry.entry(table).unwrap().oid, base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
                 outputs: vec![output(100 + offset as u64)], drop_markers_below: None, absorbs_erase: None, horizon: None };
             let record = rtdb_format::PublishRecord::new(&publication, vec![l0(100 + offset as u64)]).unwrap();
             catalog = catalog.step(Pos(2 + offset as u64), &CatalogEvent::Publish(record)).unwrap();

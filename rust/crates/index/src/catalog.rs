@@ -158,6 +158,10 @@ impl TableCatalog {
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
     pub fn entries(&self) -> impl Iterator<Item = &TableEntry> { self.entries.values() }
     pub fn entry(&self, table: &TableRef) -> Option<&TableEntry> { self.entries.get(table) }
+    /// `table`'s entry, which a record naming the table by its oid needs.
+    pub fn require_entry(&self, table: &TableRef) -> Result<&TableEntry> {
+        self.entries.get(table).ok_or_else(|| invalid(format!("Table {table} has no oid")))
+    }
     pub fn table_of(&self, oid: u32) -> Option<&TableRef> {
         self.entries.values().find(|entry| entry.oid == oid).map(|entry| &entry.table)
     }

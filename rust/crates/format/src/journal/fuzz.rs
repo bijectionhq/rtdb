@@ -44,7 +44,7 @@ fn seeded_checkpoint_envelopes() {
         }).collect();
         let lower = seed % 1024;
         let publish = Record::publish(&kernel::Publication {
-            table: rtdb_types::TableRef::new("public", format!("t{}", seed % 7)),
+            table_oid: 1 + (seed % 7) as u32,
             base: kernel::Pos(lower),
             tail: (seed % 2 == 0).then_some((kernel::Pos(lower), kernel::Pos(lower + 1 + seed % 64))),
             inputs: inputs.clone(),

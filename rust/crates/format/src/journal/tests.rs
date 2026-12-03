@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::{TableRef, Timestamp, kernel::{Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Timestamp, kernel::{Incarnation, ObjectRef, Pos}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -98,7 +98,7 @@ fn name(seq: u64) -> kernel::ObjectName {
 
 fn publication() -> kernel::Publication {
     kernel::Publication {
-        table: TableRef::new("public", "docs"),
+        table_oid: 1,
         base: Pos(3),
         inputs: vec![],
         tail: Some((Pos(3), Pos(8))),

@@ -483,7 +483,8 @@ The register of formats:
 | 11 | catalog page format 5, whose schema page records the oid allocator's high-water mark, and oids that follow transaction order and are renewed when a dropped table is redeclared; refused. |
 | 12 | stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded; refused. |
 | 13 | stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase; refused. |
-| 14 | written: retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet announced, and tenure-tagged root objects (§11.13). |
+| 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet announced, and tenure-tagged root objects (§11.13); refused. |
+| 15 | written: `Publish` records whose publication names its table by the oid the table registry gave it (`table_oid`, field 11), never by name. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

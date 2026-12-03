@@ -256,7 +256,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let upload = super::flush::CutUpload::new(
         2,
         head.live().freeze(key).unwrap(),
-        Arc::clone(&head.catalog),
+        Arc::new(head.with_staged_allocations().unwrap()),
         head.snapshot.stats_seed(),
         writer.sealing(),
         rtdb_types::MemoryBudget::new(1 << 20),
@@ -265,7 +265,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let [Record::Publish(record)] = uploaded.publications.as_slice() else {
         panic!("expected one batch-time publication");
     };
-    assert_eq!(record.publication().table, TableRef::new("rtdb", "batches"));
+    assert_eq!(head.with_staged_allocations().unwrap().published_table(record).unwrap(), &TableRef::new("rtdb", "batches"));
 }
 
 #[tokio::test]

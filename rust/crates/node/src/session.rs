@@ -1038,6 +1038,11 @@ mod capture_tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
+    fn registry() -> rtdb_index::TableCatalog {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
+            rtdb_types::LineageKeys::for_tests()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
+    }
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(table).of(&EntityId::Integer(id)),
@@ -1062,7 +1067,7 @@ mod capture_tests {
             trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
@@ -1074,7 +1079,7 @@ mod capture_tests {
         let empty = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store,
             PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
-        let registered = empty.catalog.with_allocations_of(&empty.catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()).unwrap();
+        let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_types::LineageKeys::for_tests()).unwrap()
             .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
             .step(Pos(4), &flush(other(), 2, 11)).unwrap();

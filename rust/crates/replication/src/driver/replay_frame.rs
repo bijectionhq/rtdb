@@ -511,11 +511,11 @@ mod tests {
     #[test]
     fn admission_only_projects_catalog_publications_from_publication_frames() {
         use rtdb_format::PublishRecord;
-        use rtdb_types::{TableRef, kernel::Publication};
+        use rtdb_types::kernel::Publication;
 
         let state = Folded::start(Incarnation([1; 32]), ReplayState);
         let published = Publication {
-            table: TableRef::new("public", "inventory"),
+            table_oid: 7,
             base: Pos(0),
             inputs: vec![],
             tail: None,

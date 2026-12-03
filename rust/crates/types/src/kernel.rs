@@ -246,7 +246,8 @@ pub struct ObjectRef {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Publication {
-    pub table: TableRef,
+    /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
+    pub table_oid: u32,
     pub base: Pos,
     pub inputs: Vec<ObjectName>,
     pub tail: Option<(Pos, Pos)>,

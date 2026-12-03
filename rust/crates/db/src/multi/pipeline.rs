@@ -1880,13 +1880,13 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
 
 #[cfg(test)]
 mod waiting_tests {
-    use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, Pos, Publication}};
+    use rtdb_types::kernel::{Incarnation, ObjectName, Pos, Publication};
 
     use super::*;
 
     fn record(inputs: u64, absorbs_erase: Option<Pos>) -> Box<PublishRecord> {
         let publication = Publication {
-            table: TableRef::new("public", "docs"),
+            table_oid: 1,
             base: Pos(1),
             inputs: (0..inputs).map(|seq| ObjectName { incarnation: Incarnation([1; 32]), seq }).collect(),
             tail: None,

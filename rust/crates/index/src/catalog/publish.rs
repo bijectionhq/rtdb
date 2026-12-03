@@ -89,6 +89,8 @@ pub enum Decision {
     NotResident(TableRef),
     /// The table has no oid: no transaction registered it.
     Unregistered(TableRef),
+    /// A publication names an oid the registry gives no table.
+    UnregisteredOid(u32),
 }
 
 /// A catalog event that was not applied; the catalog is unchanged.
@@ -112,10 +114,11 @@ pub enum CatalogEvent {
 }
 
 impl CatalogEvent {
-    /// The tables folding this event gives a catalog slot, which the schema must hold an oid for.
+    /// The tables this event names, which the schema must hold an oid for; a `Publish` names its table by oid, which
+    /// `BoundedCatalog::published_table` resolves.
     pub fn named_tables(&self) -> Vec<&TableRef> {
         match self {
-            Self::Publish(record) => vec![&record.publication().table],
+            Self::Publish(_) => Vec::new(),
             Self::BatchTouch { tables, .. } => tables.iter().collect(),
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
@@ -400,13 +403,13 @@ mod tests {
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()
     }
-    fn table() -> TableRef { TableRef::new("public", "docs") }
+    const TABLE: u32 = 1;
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
-        Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
+        Publication { table_oid: TABLE, base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
             drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
     fn compact(base: u64, inputs: &[u64], out: u64) -> Publication {
-        Publication { table: table(), base: Pos(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
+        Publication { table_oid: TABLE, base: Pos(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
             outputs: vec![object(out)], drop_markers_below: None, absorbs_erase: None, horizon: None }
     }
 
@@ -549,7 +552,7 @@ mod tests {
         }
     }
     fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_publication(&table(), Pos(base),
+        rtdb_format::derived_publication(TABLE, Pos(base),
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
     fn artefacts_of(cat: &TableCat, trie: u64) -> Vec<ObjectName> {
@@ -570,7 +573,7 @@ mod tests {
 
         let second = extended.publish(Pos(10), &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
         assert_eq!(artefacts_of(&second, 1), vec![name(50), name(51)], "two files of one definition version are told apart by name");
-        let merge = rtdb_format::derived_retirement(&table(), Pos(10),
+        let merge = rtdb_format::derived_retirement(TABLE, Pos(10),
             vec![rtdb_format::Retirement::File(name(50)), rtdb_format::Retirement::File(name(51))],
             vec![(name(1), vec![derived(1, 52, 1)])]).unwrap();
         assert_eq!(second.decide(Pos(11), &merge), Decision::Applied);
@@ -622,7 +625,7 @@ mod tests {
         rtdb_format::Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
-        rtdb_format::derived_retirement(&table(), Pos(base), vec![retirement(version)],
+        rtdb_format::derived_retirement(TABLE, Pos(base), vec![retirement(version)],
             extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
     }
 
@@ -653,7 +656,7 @@ mod tests {
         let replaced = catalog.publish(Pos(8), &replacement).unwrap();
         assert_eq!(artefacts_of(&replaced, 1), vec![name(51)]);
         assert_eq!(replaced.decide(Pos(9), &replacement), Decision::AlreadyApplied);
-        assert!(rtdb_format::derived_retirement(&table(), Pos(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
+        assert!(rtdb_format::derived_retirement(TABLE, Pos(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
             "a publication does not add a file of a version it retires");
     }
 }

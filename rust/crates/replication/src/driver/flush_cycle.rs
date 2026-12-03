@@ -278,7 +278,7 @@ impl ReplicationDriver {
         let cut = FrozenCut::capture(hi, through, transaction.source, transaction.chain, &self.fold.head.meta, schema)?;
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
-        let catalog = Arc::clone(&self.fold.head.catalog);
+        let catalog = Arc::new(self.fold.head.catalog.with_allocations_of(&cut.schema)?);
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
         let seed = self.fold.head.snapshot.stats_seed();
@@ -611,7 +611,7 @@ mod tests {
         use crate::appender::ReplicaAppender;
         use rtdb_columnar::MemoryBudget;
         use rtdb_storage::{cache::BufferPool, log::MemoryLog};
-        use rtdb_types::{StorageEpoch, TableRef, kernel::Publication};
+        use rtdb_types::{StorageEpoch, kernel::Publication};
         use std::time::Duration;
         use tokio_util::sync::CancellationToken;
 
@@ -641,10 +641,10 @@ mod tests {
             Arc::new(|| Timestamp(42)),
         );
         let job = tokio::spawn(appender.with_heartbeat(false).run());
-        let make = |name| {
+        let make = |table_oid| {
             PublishRecord::new(
                 &Publication {
-                    table: TableRef::new("public", name),
+                    table_oid,
                     base: Pos(1),
                     inputs: vec![],
                     tail: Some((Pos(0), Pos(1))),
@@ -656,8 +656,8 @@ mod tests {
             )
             .unwrap()
         };
-        let expected = make("inventory");
-        let other = make("accounts");
+        let expected = make(7);
+        let other = make(8);
         let write = PendingWrite::new(
             WriteBody::Kernel(ChainedBody::Publication(expected.clone())),
             None,

@@ -261,11 +261,6 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
 mod tests {
     use super::*;
 
-    /// `catalog` with `record`'s table given its oid, as the transaction that wrote it would have.
-    fn registered(catalog: &rtdb_index::catalog::BoundedCatalog, record: &rtdb_format::PublishRecord) -> rtdb_index::catalog::BoundedCatalog {
-        catalog.with_allocations_of(&catalog.table_catalog().with_entries_for([record.publication().table.clone()]).unwrap()).unwrap()
-    }
-
     fn batch(position: u64, time: i64) -> ChangedBatch {
         let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
@@ -299,14 +294,14 @@ mod tests {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
-            catalog = registered(&catalog, &record).step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
         let later = rtdb_replication::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
-        let data = later.iter().find(|record| record.publication().table == docs()).unwrap().publication().outputs[0].name;
+        let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
         for (at, record) in (7..).zip(later) {
-            catalog = registered(&catalog, &record).step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();

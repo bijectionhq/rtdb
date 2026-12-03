@@ -943,7 +943,8 @@ impl SearchBuilder {
         let anchor = change.run.as_ref().and_then(|run| run.sources().max()).ok_or_else(|| fault("A logical search run has no source trie"))?;
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(file._dir, file.path, change.to_artefact()?)?;
-        settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, &index.table, base, &[TrieKey::l0(anchor)?],
+        let entry = planned.table_catalog().require_entry(&index.table)?;
+        settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires).await)
     }
 }
@@ -966,7 +967,8 @@ fn run_object(run: &SearchRun) -> Result<ObjectName> {
 /// Drops the runs stored under `runs` from the table's live tries.
 async fn retire_runs(publisher: &dyn ArtefactPublisher, planned: &PartitionValue, table: &TableRef, runs: Vec<ObjectName>) -> Result<()> {
     let base = planned.head()?.catalog.at();
-    settle(rtdb_index::retire_derived(publisher, table, base, runs.into_iter().map(Retirement::File).collect()).await)
+    let entry = planned.table_catalog().require_entry(table)?;
+    settle(rtdb_index::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
 }
 
 /// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, and
@@ -1178,7 +1180,7 @@ mod tests {
     #[async_trait::async_trait]
     impl DerivedPublisher for CatalogPublisher {
         async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
-            let table = record.publication().table.clone();
+            let table = self.head.0.published_table(&record).expect("a registered table").clone();
             let reject = {
                 let mut target = self.reject_once.lock();
                 target.as_ref() == Some(&table) && target.take().is_some()

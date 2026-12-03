@@ -227,7 +227,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
-        let record = rtdb_format::derived_publication(&TableRef::new("public", "docs"), rtdb_types::kernel::Pos(9), Vec::new()).unwrap();
+        let record = rtdb_format::derived_publication(1, rtdb_types::kernel::Pos(9), Vec::new()).unwrap();
         let builder = Scripted(
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::incorrect("rtdb/test", "refused"))]),
             Mutex::default(),

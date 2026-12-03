@@ -48,7 +48,8 @@ impl Catalogs {
     fn flush(&self, seq: u64) {
         let table = TableRef::new("public", "foo");
         let flushed = self.current().flushed(&table).unwrap_or(Pos(0));
-        let publication = Publication { table, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
+        let table_oid = self.current().table_catalog().entry(&table).unwrap().oid;
+        let publication = Publication { table_oid, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
             outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
         let file = descriptor(seq, &TrieKey::l0(Pos(seq)).unwrap());
         assert_eq!(self.step(record(publication, vec![file])), Decision::Applied);
@@ -96,7 +97,7 @@ struct NamingExecutor(AtomicUsize);
 impl CompactionExecutor for NamingExecutor {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         let seq = 1000 + self.0.fetch_add(1, Ordering::SeqCst) as u64;
-        let publication = Publication { table: job.table().clone(), base: job.base(), inputs: job.names().collect(),
+        let publication = Publication { table_oid: rtdb_format::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
         Ok(record(publication, vec![descriptor(seq, job.output())]))
     }

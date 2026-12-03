@@ -67,11 +67,6 @@ message FlushBlock {
 }
 
 message Publication {
-    message Table {
-        string schema = 1;
-        string name = 2;
-    }
-
     message ObjectName {
         bytes incarnation = 1;
         uint64 sequence = 2;
@@ -143,7 +138,9 @@ message Publication {
         ObjectName file = 4;
     }
 
-    Table table = 1;
+    reserved 1;
+    // The oid the table registry gave the table; a publication names no table.
+    uint32 table_oid = 11;
     uint64 base = 2;
     repeated ObjectName inputs = 3;
     Tail tail = 4;

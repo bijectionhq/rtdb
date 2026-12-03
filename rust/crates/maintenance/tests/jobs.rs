@@ -28,7 +28,7 @@ fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
-        let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
+        let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
             outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let record = PublishRecord::new(&publication, vec![file]).unwrap();
         catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
@@ -111,7 +111,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 
     let recent = file(4, 0, &[]);
     let publication = Publication {
-        table: table.clone(), base: Pos(5), inputs: Vec::new(), tail: Some((Pos(3), Pos(6))),
+        table_oid: erased.table_catalog().entry(&table).unwrap().oid, base: Pos(5), inputs: Vec::new(), tail: Some((Pos(3), Pos(6))),
         outputs: vec![ObjectRef::try_from(&recent).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None,
     };
     let publish = PublishRecord::new(&publication, vec![recent]).unwrap();

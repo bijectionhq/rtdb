@@ -192,7 +192,8 @@ impl DomainStorage {
                 let retirements = records.iter().filter_map(|(_, record)| rtdb_format::Retirement::of(record))
                     .collect::<std::collections::BTreeSet<_>>();
                 if !retirements.is_empty() {
-                    rtdb_index::retire_derived(publisher, &table, base, retirements.into_iter().collect()).await?;
+                    let entry = value.table_catalog().require_entry(&table)?;
+                    rtdb_index::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
                 }
             }
         }

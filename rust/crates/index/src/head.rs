@@ -137,7 +137,8 @@ impl HeadState {
     /// The tables whose leaves `step` needs resident to fold `event`.
     pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
         match event {
-            CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
+            CatalogEvent::Publish(record) =>
+                self.snapshot.table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
             CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
@@ -165,8 +166,8 @@ impl HeadState {
     }
 
     /// The catalog with the oids this head's staged transactions allocated, which the database's one allocator gave in
-    /// transaction order.
-    fn with_staged_allocations(&self) -> Result<BoundedCatalog> {
+    /// transaction order: what a flush names its tables' oids from.
+    pub fn with_staged_allocations(&self) -> Result<BoundedCatalog> {
         self.catalog.with_allocations_of(self.snapshot.table_catalog())
     }
 
@@ -201,14 +202,18 @@ impl HeadState {
 
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
         let before = self.snapshot.trie_catalog_ref();
-        let view = match event {
-            CatalogEvent::Publish(record) => {
-                let table = &record.publication().table;
+        let published = match event {
+            CatalogEvent::Publish(record) => Some(catalog.published_table(record).map_err(|refusal|
+                Anomaly::fault("rtdb.index/head-step", format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?.clone()),
+            _ => None,
+        };
+        let view = match (event, &published) {
+            (CatalogEvent::Publish(_), Some(table)) => {
                 let tries = catalog.resident_tries(table)
                     .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
                 Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?)
             }
-            CatalogEvent::RetireTables(batch) => {
+            (CatalogEvent::RetireTables(batch), _) => {
                 let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
                 Arc::new(before.with_cataloged_retirements(retirements))
             }
@@ -223,7 +228,10 @@ impl HeadState {
         };
         let catalog = match event {
             CatalogEvent::Publish(record) => match record.publication().tail {
-                Some((lo, hi)) => self.with_tail_statistics(catalog, &record.publication().table, lo, hi)?,
+                Some((lo, hi)) => match &published {
+                    Some(table) => self.with_tail_statistics(catalog, table, lo, hi)?,
+                    None => catalog,
+                },
                 None => catalog,
             },
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some_and(|meta| !meta.hlls.is_empty()) =>
@@ -277,6 +285,10 @@ mod tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
+    fn registry() -> TableCatalog {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        empty(&store).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
+    }
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: LineageKeys::for_tests().table(table).of(&EntityId::Integer(id)),
@@ -302,7 +314,7 @@ mod tests {
             trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
             drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
@@ -315,7 +327,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
-        let registered = empty.catalog.with_allocations_of(&empty.catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()).unwrap();
+        let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())

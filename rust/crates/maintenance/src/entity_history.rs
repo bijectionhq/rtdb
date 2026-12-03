@@ -44,7 +44,8 @@ impl ArtefactBuilder for EntityHistoryBuilder {
         let staged = self.stage(job, source, value, cancellation).await?;
         let sha256 = rtdb_format::file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
-        rtdb_index::publish_derived_file(self.store.as_ref(), publisher, value.trie_catalog(), &job.definition.table, base, &job.tries(),
+        let entry = value.table_catalog().require_entry(&job.definition.table)?;
+        rtdb_index::publish_derived_file(self.store.as_ref(), publisher, value.trie_catalog(), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
     }
 }

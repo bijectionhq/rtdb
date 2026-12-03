@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Iid, Result, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
@@ -285,11 +285,11 @@ impl From<&Retirement> for publication::DerivedRetirement {
 /// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
 /// stored under fresh object names.
 /// A journal `Publish` record and a chained publication frame both carry it.
-pub fn derived_publication(table: &TableRef, base: Pos, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
+pub fn derived_publication(table_oid: u32, base: Pos, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
     -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
-        table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+        table_oid: Some(table_oid),
         base: Some(base.0),
         derivations: derivations.into_iter()
             .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
@@ -301,11 +301,11 @@ pub fn derived_publication(table: &TableRef, base: Pos, derivations: Vec<(kernel
 /// The derived publication dropping every derived file of each of `retirements` from every live trie of `table`, then
 /// adding `derivations`' derived files, planned against the catalog at `base`.
 /// Carrying both makes replacing one definition version with the next a single step.
-pub fn derived_retirement(table: &TableRef, base: Pos, retirements: Vec<Retirement>,
+pub fn derived_retirement(table_oid: u32, base: Pos, retirements: Vec<Retirement>,
     derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>) -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
-        table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+        table_oid: Some(table_oid),
         base: Some(base.0),
         derivations: derivations.into_iter()
             .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
@@ -321,9 +321,9 @@ impl Eq for PublishRecord {}
 impl PublishRecord {
     /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
     pub fn new(publication: &kernel::Publication, outputs: Vec<publication::File>) -> Result<Self> {
-        let kernel::Publication { table, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
+        let kernel::Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
         let record = Self::try_from(proto::Publication {
-            table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+            table_oid: Some(*table_oid),
             base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
             tail: tail.map(|(lower, upper)| publication::Tail { lower: Some(lower.0), upper: Some(upper.0) }),
@@ -396,7 +396,7 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
     type Error = Anomaly;
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
-        let table = wire.table.as_ref().ok_or_else(|| missing("publication table"))?;
+        let table_oid = wire.table_oid.filter(|oid| *oid > 0).ok_or_else(|| missing("publication table oid"))?;
         let tail = wire.tail.as_ref().map(|tail| -> Result<_> {
             let lower = Pos(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
             let upper = Pos(tail.upper.ok_or_else(|| missing("publication tail upper bound"))?);
@@ -406,8 +406,7 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
             Ok((lower, upper))
         }).transpose()?;
         Ok(Self {
-            table: TableRef::new(table.schema.clone().ok_or_else(|| missing("publication table schema"))?,
-                table.name.clone().ok_or_else(|| missing("publication table name"))?),
+            table_oid,
             base: Pos(wire.base.ok_or_else(|| missing("publication base"))?),
             inputs: wire.inputs.iter().cloned().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
             tail,
@@ -513,7 +512,7 @@ mod tests {
 
     fn kernel_publication() -> kernel::Publication {
         kernel::Publication {
-            table: TableRef::new("public", "inventory"),
+            table_oid: 7,
             base: Pos(4),
             inputs: vec![name(1), name(2)],
             tail: Some((Pos(4), Pos(9))),
@@ -648,7 +647,7 @@ mod tests {
         let publication = kernel_publication();
         assert!(PublishRecord::new(&publication, files.clone()).is_ok());
         assert!(derived_publication(
-            &publication.table,
+            publication.table_oid,
             Pos(6),
             vec![(name(7), vec![derived.clone()])],
         ).is_ok());
@@ -672,14 +671,14 @@ mod tests {
             candidates[0].artefacts[0] = derived.clone();
             assert!(publication::File::decode_descriptor_body(&candidates[0].descriptor_body()).is_err());
             assert!(PublishRecord::new(&publication, candidates).is_err());
-            assert!(derived_publication(&publication.table, Pos(6), vec![(name(7), vec![derived])]).is_err());
+            assert!(derived_publication(publication.table_oid, Pos(6), vec![(name(7), vec![derived])]).is_err());
         }
     }
 
     #[test]
     fn a_derived_publication_round_trips_with_no_outputs_and_names_its_derived_objects() {
-        let table = TableRef::new("public", "inventory");
-        let record = derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
+        let table = 7;
+        let record = derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
         assert!(decoded.publication().outputs.is_empty() && decoded.files().is_empty());
@@ -693,9 +692,9 @@ mod tests {
 
     #[test]
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
-        let table = TableRef::new("public", "inventory");
+        let table = 7;
         let geo = |version| Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version };
-        let record = derived_retirement(&table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
+        let record = derived_retirement(table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
         assert_eq!(decoded.retirements(), [geo(1)]);
@@ -705,21 +704,21 @@ mod tests {
         let wire = proto::Publication::from(&record);
         assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
         assert!(PublishRecord::try_from(proto::Publication { tail: Some(publication::Tail { lower: Some(1), upper: Some(2) }), ..wire }).is_err());
-        assert!(derived_retirement(&table, Pos(6), vec![geo(1), geo(1)], Vec::new()).is_err());
-        assert!(derived_retirement(&table, Pos(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
-        assert!(derived_retirement(&table, Pos(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
+        assert!(derived_retirement(table, Pos(6), vec![geo(1), geo(1)], Vec::new()).is_err());
+        assert!(derived_retirement(table, Pos(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
+        assert!(derived_retirement(table, Pos(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
     }
 
     #[test]
     fn a_file_retirement_drops_one_derived_file_and_a_merge_retires_its_inputs_beside_its_output() {
-        let table = TableRef::new("public", "inventory");
+        let table = 7;
         let (input, other) = (derived_file(40), derived_file(41));
         assert!(Retirement::File(name(40)).matches(&input) && !Retirement::File(name(40)).matches(&other));
-        let merge = derived_retirement(&table, Pos(6), vec![Retirement::File(name(40)), Retirement::File(name(41))],
+        let merge = derived_retirement(table, Pos(6), vec![Retirement::File(name(40)), Retirement::File(name(41))],
             vec![(name(7), vec![derived_file(42)])]).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::from(&merge)).unwrap();
         assert_eq!(decoded.retirements(), [Retirement::File(name(40)), Retirement::File(name(41))]);
-        assert!(derived_retirement(&table, Pos(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
+        assert!(derived_retirement(table, Pos(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
             "a publication does not retire the file it adds");
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
             ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version: 1 }) };
@@ -728,15 +727,15 @@ mod tests {
 
     #[test]
     fn a_derived_publication_refuses_outputs_a_repeated_trie_or_no_derived_file() {
-        let table = TableRef::new("public", "inventory");
-        let wire = proto::Publication::from(&derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap());
+        let table = 7;
+        let wire = proto::Publication::from(&derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap());
         assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
         assert!(PublishRecord::try_from(proto::Publication { inputs: vec![name(1).into()], ..wire.clone() }).is_err());
-        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
-        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![])]).is_err());
+        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
+        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![])]).is_err());
         let mut unnamed = derived_file(40);
         unnamed.object.as_mut().unwrap().name = None;
-        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![unnamed])]).is_err());
+        assert!(derived_publication(table, Pos(6), vec![(name(7), vec![unnamed])]).is_err());
     }
 
     #[test]

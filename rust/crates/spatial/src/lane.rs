@@ -71,11 +71,12 @@ impl ArtefactBuilder for Builder {
         cancellation: &CancellationToken,
     ) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
+        let entry = snapshot.table_catalog().require_entry(&staged.table)?;
         rtdb_index::publish_derived_file(
             self.0.store.as_ref(),
             publisher,
             snapshot.trie_catalog(),
-            &staged.table,
+            entry,
             base,
             &job.tries(),
             StagedDerived {

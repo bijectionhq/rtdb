@@ -75,7 +75,7 @@ impl SegmentCompactor {
             });
         }
         let publication = Publication {
-            table: entry.table.clone(),
+            table_oid: entry.oid,
             base: job.base,
             inputs: job.names().collect(),
             tail: None,
