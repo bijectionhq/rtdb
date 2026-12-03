@@ -12,14 +12,16 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value};
 use super::*;
 use crate::{DomainOptions, DomainStorage};
 
-/// Signs whatever interval the test last set.
+/// Signs whatever interval `(lower, upper)` the test last set, over the challenge it is asked.
 #[derive(Default)]
-struct Stamps(std::sync::Mutex<Option<crate::SignedTime>>);
+struct Stamps(std::sync::Mutex<Option<(Timestamp, Timestamp)>>);
 
 #[async_trait::async_trait]
 impl crate::StampSource for Stamps {
-    async fn stamp(&self) -> Result<crate::SignedTime> {
-        self.0.lock().unwrap().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))
+    async fn stamp(&self, challenge: [u8; 32]) -> Result<crate::SignedTime> {
+        let (lower, upper) = self.0.lock().unwrap()
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
+        Ok(crate::SignedTime { challenge, lower, upper })
     }
 }
 
@@ -414,7 +416,7 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     let log = cell.log(DATABASE).await;
     let writer = cell.writer(DATABASE, &log, 1).await;
     let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
-    let signed = |lower, upper| *cell.stamps.0.lock().unwrap() = Some(crate::SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) });
+    let signed = |lower, upper| *cell.stamps.0.lock().unwrap() = Some((Timestamp(lower), Timestamp(upper)));
 
     signed(90, 99);
     assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok());
@@ -422,6 +424,27 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     assert_eq!(writer.admit_timed(Timestamp(100), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
     signed(90, 99);
     assert_eq!(writer.admit_timed(Timestamp(130), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
+}
+
+#[tokio::test]
+async fn funded_dispatch_decides_against_the_residence_stamp_clock() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    assert!(writer.supports_funded_transact() && writer.supports_funded_appointment());
+    let original = writer.transact(&put(1, 1, "original")).await.unwrap();
+    *cell.stamps.0.lock().unwrap() = Some((Timestamp(90), Timestamp(99)));
+
+    let clock = writer.decision_clock();
+    assert!(clock.funded_offers_for(*DATABASE.as_bytes()).await);
+    let first = clock.observe().await.unwrap();
+    assert_eq!(first.instant, Timestamp(90), "an observation is the signed lower bound");
+    assert!(clock.observe().await.unwrap().sequence > first.sequence, "the residence's clock keeps its sequence");
+
+    let command = rtdb_tx::transact::FundingCommand::Book { predecessor: original.basis, booking: [7; 16] };
+    let booked = writer.transact_funded_serial(&put(2, 2, "booking"), None, [3; 32], command, None).await;
+    assert!(booked.as_ref().err().is_none_or(|error| error.category != AnomalyCategory::Unsupported),
+        "funded dispatch no longer refuses as unsupported: {booked:?}");
 }
 
 #[test]

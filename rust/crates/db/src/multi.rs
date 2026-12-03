@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod flush;
+mod funded;
 pub(crate) mod fork;
 pub(crate) mod hold;
 mod pipeline;
@@ -291,6 +292,8 @@ pub struct MultiDatabase {
     tenure: Option<Tenure>,
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
+    /// One per residence, so each observation covers the ones before it.
+    decision_clock: Arc<rtdb_tx::StampDecisionClock>,
     row_custody: bool,
     catalogs: Catalogs,
     flush_cut: FlushCut,
@@ -332,6 +335,7 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
+        let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&options.stamps), *options.database.as_bytes()));
         Ok(Self {
             stream,
             options,
@@ -340,6 +344,7 @@ impl MultiDatabase {
             tenure: tenure.map(|epoch| Tenure { epoch }),
             token_keys,
             tokens,
+            decision_clock,
             row_custody: false,
             catalogs,
             flush_cut,

@@ -87,6 +87,11 @@ impl Stream {
         self.log.as_ref().map_or(0, |log| log.keepers().limits().q_cell_ms.saturating_mul(1000))
     }
 
+    /// The largest record the cell's keepers accept.
+    pub(crate) fn max_record_bytes(&self) -> Option<usize> {
+        self.log.as_ref().map(|log| log.keepers().limits().max_record_bytes as usize)
+    }
+
     /// The retained bytes the cell lets one log hold.
     pub(crate) fn quota_bytes(&self) -> Option<u64> {
         self.log.as_ref().map(|log| log.keepers().limits().quota_bytes)

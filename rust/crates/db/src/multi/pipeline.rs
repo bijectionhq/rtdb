@@ -46,8 +46,8 @@ const CUSTODY_FEATURES: &[&str] = &[
     COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
 ];
-const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
-const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
+pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
+pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
 type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Command {
@@ -57,7 +57,6 @@ enum Command {
         scope: Option<Scope>,
         owner: [u8; 32],
         command: rtdb_tx::transact::FundingCommand,
-        clock: Arc<dyn rtdb_tx::DecisionClock>,
         managed: Option<Box<workload::ManagedAppointment>>,
         reply: Reply<Receipt>,
     },
@@ -305,19 +304,19 @@ impl WritePipeline {
 
     pub async fn transact_funded(
         &self, transaction: Transact, scope: Option<(LabelScope, [u8; 32])>, owner: [u8; 32],
-        command: rtdb_tx::transact::FundingCommand, clock: Arc<dyn rtdb_tx::DecisionClock>,
+        command: rtdb_tx::transact::FundingCommand,
     ) -> Result<Receipt> {
         let scope = scope.map(|(labels, namespace)| Scope { labels, namespace });
-        self.request(|reply| Command::Funded { transaction, scope, owner, command, clock, managed: None, reply }).await
+        self.request(|reply| Command::Funded { transaction, scope, owner, command, managed: None, reply }).await
     }
 
     pub async fn transact_managed_appointment(
         &self, transaction: Transact, appointment: workload::ManagedAppointment,
-        command: rtdb_tx::transact::AppointmentCommand, clock: Arc<dyn rtdb_tx::DecisionClock>,
+        command: rtdb_tx::transact::AppointmentCommand,
     ) -> Result<Receipt> {
         self.request(|reply| Command::Funded {
             transaction, scope: None, owner: appointment.namespace(),
-            command: rtdb_tx::transact::FundingCommand::Appointment(command), clock,
+            command: rtdb_tx::transact::FundingCommand::Appointment(command),
             managed: Some(Box::new(appointment)), reply,
         }).await
     }
@@ -594,8 +593,13 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.managed_workload(request).await }).await;
                 let _ = reply.send(result);
             }
-            Command::Funded { reply, .. } => {
-                let _ = reply.send(Err(rtdb_tx::transact::funding_unsupported()));
+            Command::Funded { transaction, scope, owner, command, managed, reply } => {
+                let result = Box::pin(async {
+                    database.lock().await.transact_funded_serial(
+                        &transaction, scope.as_ref().map(Scope::authority), owner, command, managed.as_deref(),
+                    ).await
+                }).await;
+                let _ = reply.send(result);
             }
             Command::Status(key, reply) => {
                 let result = database.lock().await.tx_status(&key).await;
@@ -976,7 +980,7 @@ async fn resolve_rounds(
 
 /// Decides at the writer's next journal positions, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
-async fn resolve_at_next(
+pub(super) async fn resolve_at_next(
     writer: &mut Writer,
     coordinates: JournalCoordinates,
     timed: bool,
@@ -1020,19 +1024,6 @@ impl MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// Funded dispatch proved each original's quorum timing through the journal's timed originals, which Logkeeper's
-    /// contract no longer offers; every funded request refuses `funding_unsupported`.
-    pub fn supports_funded_transact(&self) -> bool { false }
-
-    pub fn supports_funded_appointment(&self) -> bool { false }
-
-    pub async fn managed_appointment_ready(&mut self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.refresh().await?;
-        let tenure = self.authority()?;
-        self.check_managed_appointment(tenure.epoch, appointment, Timestamp::MIN).await?;
-        Ok(false)
-    }
-
     pub async fn managed_appointment_status(&mut self, appointment: &workload::ManagedAppointment, key: &[u8]) -> Result<Receipt> {
         appointment.check_key(key)?;
         self.refresh().await?;
@@ -1042,7 +1033,7 @@ impl MultiDatabase {
     }
 
     /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
-    async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
+    pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
         let now = self.append_authority(epoch)?.upper().max(self.durable_transactions().cut().system_time.next()?).max(at);
         Ok(self.durable_lookup(appointment.read_keys(), |state, set| appointment.check_current(state, set, now)).await?.1)
     }
@@ -1620,7 +1611,7 @@ fn interrupted(error: Anomaly) -> Anomaly {
     )
 }
 
-fn order_error(message: &str) -> Anomaly {
+pub(super) fn order_error(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/transaction-order", message)
 }
 
