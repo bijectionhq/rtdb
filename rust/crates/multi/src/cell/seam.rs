@@ -51,8 +51,8 @@ pub trait Writer: Send + Sync {
     /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing.
     fn restore_to(&self, as_of_micros: i64) -> Fut<'_, ()>;
     /// The fork edge to `child`, then the root it starts from, as of `as_of_micros` or at the head, flushing when the
-    /// cut is above the newest root (storage's `fork_root`).
-    fn fork_root(&self, child: Db, depth: u32, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    /// cut is above the newest root (storage's `fork_root`). Storage refuses `rtdb/fork-depth` past its limit of 8.
+    fn fork_root(&self, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
     /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
@@ -78,7 +78,7 @@ pub trait Storage: Send + Sync {
     /// `from.through + 1`.
     fn cold_restore(&self, db: Db, from: Rooted, as_of_micros: i64) -> Fut<'_, Rooted>;
     /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, depth: u32, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
     /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked
     /// as a loss successor so [`Storage::may_serve`] holds it until `lost/<parent>` names it.
     fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint>;

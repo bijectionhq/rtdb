@@ -46,8 +46,6 @@ pub struct Options {
     pub node: NodeId,
     /// This node's writer key digest: what a `Hot` head names it by.
     pub me: WriterKey,
-    /// `D_fork` (SPEC §8 limit 18).
-    pub fork_depth: u32,
     pub timing: Timing,
 }
 
@@ -149,10 +147,10 @@ impl CellLifecycle {
     }
 
     /// What `name` binds in this pool.
-    async fn bound(&self, name: &str) -> Result<std::result::Result<(Db, u32, Tagged<NameRecord>), Outcome>> {
+    async fn bound(&self, name: &str) -> Result<std::result::Result<(Db, Tagged<NameRecord>), Outcome>> {
         match self.registers.name(&self.options.pool, name).await? {
             Some(observed) => match &observed.value {
-                NameRecord::Bound { db, depth, .. } => Ok(Ok((*db, *depth, observed.clone()))),
+                NameRecord::Bound { db, .. } => Ok(Ok((*db, observed.clone()))),
                 NameRecord::Moved { pool } => Ok(Err(Outcome::Elsewhere { pool: pool.clone() })),
                 NameRecord::Dropped { .. } => Ok(Err(Outcome::Gone)),
             },
@@ -162,7 +160,7 @@ impl CellLifecycle {
 
     /// Create-only bind of `name` to `db`, from absent, `Dropped` or `Moved`. `name-taken` when another database holds
     /// it, or another create won the put.
-    async fn bind(&self, name: &str, db: Db, depth: u32) -> Result<()> {
+    async fn bind(&self, name: &str, db: Db) -> Result<()> {
         let observed = self.registers.name(&self.options.pool, name).await?;
         if let Some(observed) = &observed {
             match &observed.value {
@@ -171,7 +169,7 @@ impl CellLifecycle {
                 _ => {}
             }
         }
-        match self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(db, depth)).await? {
+        match self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(db)).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(name_taken(name)),
         }
@@ -200,7 +198,7 @@ impl CellLifecycle {
         // Step 2: the decision. `DbId` is fresh, so the create-only put cannot meet another database.
         let created = self.own.create(db_id(db), self.storage.empty_root()).await.map_err(log_error)?;
         // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
-        self.bind(name, db, 0).await?;
+        self.bind(name, db).await?;
         // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
         if self.head(db).await?.is_none_or(|head| head.version != created.version) {
             self.unbind(name, db).await?;
@@ -373,7 +371,7 @@ impl CellLifecycle {
 
     /// Drop: `dispose` timer, then `seal(End)`, then the name `Dropped`. Disposal follows from the timer.
     pub async fn drop_name(&self, name: &str) -> Result<Outcome> {
-        let (db, _, _) = match self.bound(name).await? {
+        let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
@@ -407,7 +405,7 @@ impl CellLifecycle {
     /// node answers `Elsewhere{B}`; a `B` node adopts the head ([`CellLifecycle::adopt_moved`]).
     pub async fn move_out(&self, name: &str, to: &Pool) -> Result<Outcome> {
         if *to == self.options.pool { return Ok(Outcome::Done); }
-        let (db, _, _) = match self.bound(name).await? {
+        let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
@@ -440,7 +438,7 @@ impl CellLifecycle {
 
     /// Pool move, in `B` (steps 3 and 4): read `A`'s `End`, create `head/<B>/<db> = Cold{root, through: end}` from it
     /// alone, and bind the name in `B`. Idempotent: a repeat finds both done.
-    pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db, depth: u32) -> Result<Outcome> {
+    pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
         let old = self.logs.of(from)?.head(db_id(db)).await.map_err(log_error)?;
         let Head::End { end, root: Some(root), successor: Some((pool, successor)), .. } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
@@ -452,7 +450,7 @@ impl CellLifecycle {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }
-        self.bind(name, db, depth).await?;
+        self.bind(name, db).await?;
         Ok(Outcome::Done)
     }
 
@@ -474,14 +472,11 @@ impl CellLifecycle {
     /// then the edge closes.
     pub async fn fork(&self, parent: &str, child: &str, as_of_micros: Option<i64>) -> Result<Outcome> {
         rtdb_lineage::validate_deployment_name(child)?;
-        let (parent_db, depth, _) = match self.bound(parent).await? {
+        // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
+        let (parent_db, _) = match self.bound(parent).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
-        let depth = depth.saturating_add(1);
-        if depth > self.options.fork_depth {
-            return Err(Anomaly::incorrect("rtdb.multi/fork-depth", format!("{parent} is at the fork depth limit {}", self.options.fork_depth)));
-        }
         let db = Db(uuid::Uuid::new_v4());
         // Step 1: an abandoned fork ends by this timer.
         let timer = self.timer(DueKind::Fork, db, self.options.timing.bind);
@@ -497,15 +492,15 @@ impl CellLifecycle {
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    writer.fork_root(db, depth, as_of_micros).await?
+                    writer.fork_root(db, as_of_micros).await?
                 }
                 Head::Cold { root, through } => {
-                    self.storage.cold_fork_root(parent_db, Rooted { root, through }, db, depth, as_of_micros).await?
+                    self.storage.cold_fork_root(parent_db, Rooted { root, through }, db, as_of_micros).await?
                 }
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, depth, point.fork_root).await;
+        let settled = self.settle_child(child, db, point.fork_root).await;
         if let Err(error) = self.storage.close_fork_edge(parent_db, db).await {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open");
         }
@@ -515,9 +510,9 @@ impl CellLifecycle {
     }
 
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, its name, and the create's head re-check.
-    async fn settle_child(&self, child: &str, db: Db, depth: u32, fork_root: bytes::Bytes) -> Result<()> {
+    async fn settle_child(&self, child: &str, db: Db, fork_root: bytes::Bytes) -> Result<()> {
         let created = self.own.create(db_id(db), fork_root).await.map_err(log_error)?;
-        self.bind(child, db, depth).await?;
+        self.bind(child, db).await?;
         if self.head(db).await?.is_none_or(|head| head.version != created.version) {
             self.unbind(child, db).await?;
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
@@ -532,7 +527,7 @@ impl CellLifecycle {
     /// bound to `keep_as` in the same request; a taken name refuses before the restore begins. Hot: an append of
     /// `Restored` under the writer, no seal. Cold: one CAS to a catalog-only root.
     pub async fn restore(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>) -> Result<(Outcome, Option<Db>)> {
-        let (db, _, _) = match self.bound(name).await? {
+        let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
@@ -586,7 +581,7 @@ impl CellLifecycle {
                 "A declared loss needs the operator's confirmation that the lost keepers' instances are terminated",
             ));
         }
-        let (db, depth, _) = match self.bound(name).await? {
+        let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
@@ -614,7 +609,7 @@ impl CellLifecycle {
         // Step 5.
         let observed = self.registers.name(&self.options.pool, name).await?;
         if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
-            self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor, depth)).await?;
+            self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
         }
         self.clear(&timer).await;
         Ok(Outcome::Created { db: successor })

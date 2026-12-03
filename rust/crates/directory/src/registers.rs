@@ -88,11 +88,8 @@ pub struct RouteRecord {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NameRecord {
     Bound {
+        /// The fork depth is not here: its only copy is the root encoding, which storage's `fork_cold` checks.
         db: Db,
-        /// The fork depth: 0 for a create, the parent's plus one for a fork (SPEC §8 limit 18). Also in the head's
-        /// `ForkRoot`; kept here so a fork reads its parent's depth without decoding a root.
-        #[serde(default)]
-        depth: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         share: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,7 +101,7 @@ pub enum NameRecord {
 }
 
 impl NameRecord {
-    pub fn bound(db: Db, depth: u32) -> Self { Self::Bound { db, depth, share: None, read_fanout: None } }
+    pub fn bound(db: Db) -> Self { Self::Bound { db, share: None, read_fanout: None } }
 
     /// The database a bound name serves.
     pub fn serving(&self) -> Option<Db> {
@@ -559,7 +556,7 @@ mod tests {
     async fn names_bind_create_only_and_move_only_along_their_three_states() {
         let registers = registers();
         let pool = Pool::new("p");
-        let first = NameRecord::bound(db(1), 0);
+        let first = NameRecord::bound(db(1));
         assert!(registers.put_name(&pool, "orders", None, &first).await.unwrap().applied().is_some());
         // A second create loses: the name is taken.
         assert_eq!(registers.put_name(&pool, "orders", None, &first).await.unwrap(), Put::Conflict);
@@ -567,10 +564,10 @@ mod tests {
         assert!(registers.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(2) }).await.is_err());
         registers.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(1) }).await.unwrap().applied().unwrap();
         let dropped = registers.name(&pool, "orders").await.unwrap().unwrap();
-        assert!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(1), 0)).await.is_err(), "a dropped db is not rebound");
-        registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(2), 0)).await.unwrap().applied().unwrap();
+        assert!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(1))).await.is_err(), "a dropped db is not rebound");
+        registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(2))).await.unwrap().applied().unwrap();
         // A stale tag loses.
-        assert_eq!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(3), 0)).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(3))).await.unwrap(), Put::Conflict);
     }
 
     #[tokio::test]

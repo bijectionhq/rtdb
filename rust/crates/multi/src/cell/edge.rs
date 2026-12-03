@@ -180,7 +180,7 @@ impl Control {
     /// A pool move end to end (SPEC r4 §3.3): `A` ends the head with its successor, `B` adopts it and binds the name,
     /// the route moves, and `A`'s name becomes `Moved{B}`. Each step is idempotent, so a crashed move is finished by
     /// running it again.
-    pub async fn pool_move(&self, name: &str, a: &CellLifecycle, b: &CellLifecycle, depth: u32) -> Result<()> {
+    pub async fn pool_move(&self, name: &str, a: &CellLifecycle, b: &CellLifecycle) -> Result<()> {
         let db = match self.registers.name(a.pool(), name).await?.map(|observed| observed.value) {
             Some(NameRecord::Bound { db, .. }) => db,
             Some(NameRecord::Moved { pool }) if pool == *b.pool() => {
@@ -196,7 +196,7 @@ impl Control {
             Outcome::Done => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name}: the old pool answered {other:?}"))),
         }
-        b.adopt_moved(name, a.pool(), db, depth).await?;
+        b.adopt_moved(name, a.pool(), db).await?;
         self.move_route(name, a.pool(), b.pool()).await?;
         a.mark_moved(name, b.pool()).await?;
         Ok(())

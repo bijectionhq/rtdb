@@ -58,7 +58,7 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
-    fn fork_root(&self, _child: Db, _depth: u32, _as_of: Option<i64>) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
+    fn fork_root(&self, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
     fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
     fn unflushed_bytes(&self) -> u64 { 0 }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
@@ -95,7 +95,7 @@ impl Storage for FakeStorage {
 
     fn cold_restore(&self, _db: Db, from: Rooted, _as_of: i64) -> Fut<'_, Rooted> { ok(from) }
 
-    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _depth: u32, _as_of: Option<i64>) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> {
         ok(ForkPoint { fork_root: Bytes::from_static(b"fork") })
     }
 
@@ -173,7 +173,7 @@ fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, Arc<
     let pool = logs[0].0.clone();
     let log = Arc::clone(&logs[0].1);
     let options = Options {
-        cell: Cell::new("c"), pool, node: NodeId::new(name), me, fork_depth: 8, timing: Timing::default(),
+        cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
     };
     let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
     let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(Pools(logs.into_iter().collect())), storage, options).expect("lifecycle");
@@ -331,7 +331,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
-    control.pool_move("n", &x.lifecycle, &y.lifecycle, 0).await.expect("move");
+    control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("move");
 
     let Head::End { end, root: Some(root), successor: Some((to, successor)), lost: false } = head(&x.log, db).await.head else {
         panic!("A's head is not End with a successor");
