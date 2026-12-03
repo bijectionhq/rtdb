@@ -1724,7 +1724,7 @@ impl<'a> OpenTransaction<'a> {
         };
         let table = QualifiedTable { database: self.context.database.clone(), table: table.clone() };
         let mutation = rtdb_sql::prepare_patch(table, input, temporal, &context.catalog)?;
-        self.execute_mutation(mutation, None, context, arguments, None).await
+        Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
     }
     async fn declare_owned_relation(&mut self, relation: &rtdb_types::OwnedRelation, schema: &rtdb_types::OwnedSchema) -> Result<()> {
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
