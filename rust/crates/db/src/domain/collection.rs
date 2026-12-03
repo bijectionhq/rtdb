@@ -167,14 +167,35 @@ fn same(a: &RegisteredRoot, b: &RegisteredRoot) -> bool { (a.0, a.1) == (b.0, b.
 /// still walks. A fork child's root names the parent's generations its inherited files and pages are sealed under.
 pub(crate) async fn named_generations(store: &dyn ObjectStore, retention: Retention, now: i64) -> Result<BTreeSet<KeyName>> {
     let mut named = BTreeSet::new();
+    for (_, registry) in registries(store).await? {
+        named.extend(registry.walked(retention, now).flat_map(|(_, _, keys)| keys.iter().copied()));
+    }
+    Ok(named)
+}
+
+/// For each generation a registered or pinned root names, the incarnations whose registries hold such a root.
+/// Tombstones are left out: they keep only reads already begun, for at most the grace.
+pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMap<KeyName, BTreeSet<Uuid>>> {
+    let mut namers: BTreeMap<KeyName, BTreeSet<Uuid>> = BTreeMap::new();
+    for (inc, registry) in registries(store).await? {
+        let registered = registry.live.iter().chain(registry.pins.iter().map(|pin| &pin.root));
+        for key in registered.flat_map(|(_, _, keys)| keys.iter().copied()) {
+            namers.entry(key).or_default().insert(inc);
+        }
+    }
+    Ok(namers)
+}
+
+async fn registries(store: &dyn ObjectStore) -> Result<Vec<(Uuid, Registry)>> {
+    let mut registries = Vec::new();
     for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
         let mut parts = object.key.as_str().split('/');
         let (Some(ROOTS), Some(inc)) = (parts.next(), parts.next()) else { continue };
         let Ok(inc) = Uuid::try_parse(inc) else { continue };
         let Some(bytes) = registry(inc).read(store).await?.bytes else { continue };
-        named.extend(decode_registry(&bytes)?.walked(retention, now).flat_map(|(_, _, keys)| keys.iter().copied()));
+        registries.push((inc, decode_registry(&bytes)?));
     }
-    Ok(named)
+    Ok(registries)
 }
 
 /// The keys `inc`'s registered root through `through` with top digest `digest` names, or `None` when it is not registered.

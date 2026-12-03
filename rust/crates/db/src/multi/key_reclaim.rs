@@ -20,6 +20,8 @@ type Sign<'a> = &'a (dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync);
 pub struct ReclaimedKeys {
     pub custody_groups: Vec<[u8; 16]>,
     pub retired_generation: Option<u64>,
+    /// The incarnations whose roots still named the generation its erasure deadline destroyed.
+    pub forced_unreadable: Vec<uuid::Uuid>,
 }
 
 impl MultiDatabase {
@@ -58,15 +60,32 @@ impl MultiDatabase {
             if let Some(armed) = due {
                 self.reannounce_past(tenure, armed.retired_generation()).await?;
             }
-            if let Some(armed) = due
-                && skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
-            {
+            // `due` is the erasure deadline: rewrites had from the rotation until now to drain the generation, and
+            // whatever still names it is made unreadable rather than postponing the destruction.
+            if let Some(armed) = due {
                 let old = armed.retired_generation();
+                let namers = match skip_busy(self.require_retired_unnamed(armed).await)? {
+                    Some(()) => Vec::new(),
+                    None => {
+                        let mut namers = crate::domain::generation_namers(self.store.as_ref()).await?
+                            .remove(&old).unwrap_or_default();
+                        // A child whose basis is only pinned has no registered root of its own yet.
+                        namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
+                        namers.into_iter().collect()
+                    }
+                };
                 if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {
-                    self.destroy_retired_generation(&signed.grant).await?;
+                    self.force_destroy_retired_generation(&signed.grant).await?;
                     ledgers.domain.settle(&signed.grant).await?;
                     self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
+                    for inc in &namers {
+                        tracing::error!(
+                            metric = "rtdb_erasure_forced_unreadable", inc = %inc, generation = old.generation,
+                            "The erasure deadline destroyed a key generation this incarnation's roots still name; its reads of those units refuse rtdb/unit-erased",
+                        );
+                    }
                     reclaimed.retired_generation = Some(old.generation);
+                    reclaimed.forced_unreadable = namers;
                 }
             }
             Ok(reclaimed)

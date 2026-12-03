@@ -89,15 +89,30 @@ impl MultiDatabase {
             self.refresh().await?;
             let receipt = self.finish_key_rotation().await?.ok_or_else(|| Anomaly::incorrect(
                 "rtdb/no-retired-generation", "No key rotation has retired a generation"))?;
-            let mut armed = self.writer.as_ref().and_then(|writer| writer.rotation).ok_or_else(no_writer)?;
+            let armed = self.writer.as_ref().and_then(|writer| writer.rotation).ok_or_else(no_writer)?;
             if !armed.destroyed {
                 self.require_retired_unnamed(armed).await?;
-                armed.retirement.destroy(&self.stream.keys, grant, (self.clock)().0).await?;
-                armed.destroyed = true;
-                self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
+                self.destroy_armed(armed, grant).await?;
             }
             Ok(receipt)
         }).await
+    }
+
+    /// Destroys the retired generation at its erasure deadline whatever still names it: erasure wins over the
+    /// availability of a root that did not drain it in time.
+    pub(super) async fn force_destroy_retired_generation(&mut self, grant: &DestructionGrant) -> Result<()> {
+        let armed = self.writer.as_ref().and_then(|writer| writer.rotation).ok_or_else(no_writer)?;
+        if !armed.destroyed {
+            self.destroy_armed(armed, grant).await?;
+        }
+        Ok(())
+    }
+
+    async fn destroy_armed(&mut self, mut armed: ArmedRotation, grant: &DestructionGrant) -> Result<()> {
+        armed.retirement.destroy(&self.stream.keys, grant, (self.clock)().0).await?;
+        armed.destroyed = true;
+        self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
+        Ok(())
     }
 
     pub(super) async fn finish_key_rotation(&mut self) -> Result<Option<RotationReceipt>> {

@@ -674,10 +674,9 @@ async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destro
     assert!(cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().is_empty());
 
     cell.at(receipt.unreadable_by.0 + 61_000_000);
-    writer.reclaim_keys().await.unwrap();
-    cell.at(receipt.unreadable_by.0 + 122_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1),
-        "once the roots naming it are deregistered past the grace, the generation is destroyed");
+    let reclaimed = writer.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1));
+    assert!(reclaimed.forced_unreadable.is_empty(), "no registered root named the drained generation at its deadline");
     assert!(keys.destroyed(1).await.unwrap());
     assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rewritten rows still read");
 }
@@ -1096,7 +1095,7 @@ async fn a_grant_anchored_by_an_earlier_tenure_survives_failover_and_trim_and_se
 }
 
 #[tokio::test]
-async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_naming_it_goes() {
+async fn a_flush_past_the_erasure_deadline_destroys_the_retired_generation() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
@@ -1112,13 +1111,11 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
         writer.transact(&put(key, key, "after")).await.unwrap();
         writer.retained_root(None).await.unwrap();
     }
-    assert!(!keys.destroyed(1).await.unwrap(), "the files flushed before the rotation are still sealed under it");
-    assert!(cell.storage.collect().await.unwrap().named_generations.contains(&keys.name(1)));
-    assert!(writer.tx_status(&[1; 16]).await.is_ok());
+    assert!(keys.destroyed(1).await.unwrap(), "the flush past the erasure deadline destroyed it, drained or not");
 }
 
 #[tokio::test]
-async fn an_idle_database_drains_its_retired_generation_once_the_grace_has_passed() {
+async fn a_generation_its_roots_did_not_drain_by_the_erasure_deadline_is_destroyed_and_its_namers_reported() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
@@ -1129,10 +1126,10 @@ async fn an_idle_database_drains_its_retired_generation_once_the_grace_has_passe
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the deadline has not passed");
 
     cell.at(receipt.unreadable_by.0 + 61_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None,
-        "the root's files and pages are still sealed under the retired generation, so re-announcing cannot drain it");
-    assert!(!keys.destroyed(1).await.unwrap());
-    assert!(writer.tx_status(&[1; 16]).await.is_ok());
+    let reclaimed = writer.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1), "reachability does not postpone the destruction past the deadline");
+    assert_eq!(reclaimed.forced_unreadable, [DATABASE], "the incarnation whose root still named it is reported");
+    assert!(keys.destroyed(1).await.unwrap());
 }
 
 /// The offer a booking issues runs from the signed reading 2s to its cutoff 3s.
