@@ -576,7 +576,7 @@ impl DomainStorage {
         let tables = erased.tables();
         let members = self.members().await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
-        let outside = self.outside_reach(&members, &subtree, &tables).await?;
+        let outside = self.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
             for catalog in self.retained_catalogs(member).await? {
@@ -627,9 +627,20 @@ impl DomainStorage {
     /// Every object a root outside `subtree` reaches among the files of `tables`, and every sketch page of `tables` such
     /// a root names: the newest root of each database outside it, and every root its registry names, each read through
     /// its own successors.
-    async fn outside_reach(&self, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[rtdb_types::TableRef]) -> Result<BTreeSet<ObjectKey>> {
+    ///
+    /// An ended ancestor of `issuer` counts as inside (IDEAL §6.2 step 4): what of its objects only the subtree reads,
+    /// through a root a child pins, is punctured, and a live database outside that reads one is a member of its own.
+    async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[rtdb_types::TableRef]) -> Result<BTreeSet<ObjectKey>> {
+        let mut inside = subtree.clone();
+        if let Some(own) = members.iter().find(|member| member.database == issuer) {
+            for ancestor in &own.chain {
+                if super::disposed(self.store.as_ref(), *ancestor).await? {
+                    inside.insert(*ancestor);
+                }
+            }
+        }
         let mut reached = BTreeSet::new();
-        for member in members.iter().filter(|member| !subtree.contains(&member.database)) {
+        for member in members.iter().filter(|member| !inside.contains(&member.database)) {
             for catalog in self.retained_catalogs(member).await? {
                 for table in tables {
                     let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
@@ -665,7 +676,7 @@ impl DomainStorage {
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }
         let tables: Vec<_> = subjects.tables.keys().cloned().collect();
-        let outside = self.outside_reach(members, &subtree, &tables).await?;
+        let outside = self.outside_reach(issuer, members, &subtree, &tables).await?;
         let scoped = ScopedErase {
             t_e: subjects.t_e,
             iids: Arc::new(subjects.tables.values().flatten().copied().collect()),

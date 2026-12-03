@@ -746,3 +746,25 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
             "a logged puncture is not logged again");
     }
 }
+
+#[tokio::test]
+async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_reads() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    drop(parent);
+    cell.storage.dispose(DATABASE).await.unwrap();
+
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(3_000);
+    child.transact(&erase(2, 1)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let outcome = cell.storage.run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.replaced > 0 && outcome.punctured > 0,
+        "the ended parent's file, which a root it keeps for the child pins, is punctured: {outcome:?}");
+}
