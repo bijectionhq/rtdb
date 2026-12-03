@@ -336,12 +336,13 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rtdb_types::kernel::{Incarnation, ObjectRef};
 
     use super::*;
 
-    fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
+    /// A level-1 file admitted at position 1.
+    pub(crate) fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
         let name = ObjectName { incarnation: Incarnation([1; 32]), seq };
         let metadata = ObjectName { incarnation: Incarnation([2; 32]), seq };
         CompactionInput {

@@ -1216,6 +1216,72 @@ mod tests {
         Ok(events)
     }
 
+    #[tokio::test]
+    async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
+        use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
+        use rtdb_types::kernel::Pos;
+        use crate::erase_mask::tests::{Paged, mask};
+
+        let memory = MemoryBudget::new(8 << 20);
+        let directory = tempfile::tempdir().map_err(crate::invalid)?;
+        let compactor = SegmentCompactor::new(
+            Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::clone(&memory),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            MergeConfig::default(),
+        )?;
+        let fields = StructFields::from([
+            ("value".into(), LogicalType::Scalar(ScalarType::I64)), ("name".into(), LogicalType::Scalar(ScalarType::Utf8)),
+        ]);
+        let row = |n: u8, value: i64, name: &str| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(value)), ("name".into(), Value::Utf8(name.into()))])),
+        };
+        let rows = [row(1, -100, "lowest"), row(2, 5, "kept"), row(3, 7, "kept"), row(4, 100, "highest")];
+        let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+        let plan = MergePlan {
+            tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+            source_precedence: vec![0],
+        };
+        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, keyed: false,
+            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let erasure = mask(Paged::new(16, vec![(Pos(5), vec![Iid([1; 16]), Iid([4; 16])])]), Pos(5)).await;
+        let input = crate::job::tests::input(1, rtdb_trie::FileClass::Current, None);
+        assert!(input.admitted() < erasure.witness(), "the input is tainted by the erase");
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap: None }];
+        let job = CompactionJob {
+            table: TableRef::new("public", "docs"), base: Pos(5), inputs: vec![input], part: Vec::new(),
+            output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+            revoked_custody: Default::default(), erasure: Some(erasure), horizon: None,
+        };
+        let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
+        let mut output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let [current] = output.as_mut_slice() else { panic!("expected one current output") };
+        let (data, meta) = (directory.path().join("rewritten.arrow"), directory.path().join("rewritten.meta.arrow"));
+        current.normalize(&MergeConfig::default(), &memory, &data, &meta, &CancellationToken::new())?;
+
+        let metadata = MetadataFile::read_reader(File::open(meta).map_err(crate::invalid)?)?;
+        let leaves: Vec<_> = metadata.nodes().iter()
+            .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
+        let [columns] = leaves.as_slice() else { panic!("expected one page") };
+        let statistics = columns.statistics()?;
+        let value = statistics.root_column("value").expect("the page records its value column");
+        assert_eq!((value.bound("numbers", "min"), value.bound("numbers", "max")), (Some(5.0), Some(7.0)),
+            "the bounds the erased rows set are recomputed from the rows that remain");
+        let name = statistics.root_column("name").and_then(|column| column.bloom()).expect("the page records a bloom of its names");
+        let bloom = BloomFilter::from_bytes(name)?;
+        assert!(bloom.contains_value(&Value::Utf8("kept".into()))?);
+        for erased in ["lowest", "highest"] {
+            assert!(!bloom.contains_value(&Value::Utf8(erased.into()))?, "the bloom no longer holds {erased}");
+        }
+        Ok(())
+    }
+
     fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
         operations.iter().map(|(time, operation)| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None,
