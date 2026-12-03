@@ -162,6 +162,15 @@ locals {
     ] } }
   }]
 
+  # Logkeeper's archive bucket, read only (logkeeper src/stream/writer/hints.rs, network.rs; deploy/README.md
+  # "Archive bucket access"). Every read is a LIST of a prefix under `archive/<log>/` and a GET of what it names:
+  # the hint register (`hint/`) and the root (`root/`) that start a walk, the verified-terminal walk and the
+  # verified archive cut (`<segment>/`) behind `Durability::Archived`, and the roster snapshot pointers
+  # (`snapshot/`) a cold roster fold starts at. Reads are of current objects only, so no GetObjectVersion.
+  # Keepers write the bucket, log roots included (`create` sends `Request::Create`; the first segment's keepers
+  # write `root/<attempt>` create-only through their own store), so nodes hold no write grant on it. Without
+  # these reads `create` still works, walks start from the session cache and anchors, roster folds start at
+  # position 1, and `Durability::Archived` appends are refused `Unavailable`.
   multi_archive_read = [
     {
       Sid       = "ArchiveList"
@@ -173,26 +182,14 @@ locals {
     {
       Sid      = "ArchiveRead"
       Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+      Action   = "s3:GetObject"
       Resource = "${local.multi_archive}/archive/*"
     },
   ]
 
-  # Logkeeper's `create` decides a log's first segment by creating `archive/<log>/root/<attempt>` create-only
-  # (I2), through the caller's archive store: `LOGKEEPER_ARCHIVE_BUCKET` with the task's own credentials
-  # (logkeeper src/stream/writer/network.rs, `Network::from_environment`). Lifecycle genesis runs on nodes, so
-  # only the node writes there, and only new objects.
-  multi_archive_root_create = {
-    Sid       = "ArchiveRootCreateOnly"
-    Effect    = "Allow"
-    Action    = "s3:PutObject"
-    Resource  = "${local.multi_archive}/archive/*/root/*"
-    Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-  }
-
   multi_role_policy = try({
     # Node: reads and writes its domain's objects, the domain's key media and KMS key, writes its pool's table
-    # items (and names, and its domain's due items), reads the Logkeeper archive and creates log roots in it. Its deletes are in `multi_node_disposal`.
+    # items (and names, and its domain's due items), reads the Logkeeper archive (never writes it). Its deletes are in `multi_node_disposal`.
     node = concat([
       local.multi_issuance,
       local.multi_table_read,
@@ -209,7 +206,7 @@ locals {
       # Encrypt: `create` wraps a new generation's master under the key. Decrypt: unwrapping a generation to seal or
       # open units, ledgers and token keys.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
-    ], local.multi_data_sse, local.multi_archive_read, [local.multi_archive_root_create])
+    ], local.multi_data_sse, local.multi_archive_read)
 
     # Worker: reads and creates its domain's objects; reads key generations and never creates or destroys one (it
     # seals compaction outputs and opens inputs under generations a holder created); creates key-ledger lease
