@@ -20,6 +20,41 @@ pub struct SegmentId(pub u128);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterKey(pub [u8; 32]);
 
+/// A keeper's id (the UUID of its certificate).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct KeeperId(pub u128);
+
+/// What a segment continues (SPEC r4 §2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Predecessor {
+    /// A parked root, by the SHA-256 of its bytes ([`root_digest`]): `base = through + 1`.
+    Root { digest: [u8; 32], through: Lsn },
+    /// A sealed segment and its recorded end: `base = end + 1`.
+    Segment { id: SegmentId, end: Lsn },
+}
+
+/// A segment's genesis, created at its members before any head names it (SPEC r4 §2.1).
+/// A failover walks `predecessor` from the `Hot` segment down to a root to find the records above that root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Genesis {
+    pub db: DbId,
+    /// The only key whose appends the members admit.
+    pub writer: WriterKey,
+    /// The position of the segment's first record.
+    pub base: Lsn,
+    pub predecessor: Predecessor,
+    /// Fixed for the segment's life.
+    pub members: Vec<KeeperId>,
+    /// `last_masking` of the history at `base − 1`.
+    pub masking_base: Lsn,
+}
+
+/// The digest a [`Predecessor::Root`] names a root by.
+pub fn root_digest(root: &[u8]) -> [u8; 32] {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(root).into()
+}
+
 /// The version of a head register, the CAS's expected value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadVersion(pub u64);
@@ -52,7 +87,9 @@ pub struct Versioned {
 pub enum Next {
     /// Wake or move: a new segment, created before the CAS, appended to by `writer`.
     Hot { writer: WriterKey },
-    /// Park or restore: `through` must equal the recovered end of the segment being fenced.
+    /// Park, or re-root a parked database. From `Hot`, `through` must equal the recovered end of the segment being
+    /// fenced. From `Cold`, it may not go below the current `through`: a catalog-only root may fold records, as a cold
+    /// restore folds its one `Restored`.
     Cold { root: Bytes, through: Lsn },
     /// `root`, when given, must be exact at the recovered end (a pool move flushes first, as a park does).
     End { root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool },
@@ -82,9 +119,12 @@ impl Query {
 pub enum LogError {
     /// The head is no longer at the expected version; `current` is what it holds now.
     Moved { current: Versioned },
-    /// A `Cold` or `End` seal named a `through` other than the fenced segment's recovered end `end` (SPEC r4 §3.2 S6).
+    /// A `Cold` seal from `Hot` named a `through` below the fenced segment's recovered end `end` (SPEC r4 §3.2 S6).
     /// The sealer folds the records up to `end` into its root and seals again.
     TailBeyondRoot { end: Lsn },
+    /// A `Cold` seal from `Hot` named a `through` past the recovered end `end`, or one from `Cold` named a `through`
+    /// below the current one, `end`.
+    RootBeyondTail { end: Lsn },
     /// The segment is fenced, or the caller is not its writer.
     Fenced,
     /// An append's position is not the segment's next position.
@@ -116,6 +156,8 @@ pub trait Log: Send + Sync {
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
     fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>>;
     fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>>;
+    /// The segment's genesis, as a quorum of its members holds it.
+    fn genesis(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Genesis>>;
     fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>>;
     /// Lets keepers forget the records at or below `through`, the `through` of a root (writer only).
     fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>>;

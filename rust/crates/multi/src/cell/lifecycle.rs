@@ -645,7 +645,8 @@ pub(crate) fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_m
 
 pub(crate) fn log_error(error: LogError) -> Anomaly {
     let category = match &error {
-        LogError::Moved { .. } | LogError::Exists | LogError::Conflict { .. } | LogError::TailBeyondRoot { .. } => AnomalyCategory::Conflict,
+        LogError::Moved { .. } | LogError::Exists | LogError::Conflict { .. } | LogError::TailBeyondRoot { .. }
+        | LogError::RootBeyondTail { .. } => AnomalyCategory::Conflict,
         LogError::Unknown | LogError::Ended => AnomalyCategory::NotFound,
         LogError::Unauthorized | LogError::Fenced => AnomalyCategory::Forbidden,
         LogError::Unavailable => AnomalyCategory::Unavailable,

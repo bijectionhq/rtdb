@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    BoxFuture, DbId, Head, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned, WriterKey,
+    BoxFuture, DbId, Genesis, Head, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -148,6 +148,7 @@ impl Log for Hooked {
 
     fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.append(segment, at, records) }
     fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>> { self.inner.query(segment) }
+    fn genesis(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> { self.inner.genesis(segment) }
     fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> { self.inner.read(segment, from, max) }
     fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>> { self.inner.trim(segment, through) }
     fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.fence(segment) }

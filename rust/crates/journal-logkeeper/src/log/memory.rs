@@ -9,12 +9,12 @@ use std::{
 use bytes::Bytes;
 
 use super::{
-    BoxFuture, DbId, Head, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId,
-    Versioned, WriterKey,
+    BoxFuture, DbId, Genesis, Head, HeadVersion, KeeperId, Log, LogError, LogResult, Lsn, Next, Page, Predecessor, Query,
+    Record, SegmentId, Versioned, WriterKey, root_digest,
 };
 
-#[derive(Default)]
 struct Segment {
+    genesis: Genesis,
     writer: Option<WriterKey>,
     base: u64,
     /// Committed records, from `base`.
@@ -149,18 +149,29 @@ impl Log for MemoryLogHandle {
                 Next::Hot { writer } => {
                     state.next_segment += 1;
                     let segment = SegmentId(state.next_segment);
+                    let predecessor = match &current.head {
+                        Head::Hot { segment, .. } => Predecessor::Segment { id: *segment, end: Lsn(end) },
+                        Head::Cold { root, through } => Predecessor::Root { digest: root_digest(root), through: *through },
+                        Head::End { .. } => return Err(LogError::Ended),
+                    };
+                    let genesis = Genesis {
+                        db, writer, base: Lsn(end + 1), predecessor,
+                        members: (0..3).map(|member| KeeperId(segment.0 * 3 + member)).collect(), masking_base: Lsn(masking),
+                    };
                     state.segments.insert(segment, Segment {
-                        writer: Some(writer), base: end + 1, floor: end + 1, masking_base: masking, ..Segment::default()
+                        genesis, writer: Some(writer), base: end + 1, records: Vec::new(), minority: Vec::new(), fenced: false,
+                        masking_base: masking, floor: end + 1,
                     });
                     Head::Hot { segment, writer }
                 }
-                Next::Cold { root, through } => {
-                    // A cold restore's catalog-only root folds one record past the parked end (SPEC r4 §3.3).
-                    if through.0 != end && (hot || through.0 < end) {
-                        return Err(LogError::TailBeyondRoot { end: Lsn(end) });
+                // From `Hot`, exactly the recovered end; from `Cold`, a catalog-only root may fold records past it.
+                Next::Cold { root, through } => match (hot, through.0.cmp(&end)) {
+                    (true, std::cmp::Ordering::Less) => return Err(LogError::TailBeyondRoot { end: Lsn(end) }),
+                    (true, std::cmp::Ordering::Greater) | (false, std::cmp::Ordering::Less) => {
+                        return Err(LogError::RootBeyondTail { end: Lsn(end) });
                     }
-                    Head::Cold { root, through }
-                }
+                    _ => Head::Cold { root, through },
+                },
                 Next::End { root, successor, lost } => Head::End { end: Lsn(end), root, successor, lost },
             };
             let sealed = Versioned { version: HeadVersion(expected.0 + 1), head };
@@ -197,6 +208,10 @@ impl Log for MemoryLogHandle {
                 last_masking: Lsn(segment.last_masking(&accepted)),
             })
         }))
+    }
+
+    fn genesis(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> {
+        ready(self.log.locked(|state| state.segments.get(&segment).map(|segment| segment.genesis.clone()).ok_or(LogError::Unknown)))
     }
 
     fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> {
@@ -270,6 +285,35 @@ mod tests {
         assert_eq!(parked, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
         let parked = writer.seal(db(), version, Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) }).await.unwrap();
         assert_eq!(parked.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) });
+    }
+
+    #[tokio::test]
+    async fn a_park_from_hot_names_exactly_the_recovered_end_and_a_cold_reroot_never_goes_below_it() {
+        let log = MemoryLog::default();
+        let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
+        writer.append(segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+        let root = |through| Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(through) };
+        assert_eq!(writer.seal(db(), version, root(2)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
+        let parked = writer.seal(db(), version, root(1)).await.unwrap();
+
+        assert_eq!(writer.seal(db(), parked.version, root(0)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
+        let restored = writer.seal(db(), parked.version, root(2)).await.unwrap();
+        assert_eq!(restored.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) }, "a cold restore folds one record");
+    }
+
+    #[tokio::test]
+    async fn a_successor_genesis_names_the_segment_it_continues_and_the_first_names_the_root() {
+        let log = MemoryLog::default();
+        let (writer, first, version) = awake(&log, WriterKey([1; 32])).await;
+        let genesis = writer.genesis(first).await.unwrap();
+        assert_eq!((genesis.base, genesis.predecessor), (Lsn(1), Predecessor::Root { digest: root_digest(b"empty"), through: Lsn(0) }));
+        writer.append(first, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+
+        let moved = writer.seal(db(), version, Next::Hot { writer: WriterKey([1; 32]) }).await.unwrap();
+        let Head::Hot { segment: second, .. } = moved.head else { panic!("a reseal installs a Hot head") };
+        let genesis = writer.genesis(second).await.unwrap();
+        assert_eq!((genesis.base, genesis.predecessor), (Lsn(2), Predecessor::Segment { id: first, end: Lsn(1) }));
+        assert_eq!(genesis.members.len(), 3);
     }
 
     #[tokio::test]

@@ -90,6 +90,7 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
             "The head moved since it was read"),
         LogError::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
             "The log recovered records past the root"),
+        LogError::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
         LogError::Fenced | LogError::Unauthorized => super::no_writer(),
         LogError::Ended => Anomaly::gone("The database has ended"),
         LogError::Unknown => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),

@@ -318,7 +318,7 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
         LogError::Unauthorized => JournalError::Unauthorized,
         LogError::Ended => JournalError::Ended { size: Lsn(0) },
         LogError::Unknown => JournalError::NotFound,
-        LogError::Moved { .. } | LogError::TailBeyondRoot { .. } | LogError::Exists | LogError::Unavailable => {
+        LogError::Moved { .. } | LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Exists | LogError::Unavailable => {
             JournalError::Unavailable
         }
     }
