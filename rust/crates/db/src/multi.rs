@@ -680,18 +680,52 @@ impl MultiDatabase {
     /// Covers this database's newest root for every erase of its chain newer than what its unrooted versions were
     /// masked under: an entry written while a cut uploaded, or after a job was planned, is run by this writer for its
     /// own new root, since the issuer's Erasure timer does not know the root exists.
+    ///
+    /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
+    /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
     pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.unrooted.take() else { return Ok(()) };
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect();
-        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        let chain = match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
+            Ok(chain) => chain,
+            Err(error) => {
+                self.unrooted = Some(mark);
+                return Err(error);
+            }
+        };
+        let mut failed = None;
         for issuer in chain {
-            let newest = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, issuer).await?.last().copied();
-            if newest > mark.newest(*issuer.as_bytes()) {
-                self.options.domain_storage.run_erasures(issuer).await?;
+            let ran = async {
+                let newest = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, issuer).await?.last().copied();
+                if newest > mark.newest(*issuer.as_bytes()) {
+                    self.options.domain_storage.run_erasures(issuer).await?;
+                }
+                Ok::<_, Anomaly>(())
+            }.await;
+            if let Err(error) = ran {
+                if !self.arm_erasure(issuer).await {
+                    self.unrooted = Some(mark.clone());
+                }
+                failed.get_or_insert(error);
             }
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers
+    /// whether the control plane holds it.
+    async fn arm_erasure(&self, issuer: Uuid) -> bool {
+        let Some(sink) = self.options.obligation_sink.clone() else { return false };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.clock)(), reason: ObligationReason::Erase }] };
+        match sink.arm(issuer, &set).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::error!(code = %error.code, %issuer, database = %self.options.database,
+                    "An erase job that failed for this database's root could not be re-armed");
+                false
+            }
+        }
     }
 
     /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost incarnations

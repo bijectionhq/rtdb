@@ -311,8 +311,8 @@ impl MultiDatabase {
         self.register_roots(tenure, Some(&announce)).await?;
         self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
         let announced = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
-        // The root is registered and announced; an erase it escaped is run for it here. A failure leaves the escape to
-        // the issuer's next pass or this writer's next root, so it does not fail the announce.
+        // The root is registered and announced; an erase it escaped is run for it here. A failure re-arms the issuer's
+        // job as a due item, so it does not fail the announce.
         if let Err(error) = self.cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.options.database,
                 "An erase newer than the versions a root holds could not be run for it");

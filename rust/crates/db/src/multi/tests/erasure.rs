@@ -397,3 +397,20 @@ async fn a_descendants_stats_page_loses_the_erased_tables_sketches_and_its_reade
     assert!(meta.hlls.is_empty(), "the child reads its counts from the stats page's successor");
     assert!(meta.row_count > 0, "the successor keeps the row count, which no value derives");
 }
+
+#[tokio::test]
+async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a_due_item() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    let due = Arc::new(DueItems::default());
+    child.options.obligation_sink = Some(due.clone());
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let ledger = rtdb_store::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
+    for entry in raw.list(Some(&ledger)).await.unwrap() {
+        raw.put(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await.unwrap();
+    }
+    child.unrooted = Some(rtdb_maintenance::jobs::LedgerMark::default());
+
+    assert!(child.cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
+    assert!(due.at(DATABASE, crate::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
+    assert!(child.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
+}

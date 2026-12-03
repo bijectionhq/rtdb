@@ -12,8 +12,9 @@ pub trait ObligationSink: Send + Sync {
     /// `set` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner sets each
     /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
     /// would skip an earlier one.
-    /// The one exception is a set holding only `ObligationReason::Collect`, which a root cut arms by itself: no fold
-    /// carries it, so no full set ever would.
+    /// The exceptions: a set holding only `ObligationReason::Collect`, which a root cut arms by itself, since no fold
+    /// carries it, so no full set ever would; and a set holding only `ObligationReason::Erase`, at `through` 0, which a
+    /// descendant's writer arms for an ancestor whose erase job failed for the descendant's new root.
     fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;
 }
 

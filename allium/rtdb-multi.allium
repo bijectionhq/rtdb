@@ -144,6 +144,7 @@ contract DomainCollection {
         -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
         -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the holder refuses the result once any ledger holds a newer entry.
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is announced.
+        -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
         -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a backup or a replica included, no longer opens.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
