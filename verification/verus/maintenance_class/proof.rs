@@ -11,15 +11,8 @@ pub struct NoOp {
 
 pub enum ReplicaBody {
     ResolvedTx(()),
-    TriesAdded(()),
-    BlockBoundary(()),
-    BlockUploaded(()),
     NoOp(NoOp),
-    TriesDeleted(()),
-    OversizedMessage(()),
-    ArtefactsAdded(()),
-    ArtefactsRemoved(()),
-    TablesRetired(()),
+    Other,
 }
 
 fn main() {}

@@ -1,5 +1,5 @@
 {
-  "summary": "Default checkpoint framing preserves the ordered prepare and publish reservations.",
+  "summary": "The maintenance classifier charges empty unfenced claims and record-identified fenced terminals.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -8,62 +8,42 @@
     "laws"
   ],
   "required_functions": {
-    "proof::laws::checkpoint_classifier_reserves_the_next_frame": "verification/verus/maintenance_class/laws.rs",
-    "proof::laws::classifier_refines_checkpoint_class": "verification/verus/maintenance_class/laws.rs",
+    "proof::laws::only_an_empty_unfenced_claim_charges_a_noop": "verification/verus/maintenance_class/laws.rs",
+    "proof::laws::only_a_fenced_terminal_charges_a_resolved_transaction": "verification/verus/maintenance_class/laws.rs",
     "proof::production::is_maintenance": "rust/crates/replication/src/maintenance_class.rs"
   },
   "controls": {
-    "omit_boundary": {
-      "defect": "BlockBoundary is routed to the ordinary lane.",
+    "charge_a_fenced_noop": {
+      "defect": "A claim no-op charges maintenance within a fenced term.",
       "mutate": [
         {
           "file": "rust/crates/replication/src/maintenance_class.rs",
-          "find": "    ensures out == match message {\n        ReplicaBody::BlockBoundary(_) | ReplicaBody::BlockUploaded(_) => true,",
-          "replace": "    ensures out == match message {\n        ReplicaBody::BlockUploaded(_) => true,\n        ReplicaBody::BlockBoundary(_) => false,"
-        },
-        {
-          "file": "rust/crates/replication/src/maintenance_class.rs",
-          "find": "    match message {\n        ReplicaBody::BlockBoundary(_) | ReplicaBody::BlockUploaded(_) => true,",
-          "replace": "    match message {\n        ReplicaBody::BlockUploaded(_) => true,\n        ReplicaBody::BlockBoundary(_) => false,"
+          "find": "        ReplicaBody::NoOp(message) => !fenced && sequence == Some(0) && message.src_msg_id.is_none()",
+          "replace": "        ReplicaBody::NoOp(message) => sequence == Some(0) && message.src_msg_id.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/maintenance_class/laws.rs",
-          "function": "classifier_refines_checkpoint_class",
+          "file": "rust/crates/replication/src/maintenance_class.rs",
+          "function": "is_maintenance",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/maintenance_class/laws.rs",
-          "function": "checkpoint_classifier_reserves_the_next_frame",
-          "category": "assertion failed"
         }
       ]
     },
-    "omit_upload": {
-      "defect": "BlockUploaded is routed to the ordinary lane.",
+    "omit_a_fenced_terminal": {
+      "defect": "A fenced terminal is charged to the ordinary lane.",
       "mutate": [
         {
           "file": "rust/crates/replication/src/maintenance_class.rs",
-          "find": "    ensures out == match message {\n        ReplicaBody::BlockBoundary(_) | ReplicaBody::BlockUploaded(_) => true,",
-          "replace": "    ensures out == match message {\n        ReplicaBody::BlockBoundary(_) => true,\n        ReplicaBody::BlockUploaded(_) => false,"
-        },
-        {
-          "file": "rust/crates/replication/src/maintenance_class.rs",
-          "find": "    match message {\n        ReplicaBody::BlockBoundary(_) | ReplicaBody::BlockUploaded(_) => true,",
-          "replace": "    match message {\n        ReplicaBody::BlockBoundary(_) => true,\n        ReplicaBody::BlockUploaded(_) => false,"
+          "find": "            && message.placed_slot_reservation.is_none(),\n        ReplicaBody::ResolvedTx(_) => fenced_terminal,",
+          "replace": "            && message.placed_slot_reservation.is_none(),\n        ReplicaBody::ResolvedTx(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/maintenance_class/laws.rs",
-          "function": "classifier_refines_checkpoint_class",
+          "file": "rust/crates/replication/src/maintenance_class.rs",
+          "function": "is_maintenance",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/maintenance_class/laws.rs",
-          "function": "checkpoint_classifier_reserves_the_next_frame",
-          "category": "assertion failed"
         }
       ]
     }
