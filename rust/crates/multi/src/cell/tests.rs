@@ -1689,12 +1689,29 @@ async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identi
 
 fn discovery() -> Arc<rtdb_logkeeper::log::logkeeper::HintDiscovery> { Arc::default() }
 
+/// A serving keeper's hint, decoded from its canonical bytes (`KeeperHint::bytes`, v4) so the test names no field the
+/// pinned Logkeeper has and its main has dropped.
 fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::logkeeper::KeeperHint {
-    rtdb_logkeeper::log::logkeeper::KeeperHint {
-        keeper: rtdb_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
-        formats: vec![rtdb_logkeeper::log::LOG_FORMAT], state: rtdb_logkeeper::log::logkeeper::HintState::Serving,
-        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, incarnation: 1, forgotten: 0,
+    fn text(out: &mut Vec<u8>, text: &str) {
+        out.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
+        out.extend_from_slice(text.as_bytes());
     }
+    let mut out = b"logkeeper/keeper-hint/v4\0".to_vec();
+    out.extend_from_slice(&keeper.to_be_bytes());
+    text(&mut out, zone);
+    text(&mut out, &format!("10.0.0.{keeper}:5448"));
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&rtdb_logkeeper::log::LOG_FORMAT.to_be_bytes());
+    out.push(0); // serving
+    out.extend_from_slice(&expires_at_ms.to_be_bytes());
+    out.extend_from_slice(&10u64.to_be_bytes()); // free
+    out.extend_from_slice(&0u32.to_be_bytes()); // day
+    out.extend_from_slice(&0u16.to_be_bytes()); // no epochs
+    out.extend_from_slice(&0u32.to_be_bytes()); // born
+    out.extend_from_slice(&0u32.to_be_bytes()); // since
+    out.extend_from_slice(&1u64.to_be_bytes()); // the keeper's WAL id
+    out.extend_from_slice(&0u32.to_be_bytes()); // forgotten
+    rtdb_logkeeper::log::logkeeper::KeeperHint::decode(&out).expect("a v4 keeper hint")
 }
 
 #[tokio::test]
