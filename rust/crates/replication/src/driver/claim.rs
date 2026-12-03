@@ -1,3 +1,5 @@
+use rtdb_format::envelope::chained::ChainedBody;
+
 use super::*;
 
 impl ReplicationDriver {
@@ -164,6 +166,10 @@ impl ReplicationDriver {
             deferred_commands: VecDeque::new(),
             source_batch_end: None,
         });
+        if rtdb_format::raises_format_floor(self.fold.meta().format_floor()) {
+            let floor = ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION };
+            self.leader.as_mut().ok_or_else(term_ended)?.enqueue_kernel(floor, None, &self.resolve.memory)?;
+        }
         if self.flush_due() {
             self.start_flush()?;
         }

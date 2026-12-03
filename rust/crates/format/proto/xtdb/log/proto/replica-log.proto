@@ -137,7 +137,12 @@ message SequencedKernelRecord {
         Publication publication = 6;
         ExternalIntakeBatch external_intake = 7;
         Removed removed = 8;
+        FormatFloor format_floor = 9;
     }
+}
+
+message FormatFloor {
+    uint32 version = 1;
 }
 
 message ExternalIntakeBatch {

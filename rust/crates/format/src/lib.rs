@@ -7,6 +7,7 @@ pub mod cow_tree;
 pub mod data;
 pub mod diagnostics;
 pub mod envelope;
+mod format_floor;
 mod stage_binding;
 pub mod search_manifest;
 pub mod entity_directory;
@@ -33,6 +34,7 @@ pub mod generated {
 }
 
 pub use generated::xtdb::{block, cols, database, log, postgres, trie};
+pub use format_floor::{FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
 pub use publication::{Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, file_sha256, publication_files};
 impl From<rtdb_types::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
     fn from(object: rtdb_types::PhysicalObjectVersion) -> Self {

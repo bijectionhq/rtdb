@@ -200,6 +200,9 @@ fn project_entry<V>(
     frame: ChainedReplicaFrame,
     project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<V>>,
 ) -> Result<(Entry<V>, Option<ExternalResume>)> {
+    if let ChainedBody::FormatFloor { version } = frame.body {
+        rtdb_format::require_format(version)?;
+    }
     match frame.body {
         ChainedBody::Claim(_) => Ok((
             Entry::Claim(Claim {

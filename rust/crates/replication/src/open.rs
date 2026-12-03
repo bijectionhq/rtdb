@@ -142,6 +142,7 @@ pub async fn open_from_root(
         } else {
             FoldMeta::new(incarnation)
         }.with_limits(limits));
+        rtdb_format::require_format(meta.format_floor())?;
         let flushed = announced
             .as_ref()
             .map(|announced| root_cut(&meta, incarnation, &announced.announce))
@@ -299,12 +300,10 @@ async fn newest_announce(
                 "The announcement disagrees with the authenticated selector",
             ));
         }
-        if let ChainedBody::Announce(announce) = frame.body {
-            newest = Some(Announced {
-                at: read,
-                term: frame.term,
-                announce,
-            });
+        match frame.body {
+            ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
+            ChainedBody::FormatFloor { version } => rtdb_format::require_format(version)?,
+            _ => {}
         }
     }
     Ok(newest)

@@ -63,6 +63,10 @@ impl CatalogFold {
     pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.head.catalog }
     pub(super) fn meta(&self) -> &FoldMeta { &self.head.meta }
 
+    fn raise_format_floor(&mut self, version: u32) {
+        self.head.meta = Arc::new(self.head.meta.raise_format_floor(version));
+    }
+
     /// Applies a committed database operation's effect to the metadata the next cut freezes.
     pub(super) fn apply_db_op(&mut self, operation: &DbOp) -> Result<()> {
         self.head.meta = Arc::new(self.head.meta.apply(super::db_op::fold_effect(operation)?)?);
@@ -400,6 +404,11 @@ impl ReplicationDriver {
             Ok(Applied::Control)
         } else {
             match body {
+                ChainedBody::FormatFloor { version } => {
+                    rtdb_format::require_format(version)?;
+                    self.fold.raise_format_floor(version);
+                    Ok(Applied::Control)
+                }
                 ChainedBody::Publication(record) => {
                     let flush_index = if own {
                         self.leader.as_ref()

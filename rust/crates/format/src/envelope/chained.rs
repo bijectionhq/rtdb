@@ -60,6 +60,8 @@ pub enum ChainedBody {
     Publication(crate::PublishRecord),
     Removed(Removed),
     External(super::intake::ExternalBatch),
+    /// The lowest writer format every record from here on may need; a reader that supports less stops at it.
+    FormatFloor { version: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +127,10 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::ExternalIntake(batch.into())
             }
+            ChainedBody::FormatFloor { version } => {
+                require_writer_sequence(Some(sequence))?;
+                Record::FormatFloor(proto::FormatFloor { version })
+            }
         };
         let record = proto::SequencedKernelRecord {
             term_id: Some(term.0),
@@ -175,6 +181,10 @@ impl ChainedReplicaFrame {
                     Some(Record::ExternalIntake(batch)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::External(batch.try_into()?),
+                    ),
+                    Some(Record::FormatFloor(floor)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::FormatFloor { version: floor.version },
                     ),
                     None => return Err(super::invalid("Chained kernel frame is missing its body")),
                 };
@@ -467,6 +477,19 @@ mod tests {
             let decoded = ChainedReplicaFrame::decode(Bytes::from(stored)).unwrap();
             assert_eq!(decoded, frame);
         }
+    }
+
+    #[test]
+    fn envelope_chained_format_floor_round_trips_as_a_writer_record() {
+        let floor = ChainedReplicaFrame {
+            header: Header { prev: [3; DIGEST_LENGTH], replay_from: None },
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::FormatFloor { version: 7 },
+        };
+        let encoded = floor.clone().encode().unwrap();
+        assert_eq!(ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(), floor);
+        assert!(ChainedReplicaFrame { sequence: TermSequence(0), ..floor }.encode().is_err(), "sequence zero is the claim's");
     }
 
     #[test]

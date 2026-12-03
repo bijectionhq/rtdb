@@ -703,6 +703,31 @@ async fn own_transaction_can_apply_before_the_provider_returns_its_append_receip
 }
 
 #[tokio::test]
+async fn a_format_floor_above_this_build_stops_the_reader_and_a_supported_one_is_folded() {
+    use crate::logs::{DecodedReplica, KernelRecord, ReplicaFrameAttestation};
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
+    let floor = |driver: &super::ReplicationDriver, offset: u64, version: u32| -> KernelRecord {
+        let frame = ChainedReplicaFrame { header: driver.fold.header(), term: Term(1), sequence: TermSequence(offset), body: ChainedBody::FormatFloor { version } };
+        let record = LogRecord::new(LogMetadata { offset: LogOffset(offset), timestamp: Timestamp(1) }, frame.encode().unwrap().into());
+        let attestation = ReplicaFrameAttestation { digest: [offset as u8; 32], authenticated: None };
+        let DecodedReplica::Kernel(record) = driver.logs.decode_readback(record, Some(attestation), None, None, None).unwrap() else {
+            panic!("expected a kernel frame");
+        };
+        record
+    };
+
+    let supported = floor(&fixture.driver, 1, rtdb_format::FORMAT_VERSION);
+    fixture.driver.apply_kernel(supported).await.unwrap();
+    assert_eq!(fixture.driver.fold.meta().format_floor(), rtdb_format::FORMAT_VERSION);
+
+    let newer = floor(&fixture.driver, 2, rtdb_format::FORMAT_VERSION + 1);
+    assert_eq!(fixture.driver.apply_kernel(newer).await.unwrap_err().code, rtdb_format::FORMAT_UNSUPPORTED);
+    assert_eq!(fixture.driver.fold.meta().format_floor(), rtdb_format::FORMAT_VERSION, "a refused floor is not folded");
+}
+
+#[tokio::test]
 async fn a_committed_attach_enters_the_fold_metadata_that_checks_later_operations() {
     let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let (operation, _called, finish) = hold_catalog_effect(&mut fixture);

@@ -297,6 +297,9 @@ pub struct FoldMeta {
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     attached: Map<String, AttachedConfig>,
+    /// The highest writer format floor the log has raised; a reader that supports less refuses the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    format_floor: Option<u32>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -309,7 +312,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: None, changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -327,6 +330,15 @@ impl FoldMeta {
     pub fn head(&self) -> Cut { self.head }
     pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
+
+    pub fn format_floor(&self) -> u32 { self.format_floor.unwrap_or(0) }
+
+    /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
+    pub fn raise_format_floor(&self, version: u32) -> Self {
+        let mut next = self.clone();
+        next.format_floor = Some(self.format_floor().max(version));
+        next
+    }
 
     /// The secondary databases attached to this one, by name.
     pub fn attached_databases(&self) -> impl Iterator<Item = (&str, &DatabaseConfig)> {
@@ -562,6 +574,15 @@ mod tests {
         assert_eq!(detached.apply(detach("secondary")).unwrap_err().code, "xtdb/no-such-db");
         assert!(detached.apply(attach("secondary")).is_ok(), "a detached name can be attached again");
         Ok(())
+    }
+
+    #[test]
+    fn the_format_floor_only_rises() {
+        let meta = FoldMeta::new([1; 16]);
+        assert_eq!(meta.format_floor(), 0);
+        let raised = meta.raise_format_floor(3);
+        assert_eq!(raised.raise_format_floor(2).format_floor(), 3);
+        assert_eq!(raised.raise_format_floor(4).format_floor(), 4);
     }
 
     #[test]
