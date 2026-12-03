@@ -2,6 +2,25 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/replication/src/driver/ack.rs"
+      ],
+      "require": {
+        "the installed prefix is published from Fold readiness at the read position": "(?s)fn update_installed_prefix\\b.*?self\\.applied_prefix\\.through\\(\\).*?kernel_prefix\\(self\\.read_position, &self\\.logs\\).*?readiness\\(cut, target, false, None, target, false\\).*?Readiness::AtCut\\(at\\) if at == target.*?self\\.installed = Some"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/replication/src/open.rs"
+      ],
+      "require": {
+        "discovery admits and verifies a chained frame before selecting its announcement": "(?s)fn newest_announce\\b.*?scan_fence\\.admit\\(frame\\.term, Some\\(frame\\.sequence\\)\\)\\?.*?link_header\\(previous_header, &frame, .*?stored\\.digest\\).*?ChainedBody::Announce\\(announce\\) => newest"
+      },
+      "forbid": {
+        "ambient clock in root discovery and restore": "\\b(?:Instant|SystemTime|Timestamp)::now\\s*\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/replication/src/driver/replay_frame.rs"
       ],
       "require": {
