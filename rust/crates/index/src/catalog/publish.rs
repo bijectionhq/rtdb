@@ -82,6 +82,7 @@ pub enum Decision {
     MarkerAboveFloor,
     FloorBeyondCut { floor: Pos, at: Pos },
     IncompleteBelow(ObjectName),
+    HorizonInputMissing(ObjectName),
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
     /// The table's leaf pages are not resident: load them with `BoundedCatalog::tries` first.

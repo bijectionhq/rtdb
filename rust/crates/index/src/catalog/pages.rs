@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
-use super::publish_step::accepts_erase_position;
+use super::publish_step::{accepts_erase_position, covers_cut};
 use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
@@ -730,11 +730,20 @@ impl BoundedCatalog {
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
 
+    /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
-        match self.table_cat(&record.publication().table) {
-            Ok(cat) => cat.decide(at, record),
-            Err(refusal) => refusal.0,
+        let publication = record.publication();
+        let cat = match self.table_cat(&publication.table) {
+            Ok(cat) => cat,
+            Err(refusal) => return refusal.0,
+        };
+        let decision = cat.decide(at, record);
+        if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
+            covers_cut(life.admitted.0, life.removed.map(|removed| removed.0), publication.base.0) && !publication.inputs.contains(name)
+        }).map(|(name, _)| *name).min() {
+            return Decision::HorizonInputMissing(name);
         }
+        decision
     }
 
     pub fn step(&self, at: Pos, e: &CatalogEvent) -> std::result::Result<Self, CatalogRefusal> {
@@ -1433,6 +1442,33 @@ mod tests {
         let publication = Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
             outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
+    }
+
+    #[test]
+    fn horizon_admission_checks_retained_files_at_the_planning_cut() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)))
+            .step(Pos(6), &flush(0, 5, 1)).unwrap()
+            .step(Pos(7), &flush(5, 6, 2)).unwrap();
+        let compact = |base, inputs: &[u64], out, horizon| {
+            let publication = Publication {
+                table: table(), base: Pos(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
+                tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon,
+            };
+            PublishRecord::new(&publication, vec![l0(out)]).unwrap()
+        };
+        let horizon = Some(Timestamp(3));
+        let incomplete = compact(7, &[1], 3, horizon);
+        let refusal = Decision::HorizonInputMissing(output(2).name);
+        assert_eq!(catalog.decide(Pos(8), &incomplete), refusal);
+        assert_eq!(catalog.decide(Pos(8), &compact(7, &[1, 2], 3, horizon)), Decision::Applied);
+        assert_eq!(catalog.decide(Pos(8), &compact(6, &[1], 3, horizon)), Decision::Applied);
+
+        let earlier = catalog.step(Pos(8), &CatalogEvent::Publish(compact(7, &[2], 4, None))).unwrap();
+        assert_eq!(earlier.decide(Pos(9), &incomplete), refusal);
+
+        let replayed = catalog.step(Pos(8), &CatalogEvent::Publish(incomplete)).unwrap();
+        assert_eq!(replayed.resident_tries(&table()).unwrap().files().len(), 2);
     }
 
     fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {

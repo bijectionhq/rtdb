@@ -204,6 +204,7 @@ entity CompactionJob {
 -- == Compaction horizon ==
 --
 -- A job plans history pruning against a complete flushed catalog and includes every live file of its table.
+-- Before appending a new horizon publication, the writer requires it to name every file whose retained lifetime covers the planning cut.
 -- It drops a version when the merge finds a successor at or before the horizon for every non-empty valid-time slice of that version.
 -- A version with any valid-time slice still visible at the horizon is kept.
 -- The recency bound guides layout and scan selection and may depend on the end of valid time.
