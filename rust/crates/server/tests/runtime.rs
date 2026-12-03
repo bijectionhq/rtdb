@@ -22,23 +22,12 @@ fn classic_transit_decimal_preserves_cached_instants() {
     );
 }
 
-#[tokio::test]
-async fn configured_funded_receiver_reports_that_live_funding_requires_a_kernel() {
+#[test]
+fn a_funded_receiver_clock_is_no_longer_configurable() {
     let config = NodeConfiguration::from_yaml_with_environment(
-        r#"
-fundedReceiverClock:
-  installationFile: /etc/rtdb/site-receiver-clock.json
-  domain: 12345678-1234-4234-8234-123456789abc
-  placementEpoch: 7
-  purpose: bijection.rtdb.durable-acceptance-clock.v4
-"#,
-        &|_| None,
-        false,
-    ).unwrap();
-    let error = ServerDriver::open(config, 128 * 1024 * 1024).await.err().unwrap();
-    assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
-    assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
-    assert!(error.message.as_deref().unwrap().contains("Bijection Kernel"));
+        "fundedReceiverClock: { installationFile: /etc/rtdb/site-receiver-clock.json }", &|_| None, false,
+    );
+    assert!(config.is_err());
 }
 
 #[tokio::test]

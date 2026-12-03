@@ -60,6 +60,24 @@ pub trait TimedStoreClocks: std::fmt::Debug + Send + Sync {
         -> Result<Option<Arc<CertifiedDecisionClock>>>;
 }
 
+/// Signed time admits timed Store appends for whichever incarnation the attachment serves.
+#[derive(Clone)]
+pub struct StampClocks(pub Arc<dyn rtdb_node::StampSource>);
+
+impl std::fmt::Debug for StampClocks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("StampClocks").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl TimedStoreClocks for StampClocks {
+    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+        -> Result<Option<Arc<CertifiedDecisionClock>>> {
+        Ok(Some(Arc::new(CertifiedDecisionClock::new(Arc::clone(&self.0), incarnation))))
+    }
+}
+
 #[async_trait::async_trait]
 impl TimedStoreClocks for Arc<CertifiedDecisionClock> {
     async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])

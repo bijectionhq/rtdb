@@ -41,10 +41,6 @@
       "caCertificate": true
     }]
   },
-  "fundedReceiverClock": {
-    "installationFile": true, "domain": true, "placementEpoch": true, "purpose": true,
-    "transport": {"socket": true, "verificationKey": true, "evidenceSha256": true, "timeoutMillis": true}
-  },
   "garbageCollector": {"enabled": true, "blocksToKeep": true, "garbageLifetime": true},
   "healthz": {"host": true, "port": true},
   "indexer": {

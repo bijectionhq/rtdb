@@ -90,15 +90,8 @@ fn multi_development_tls_requires_an_exact_incarnation_and_explicit_local_data()
     ]) else { panic!("expected Multi development startup") };
     assert_eq!(options.multi_tls.unwrap().incarnation.to_string(), id);
 
-    let Command::Dev(options) = parse(&[
-        "dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls",
-        "--incarnation", id, "--multi-receiver-clock", "receiver.yaml",
-    ]) else { panic!("expected Multi development startup") };
-    assert_eq!(options.multi_tls.unwrap().incarnation.to_string(), id);
-
     let invalid: &[&[&str]] = &[
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-receiver-clock", "receiver.yaml"],
-        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--multi-receiver-clock"],
+        &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id, "--multi-receiver-clock", "receiver.yaml"],
         &["dev", "--data", "fresh", "--multi-tls-dir", "tls", "--incarnation", id],
         &["dev", "--multi", "--multi-journal", "journal.json", "--multi-tls-dir", "tls", "--incarnation", id],
         &["dev", "--multi", "--multi-journal", "journal.json", "--data", "fresh", "--multi-tls-dir", "tls"],

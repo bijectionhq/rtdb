@@ -66,6 +66,6 @@ pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, contr
 /// and stack overflow aborts the process rather than failing the query. It is reserved, not committed, up front.
 pub const WORKER_STACK_BYTES: usize = 16 << 20;
 
-mod receiver_clock;
-pub use receiver_clock::CertifiedDecisionClock;
+mod signed_time;
+pub use signed_time::{CertifiedDecisionClock, FixedStamps, KeeperStamps, SignedTime, StampSource};
 pub use rtdb_tx::{DecisionClock, DecisionObservation};

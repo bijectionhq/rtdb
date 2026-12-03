@@ -68,19 +68,15 @@ enum Backend {
 }
 
 fn kernel_timed_store_writer(
-    config: &NodeConfiguration, backend: &Backend, clock: Option<&Arc<rtdb_node::CertifiedDecisionClock>>,
+    config: &NodeConfiguration, backend: &Backend, stamps: Option<&Arc<dyn rtdb_node::StampSource>>,
 ) -> Result<Option<rtdb_flight_sql::TimedStoreWriter>> {
     let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
         flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
     }) else {
-        #[cfg(feature = "multi")]
-        if config.funded_receiver_clock_fleet.is_some() {
-            return Err(rtdb_tx::transact::funding_kernel_unavailable());
-        }
         return Ok(None);
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
-        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS and an installed receiver clock".into());
+        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS and a signed time source".into());
     let private_writer = match backend {
         Backend::Configured { install: Some(_), tls: Some(_), .. } => true,
         #[cfg(feature = "multi")]
@@ -90,15 +86,8 @@ fn kernel_timed_store_writer(
     if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || !private_writer {
         return Err(unavailable());
     }
-    #[cfg(feature = "multi")]
-    if let Some(fleet) = &config.funded_receiver_clock_fleet {
-        if clock.is_some() || !matches!(backend, Backend::PlacedApplication(_)) {
-            return Err(unavailable());
-        }
-        return Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: fleet.clocks() }));
-    }
-    let clocks = Arc::new(clock.cloned().ok_or_else(unavailable)?);
-    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks }))
+    let stamps = Arc::clone(stamps.ok_or_else(unavailable)?);
+    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: Arc::new(rtdb_flight_sql::StampClocks(stamps)) }))
 }
 
 pub struct ServerDriver {
@@ -126,52 +115,33 @@ impl ServerDriver {
         Self::open_mode(config, allocation_limit_bytes, memory, false, None, None, backend, None).await
     }
 
-    pub async fn open_with_certified_clock(
-        config: NodeConfiguration, limit: usize, resources: NativeResources,
-        tls: Option<tokio_rustls::rustls::ServerConfig>,
-        clock: Arc<rtdb_node::CertifiedDecisionClock>,
-    ) -> Result<(ServerHandle, Self)> {
-        Self::open_installed_with_clock(config, limit, resources, tls.map(Arc::new), Some(clock)).await
-    }
-
-    /// Supplies the configured receiver to the installed Default runtime.
-    /// Funded offers require `defaultV1Serving` and original-quorum proof on the attached replica log.
-    pub async fn open_with_installed_receiver_clock(
-        mut config: NodeConfiguration, limit: usize, resources: NativeResources,
-        tls: Option<tokio_rustls::rustls::ServerConfig>,
-    ) -> Result<(ServerHandle, Self)> {
-        let enabled = config.default_v1_serving;
-        let clock = config.take_native_receiver_clock(enabled)?;
-        Self::open_installed_with_clock(config, limit, resources, tls.map(Arc::new), clock).await
-    }
-
     /// Opens the placed application engine, optionally with its direct, private timed Store writer listener.
     #[cfg(feature = "multi")]
     pub async fn open_placed_application(
-        mut config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
+        config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
     ) -> Result<(ServerHandle, Self)> {
-        let (tls, clock) = if let Some(settings) = config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
-            let directory = settings.kernel_timed_store_tls_directory.as_deref()
-                .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
-            let tls = crate::cli::private_flight_tls(directory)?;
-            let clock = config.take_native_receiver_clock(true)?;
-            (Some(Arc::new(tls)), clock)
-        } else {
-            (None, None)
-        };
-        Self::open_placed_application_with_clock(config, allocation_limit_bytes, memory, placed, tls, clock).await
+        Self::open_placed_application_with_stamps(config, allocation_limit_bytes, memory, placed, None).await
     }
 
+    /// As `open_placed_application`, admitting the private timed Store writer against `stamps`.
     #[cfg(feature = "multi")]
-    pub(crate) async fn open_placed_application_with_clock(
+    pub async fn open_placed_application_with_stamps(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
-        tls: Option<Tls>, clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
+        stamps: Option<Arc<dyn rtdb_node::StampSource>>,
     ) -> Result<(ServerHandle, Self)> {
+        let tls = match config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
+            Some(settings) => {
+                let directory = settings.kernel_timed_store_tls_directory.as_deref()
+                    .ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
+                Some(Arc::new(crate::cli::private_flight_tls(directory)?))
+            }
+            None => None,
+        };
         if config.journal.is_none() {
             return Err(Anomaly::incorrect("rtdb.server/placed-application", "A placed application node requires a bound journal and its native storage"));
         }
         Self::open_mode(
-            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls), clock,
+            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls), stamps,
         ).await
     }
 
@@ -204,23 +174,14 @@ impl ServerDriver {
     }
 
     #[cfg(feature = "multi")]
-    pub async fn open_with_multi_tls(mut config: NodeConfiguration, limit: usize, memory: Arc<MemoryBudget>, multi: &crate::multi::MultiRuntime, tls: Option<tokio_rustls::rustls::ServerConfig>) -> Result<(ServerHandle, Self)> {
-        let clock = config.take_native_receiver_clock(multi.timed_original_writes_configured())?;
-        Self::open_with_multi_clock(config, limit, memory, multi, tls, clock).await
-    }
-
-    #[cfg(feature = "multi")]
-    pub async fn open_with_multi_certified_clock(
-        config: NodeConfiguration, limit: usize, memory: Arc<MemoryBudget>, multi: &crate::multi::MultiRuntime,
-        tls: Option<tokio_rustls::rustls::ServerConfig>, clock: Arc<rtdb_node::CertifiedDecisionClock>,
-    ) -> Result<(ServerHandle, Self)> {
-        Self::open_with_multi_clock(config, limit, memory, multi, tls, Some(clock)).await
+    pub async fn open_with_multi_tls(config: NodeConfiguration, limit: usize, memory: Arc<MemoryBudget>, multi: &crate::multi::MultiRuntime, tls: Option<tokio_rustls::rustls::ServerConfig>) -> Result<(ServerHandle, Self)> {
+        Self::open_with_multi_clock(config, limit, memory, multi, tls, None).await
     }
 
     #[cfg(feature = "multi")]
     async fn open_with_multi_clock(
         config: NodeConfiguration, limit: usize, memory: Arc<MemoryBudget>, multi: &crate::multi::MultiRuntime,
-        tls: Option<tokio_rustls::rustls::ServerConfig>, clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
+        tls: Option<tokio_rustls::rustls::ServerConfig>, stamps: Option<Arc<dyn rtdb_node::StampSource>>,
     ) -> Result<(ServerHandle, Self)> {
         multi.validate_assignment_peer_auth(&config.auth)?;
         if config.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store_principal.is_some())
@@ -240,7 +201,7 @@ impl ServerDriver {
         let backend = Backend::Configured {
             install: Some(multi.resource_override()), tls: tls.map(Arc::new), development_clock: multi.development_clock(),
         };
-        Self::open_mode(config, limit, memory, false, None, None, backend, clock).await
+        Self::open_mode(config, limit, memory, false, None, None, backend, stamps).await
     }
 
     #[cfg(all(feature = "multi", feature = "s3"))]
@@ -271,26 +232,16 @@ impl ServerDriver {
     }
 
     pub(crate) async fn open_installed(config: NodeConfiguration, limit: usize, resources: NativeResources, tls: Option<Tls>) -> Result<(ServerHandle, Self)> {
-        Self::open_installed_with_clock(config, limit, resources, tls, None).await
-    }
-
-    async fn open_installed_with_clock(
-        config: NodeConfiguration, limit: usize, resources: NativeResources, tls: Option<Tls>,
-        certified_clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
-    ) -> Result<(ServerHandle, Self)> {
         if tls.is_none() && (config.server.is_some() || config.flight_sql.is_some()) {
             return Err(Anomaly::incorrect("rtdb.server/standalone", "Installed listeners require TLS"));
         }
         let memory = MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
         let backend = Backend::Installed { resources: Box::new(resources), tls };
-        Self::open_mode(config, limit, memory, false, None, None, backend, certified_clock).await
+        Self::open_mode(config, limit, memory, false, None, None, backend, None).await
     }
 
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, compactor_only: bool, transaction_clock: Option<Arc<TransactionClock>>, placed: Option<PlacedOptions>, backend: Backend, certified_clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>) -> Result<(ServerHandle, Self)> {
-        if config.funded_receiver_clock.is_some() {
-            return Err(rtdb_tx::transact::funding_kernel_unavailable());
-        }
-        let _timed_store_writer = kernel_timed_store_writer(&config, &backend, certified_clock.as_ref())?;
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, compactor_only: bool, transaction_clock: Option<Arc<TransactionClock>>, placed: Option<PlacedOptions>, backend: Backend, stamps: Option<Arc<dyn rtdb_node::StampSource>>) -> Result<(ServerHandle, Self)> {
+        let timed_store_writer = kernel_timed_store_writer(&config, &backend, stamps.as_ref())?;
         if matches!(&config.auth, AuthConfig::ManagedWorkloadOidc(_))
             && !matches!(&backend, Backend::Configured { install: Some(_), .. })
         {
@@ -333,8 +284,7 @@ impl ServerDriver {
             Some(clock) => resources.with_log_clock(clock),
             None => resources,
         };
-        let decision_clock = certified_clock.map(|clock| clock as Arc<dyn rtdb_tx::DecisionClock>)
-            .or_else(|| placed.as_ref().and_then(|placed| placed.decision_clock.clone()));
+        let decision_clock = placed.as_ref().and_then(|placed| placed.decision_clock.clone());
         let read_fence = placed.as_ref().and_then(|placed| placed.read_fence.clone());
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
@@ -398,7 +348,7 @@ impl ServerDriver {
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, playground: config.playground,
                 forwarded_peer: flight_peer, exact_replicas, store_only: settings.store_only, custody_providers,
                 #[cfg(feature = "multi")]
-                timed_store_writer: _timed_store_writer,
+                timed_store_writer,
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]

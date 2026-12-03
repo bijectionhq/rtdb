@@ -73,6 +73,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
 
 [dev-dependencies]
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }

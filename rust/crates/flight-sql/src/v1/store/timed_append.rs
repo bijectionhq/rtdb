@@ -325,7 +325,7 @@ fn frame(message: proto::timed_append_output::Message) -> FlightData {
 fn unavailable() -> Status {
     error::anomaly(Anomaly::new(
         AnomalyCategory::Unavailable, "rtdb/timed-store-unavailable",
-        "Timed Store requires a commissioned Kernel writer and installed receiver clock",
+        "Timed Store requires a commissioned Kernel writer and a signed time source",
     ))
 }
 
