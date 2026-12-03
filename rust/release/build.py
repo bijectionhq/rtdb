@@ -348,7 +348,6 @@ def build(args):
                 if "rtdb-server/all-backends" in features:
                     schema = source_directory / "rust/crates/server/src/config"
                     fields = json.loads((schema / "hosted-fields.json").read_text())
-                    del fields["journal"]
                     fields.update(json.loads((schema / "native-multi-fields.json").read_text()))
                     command += ["--label", "io.rtdb.native-multi-config-fields=" + json.dumps(fields, separators=(",", ":")),
                                 "--label", "io.rtdb.recovery-reader=signed-journal-v2"]

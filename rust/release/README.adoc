@@ -82,30 +82,26 @@ The image uses jemalloc with a background purge thread, a one-second dirty-page 
 The process receives SIGTERM directly and drains its database and listener owners before returning.
 
 An image built with Multi supports `deploymentAdminPrincipals` in the node's YAML.
-Use `node --multi --config-env NAME` to load complete node YAML from a host-injected environment variable.
-Supply either `--config-env` or an explicit YAML file.
-Use `remotes` for external sources and `storage` for the native catalog configuration.
-Native Multi reads its commissioned journal binding from `RTDB_JOURNAL_BINDING`.
+The `rtdb` binary has no Multi mode: Multi nodes and workers run from the separate `rtdb-multi` image described below.
 The native image attests the configuration contract compiled into the executable.
 List the exact authenticated principal names that may create, delete, export, restore or fork deployments.
 The default configuration grants no deployment administration access.
 Use the ordinary Flight listener with a verified password or client credential.
 The `rtdb admin` client reads its authorization value from the file supplied through `--authorization-file`.
-Multi nodes use private TCP port 3001 to forward admitted native writes to the selected writer.
-The cluster catalog token authority authenticates and encrypts the peer requests and replies.
-The peer port belongs on the node security group. Clients use the ordinary Flight listener.
 On a durable Default Local installation, export selects a retained plain checkpoint whose published Basis matches the request.
 Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local directory to enable RestoreDeployment and ForkDeployment on that installation.
 The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
 The separate `rtdb-multi` image hosts directory-managed deployments.
-Supply YAML containing `journal: FILE` in `RTDB_CONFIGURATION` for its node and gateway roles.
-Pass the reaper's mounted configuration through `--config FILE`.
-The file names the commissioned application journal binding.
+Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node configuration in `--config FILE`; `rtdb-multi --help` lists every command and flag.
+The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
+Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, which needs the `aws` feature the image does not build.
+`--table` selects the cell directory, `dynamodb:NAME` in the image.
+A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, a cache directory and the peer address (`--peer ADDR`) on which it accepts verified ingress, admin and reconciler requests.
+The node's own pgwire and Flight listeners bind loopback; clients reach them through `rtdb-multi ingress`.
 Use `remotes` to configure external sources.
 The Multi configuration accepts no standalone primary log, storage, catalog skips or Default serving and erasure settings.
-Pass the cell's secret using `--cell-secret FILE` for direct Multi node, gateway, controller, reaper and control command invocations.
-The image launcher takes the secret from `RTDB_CELL_SECRET` for its hosted roles.
+The image's `rtdb-multi-entrypoint` still adds `--cell-secret` to its `node` role, which `rtdb-multi` refuses; run `/usr/local/bin/rtdb-multi` directly.
 The gateway's private TLS installation listener commissions each deployment's stream.
 Supply `--application-recovery-config FILE` to the reaper for hosted S3 recovery.
 Set `activation_broker` in that profile to the absolute path of the reaper's private broker policy file.
