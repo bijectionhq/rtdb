@@ -815,7 +815,7 @@ impl Holding for Held {
                 system_time_micros: database.history_floor().0,
                 history_window_secs: database.history_window().as_secs(),
             };
-            let range = database.restorable_range();
+            let range = database.restorable_range().await?;
             let restorable = RestorableRange { from_micros: range.from.0, through_micros: range.through.0 };
             Ok(RestorePoints { readable_floor, restorable })
         })
