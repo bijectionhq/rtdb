@@ -1,7 +1,8 @@
 //! The phase 3 gate tests: one winning seal, the crash between an acknowledgement and its timer, the `awake` timer
 //! before the wake's CAS, a pool move through `End{successor}`, a stale ring answered by a redirect, and a declared
 //! loss's successor refused service until `D`'s lost `End` names it. Then the r4 writer seam: an orphan timer that fences a
-//! silent writer's segment and fails it over, a self-seal after `Fenced`, and a planned move's takeover.
+//! silent writer's segment and fails it over, a self-seal after `Fenced`, a planned move's takeover, and an adapter
+//! handoff's successor claim (won, lost to a concurrent claim, and abandoned before its seal).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -49,6 +50,8 @@ struct FakeWriter {
     /// Each database's birth window, shared with the storage double.
     born: Arc<Mutex<HashMap<Db, Duration>>>,
     witness: Arc<Witness>,
+    /// The segments whose writer storage withdrew on its own (an adapter handoff), shared with the storage double.
+    withdrawn: Arc<Mutex<Vec<SegmentId>>>,
 }
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
@@ -92,6 +95,8 @@ impl Writer for FakeWriter {
     }
 
     fn needs_reseal(&self) -> bool { self.log.needs_reseal(self.segment.id) }
+
+    fn withdrawn(&self) -> bool { self.withdrawn.lock().contains(&self.segment.id) }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
@@ -158,6 +163,8 @@ struct FakeStorage {
     collected: Mutex<Vec<Db>>,
     /// Each database a `dispose` timer disposed.
     disposed: Mutex<Vec<Db>>,
+    /// The segments whose writer an adapter handoff withdrew.
+    withdrawn: Arc<Mutex<Vec<SegmentId>>>,
 }
 
 const LOSS: &str = "loss:";
@@ -168,6 +175,7 @@ impl FakeStorage {
         Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
+            withdrawn: Arc::clone(&self.withdrawn),
         })
     }
 }
@@ -1338,6 +1346,129 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
     assert_eq!(writer, key(2), "the target sealed Hot{itself}");
     assert!(matches!(genesis.predecessor, Predecessor::Segment { id, .. } if id == old.id));
     assert_eq!(y.lifecycle.writing(), vec![db]);
+}
+
+// -------------------------------------------------------------------------------------------------
+// The adapter handoff: the successor's claim
+
+/// Storage's `adapter_handoff` on `node`, the writer of `db`: it withdraws the writer and replies the head version
+/// its seat stands at and its key (the successor's epoch is that version + 1). It also fences its own segment, as
+/// `fence_for_move` does, so the successor's seal need not wait out `q`: storage's handoff does not fence yet, and
+/// without it the claim is refused `NotSilent` until the keepers find the withdrawn writer silent.
+async fn hand_off(storage: &FakeStorage, node: &Node, db: Db) -> (HeadVersion, WriterKey, SegmentRef) {
+    let current = head(&node.log, db).await;
+    let Head::Hot { writer, .. } = &current.head else { panic!("not awake") };
+    let segment = current.head.segment().expect("awake");
+    storage.withdrawn.lock().push(segment.id);
+    node.log.fence(&segment).await.expect("the old writer fences its own segment");
+    (current.version, *writer, segment)
+}
+
+/// x hands off; its writer tick releases the withdrawn writer rather than reseal over the fenced segment. y claims
+/// with the handed-off version: its seal installs `Hot{y}` at that version + 1, the epoch the handoff replied, and its
+/// writer opens on the head that CAS returned. A repeat seals nothing.
+#[tokio::test]
+async fn a_handoffs_successor_claims_the_next_version() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let (handed, last_writer, old) = hand_off(&storage, &x, db).await;
+    assert_eq!(last_writer, key(1));
+
+    assert!(!x.lifecycle.reseal(db).await.expect("tick"), "a withdrawn writer is released, not resealed");
+    assert!(x.lifecycle.writing().is_empty());
+    assert_eq!(head(&x.log, db).await.version, handed, "the head still names the old writer");
+
+    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("claim"), Outcome::Writing { db });
+    let won = head(&y.log, db).await;
+    assert_eq!(won.version, HeadVersion(handed.0 + 1), "the claim installed the epoch the handoff replied");
+    let Head::Hot { writer, genesis, .. } = &won.head else { panic!("not awake") };
+    assert_eq!(*writer, key(2), "the successor sealed Hot{itself}");
+    assert!(matches!(&genesis.predecessor, Predecessor::Segment { id, .. } if *id == old.id), "and continues x's segment");
+    assert_eq!(y.lifecycle.version(db), Some(won.version), "its writer opened on the head its own CAS installed");
+    assert_eq!(y.lifecycle.writing(), vec![db]);
+
+    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("repeat"), Outcome::Writing { db });
+    assert_eq!(head(&y.log, db).await.version, won.version, "a repeat seals nothing");
+}
+
+/// z claims the same handoff between y's read of the head and y's CAS. y's seal loses; y does not claim again but
+/// re-reads the head and redirects to z. Exactly one claim sealed.
+#[tokio::test]
+async fn a_concurrent_claim_wins_and_the_successor_redirects() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let hooked = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "y", key(2));
+    let z = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "z", key(3));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let (handed, last_writer, _) = hand_off(&storage, &x, db).await;
+
+    let rival = Arc::clone(&z.lifecycle);
+    hooked.before_seal(move || Box::pin(async move {
+        assert_eq!(rival.claim_handoff(db, handed, last_writer).await.expect("z claims"), Outcome::Writing { db });
+    }));
+    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("y claims"), Outcome::Redirect { writer: key(3) });
+
+    let current = head(&y.log, db).await;
+    assert!(matches!(current.head, Head::Hot { writer, .. } if writer == key(3)), "z's claim won");
+    assert_eq!(current.version, HeadVersion(handed.0 + 1), "exactly one claim sealed");
+    assert!(y.lifecycle.writing().is_empty(), "the losing successor holds no writer");
+    assert_eq!(z.lifecycle.writing(), vec![db]);
+}
+
+/// y arms its claim's timers and dies before its seal. The head still names x, whose writer storage withdrew. The
+/// `awake` timer x's wake armed fires on x: the withdrawn writer is released and x seals the head onward to a fresh
+/// segment of its own, so the database serves again. y's claim, retried late, follows the head.
+#[tokio::test]
+async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_timer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let hooked = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let (handed, last_writer, old) = hand_off(&storage, &x, db).await;
+
+    let (reached, at_seal) = tokio::sync::oneshot::channel();
+    hooked.before_seal(move || Box::pin(async move {
+        let _ = reached.send(());
+        std::future::pending::<()>().await;
+    }));
+    let claimer = Arc::clone(&y.lifecycle);
+    let claim = tokio::spawn(async move { claimer.claim_handoff(db, handed, last_writer).await });
+    at_seal.await.expect("the claim reached its seal");
+    claim.abort();
+    let _ = claim.await;
+    assert!(y.lifecycle.writing().is_empty());
+    assert_eq!(head(&x.log, db).await.version, handed, "nothing sealed");
+
+    let awake = markers(&registers, &p, db, DueKind::Awake).await;
+    assert!(!awake.is_empty(), "x's wake left its awake timer");
+    runner(&registers, &p, "x", &x, &storage).pass_prefix(awake[0].prefix(), now_ms() + 3_600_000).await.expect("pass");
+
+    let after = head(&x.log, db).await;
+    let Head::Hot { writer, segment, .. } = &after.head else { panic!("not awake") };
+    assert_eq!(*writer, key(1), "x sealed the head onward");
+    assert_ne!(*segment, old.id, "onto a fresh segment");
+    assert_eq!(after.version, HeadVersion(handed.0 + 1));
+    assert_eq!(x.lifecycle.writing(), vec![db]);
+    assert!(!x.lifecycle.writer(db).expect("writer").withdrawn(), "a fresh writer serves");
+
+    assert_eq!(y.lifecycle.claim_handoff(db, handed, last_writer).await.expect("late claim"), Outcome::Redirect { writer: key(1) });
+    assert_eq!(head(&y.log, db).await.version, after.version, "a late claim seals nothing");
 }
 
 #[tokio::test]

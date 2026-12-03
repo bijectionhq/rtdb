@@ -123,6 +123,11 @@ pub trait Writer: Send + Sync {
     fn fence_for_move(&self) -> Fut<'_, Lsn>;
     /// The writer must self-seal (storage's `MultiDatabase::needs_reseal`): a member fenced its segment, or was lost.
     fn needs_reseal(&self) -> bool;
+    /// Storage withdrew this writer without the lifecycle asking: an adapter handoff (storage's
+    /// `MultiDatabase::adapter_handoff`) stopped it, and the head names its segment until the successor's claim seals
+    /// over it ([`CellLifecycle::claim_handoff`](super::lifecycle::CellLifecycle::claim_handoff)). It appends nothing
+    /// more, so the lifecycle must not keep answering for it. A writer busy under its lock reads as not withdrawn.
+    fn withdrawn(&self) -> bool { false }
     /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
     /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
     fn park_cold(&self) -> Fut<'_, Vec<Owed>>;

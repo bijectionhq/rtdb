@@ -94,6 +94,17 @@ impl Handler for NodeHandler {
             Request::Takeover { .. } => Answer::refused(&Anomaly::new(
                 AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
             )),
+            // As a takeover: only a node of this pool claims a handoff here; the claim itself re-reads the head.
+            Request::ClaimHandoff { inc, handed, last_writer } if peer.scope.pool() == Some(self.agent.pool().as_str()) => {
+                let (handed, last_writer) = (rtdb_journal_logkeeper::log::HeadVersion(handed), rtdb_journal_logkeeper::log::WriterKey(last_writer));
+                match self.agent.claim_handoff(inc, handed, last_writer).await {
+                    Ok(verdict) => Answer::Verdict(verdict),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::ClaimHandoff { .. } => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool claims a handoff",
+            )),
             Request::Drain => {
                 let agent = Arc::clone(&self.agent);
                 tokio::spawn(async move { let _ = agent.drain().await; });

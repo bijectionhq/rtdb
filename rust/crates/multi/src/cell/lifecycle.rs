@@ -300,8 +300,13 @@ impl CellLifecycle {
     }
 
     async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
-        if self.held.lock().contains_key(&db) {
-            return Ok(Outcome::Writing { db });
+        if let Some(writer) = self.writer(db) {
+            if !(failover && writer.withdrawn()) {
+                return Ok(Outcome::Writing { db });
+            }
+            // A takeover or the `awake` timer finds a writer storage withdrew on its own (an adapter handoff whose
+            // successor never claimed): release it, and seal the head onward like any `Hot{me}` with no writer here.
+            self.release(db).await;
         }
         for _ in 0..4 {
             let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
@@ -317,16 +322,7 @@ impl CellLifecycle {
             {
                 return Err(loss_undeclared(db));
             }
-            // Timers before decision. A seal over a `Hot` head (a failover, a takeover, a self-seal) fences its segment:
-            // the `orphan` timer carries the segment's members, so if this node dies between its fence and its CAS, the
-            // timer fences the segment again and a head that still names it fails over.
-            if let Head::Hot { genesis, .. } = &current.head {
-                let orphan = orphan_marker(&self.options.pool, genesis, now_ms(), self.options.timing.awake);
-                self.registers.arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
-            }
-            let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
-            self.arm(&awake, None).await?;
-            match self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me }).await {
+            match self.seal_me(db, &current).await? {
                 Ok(won) => return self.install(db, won, current.head).await,
                 // Another waker won, or the head moved: look again.
                 Err(LogError::Moved { .. }) => continue,
@@ -340,6 +336,23 @@ impl CellLifecycle {
             }
         }
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/wake-contended", format!("{db}'s head kept moving; retry")))
+    }
+
+    /// The timers that cover a seal of `current` to `Hot{me}`, then that seal: the CAS on `current.version`.
+    ///
+    /// Timers before decision. A seal over a `Hot` head (a failover, a takeover, a handoff claim, a self-seal) fences
+    /// its segment: the `orphan` timer carries the segment's members, so if this node dies between its fence and its
+    /// CAS, the timer fences the segment again and a head that still names it fails over. The `awake` timer covers the
+    /// writer the CAS installs: if this node dies after winning, it finds the database `Hot` with a silent writer and
+    /// fails it over. A losing CAS leaves only these timers, which find another writer or a parked head and settle.
+    async fn seal_me(&self, db: Db, current: &Versioned) -> Result<std::result::Result<Versioned, LogError>> {
+        if let Head::Hot { genesis, .. } = &current.head {
+            let orphan = orphan_marker(&self.options.pool, genesis, now_ms(), self.options.timing.awake);
+            self.registers.arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
+        }
+        let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
+        self.arm(&awake, None).await?;
+        Ok(self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me }).await)
     }
 
     /// After winning: install the writer, then re-arm every obligation the fold holds (the crash cover for an
@@ -390,6 +403,13 @@ impl CellLifecycle {
         let _turn = turn.lock().await;
         let Some(writer) = self.writer(db) else { return Ok(false) };
         if !writer.needs_reseal() { return Ok(false); }
+        // Storage withdrew this writer on its own (an adapter handoff) and its segment is fenced: resealing would take
+        // the head back from under the successor's claim. Release it instead; if the successor never claims, the
+        // `awake` timer seals the head onward ([`CellLifecycle::wake`] with `failover`).
+        if writer.withdrawn() {
+            self.release(db).await;
+            return Ok(false);
+        }
         // Timer before decision: the reseal's CAS installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
@@ -480,6 +500,41 @@ impl CellLifecycle {
         self.release(db).await;
         fenced?;
         Ok(Outcome::Redirect { writer: to })
+    }
+
+    /// An adapter handoff, the successor's half (storage's `MultiDatabase::adapter_handoff` is the old writer's): the
+    /// old writer replied `last_writer` and epoch `handed + 1`, then withdrew; this node claims that epoch by sealing
+    /// `Hot{me}` with `handed` as the expected version, so no other claim lands between the handoff and this one.
+    ///
+    /// The planned move's takeover, with the version pinned: the head is read and checked ([`checked`],
+    /// `rtdb_db::checked_head`) first, and the seal goes ahead only if it is still the handed-off `Hot{last_writer}` at
+    /// `handed`. The same timers as a takeover cover it (`CellLifecycle::seal_me`). On winning, the writer opens on
+    /// the `Won` this CAS returned (`CellLifecycle::install`, storage's `Won::failover` and `open_writer`, which reads
+    /// the head again and appends nothing unless it names that segment at that version).
+    ///
+    /// A head that moved (another claim, a failover, a park), and a seal that lost its CAS or that the keepers refused,
+    /// are not retried as a claim: the head is read again and the request follows it as an ordinary wake does
+    /// (`Redirect` to its writer, a wake of a parked head, `Gone`, `Elsewhere`). If this node dies before its seal, the
+    /// head still names the old writer, and the old writer's `awake` timer seals it onward.
+    pub async fn claim_handoff(&self, db: Db, handed: HeadVersion, last_writer: WriterKey) -> Result<Outcome> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        if self.held.lock().contains_key(&db) {
+            return Ok(Outcome::Writing { db });
+        }
+        let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
+        let handed_off = current.version == handed && matches!(&current.head, Head::Hot { writer, .. } if *writer == last_writer);
+        if !handed_off {
+            return self.wake_locked(db, false).await;
+        }
+        match self.seal_me(db, &current).await? {
+            Ok(won) => self.install(db, won, current.head).await,
+            // Someone else's CAS won, or the old writer's segment is not fenced and its keepers still hear it.
+            Err(LogError::Moved { .. } | LogError::Ended | LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced) => {
+                self.wake_locked(db, false).await
+            }
+            Err(error) => Err(log_error(error)),
+        }
     }
 
     // ---------------------------------------------------------------------------------------------

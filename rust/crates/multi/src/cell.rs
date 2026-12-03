@@ -11,6 +11,7 @@
 //! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
 //! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
+//! | adapter handoff | `Hot{old}@v → Hot{successor}@v+1` | the old writer withdraws (storage); the successor's seal expects `v` and covers itself as a takeover does |
 //! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw, `Won::reseal`, fresh residence |
 //! | drop | `→ End{}` | `dispose` timer before; name `Dropped` after |
 //! | pool move | `→ End{root, successor: B}` | B adopts the head from the `End`, binds the name; control updates the route |

@@ -84,6 +84,10 @@ pub enum Request {
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
     /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
     Takeover { inc: Inc },
+    /// An adapter handoff's successor claim, from a node of the same pool: the old writer of `inc` withdrew at head
+    /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
+    /// (`CellLifecycle::claim_handoff`), and answer as an activation does.
+    ClaimHandoff { inc: Inc, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
@@ -135,7 +139,7 @@ pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
         Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Control),
-        Request::Takeover { .. } => matches!(peer.role, Role::Node),
+        Request::Takeover { .. } | Request::ClaimHandoff { .. } => matches!(peer.role, Role::Node),
         Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => matches!(peer.role, Role::Control),
         Request::Lifecycle(_) => matches!(peer.role, Role::Node | Role::Control),
     }

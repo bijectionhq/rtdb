@@ -306,6 +306,30 @@ impl Agent {
         };
         let outcome = self.cell.wake(db, failover).await;
         drop(admitted);
+        self.verdict(db, outcome).await
+    }
+
+    /// An adapter handoff's successor claim (`CellLifecycle::claim_handoff`): the old writer of `inc` replied
+    /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
+    /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
+    pub async fn claim_handoff(&self, inc: Inc, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+        if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
+        if let Some(tenancy) = self.holdings.lock().get_mut(&inc) {
+            tenancy.last_used = Instant::now();
+            return Ok(Verdict::Accept { epoch: tenancy.version });
+        }
+        let db = Db(inc.0);
+        let admitted = match self.admit(Takeover::Failover) {
+            Ok(admitted) => admitted,
+            Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
+        };
+        let outcome = self.cell.claim_handoff(db, handed, last_writer).await;
+        drop(admitted);
+        self.verdict(db, outcome).await
+    }
+
+    /// The verdict a wake, takeover or claim of `db` answers.
+    async fn verdict(&self, db: Db, outcome: Result<Outcome>) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Writing { .. }) => match self.cell.version(db) {
                 Some(version) => Ok(Verdict::Accept { epoch: version.0 }),
@@ -773,6 +797,16 @@ impl Writer for NodeWriter {
     /// A database busy under its lock reads as not needing it; the next tick looks again.
     fn needs_reseal(&self) -> bool {
         self.serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
+    }
+
+    /// The residence still holds the seat its open installed but has no writer: storage's adapter handoff withdrew it.
+    /// Storage reports a writer recovering an interrupted write the same way (`Role::Follower`), so a recovering writer
+    /// whose segment was fenced is released rather than resealed, and the next request or the `awake` timer seals the
+    /// head onward.
+    fn withdrawn(&self) -> bool {
+        self.serving.database().try_lock().is_ok_and(|database| {
+            matches!(database.role(), rtdb_db::Role::Follower) && database.head_version().is_some()
+        })
     }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
