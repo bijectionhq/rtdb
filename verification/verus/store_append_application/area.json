@@ -25,12 +25,48 @@
   ],
   "min_verified_functions": 47,
   "required_functions": {
+    "proof::store_apply::timed_store_may_publish": "rust/crates/tx/src/transact/store_apply.rs",
+    "proof::laws::a_timed_store_publication_requires_its_primary_before_the_exclusive_cutoff": "verification/verus/store_append_application/laws.rs",
     "proof::store_apply::admits_grouped_close_arms": "rust/crates/tx/src/transact/store_apply.rs",
     "proof::store_apply::should_stage_primary_closes": "rust/crates/tx/src/transact/store_apply.rs",
     "proof::laws::grouped_close_keeps_counter_ownership_in_both_arms": "verification/verus/store_append_application/laws.rs",
     "proof::laws::grouped_denial_never_stages_the_close": "verification/verus/store_append_application/laws.rs"
   },
   "controls": {
+    "timed_store_admits_the_exclusive_cutoff": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "    primary && reading < cutoff\n}",
+          "replace": "    primary && reading <= cutoff\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "timed_store_may_publish",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 0
+    },
+    "timed_store_admits_a_denial_as_the_publication": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "    primary && reading < cutoff\n}",
+          "replace": "    reading < cutoff\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "timed_store_may_publish",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 0
+    },
     "grouped_close_allows_a_denial_counter_write": {
       "defect": "Drop the denial-side grouped counter check in both implementation and contract.",
       "mutate": [

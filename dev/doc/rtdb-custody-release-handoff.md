@@ -488,6 +488,8 @@ An exhausted native marker page advances its route even when empty, and derivati
 Each supported Root posting occurrence retains a receiver-owned certificate of its exact manifest emissions, including an explicit empty derive, a reused posting, and a replacement's departure and entry.
 The certificate binds the length and digest of the final count and key frames in the selected Original manifest.
 The worker checks those bounded frames and their exact stamped keys without decoding the retained interval history.
+A funded timed row publication can carry the same certificate in its accepted primary append.
+Journal replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).
 The provider authenticates that exact Original close and the frozen inventory across every requested route at that cut, then reads each publication's serving exclusion and key destruction terminal.
 The provider signs `null` while evidence is pending, or returns `request`, `generation_count`, `inventory_sha256`, `keys` and `exhausted`.

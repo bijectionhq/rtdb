@@ -701,7 +701,9 @@ impl TimedStoreEvidence {
 
     fn check_receipt(self, receipt: &Receipt) -> Result<()> {
         self.cutoff()?;
-        if receipt.outcome != Outcome::Then || receipt.store_reading.is_none_or(|reading| reading >= self.before)
+        if !receipt.store_reading.is_some_and(|reading| store_apply::timed_store_may_publish(
+            receipt.outcome == Outcome::Then, reading.0, self.before.0,
+        ))
             || receipt.decision_clock.is_some() || receipt.erasure.is_some()
         {
             return Err(invalid_record());
@@ -1399,11 +1401,7 @@ impl TransactState {
         });
         let has_derives = !decoded_derives.is_empty()
             || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
-        let mut marker_publications = if timed_store.is_none() {
-            address_close::marker::MarkerPublications::prepare(&append.writes, &decoded_derives)
-        } else {
-            address_close::marker::MarkerPublications::default()
-        };
+        let mut marker_publications = address_close::marker::MarkerPublications::prepare(&append.writes, &decoded_derives);
         let mut derive_work = if has_derives
             && (selected_denial || (mutates && failed.is_empty() && failed_bound.is_none()))
         {
@@ -1506,12 +1504,9 @@ impl TransactState {
             failed_claim,
             selected_denial,
         );
-        let commits = matches!(
-            apply_decision,
-            store_apply::StoreApplyDecision::ApplyPrimary { .. }
-                | store_apply::StoreApplyDecision::ApplyDenialAlternative { .. }
-        );
-        if timed_store.is_some_and(|timing| !commits || sample >= timing.before) {
+        if timed_store.is_some_and(|timing| !store_apply::timed_store_may_publish(
+            matches!(apply_decision, store_apply::StoreApplyDecision::ApplyPrimary { .. }), sample.0, timing.before.0,
+        )) {
             return Err(timed_store_refused());
         }
         let system_time = crate::system_time::automatic_time(last_sql_time, sample.0).map(Timestamp)
@@ -1813,14 +1808,20 @@ impl TransactState {
             request
         };
         let canonical = canonical.ok_or_else(invalid_record)?;
-        if tx.before.is_some() || tx.timed_store.is_some() || tx.receipt_namespace.is_some()
+        if tx.before.is_some() || tx.receipt_namespace.is_some()
             || tx.workload.is_some() || tx.workload_digest.is_some() || tx.receipt.erasure.is_some()
             || tx.receipt.decision_clock.is_some()
         {
             return Err(invalid_record());
         }
         let append = request.store_append().ok_or_else(invalid_record)?;
-        let fingerprint = request.logical_sha256().map_err(|_| invalid_record())?;
+        let fingerprint = match tx.timed_store {
+            Some(timing) => {
+                timing.check_request(&request).map_err(|_| invalid_record())?;
+                timing.fingerprint(canonical)
+            },
+            None => request.logical_sha256().map_err(|_| invalid_record())?,
+        };
         if fingerprint != tx.fingerprint {
             return Err(invalid_record());
         }
@@ -1832,7 +1833,7 @@ impl TransactState {
             pending: self.pending.is_some(),
         };
         let (decision, _) = Self::resolve_store(view, &request, append, position, tx.admitted_at,
-            &address_close::NoStoreClaims, fingerprint, canonical.clone(), None, MAX_ORDERED_DERIVE_WORK)
+            &address_close::NoStoreClaims, fingerprint, canonical.clone(), tx.timed_store, MAX_ORDERED_DERIVE_WORK)
             .map_err(|_| invalid_record())?;
         let Resolution::Append(expected) = decision else { return Err(invalid_record()); };
         let TransactionRecord::Tx(expected) = expected.record() else { return Err(invalid_record()); };

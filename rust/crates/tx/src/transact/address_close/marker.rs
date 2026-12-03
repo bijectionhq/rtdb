@@ -205,7 +205,6 @@ struct Line<'a> {
 
 /// A passive collector invoked at the ordinary Store derive's actual emission.
 /// It retains physical keys only until the publication selects and binds them.
-#[derive(Default)]
 pub(in crate::transact) struct MarkerPublications<'a> {
     lines: BTreeMap<Vec<u8>, Line<'a>>,
 }
@@ -213,6 +212,7 @@ pub(in crate::transact) struct MarkerPublications<'a> {
 impl<'a> MarkerPublications<'a> {
     pub(in crate::transact) fn prepare(writes: &'a [StoreWrite], derives: &[Derive]) -> Self {
         let mut lines = BTreeMap::<_, Line<'a>>::new();
+        if derives.is_empty() { return Self { lines }; }
         for write in writes.iter().filter(|write| is_contribution_key(&write.key)) {
             let Some(pointer) = ContributionKey::open(&write.key) else { continue; };
             let Some(id) = write.value.as_deref().and_then(|value| pointer.carrier(value)) else { continue; };

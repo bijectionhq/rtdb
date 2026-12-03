@@ -824,7 +824,7 @@ fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
 #[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
-    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION}};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION}};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -888,6 +888,44 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     assert!(pending.decide_closure_scan(route, writer, Timestamp(50)).unwrap().is_none());
     assert_eq!(pending.durable().index().head(), incomplete_head);
     assert_eq!(pending.next_position(), 5);
+
+    let mut timed_state = markerless.clone();
+    let mut timed = put(10, vec![marker.encode()]);
+    let [Op::Store(append)] = timed.ops.as_mut_slice() else { unreachable!() };
+    append.window = Window { not_before: Some(Timestamp(11)), before: Some(Timestamp(40)) };
+    let cutoff = TimedJournalCutoff::new(Timestamp(30), [11; 32]).unwrap();
+    let mut timed_pipeline = TransactPipeline::new(timed_state.clone(), 2, 1).unwrap();
+    let late = timed_pipeline.decide_timed_store(&timed, Timestamp(30), DEFAULT, &claims(), cutoff);
+    assert!(matches!(late, Err(error) if error.code == "rtdb.store/timed-append-refused"));
+    let Decision::Append { position: 2, record } = timed_pipeline.decide_timed_store(&timed, Timestamp(20), DEFAULT, &claims(), cutoff).unwrap()
+        else { panic!("expected a timed marker publication"); };
+    let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("expected timed publication"); };
+    let marker_prefix = route.namespace_at_relation(MARKER_PUBLICATION);
+    let is_marker = |effect: &BranchEffect| matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&marker_prefix)));
+    assert_eq!(tx.effects.iter().filter(|effect| is_marker(effect)).count(), 2);
+    let mut omitted = tx.clone();
+    omitted.effects.retain(|effect| !is_marker(effect));
+    assert!(timed_state.clone().apply(2, TransactionRecord::Tx(omitted)).is_err());
+    let mut wrong_cutoff = tx.clone();
+    wrong_cutoff.timed_store.as_mut().unwrap().before = Timestamp(31);
+    assert!(timed_state.clone().apply(2, TransactionRecord::Tx(wrong_cutoff)).is_err());
+    let mut at_cutoff = tx.clone();
+    at_cutoff.timed_store.as_mut().unwrap().before = Timestamp(20);
+    at_cutoff.fingerprint = at_cutoff.timed_store.unwrap().fingerprint(at_cutoff.request.as_ref().unwrap());
+    assert!(timed_state.clone().apply(2, TransactionRecord::Tx(at_cutoff)).is_err());
+    timed_state.apply(2, TransactionRecord::Tx(tx)).unwrap();
+    timed_pipeline.acknowledge(2).unwrap();
+    assert_eq!(timed_state.encode_binary_checkpoint().unwrap(), timed_pipeline.durable().encode_binary_checkpoint().unwrap());
+    commit(&mut timed_state, 3, &close);
+    let mut timed_closure = TransactPipeline::new(timed_state, 4, 1).unwrap();
+    let Some(Decision::Append { record, .. }) = timed_closure.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
+        else { panic!("expected the timed contribution's Original marker page"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert_eq!(address_close::scan::scanned_count(&scanned), 1);
+    let timed_path = derive::stamped_key(&path, &StoreStamp { micros: 20, version: 2 }.encode(), derive::DERIVE_ORDINAL_BASE);
+    assert!(scanned.effects.iter().any(|effect| matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_none() && event.id == EntityId::Binary(timed_path.clone()))));
 
     let mut no_index = marker.clone();
     let DeriveMode::Replace { entries, .. } = &mut no_index.mode else { unreachable!() };

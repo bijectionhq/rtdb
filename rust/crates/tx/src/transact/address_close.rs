@@ -534,7 +534,7 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
     // The following replay must regenerate the actual marker emissions from
     // the predecessor, including the absence of an unsupported certificate.
     let may_certify = !writes.is_empty() && !append.derives.is_empty()
-        && tx.receipt.outcome == Outcome::Then && tx.timed_store.is_none();
+        && tx.receipt.outcome == Outcome::Then;
     Ok(may_certify.then_some(request))
 }
 

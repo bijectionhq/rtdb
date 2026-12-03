@@ -12,6 +12,13 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (primary && reading < cutoff),
+))]
+pub(super) fn timed_store_may_publish(primary: bool, reading: i64, cutoff: i64) -> bool {
+    primary && reading < cutoff
+}
+
 /// Clock admission outcome forwarded from `store_clock::judge_store_clock`.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum ClockVerdict {

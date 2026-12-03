@@ -14,13 +14,22 @@ use crate::{
     stamp::{encode, fill, stamp_bytes, STAMP_BYTES},
     store_apply::{
         admits_grouped_close_arms, decide_store_apply, should_apply_primary_bounds,
-        should_stage_primary_closes, ClockVerdict, StoreApplyDecision,
+        should_stage_primary_closes, timed_store_may_publish, ClockVerdict, StoreApplyDecision,
     },
     store_clock::judge_store_clock,
     writer_fence::{admits_store_writer, CurrentWriter, RequestedWriter},
 };
 
 verus! {
+
+fn a_timed_store_publication_requires_its_primary_before_the_exclusive_cutoff(reading: i64, cutoff: i64)
+    requires reading < cutoff,
+{
+    let exact = timed_store_may_publish(true, reading, cutoff);
+    let denial = timed_store_may_publish(false, reading, cutoff);
+    let late = timed_store_may_publish(true, cutoff, cutoff);
+    assert(exact && !denial && !late);
+}
 
 fn grouped_close_keeps_counter_ownership_in_both_arms() {
     let primary_overlap = admits_grouped_close_arms(true, false);
