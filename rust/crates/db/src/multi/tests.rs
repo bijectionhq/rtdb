@@ -4,7 +4,7 @@ use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_store::MemoryStore;
 use rtdb_stream_journal::{
-    CellId, CellLimits, ClaimKind, Durability, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
+    CellId, CellLimits, ClaimKind, Durability, ForkBasis, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
 use rtdb_tx::transact::{Cell, Op, Row, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value};
@@ -91,10 +91,19 @@ impl Cell {
     }
 
     async fn log(&self, inc: Uuid) -> LogHandle {
+        self.log_with(inc, None).await
+    }
+
+    /// The log of `CHILD`, whose genesis commits to `parent`'s root `root` announced at `at`.
+    async fn child_log(&self, parent: Uuid, at: u64, root: [u8; 32]) -> LogHandle {
+        self.log_with(CHILD, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root })).await
+    }
+
+    async fn log_with(&self, inc: Uuid, fork: Option<ForkBasis>) -> LogHandle {
         let keepers = self.keepers(1);
         let genesis = keepers.genesis(LogSpec {
             nonce: inc.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
-            config: StreamConfig::default(), durability: Durability::default(), fork: None,
+            config: StreamConfig::default(), durability: Durability::default(), fork,
         }).unwrap();
         keepers.create(genesis).await.unwrap()
     }
@@ -337,7 +346,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap(), (at, root), "a repeat returns the first pin");
     parent.transact(&put(2, 2, "parent only")).await.unwrap();
 
-    let child_log = cell.log(CHILD).await;
+    let child_log = cell.child_log(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, &child_log, 1).await;
     assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at, pin.root)), Some((DATABASE, at, root)));
     assert_eq!(child.head().cut().basis.position(), at);
@@ -352,9 +361,8 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     assert!(parent.tx_status(&[3; 16]).await.is_err(), "the child's row is not the parent's");
     assert!(parent.tx_status(&[2; 16]).await.is_ok());
 
-    // The parent goes, and without the fork marker only the child's registered roots name the inherited pages.
+    // The parent goes, and only the child's registered roots name the inherited pages.
     cell.storage.dispose(DATABASE, None).await.unwrap();
-    super::fork::ForkMarker::remove(cell.store.as_ref(), CHILD).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
@@ -380,6 +388,9 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    // The parent's next root folds the pin, which is what disposal reads.
+    parent.transact(&put(2, 2, "after the fork")).await.unwrap();
+    parent.retained_root(None).await.unwrap();
     let pages = |cell: &Cell| {
         let store = cell.store.clone();
         async move { store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap().len() }
@@ -401,27 +412,99 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 }
 
 #[tokio::test]
-async fn a_disposed_child_cannot_be_forked_and_a_late_marker_does_not_pin_the_parent() {
+async fn a_disposed_child_cannot_be_forked() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, _) = parent.retained_root(None).await.unwrap();
+    cell.storage.dispose(CHILD, None).await.unwrap();
+    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+}
+
+#[tokio::test]
+async fn a_fork_child_opens_from_its_log_genesis_alone() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut parent = cell.writer(DATABASE, &log, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    cell.storage.dispose(CHILD, None).await.unwrap();
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    assert!(cell.store.list(Some(&rtdb_store::ObjectKey::new("forks").unwrap())).await.unwrap().is_empty(), "no fork marker is written");
 
-    // The other order: a fork that passed its check lands its marker after the child's disposal.
-    let marker = super::fork::ForkMarker { parent: DATABASE, pin: crate::replay::ForkPin { at, root } };
-    marker.write(cell.store.as_ref(), CHILD).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at, pin.root)), Some((DATABASE, at, root)));
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the child reads the parent's row through the basis its genesis names");
+    assert!(cell.writer(DATABASE, &cell.log(Uuid::from_u128(9)).await, 1).await.state().forked.is_none(), "a log without a basis is no fork child");
+}
+
+#[tokio::test]
+async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_announces() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let pin = parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes());
+    assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
+    assert!(cell.storage.root_registered(DATABASE, at, root).await.unwrap());
+
+    parent.reclaim_keys().await.unwrap();
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_005);
+    cell.storage.collect().await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "collection kept the pinned parent root");
+}
+
+#[tokio::test]
+async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_announced() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(3, 3, "child only")).await.unwrap();
+    child.park().await.unwrap();
+
+    parent.reclaim_keys().await.unwrap();
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
+    let incarnation: String = crate::head::incarnation(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let pages = |cell: &Cell| {
+        let (store, prefix) = (cell.store.clone(), format!("catalog/{incarnation}"));
+        async move { store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
+    };
+    let before = pages(&cell).await;
     cell.storage.dispose(DATABASE, None).await.unwrap();
+    assert!(!cell.storage.root_registered(DATABASE, at, root).await.unwrap(), "no needed pin keeps the parent's roots registered");
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
     cell.at(10 + 120_000_010);
     cell.storage.collect().await.unwrap();
-    assert!(super::fork::ForkMarker::read(cell.store.as_ref(), CHILD).await.unwrap().is_none());
-    let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
-    assert!(pages.is_empty(), "collection reclaims the root the late marker pinned");
+    assert!(pages(&cell).await < before, "the parent's own pages go once its tombstones lapse and the grace passes");
+    let mut reader = cell.reader(CHILD, &child_log).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the pages the child's root reaches stay");
+}
+
+#[tokio::test]
+async fn a_disposed_childs_pin_is_released() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, _) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.storage.dispose(CHILD, None).await.unwrap();
+    parent.reclaim_keys().await.unwrap();
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
 }
 
 #[tokio::test]

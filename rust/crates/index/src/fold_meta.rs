@@ -17,11 +17,13 @@ mod custody;
 mod custody_placement;
 mod custody_release;
 mod custody_transfer;
+mod fork_pins;
 mod grants;
 mod group_counts;
 mod schema;
 mod scoped_hold;
 mod store_floor;
+pub use fork_pins::PinnedRoot;
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
@@ -206,6 +208,7 @@ pub struct FoldMetaLimits {
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
     pub issued_grants: usize,
+    pub fork_pins: usize,
 }
 
 impl Default for FoldMetaLimits {
@@ -213,7 +216,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
-            attached_databases: 1024, issued_grants: 1024,
+            attached_databases: 1024, issued_grants: 1024, fork_pins: 1024,
         }
     }
 }
@@ -247,6 +250,10 @@ pub enum FoldMetaEffect {
     GrantSettled { digest: [u8; 32] },
     /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
+    /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
+    ForkPinned { child: [u8; 16], pin: PinnedRoot },
+    /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
+    ForkReleased { child: [u8; 16] },
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -325,6 +332,8 @@ pub struct FoldMeta {
     /// not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_zero")]
     history_window_micros: u64,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    fork_pins: Map<[u8; 16], PinnedRoot>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -337,7 +346,8 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_pins: Map::new(), changed_catalog: None,
+            limits: FoldMetaLimits::default(),
         }
     }
 
@@ -432,6 +442,8 @@ impl FoldMeta {
                 }
                 self.history_window_micros = micros;
             }
+            FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
+            FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),
         }
         Ok(())
     }
@@ -449,6 +461,7 @@ impl FoldMeta {
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("issued-grants", self.grants.len() > limits.issued_grants),
+            ("fork-pins", self.fork_pins.len() > limits.fork_pins),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))

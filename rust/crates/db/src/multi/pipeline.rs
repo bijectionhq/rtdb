@@ -16,7 +16,7 @@ use rtdb_tx::transact::{
 use rtdb_index::{
     DerivedPublisher,
     catalog::{Decision as CatalogDecision, pressure::Admission},
-    fold_meta::FoldMetaEffect,
+    fold_meta::{FoldMetaEffect, PinnedRoot},
     head::HeadState,
     store::{KeyRange, StoreWriterClaim},
 };
@@ -464,7 +464,7 @@ impl Authority {
             use rtdb_format::journal::{GrantAnchor, StoreHoldChange};
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } => JournalAppend::Flush,
-                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
+                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. }
                 | Record::KeyRotate { .. } | Record::KeyRetirement { .. } | Record::GrantAnchor(GrantAnchor::Settled { .. })
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => JournalAppend::Settlement,
@@ -1359,11 +1359,7 @@ impl MultiDatabase {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
-        let anchors = writes.iter().filter_map(|write| match &write.entry.record {
-            Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
-            Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
-            _ => None,
-        }).collect::<Vec<_>>();
+        let anchors = writes.iter().filter_map(|write| control_effect(&write.entry.record)).collect::<Vec<_>>();
         if self.committed.is_none() {
             self.catch_up(through).await?;
         }
@@ -1507,15 +1503,12 @@ impl MultiDatabase {
                     writer.pipeline.reclaim_store_history(*keep_from)?;
                     None
                 }
-                Record::GrantAnchor(anchor) => {
-                    writer.pipeline.fold_control(anchor.into())?;
+                record => {
+                    if let Some(effect) = control_effect(record) {
+                        writer.pipeline.fold_control(effect)?;
+                    }
                     None
                 }
-                Record::HistoryWindow { micros } => {
-                    writer.pipeline.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
-                    None
-                }
-                _ => None,
             };
             if let Some(recovered) = recovered {
                 recovered?;
@@ -1654,4 +1647,18 @@ fn pipeline_closed() -> Anomaly {
         "rtdb/write-pipeline-closed",
         "The database write pipeline is closed",
     )
+}
+
+/// The fold-metadata effect of a control record that changes no rows: a grant anchor, a fork pin or its release, or the
+/// history window.
+fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
+    match record {
+        Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
+        Record::Fork { child, at, root } => Some(FoldMetaEffect::ForkPinned {
+            child: child.into_bytes(), pin: PinnedRoot { at: *at, root: *root },
+        }),
+        Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
+        Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
+        _ => None,
+    }
 }

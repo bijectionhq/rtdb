@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, PageCache},
-    fold_meta::FoldMetaEffect,
+    fold_meta::{FoldMetaEffect, PinnedRoot},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
@@ -104,8 +104,6 @@ pub(crate) struct Committed {
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
-    /// The sharing forks this incarnation's retained journal records, by child: the root each child pinned.
-    pub(crate) forks: std::collections::BTreeMap<Uuid, ForkPin>,
     /// The parent root this incarnation was forked from, when its first record is `Forked`.
     pub(crate) forked: Option<(Uuid, ForkPin)>,
     pub(crate) records: Vec<Record>,
@@ -188,7 +186,6 @@ impl Committed {
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             generation: 1,
-            forks: std::collections::BTreeMap::new(),
             forked: None,
             records: Vec::new(),
             record_charges: VecDeque::new(),
@@ -558,11 +555,16 @@ impl Committed {
         let mut receipt = None;
         let generation = match &entry.record {
             Record::Fork { child, at, root } => {
-                let pin = ForkPin { at: *at, root: *root };
-                if self.forks.get(child).is_some_and(|pinned| *pinned != pin) {
-                    return Err(invalid("A fork names a child another fork already pinned"));
+                if !self.rooted(lsn)? {
+                    let pin = PinnedRoot { at: *at, root: *root };
+                    self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: child.into_bytes(), pin })?;
                 }
-                self.forks.insert(*child, pin);
+                self.generation
+            }
+            Record::ForkReleased { child } => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
+                }
                 self.generation
             }
             Record::Forked { parent, at, root } => {

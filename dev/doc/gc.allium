@@ -63,8 +63,9 @@ entity RootRegistration {
 }
 
 entity ForkPin {
-    -- A fork child's pin on its parent's root at the fork cut.
-    -- It retains that root until the child is disposed.
+    -- A fork child's pin on its parent's root at the fork cut, held in the parent's fold state from its `Fork` record.
+    -- The parent registers the pinned root with its other roots, so collection walks it like any registered root.
+    -- A `ForkReleased` record drops the pin once the child has a registered root of its own or has been disposed; the parent's holder appends it from its reclaim pass, and collection never drops a pin.
     child: Bytes
     root: RootRef
 }
@@ -91,10 +92,10 @@ rule HolderRegistersRoots {
 
 rule CollectionPass {
     -- One pass of `DomainStorage::collect`: walk every retained root, record what stayed unreachable, and delete what has stayed so for the grace.
-    -- A fork pin whose child has been disposed is removed rather than walked.
+    -- A disposed incarnation's registration stays while its newest registered root folds a pin whose child is neither disposed nor registered, and the pass removes it once none does.
     when: CollectionPass(now)
 
-    let retained = RootRegistration.all.flatMap(r => r.roots) + ForkPin.all.filter(p => not disposed(p.child)).map(p => p.root)
+    let retained = RootRegistration.all.flatMap(r => r.roots)
     let reachable = retained.flatMap(root => reachable_pages(root) + live_descriptor_objects(root))
     let unreachable = StoredObject.all.filter(o => not reachable.contains(o))
 

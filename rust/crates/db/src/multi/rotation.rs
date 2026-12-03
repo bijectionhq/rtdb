@@ -4,7 +4,7 @@ use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
 use super::{
     Anomaly, AnomalyCategory, Tenure, Lsn, MultiDatabase, Record, Result, Timestamp, erasure_pending,
-    flush::Trigger, fork::ForkMarker, no_writer,
+    flush::Trigger, no_writer,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -194,10 +194,7 @@ impl MultiDatabase {
         if named {
             return Err(rotation_busy("A retained root still names the retired generation; flush first"));
         }
-        let database = self.options.database;
-        if ForkMarker::all(&self.store).await?.iter()
-            .any(|(_, marker)| marker.parent == database && Lsn(marker.pin.at) < armed.cut)
-        {
+        if self.state().transactions.head().meta.fork_pins().any(|(_, pin)| Lsn(pin.at) < armed.cut) {
             return Err(rotation_busy("A fork child pins a root sealed under the retired generation"));
         }
         Ok(())

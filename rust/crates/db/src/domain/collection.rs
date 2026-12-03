@@ -28,7 +28,6 @@ use super::{
     DomainStorage,
     versioned::{Versioned, delete_missing_ok},
 };
-use crate::multi::fork::ForkMarker;
 
 const ROOTS: &str = "roots";
 const OBJECTS: &str = "~objects";
@@ -180,6 +179,12 @@ pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid, retenti
     }
 }
 
+/// Whether `inc` has registered at least one root of its own.
+pub(crate) async fn has_registered_root(store: &dyn ObjectStore, inc: Uuid) -> Result<bool> {
+    let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(false) };
+    Ok(!decode_registry(&bytes)?.live.is_empty())
+}
+
 /// Removes `inc`'s registry outright, as though it had never registered a root.
 #[cfg(test)]
 pub(crate) async fn forget_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
@@ -287,10 +292,12 @@ impl DomainStorage {
     ///
     /// A file is deleted only after it has been continuously unreachable for `grace`.
     /// Unreachable means from every registered root and from every root tombstoned within the last `grace`.
-    /// Reader leases and fork pins count as roots too, and any pass that sees a file reachable clears its mark.
+    /// Reader leases count as roots too, a parent registers the roots its fork children pin with its own, and any pass
+    /// that sees a file reachable clears its mark.
     /// A disposed incarnation's prefixes go in the pass that finds its last tombstone lapsed.
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
+        self.finish_disposals().await?;
         let walk = self.walk().await?;
         let mut swept = 0;
         for inc in self.disposed_incarnations().await? {
@@ -313,6 +320,7 @@ impl DomainStorage {
         if !super::disposed(self.store.as_ref(), inc).await? {
             return Err(Anomaly::incorrect("rtdb/not-disposed", "The incarnation is not disposed"));
         }
+        self.finish_disposal(inc).await?;
         let walk = self.walk().await?;
         if let Some(until) = self.disposal_pending(inc).await? {
             return Ok(DisposalProgress::Remaining { until });
@@ -381,6 +389,43 @@ impl DomainStorage {
         Retention::new(self.options.collection_grace, self.options.drift_micros)
     }
 
+    /// Deregisters the roots of each disposed incarnation that disposal left registered, once no fork child needs a pin
+    /// they hold.
+    async fn finish_disposals(&self) -> Result<()> {
+        for inc in self.disposed_incarnations().await? {
+            self.finish_disposal(inc).await?;
+        }
+        Ok(())
+    }
+
+    async fn finish_disposal(&self, inc: Uuid) -> Result<()> {
+        let store = self.store.as_ref();
+        if has_registered_root(store, inc).await? && !self.holds_needed_pins(inc).await? {
+            unregister_roots(store, inc, self.retention(), (self.options.clock)().0).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether a fork child still needs a pin that `inc`'s newest registered root folds: the child is neither disposed
+    /// nor has a registered root of its own.
+    pub(crate) async fn holds_needed_pins(&self, inc: Uuid) -> Result<bool> {
+        let store = self.store.as_ref();
+        let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(false) };
+        let Some((through, digest, _)) = decode_registry(&bytes)?.live.into_iter().max_by_key(|(through, _, _)| *through) else {
+            return Ok(false);
+        };
+        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        let catalog = BoundedCatalog::install(root_ref(inc, through, digest), &self.store, cache).await?;
+        let Some(meta) = catalog.fold_meta()? else { return Ok(false) };
+        for (child, _) in meta.fork_pins() {
+            let child = Uuid::from_bytes(child);
+            if !super::disposed(store, child).await? && !has_registered_root(store, child).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Every incarnation's roots this pass walks: its registered roots and its tombstones not yet lapsed.
     async fn walked_roots(&self) -> Result<Vec<(Uuid, Vec<RegisteredRoot>)>> {
         let store = self.store.as_ref();
@@ -411,7 +456,6 @@ impl DomainStorage {
     }
 
     async fn roots(&self) -> Result<Vec<ObjectRef>> {
-        let store = self.store.as_ref();
         let mut roots = Vec::new();
         for (inc, registered) in self.walked_roots().await? {
             roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
@@ -421,14 +465,6 @@ impl DomainStorage {
             for root in self.ledger(inc).await?.leased_roots(expired).await? {
                 roots.push(root_ref(root.inc, root.through, root.digest));
             }
-        }
-        for (child, marker) in ForkMarker::all(&self.store).await? {
-            // A fork that raced the child's disposal leaves a marker nothing will remove.
-            if super::disposed(store, child).await? {
-                ForkMarker::remove(store, child).await?;
-                continue;
-            }
-            roots.push(root_ref(marker.parent, marker.pin.at, marker.pin.root));
         }
         Ok(roots)
     }

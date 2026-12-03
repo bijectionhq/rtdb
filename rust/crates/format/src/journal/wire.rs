@@ -8,7 +8,7 @@ use crate::log::proto;
 #[derive(Message)]
 pub(super) struct Record {
     // 2 was Checkpoint, 12 RankedCatalog and 13 Recovered: their tags stay unused.
-    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
+    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29")]
     kind: Option<Kind>,
 }
 
@@ -64,12 +64,20 @@ enum Kind {
     GrantAnchor(GrantAnchor),
     #[prost(message, tag = "28")]
     HistoryWindow(HistoryWindow),
+    #[prost(message, tag = "29")]
+    ForkReleased(ForkReleased),
 }
 
 #[derive(Message)]
 struct HistoryWindow {
     #[prost(uint64, tag = "1")]
     micros: u64,
+}
+
+#[derive(Message)]
+struct ForkReleased {
+    #[prost(bytes, tag = "1")]
+    child: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -339,6 +347,7 @@ impl TryFrom<&super::Record> for Record {
             Hold(hold) => Kind::Hold(hold.into()),
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
             Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
@@ -443,6 +452,7 @@ impl TryFrom<Record> for super::Record {
                     child: uuid(&fork.incarnation)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
+                Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
                 Kind::Forked(fork) => Self::Forked {
                     parent: uuid(&fork.incarnation)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,

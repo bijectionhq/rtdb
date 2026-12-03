@@ -249,6 +249,10 @@ pub enum Record {
         at: u64,
         root: [u8; 32],
     },
+    /// Drops the pin a `Fork` holds for `child`: the child has a registered root of its own, or has been disposed.
+    ForkReleased {
+        child: Uuid,
+    },
     /// A fork child's first record: its basis is `parent`'s catalog root announced at `at`, pinned by its digest `root`.
     Forked {
         parent: Uuid,

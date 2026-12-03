@@ -10,7 +10,7 @@ use rtdb_index::fold_meta::FoldMetaEffect;
 use rtdb_storage::reclaim::key_ledger::{Condemned, GrantSignature, KeyLedger, SignedGrant};
 use rtdb_types::{AnomalyCategory, Result, Timestamp, kernel::{Incarnation, KeyName}};
 
-use super::{MultiDatabase, Tenure, fork::ForkMarker, no_writer};
+use super::{MultiDatabase, Tenure, no_writer};
 use crate::domain::{Ledgers, check_grant, grant_digest};
 
 type Sign<'a> = &'a (dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync);
@@ -33,6 +33,7 @@ impl MultiDatabase {
             let producer = crate::head::incarnation(self.options.database);
             let now = (self.clock)();
             let mut reclaimed = ReclaimedKeys::default();
+            self.release_forks(tenure).await?;
 
             let head = self.state().transactions.head().clone();
             let floor = self.oldest_needed_root(now).await?;
@@ -118,9 +119,7 @@ impl MultiDatabase {
         let announced = self.state().announces.iter()
             .flat_map(|(previous, newest)| previous.iter().chain([newest]))
             .map(|announced| announced.announce.through.0);
-        let pinned = ForkMarker::all(&self.store).await?.into_iter()
-            .filter(|(_, marker)| marker.parent == database)
-            .map(|(_, marker)| marker.pin.at);
+        let pinned = self.state().transactions.head().meta.fork_pins().map(|(_, pin)| pin.at).collect::<Vec<_>>();
         let Ledgers::Holder(ledgers) = self.options.ledgers.as_ref() else { return Err(no_writer()); };
         let leased = ledgers.database.leased_roots(now).await?.into_iter()
             .filter(|root| root.inc == database)
