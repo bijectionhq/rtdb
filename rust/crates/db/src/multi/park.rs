@@ -126,6 +126,10 @@ impl MultiDatabase {
     pub(super) async fn cut_root(
         &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
     ) -> Result<ColdImage> {
+        // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
+        // cannot encode itself.
+        let cleared = self.state().transactions.head().without_pending_sketches();
+        self.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.state();
         let through = Pos(state.coordinates.position(end)?);
         let head = state.transactions.head();

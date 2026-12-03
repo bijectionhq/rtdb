@@ -97,10 +97,10 @@ pub(crate) struct Catalogs {
 }
 
 impl Catalogs {
-    /// `head` reading its files, and its stats page, through the successors `database` follows.
-    pub(crate) async fn following(&self, head: HeadState) -> Result<HeadState> {
+    /// `head` reading its files through the successors `database` follows.
+    pub(crate) fn following(&self, head: HeadState) -> HeadState {
         let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, &head.meta);
-        head.following(Arc::new(successors)).await
+        head.following(Arc::new(successors))
     }
 }
 
@@ -701,11 +701,18 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
+    /// Ahead of an `Announce`, a head holding a sketch page it cannot read takes the page the announced root names.
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
+        }
+        if let Record::Announce(announce) = &entry.record && self.transactions.head().catalog.sketches_unavailable() {
+            let head = self.transactions.head();
+            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.incarnation(), announce.through), digest: announce.root };
+            let adopted = head.with_adopted_sketches(root).await?;
+            self.transactions.rebase(adopted)?;
         }
         Ok(())
     }

@@ -59,6 +59,25 @@ pub struct TableMeta {
     /// The latest `SketchesDropped` folded for the table, which no block's statistics carry.
     #[serde(default)]
     pub sketches_dropped: Option<SketchDrop>,
+    /// How often the table's column sketches changed, which names its sketch page; no block's statistics carry it.
+    #[serde(default)]
+    pub sketched: SketchGeneration,
+}
+
+/// The count of a table's sketch changes, and the count at its latest clear: an event that may change the sketches
+/// counts one whether or not it changed a register, so every replica names the table's sketch page at the same changes,
+/// one that cannot read the sketches included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SketchGeneration {
+    pub changes: u64,
+    pub cleared: u64,
+}
+
+impl SketchGeneration {
+    fn changed(self) -> Self { Self { changes: self.changes + 1, cleared: self.cleared } }
+    fn cleared(self) -> Self { Self { changes: self.changes + 1, cleared: self.changes + 1 } }
+    /// Whether the sketches were cleared since `before`: every sketch held now was taken after that clear.
+    pub fn cleared_since(self, before: Self) -> bool { self.cleared > before.changes }
 }
 
 /// Where a table's column sketches were last dropped for erases another database of its lineage issued: the position
@@ -88,7 +107,7 @@ impl TableMeta {
         add_declarations(&mut declared_columns, &delta.declared_columns);
         Ok(Self { column_types: merge_column_types(&self.column_types, &delta.column_types), declared_columns,
             row_count: self.row_count.checked_add(delta.row_count).ok_or_else(|| invalid("Table row count overflow"))?, hlls,
-            sketches_dropped: self.sketches_dropped })
+            sketches_dropped: self.sketches_dropped, sketched: self.sketched })
     }
     pub fn contributed_type(&self, name: &str) -> LogicalType {
         self.column_types.get(name).cloned().unwrap_or_else(|| absent_type(&self.column_types))
@@ -261,19 +280,21 @@ impl TableCatalog {
     /// value's hash, and a sketch cannot take one out. Its row count and column types, which no value derives, stay.
     pub fn without_sketches(&self, table: &TableRef) -> Self {
         let mut next = self.clone();
-        if let Some(meta) = next.tables.get_mut(table) { meta.hlls.clear(); }
+        if let Some(meta) = next.tables.get_mut(table) {
+            meta.hlls.clear();
+            meta.sketched = meta.sketched.cleared();
+        }
         next
     }
-    /// This registry with `table`'s row count, column sketches and sketch drop as a stats page that replaced the
-    /// installed one counts them: what a reader rebuilds from the successor an erase wrote for a punctured page.
-    /// Column types stay.
-    pub fn with_counted(&self, table: &TableRef, row_count: i64, hlls: BTreeMap<String, Vec<u8>>, sketches_dropped: Option<SketchDrop>) -> Self {
+    /// Sets `table`'s column sketches to `hlls`, counting no change: what a replica reads from a sketch page it
+    /// installs or adopts, or the none it holds of a page it cannot read.
+    pub fn set_hlls(&mut self, table: &TableRef, hlls: BTreeMap<String, Vec<u8>>) {
+        if let Some(meta) = self.tables.get_mut(table) { meta.hlls = hlls; }
+    }
+    /// This registry counting a change of `table`'s column sketches: a flush tail whose rows the table's sketches took in.
+    pub fn with_sketches_changed(&self, table: &TableRef) -> Self {
         let mut next = self.clone();
-        if let Some(meta) = next.tables.get_mut(table) {
-            meta.row_count = row_count;
-            meta.hlls = hlls;
-            meta.sketches_dropped = sketches_dropped;
-        }
+        if let Some(meta) = next.tables.get_mut(table) { meta.sketched = meta.sketched.changed(); }
         next
     }
     /// This registry after a `SketchesDropped` at `at` that names `table` through `through`: its column sketches
@@ -282,6 +303,7 @@ impl TableCatalog {
         let mut next = self.clone();
         if let Some(meta) = next.tables.get_mut(table) {
             meta.hlls.clear();
+            meta.sketched = meta.sketched.cleared();
             let through = meta.sketches_dropped.map_or(through, |previous| previous.through.max(through));
             meta.sketches_dropped = Some(SketchDrop { at, through });
         }
@@ -289,8 +311,7 @@ impl TableCatalog {
     }
     /// The tables whose sketches a writer drops before it announces a root: each holding statistics that an erase in
     /// `erased` another database of the lineage issued names after the table's last drop, with that erase's time.
-    /// A table's sketches go whether or not this registry still holds any, since a replica that installed the same
-    /// root may hold them where this one installed a punctured stats page through its successor.
+    /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
     pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
@@ -303,7 +324,8 @@ impl TableCatalog {
     /// of those the erase dropped, from files that no longer hold the erased rows.
     pub fn with_sketches_joined(&self, table: &TableRef, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
         let mut next = self.clone();
-        if let Some(meta) = next.tables.get_mut(table) {
+        if let Some(meta) = next.tables.get_mut(table) && !sketches.is_empty() {
+            meta.sketched = meta.sketched.changed();
             for (name, sketch) in sketches {
                 let joined = match meta.hlls.get(name) {
                     Some(previous) => rtdb_format::hll::combine(previous, sketch)?,
@@ -374,10 +396,24 @@ mod tests {
         assert_eq!(meta.sketches_dropped, Some(SketchDrop { at: Pos(7), through: Timestamp(10) }));
         assert!(drops(&dropped, 10).is_empty(), "a drop covers the erase it names");
         assert_eq!(drops(&dropped, 11).len(), 1, "a newer erase is dropped again");
+    }
 
-        let stripped = registry.without_sketches(&docs());
-        assert_eq!(drops(&stripped, 10), drops(&registry, 10),
-            "a replica that installed the stats page's successor drops what one that read the page drops");
-        assert_eq!(stripped.with_sketches_dropped(&docs(), Pos(7), Timestamp(10)), dropped);
+    #[test]
+    fn every_event_that_may_change_a_sketch_counts_one_change_and_a_clear_is_seen_from_any_earlier_generation() {
+        let counted = TableMeta { row_count: 2, hlls: BTreeMap::from([("text".to_owned(), vec![1, 2])]), ..TableMeta::default() };
+        let registry = TableCatalog::default().fold(&BTreeMap::from([(docs(), counted)])).unwrap();
+        let generation = |registry: &TableCatalog| registry.metadata(&docs()).unwrap().sketched;
+        let before = generation(&registry);
+
+        let changed = registry.with_sketches_changed(&docs());
+        assert_eq!(generation(&changed).changes, before.changes + 1);
+        assert!(!generation(&changed).cleared_since(before));
+        assert_eq!(generation(&registry.with_sketches_joined(&docs(), &BTreeMap::new()).unwrap()), before,
+            "joining no sketch changes none");
+
+        let cleared = changed.without_sketches(&docs()).with_sketches_changed(&docs());
+        assert!(generation(&cleared).cleared_since(before), "a clear followed by a change is still seen as a clear");
+        assert!(generation(&cleared).cleared_since(generation(&changed)));
+        assert!(!generation(&cleared).cleared_since(generation(&cleared)));
     }
 }

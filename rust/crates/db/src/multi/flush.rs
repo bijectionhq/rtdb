@@ -298,13 +298,11 @@ impl MultiDatabase {
     /// Announces the head's catalog as a root through what `cut` covers, with the fold metadata there.
     /// A root claims every row at or below `through`, so none may still be live.
     ///
-    /// The catalog first drops the column sketches of every table an inherited erase names past its last drop, by a
-    /// `SketchesDropped` every replica folds at the same position. The erase job may puncture the stats page of this
-    /// database's newest root once its ledger entry is written, and a replica that installs that root afterwards holds
-    /// the page's successor, without those sketches, where this writer holds the page: the drop makes the two equal
-    /// again before any root they would compare. The ledgers are read once more after the root object is written,
-    /// since the job reads the newest root object to decide whether to puncture: an entry it may have acted on lands
-    /// before that read, and so before this one. A root an entry overtook is cut again rather than announced.
+    /// The catalog first drops the column sketches of every table an inherited erase names past its last drop, and of
+    /// every table whose sketch page this writer cannot read, by a `SketchesDropped` every replica folds at the same
+    /// position: no sketch page the root names was taken from an erased value, and every page it names is one this
+    /// writer encoded. The ledgers are read once more after the root object is written, so that a root an entry
+    /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than announced.
     pub(super) async fn announce_root(&mut self, tenure: Tenure, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
             let dropped = self.drop_inherited_sketches(tenure).await?;
@@ -319,18 +317,17 @@ impl MultiDatabase {
             "Erase ledger entries kept landing while the root was written; the root is cut again later"))
     }
 
-    /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop.
-    /// Answers whether it appended one.
+    /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop,
+    /// and each whose sketch page this writer cannot read. Answers whether it appended one.
     async fn drop_inherited_sketches(&mut self, tenure: Tenure) -> Result<bool> {
         self.refresh_ledgers().await?;
-        let tables = self.state().transactions.head().catalog.table_catalog().sketch_drops(&self.ledger_reads.current());
+        let tables = self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current());
         if tables.is_empty() { return Ok(false) }
         self.append_group(tenure, vec![Record::SketchesDropped { tables }]).await?;
         Ok(true)
     }
 
-    /// Arms each erase job of the lineage chain: a pass punctures the stats pages of older roots it held back while this
-    /// database had not yet dropped their sketches.
+    /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
@@ -377,7 +374,7 @@ impl MultiDatabase {
         self.register_roots(tenure, Some(&announce)).await?;
         self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
         self.refresh_ledgers().await?;
-        if !self.state().transactions.head().catalog.table_catalog().sketch_drops(&self.ledger_reads.current()).is_empty() {
+        if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
         }
         let announced = self.append_group(tenure, vec![Record::Announce(announce)]).await?;

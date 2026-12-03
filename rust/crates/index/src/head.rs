@@ -85,14 +85,31 @@ impl HeadState {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
-    /// This head reading its files through `successors` for the reading database, and its stats page through them
-    /// where an erase punctured it.
-    pub async fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Result<Self> {
-        let catalog = self.catalog.with_successors(successors).with_punctured_stats().await?;
+    /// This head reading its files through `successors` for the reading database.
+    pub fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Self {
+        Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
+    }
+
+    /// This head taking from `root`, which the `Announce` it is about to fold names, the sketch page of each table whose
+    /// page it cannot read: see [`BoundedCatalog::with_adopted_sketches`].
+    pub async fn with_adopted_sketches(&self, root: rtdb_types::kernel::ObjectRef) -> Result<Self> {
+        if !self.catalog.sketches_unavailable() { return Ok(self.clone()); }
+        Ok(self.with_statistics_of(self.catalog.with_adopted_sketches(root).await?))
+    }
+
+    /// This head with the sketches of each table whose page it cannot encode cleared: what a root cut with no record
+    /// appended holds, since no `SketchesDropped` can precede it.
+    pub fn without_pending_sketches(&self) -> Self {
+        if !self.catalog.sketches_pending() { return self.clone(); }
+        self.with_statistics_of(self.catalog.without_pending_sketches())
+    }
+
+    /// This head over `catalog`, which differs from its own only in the statistics planning reads.
+    fn with_statistics_of(&self, catalog: BoundedCatalog) -> Self {
         let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
             Arc::clone(self.snapshot.live_ref()), self.snapshot.lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
-        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
+        Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) }
     }
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
@@ -224,7 +241,9 @@ impl HeadState {
         } else {
             catalog.table_catalog().as_ref().clone()
         };
+        let sketched = !delta.hlls.is_empty();
         let schema = registry.fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
+        let schema = if sketched { schema.with_sketches_changed(table) } else { schema };
         Ok(catalog.with_table_catalog(Arc::new(schema)))
     }
 
@@ -263,7 +282,8 @@ impl HeadState {
                 },
                 None => catalog,
             },
-            CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some_and(|meta| !meta.hlls.is_empty()) =>
+            // Whether or not this replica can read the table's sketches, so that every replica names the same pages.
+            CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some() =>
                 catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();

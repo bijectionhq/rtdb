@@ -186,6 +186,16 @@ impl LogCell {
     /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
     /// register.
     pub async fn reader(&self, inc: Uuid) -> Result<MultiDatabase> {
+        self.reader_opening(inc, None).await
+    }
+
+    /// A reader of `inc` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
+    /// folds every committed record above it: what a replica opening from an older retained root does.
+    pub async fn reader_from(&self, inc: Uuid, root: ColdRoot) -> Result<MultiDatabase> {
+        self.reader_opening(inc, Some(root)).await
+    }
+
+    async fn reader_opening(&self, inc: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
         let db = DbId(inc);
         let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
         let head = log.head(db).await.map_err(log_anomaly)?;
@@ -204,7 +214,11 @@ impl LogCell {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let state = Committed::from_cold(inc, &database.catalogs, &root.decode()?).await?;
+        let root = match opening {
+            Some(opening) => opening,
+            None => root.decode()?,
+        };
+        let state = Committed::from_cold(inc, &database.catalogs, &root).await?;
         database.install_committed(state);
         database.read_fresh(FreshProbe::new(log, db));
         if database.stream.seat().is_some() {

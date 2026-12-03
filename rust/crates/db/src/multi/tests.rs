@@ -970,7 +970,7 @@ fn erase(key: u8, id: i64) -> Transact {
 }
 
 #[tokio::test]
-async fn a_flush_writes_its_rows_statistics_to_the_stats_page_and_a_follower_folds_the_same() {
+async fn a_flush_writes_its_rows_statistics_to_the_stats_and_sketch_pages_and_a_follower_folds_the_same() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
