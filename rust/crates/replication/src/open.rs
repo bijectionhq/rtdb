@@ -17,7 +17,7 @@ use rtdb_storage::{
 };
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, ReplicaPosition, Result, SourcePosition, Term, TransactionKey, TxId,
+    Anomaly, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
     kernel::{Announce, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
@@ -106,16 +106,14 @@ pub async fn open_from_root(
         if observed < after {
             return Err(invalid("The observed replica head precedes the retained prefix"));
         }
-        let announced = if after < observed {
-            newest_announce(logs, after, observed, logs.memory()).await?
+        let trimmed = after > logs.replica_floor()?;
+        let (announced, fence) = if after < observed {
+            newest_announce(logs, after, observed, trimmed, logs.memory()).await?
+        } else if trimmed {
+            return Err(missing_retained_announcement());
         } else {
-            None
+            (None, TermFence::from_boundary(Term(0), None)?)
         };
-        if announced.is_none() && after > logs.replica_floor()? {
-            return Err(invalid(
-                "The retained replica log has no recovery announcement",
-            ));
-        }
         // A root that cannot be installed is refused at its announcement, so the caller quarantines the database.
         let announced_at = announced.as_ref().map(|announced| kernel_position(announced.at, logs)).transpose()?;
         let refuse = |error| match announced_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
@@ -176,10 +174,6 @@ pub async fn open_from_root(
             tx_key: flushed,
             latest_result: None,
             external_token: None,
-        };
-        let fence = match &announced {
-            Some(announced) => TermFence::from_boundary(announced.term, None)?,
-            None => TermFence::from_boundary(Term(0), None)?,
         };
         let mut recovered = RecoveredPartition {
             partition,
@@ -267,12 +261,15 @@ async fn newest_announce(
     logs: &PartitionLogs,
     after: ReplicaPosition,
     head: ReplicaPosition,
+    trimmed: bool,
     memory: &Arc<MemoryBudget>,
-) -> Result<Option<Announced>> {
+) -> Result<(Option<Announced>, TermFence)> {
     let mut replay = logs.replica_replay(after).await?;
     let mut newest = None;
     let mut read = after;
+    let mut fence = TermFence::from_boundary(Term(0), None)?;
     while read < head {
+        let needs_anchor = trimmed && read == after;
         let next = recovery_head(replay.as_mut()).await?;
 
         let reservation = memory.reserve(next.allocation_bound)?;
@@ -294,7 +291,15 @@ async fn newest_announce(
                 "The retained scan passed the observed replica head",
             ));
         }
+        if needs_anchor
+            && after.after_offset(logs.replica_epoch).checked_add(1) != Some(record.metadata.offset.0)
+        {
+            return Err(missing_retained_announcement());
+        }
         if chained::decode_header(&record.payload).is_err() {
+            if needs_anchor {
+                return Err(missing_retained_announcement());
+            }
             continue;
         }
         let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
@@ -305,13 +310,23 @@ async fn newest_announce(
                 "The announcement disagrees with the authenticated selector",
             ));
         }
+        if needs_anchor {
+            if frame.term.0 <= 0 || !matches!(&frame.body, ChainedBody::Announce(_)) {
+                return Err(missing_retained_announcement());
+            }
+            fence = TermFence::from_boundary(frame.term, Some(TermSequence(frame.sequence.0 - 1)))?;
+        }
         match frame.body {
             ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
             ChainedBody::FormatFloor { version } => rtdb_format::require_format(version)?,
             _ => {}
         }
     }
-    Ok(newest)
+    Ok((newest, fence))
+}
+
+fn missing_retained_announcement() -> Anomaly {
+    invalid("The retained replica log has no recovery announcement at its floor")
 }
 
 async fn recovery_head(replay: &mut dyn LogReplayTail) -> Result<ReplayHead> {
@@ -433,8 +448,78 @@ mod tests {
         .unwrap();
         assert_eq!(
             error.message.as_deref(),
-            Some("The retained replica log has no recovery announcement")
+            Some("The retained replica log has no recovery announcement at its floor")
         );
+    }
+
+    #[tokio::test]
+    async fn recovery_open_seeds_admission_from_the_first_retained_announcement() {
+        use rtdb_storage::{
+            cache::BufferPool,
+            log::{Log, LogOffset, MemoryLog},
+        };
+        use rtdb_types::{StorageEpoch, kernel::Header};
+
+        let replica = Arc::new(MemoryLog::new(1 << 20));
+        let frame = |through, term, sequence| ChainedReplicaFrame {
+            header: Header {
+                prev: [0; 32],
+                replay_from: None,
+            },
+            term,
+            sequence,
+            body: ChainedBody::Announce(Announce {
+                through,
+                root: [1; 32],
+                codec: 1,
+                keys: vec![],
+                chain: [2; 32],
+                fold: [3; 32],
+                t_through: Timestamp(42),
+            }),
+        }.encode().unwrap().into();
+        let claim = ChainedReplicaFrame {
+            header: Header {
+                prev: [0; 32],
+                replay_from: Some(Pos(2)),
+            },
+            term: Term(3),
+            sequence: TermSequence(0),
+            body: ChainedBody::Claim([4; 16]),
+        };
+        for bytes in [
+            bytes::Bytes::from_static(b"trimmed"),
+            frame(Pos(1), Term(2), TermSequence(3)),
+            claim.encode().unwrap().into(),
+            frame(Pos(1), Term(3), TermSequence(1)),
+        ] {
+            replica.enqueue(bytes, Timestamp(42)).await.unwrap().durable().await.unwrap();
+        }
+        replica.trim_before(LogOffset(1)).await.unwrap();
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            replica,
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            cache,
+            MemoryBudget::new(1 << 20),
+        ).unwrap();
+        let (newest, mut admission) = newest_announce(
+            &logs,
+            logs.retained_replica_start().await.unwrap(),
+            logs.latest_replica_position().unwrap(),
+            true,
+            logs.memory(),
+        ).await.unwrap();
+        assert_eq!(newest.unwrap().term, Term(3));
+        assert_eq!(admission.highest_term(), Term(2));
+        assert_eq!(admission.position(), crate::TermPosition::Expecting(TermSequence(3)));
+        assert_eq!(admission.admit(Term(2), Some(TermSequence(3))).unwrap().verdict, crate::Verdict::Apply);
     }
 
     #[test]
