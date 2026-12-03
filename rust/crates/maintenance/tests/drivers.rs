@@ -1,15 +1,26 @@
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
-use rtdb_format::{keys::TrieKey, log::proto::{self, publication}};
+use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore};
-use rtdb_trie::metadata::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 fn name(seq: u64) -> ObjectName { ObjectName { incarnation: Incarnation([7; 32]), seq } }
+
+/// The descriptor of a file named `seq` under `key`.
+fn descriptor(seq: u64, key: &TrieKey) -> publication::File {
+    let object = |seq: u64| publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None };
+    publication::File { data: Some(object(seq)), metadata: Some(object(seq + 10_000)), trie_key: Some(key.to_string()), ..Default::default() }
+}
+
+/// The `Publish` record of `publication`, whose outputs are `files`.
+fn record(mut publication: Publication, files: Vec<publication::File>) -> PublishRecord {
+    publication.outputs = files.iter().map(|file| ObjectRef::try_from(file.clone()).unwrap()).collect();
+    PublishRecord::new(&publication, files).unwrap()
+}
 
 /// A catalog source whose catalog the test's publisher steps, as the writer folds read-back publications.
 struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
@@ -23,12 +34,12 @@ impl Catalogs {
 
     fn current(&self) -> Arc<BoundedCatalog> { Arc::clone(&self.catalog.lock().unwrap()) }
 
-    fn step(&self, publication: Publication, files: Vec<FileMeta>) -> Decision {
+    fn step(&self, record: PublishRecord) -> Decision {
         let mut catalog = self.catalog.lock().unwrap();
         let at = Pos(catalog.at().0 + 2);
-        let decision = catalog.decide(at, &publication);
+        let decision = catalog.decide(at, record.publication());
         if decision == Decision::Applied {
-            *catalog = Arc::new(catalog.step(at, &CatalogEvent::Publish(publication, files)).unwrap());
+            *catalog = Arc::new(catalog.step(at, &CatalogEvent::Publish(record)).unwrap());
         }
         decision
     }
@@ -37,10 +48,10 @@ impl Catalogs {
     fn flush(&self, seq: u64) {
         let table = TableRef::new("public", "foo");
         let flushed = self.current().flushed(&table).unwrap_or(Pos(0));
-        let file = FileMeta { object: ObjectRef { name: name(seq), digest: [seq as u8; 32] }, level: 0, part: Vec::new(), class: FileClass::L0 };
         let publication = Publication { table, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
-            outputs: vec![file.object], drop_markers_below: None, absorbs_erase: None };
-        assert_eq!(self.step(publication, vec![file]), Decision::Applied);
+            outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None };
+        let file = descriptor(seq, &TrieKey::l0(BlockIndex(seq as i64)).unwrap());
+        assert_eq!(self.step(record(publication, vec![file])), Decision::Applied);
     }
 }
 
@@ -54,7 +65,7 @@ impl CatalogSource for Catalogs {
 struct FailingExecutor(AtomicUsize);
 #[async_trait]
 impl CompactionExecutor for FailingExecutor {
-    async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<proto::Publication> {
+    async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Err(Anomaly::fault("test/job-failed", "job failed"))
     }
@@ -62,7 +73,7 @@ impl CompactionExecutor for FailingExecutor {
 struct Publisher;
 #[async_trait]
 impl CompactionPublisher for Publisher {
-    async fn publish(&self, _: proto::Publication) -> Result<Decision> { panic!("Failed jobs must not publish") }
+    async fn publish(&self, _: PublishRecord) -> Result<Decision> { panic!("Failed jobs must not publish") }
 }
 
 #[tokio::test]
@@ -83,24 +94,19 @@ async fn later_compact_all_reports_the_same_failure_without_retrying_the_job() {
 struct NamingExecutor(AtomicUsize);
 #[async_trait]
 impl CompactionExecutor for NamingExecutor {
-    async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<proto::Publication> {
+    async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         let seq = 1000 + self.0.fetch_add(1, Ordering::SeqCst) as u64;
-        let mut wire = proto::Publication::from(Publication { table: job.table.clone(), base: job.base, inputs: job.names().collect(),
-            tail: None, outputs: vec![ObjectRef { name: name(seq), digest: [1; 32] }], drop_markers_below: None, absorbs_erase: None });
-        wire.outputs[0].trie_key = Some(job.output.to_string());
-        Ok(wire)
+        let publication = Publication { table: job.table.clone(), base: job.base, inputs: job.names().collect(),
+            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None };
+        Ok(record(publication, vec![descriptor(seq, &job.output)]))
     }
 }
 
 struct ApplyingPublisher(Arc<Catalogs>);
 #[async_trait]
 impl CompactionPublisher for ApplyingPublisher {
-    async fn publish(&self, wire: proto::Publication) -> Result<Decision> {
-        let files = wire.outputs.iter().map(|file: &publication::File| {
-            let key: TrieKey = file.trie_key.as_deref().unwrap().parse()?;
-            Ok(FileMeta { object: ObjectRef::try_from(file.clone())?, level: key.level() as u32, part: key.part().to_vec(), class: FileClass::Current })
-        }).collect::<Result<Vec<_>>>()?;
-        Ok(self.0.step(Publication::try_from(wire)?, files))
+    async fn publish(&self, record: PublishRecord) -> Result<Decision> {
+        Ok(self.0.step(record))
     }
 }
 

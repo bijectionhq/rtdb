@@ -3,7 +3,7 @@ pub(crate) mod allocation;
 #[path = "key_tables.rs"]
 mod key_tables;
 
-use rtdb_format::run_index::RunIndexRef;
+use rtdb_format::{PublishRecord, run_index::RunIndexRef};
 mod layout;
 mod planner;
 mod row_heap;
@@ -730,7 +730,7 @@ pub fn recency_partition(recency: Timestamp, partition: RecencyPartition) -> Res
 
 #[async_trait]
 impl CompactionExecutor for SegmentCompactor {
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<proto::Publication> {
+    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let snapshot = self.snapshots.snapshot();
         let captured = snapshot.snapshot();
         let view = HeldView::catalog_at(self.store.as_ref(), snapshot.clone(), captured.catalog_cut(), captured.catalog_checkpoint()?).await?;
@@ -749,7 +749,7 @@ impl CompactionExecutor for SegmentCompactor {
 }
 
 impl SegmentCompactor {
-    async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<proto::Publication> {
+    async fn execute_job(&self, job: &CompactionJob, snapshot: Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
@@ -774,13 +774,12 @@ impl SegmentCompactor {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
         let mut input_bytes = 0u64;
-        let _ = (snapshot, slug);
+        let _ = snapshot;
         for (index, input) in job.inputs.iter().enumerate() {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let seq = i64::try_from(input.object.name.seq).map_err(crate::invalid)?;
-            let key = TrieKey::new(i64::from(input.level), None, input.part.clone(), rtdb_types::BlockIndex(seq))?;
-            let data_key = allocation::object_key(input.object.name)?;
-            let meta_key = metadata_key(input)?;
+            let key = input.trie.key.clone();
+            let data_key = input.trie.data_key(slug)?;
+            let meta_key = input.trie.metadata_key(slug)?;
             let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
             let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
             let publication = None;
@@ -1047,11 +1046,6 @@ impl MergeOutput {
 }
 
 /// The catalog records a file's data object and digest but not its metadata object, so an input cannot be opened.
-fn metadata_key(input: &rtdb_trie::metadata::FileMeta) -> Result<ObjectKey> {
-    Err(rtdb_types::Anomaly::unsupported("rtdb.maintenance/input-metadata-unrecorded",
-        format!("The catalog does not record the metadata object of {:?}", input.object.name)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

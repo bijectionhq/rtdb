@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_format::{keys::TrieKey, log::proto};
+use rtdb_format::{PublishRecord, keys::TrieKey, log::proto};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,7 @@ pub trait CompactionExecutor: Send + Sync {
     /// Cancellation is cooperative; this future must finish any started file upload before releasing its files.
     /// The executor moves synchronous I/O and computation off the async runtime.
     /// Returns the job's `Publish{inputs, outputs}`, its outputs written under fresh names.
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<proto::Publication>;
+    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord>;
 }
 
 #[derive(Clone)]

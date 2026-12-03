@@ -1,34 +1,44 @@
 use std::sync::Arc;
 
+use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache}};
 use rtdb_maintenance::{RecencyMode, available_jobs};
-use rtdb_storage::{MemoryStore, ObjectStore};
-use rtdb_trie::metadata::{FileClass, FileMeta};
-use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
+use rtdb_types::{BlockIndex, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 
-fn file(seq: u64, level: u32, part: &[u8], class: FileClass) -> FileMeta {
-    FileMeta { object: ObjectRef { name: ObjectName { incarnation: Incarnation([7; 32]), seq }, digest: [seq as u8; 32] },
-        level, part: part.to_vec(), class }
+fn name(seq: u64) -> ObjectName {
+    ObjectName { incarnation: legacy_incarnation(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
+}
+
+fn object(seq: u64) -> publication::PhysicalObject {
+    let name = name(seq);
+    publication::PhysicalObject { name: Some(name.into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None }
+}
+
+/// The descriptor of a current file at `level` (level 0 being L0) under `part`.
+fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
+    let key = if level == 0 { TrieKey::l0(BlockIndex(seq as i64)) } else { TrieKey::new(level, None, part.to_vec(), BlockIndex(seq as i64)) }.unwrap();
+    publication::File { data: Some(object(seq)), metadata: Some(object(seq + 10_000)), trie_key: Some(key.to_string()), ..Default::default() }
 }
 
 /// A catalog whose table holds `files`, each published by its own flush at successive positions.
-fn catalog(files: Vec<FileMeta>) -> BoundedCatalog {
+fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "foo");
     let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(1 << 20));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
-            outputs: vec![file.object], drop_markers_below: None, absorbs_erase: None };
-        catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(publication, vec![file])).unwrap();
+            outputs: vec![ObjectRef::try_from(file.clone()).unwrap()], drop_markers_below: None, absorbs_erase: None };
+        let record = PublishRecord::new(&publication, vec![file]).unwrap();
+        catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
     }
     catalog
 }
 
 #[tokio::test]
 async fn level_zero_files_roll_up_with_the_root_level_one_file() {
-    let jobs = available_jobs(&catalog(vec![file(1, 1, &[], FileClass::Current), file(2, 0, &[], FileClass::L0),
-        file(3, 0, &[], FileClass::L0), file(4, 2, &[0], FileClass::Current)])).await.unwrap();
+    let jobs = available_jobs(&catalog(vec![file(1, 1, &[]), file(2, 0, &[]), file(3, 0, &[]), file(4, 2, &[0])])).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(jobs[0].output.level(), 1);
@@ -37,8 +47,8 @@ async fn level_zero_files_roll_up_with_the_root_level_one_file() {
 
 #[tokio::test]
 async fn four_current_files_of_one_partition_split_into_the_next_level() {
-    let mut files: Vec<_> = (1..=4).map(|seq| file(seq, 2, &[3], FileClass::Current)).collect();
-    files.push(file(5, 2, &[1], FileClass::Current));
+    let mut files: Vec<_> = (1..=4).map(|seq| file(seq, 2, &[3])).collect();
+    files.push(file(5, 2, &[1]));
     let jobs = available_jobs(&catalog(files)).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3, 4]);
@@ -46,7 +56,15 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 }
 
 #[tokio::test]
+async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
+    let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
+    let slug = rtdb_format::keys::TableSlug::recorded("public$foo").unwrap();
+    let input = &jobs[0].inputs[0].trie;
+    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_format::keys::published_object_key(name(1)).unwrap());
+}
+
+#[tokio::test]
 async fn a_job_is_planned_at_the_catalog_position_it_read() {
-    let catalog = catalog(vec![file(1, 0, &[], FileClass::L0)]);
+    let catalog = catalog(vec![file(1, 0, &[])]);
     assert_eq!(available_jobs(&catalog).await.unwrap()[0].base, catalog.at());
 }

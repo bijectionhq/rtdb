@@ -1,11 +1,12 @@
 use std::path::Path;
 
 use rtdb_format::{
+    PublishRecord,
     catalog::TableEntry,
     keys::TrieKey,
-    log::proto::{self, publication},
+    log::proto::publication,
 };
-use rtdb_types::Result;
+use rtdb_types::{Result, kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
@@ -20,7 +21,7 @@ impl SegmentCompactor {
         directory: &Path,
         mut outputs: Vec<MergeOutput>,
         cancellation: &CancellationToken,
-    ) -> Result<proto::Publication> {
+    ) -> Result<PublishRecord> {
         for output in &mut outputs {
             output.finish(&self.config, &self.memory, cancellation)?;
         }
@@ -67,14 +68,15 @@ impl SegmentCompactor {
                 ..Default::default()
             });
         }
-        Ok(proto::Publication {
-            table: Some(publication::Table { schema: Some(entry.table.schema.clone()), name: Some(entry.table.table.clone()) }),
-            base: Some(job.base.0),
-            inputs: job.names().map(Into::into).collect(),
+        let publication = Publication {
+            table: entry.table.clone(),
+            base: job.base,
+            inputs: job.names().collect(),
             tail: None,
-            outputs: files,
+            outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: None,
             absorbs_erase: None,
-        })
+        };
+        PublishRecord::new(&publication, files)
     }
 }
