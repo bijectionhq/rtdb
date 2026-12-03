@@ -38,13 +38,14 @@ fn a_new_term_without_its_claim_is_voided_immediately() {
 }
 
 #[test]
-fn an_unsequenced_claim_cannot_replace_the_current_term() {
+fn a_higher_unsequenced_term_is_void_from_its_first_record() {
     let mut fence = TermFence::from_boundary(Term(1), Some(TermSequence(6))).unwrap();
-    let before = fence.clone();
-    let refusal = fence.admit(Term(2), None).unwrap_err();
-    assert_eq!(refusal.code, "rtdb.replication/invalid-term-sequence");
-    assert_eq!(fence, before);
-    assert_eq!(fence.admit(Term(1), Some(TermSequence(7))).unwrap().verdict, Verdict::Apply);
+    let admission = fence.admit(Term(2), None).unwrap();
+    assert_eq!(admission.verdict, Verdict::Voided);
+    assert!(!admission.opens_term());
+    assert_eq!(fence.highest_term(), Term(2));
+    assert_eq!(fence.admit(Term(2), Some(TermSequence(0))).unwrap().verdict, Verdict::Discarded);
+    assert_eq!(fence.admit(Term(1), Some(TermSequence(7))).unwrap().verdict, Verdict::Fenced);
 }
 
 #[test]
@@ -64,7 +65,6 @@ fn a_higher_sequenced_claim_reopens_a_voided_term() {
     for sequence in [None, Some(TermSequence(0)), Some(TermSequence(7)), Some(TermSequence(9))] {
         assert_eq!(fence.admit(Term(3), sequence).unwrap().verdict, Verdict::Discarded);
     }
-    assert!(fence.admit(Term(4), None).is_err());
     let claim = fence.admit(Term(4), Some(TermSequence(0))).unwrap();
     assert!(claim.opens_term());
     assert_eq!(claim.previous_term, Term(3));

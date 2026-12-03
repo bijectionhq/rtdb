@@ -116,12 +116,8 @@ impl TermFence {
             (self.highest_term, self.position, Verdict::Fenced)
         } else if term.0 > self.highest_term.0 {
             match sequence {
-                None => return Err(Anomaly::fault(
-                    "rtdb.replication/invalid-term-sequence",
-                    "A new replica term needs a sequenced claim",
-                )),
                 Some(TermSequence(0)) => (term, TermPosition::Expecting(TermSequence(1)), Verdict::Apply),
-                Some(_) => (term, TermPosition::Voided, Verdict::Voided),
+                None | Some(_) => (term, TermPosition::Voided, Verdict::Voided),
             }
         } else {
             let (position, verdict) = match self.position {
