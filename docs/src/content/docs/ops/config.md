@@ -463,7 +463,16 @@ Any key that we allow the use of `!Env` will be documented as such.
 ### CLI tools/flags
 
 <details>
-<summary>Changelog (last updated v2.1)</summary>
+<summary>Changelog (last updated v2.3.0)</summary>
+
+v2.3.0: `reset-compactor` and `export-snapshot` removed
+
+: The [CLI tools](#cli-tools-flags) no longer include `reset-compactor` or `export-snapshot`.
+
+  Both worked over block files: `reset-compactor` rebuilt the catalog from a block's L0 files, and `export-snapshot` copied one block's recoverable files.
+  A database now recovers from its catalog root and the log above it, so there is no block to reset to or export.
+
+  Remove any one-shot tasks or scripts that run either command; there is no replacement.
 
 v2.1: top-level commands
 
@@ -498,43 +507,6 @@ You can run various tools by passing arguments - either directly to the CLI or v
 
 : Starts an [ingest-only node](#ingest-only-nodes-v22) - runs the configured external sources, with no query surface.
   - `-f <file>`, `--file <file>`: specifies the configuration file to use.
-
-`reset-compactor <db-name>`
-
-: Resets the compaction back to L0, deleting any L1+ files - use this if you've encountered a compaction bug and need to reset its state.
-
-    1. Spin down all of your XT nodes
-    2. Using your container orchestration tool (e.g.
-      Kubernetes), run a one-shot task with an overriden command: `["reset-compactor"]`.
-    Optionally, specify `--dry-run` to list all of the files to be removed.
-
-    3. When the tool has finished, spin up your nodes again.
-
-    You may want to also spin up a compactor-only node to help out
-    with the re-compaction.
-
-    At the moment, this can only reset all the way back to L0 -
-    finer-grained reset will be added in a later release.
-    
-`export-snapshot <db-name>`
-
-: - `-f <file>`, `--file <file>`: specifies the configuration file to use.
-
-  This exports a snapshot of the object-store into a sibling directory within the object store.
-  e.g. if your storage is at `s3://my-bucket/`, this will export to a directory under `s3://my-bucket/exports/...` - the exact directory will be given in the logs.
-  
-  You can then start another node against this storage directory - you will need to start a new log, and increase the log epoch in your configuration: 
-  
-  ```yaml
-  log: !Kafka
-    ...
-    topic: new-topic
-    epoch: 1
-  storage: !Remote
-    objectStore: !S3
-      bucket: my-bucket
-      prefix: exports/...
-  ```
 
 `read-arrow-file <file>`
 
