@@ -27,6 +27,7 @@ pub(super) struct Candidate<'a> {
     single_label: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
+    counted: BTreeSet<rtdb_index::fold_meta::CountedGroup>,
 }
 
 impl Rows for Candidate<'_> {
@@ -84,7 +85,7 @@ impl<'a> Candidate<'a> {
         Ok(Self {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
-            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(),
+            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counted: BTreeSet::new(),
         })
     }
 
@@ -397,6 +398,7 @@ impl<'a> Candidate<'a> {
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
         validate_table(table)?;
         let cut = self.terms();
+        let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped && !matches!(change, Declaration::Schema(_)) {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-table", "Redeclaring a dropped table requires its schema"));
@@ -540,7 +542,8 @@ impl<'a> Candidate<'a> {
                 self.single_label = true;
             }
         }
-        self.push_meta(FoldMetaEffect::Define { table: table.clone(), definition })?;
+        self.push_meta(FoldMetaEffect::Define { table: table.clone(), definition: definition.clone() })?;
+        self.count_declared_groups(table, previous.as_ref(), &definition)?;
         self.declared.insert(table.clone());
         Ok(())
     }
@@ -549,24 +552,18 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         let constrained = self.meta.tables(self.cut.basis)
             .filter(|(table, definition)| {
-                !(definition.constraints.is_empty() && definition.grouped_constraints.is_empty())
-                    && (self.declared.contains(*table) || self.touched.contains(*table))
+                !definition.constraints.is_empty() && (self.declared.contains(*table) || self.touched.contains(*table))
             })
             .map(|(table, definition)| (table.clone(), definition.clone()))
             .collect::<Vec<_>>();
-        for (table, definition) in constrained {
+        for (_, definition) in constrained {
             for (name, range) in &definition.constraints {
                 if !self.count_at_most(range, cut.system_time)? {
                     return Err(conflict("rtdb/count-constraint", format!("Count constraint {name} failed")));
                 }
             }
-            for (name, rule) in &definition.grouped_constraints {
-                if !self.grouped_count_at_most(&table, rule, cut.system_time)? {
-                    return Err(conflict("rtdb/grouped-count-constraint", format!("Grouped count constraint {name} failed")));
-                }
-            }
         }
-        Ok(())
+        self.check_grouped_counts()
     }
 }
 

@@ -10,7 +10,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
-use rtdb_index::fold_meta::{CountRange, GroupedCount, IndexDefinition};
+use rtdb_index::fold_meta::{CountRange, IndexDefinition};
 pub use rtdb_index::head::{Cut, HeadState};
 use rtdb_index::live::{StagedWrite, TransactionBuffer};
 use rtdb_index::store::{StoreReads, StoreView, store_table};
@@ -61,13 +61,6 @@ pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timesta
         CountKey::Keys { column: index.column.clone(), lower: range.lower.clone(), upper: range.upper.clone(), valid_at: Some(at) }
     };
     ReadKey::Count { table: range.table.clone(), range: range_key }
-}
-
-/// The read a grouped count constraint makes: the size of its largest group at `at`.
-pub(crate) fn largest_group_key(table: &TableRef, rule: &GroupedCount, at: Timestamp) -> ReadKey {
-    ReadKey::Count { table: table.clone(), range: CountKey::LargestGroup {
-        column: rule.column.clone(), prefix_bytes: rule.prefix_bytes, equals: rule.equals.clone(), valid_at: Some(at),
-    } }
 }
 
 /// One version of an entity, as the resolver judges it. Expiry is already two intervals and the
@@ -233,7 +226,7 @@ impl Effect {
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. }))
+        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. } | FoldMetaEffect::CountGroup { .. }))
     }
 }
 

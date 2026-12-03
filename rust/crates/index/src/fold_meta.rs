@@ -17,10 +17,12 @@ mod custody;
 mod custody_placement;
 mod custody_release;
 mod custody_transfer;
+mod group_counts;
 mod schema;
 mod scoped_hold;
 mod store_floor;
 mod store_sizes;
+pub use group_counts::{CountedGroup, keeps_group_counts};
 pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation};
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
@@ -203,6 +205,8 @@ pub struct FoldMetaLimits {
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
     pub store_size_buckets: usize,
+    pub count_groups: usize,
+    pub steps_per_count_group: usize,
 }
 
 impl Default for FoldMetaLimits {
@@ -211,6 +215,7 @@ impl Default for FoldMetaLimits {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
             attached_databases: 1024, store_size_buckets: 65_536,
+            count_groups: 65_536, steps_per_count_group: 4096,
         }
     }
 }
@@ -240,6 +245,8 @@ pub enum FoldMetaEffect {
     DetachDatabase { name: String },
     /// What one transaction's writes did to a bucket of the ordered store's byte balances.
     StoreSize { bucket: SizeBucket, delta: SizeDelta },
+    /// What one transaction's writes did to a grouped constraint's group: steps over valid time.
+    CountGroup { group: CountedGroup, steps: Vec<(Timestamp, i64)> },
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -309,6 +316,8 @@ pub struct FoldMeta {
     format_floor: u32,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     store_sizes: Map<SizeBucket, SizeBalance>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    group_counts: Map<CountedGroup, group_counts::GroupCount>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -321,7 +330,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, store_sizes: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, store_sizes: Map::new(), group_counts: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -375,6 +384,8 @@ impl FoldMeta {
     fn apply_effect(&mut self, effect: FoldMetaEffect) -> Result<()> {
         match effect {
             FoldMetaEffect::Define { table, definition } => {
+                let previous = self.table(&table).cloned();
+                self.prune_group_counts(&table, previous.as_ref(), &definition);
                 Arc::make_mut(self.definitions.entry(table).or_default()).push((self.head.basis, definition));
                 self.changed_catalog = Some(self.head.basis);
             }
@@ -407,6 +418,7 @@ impl FoldMeta {
                 }
             }
             FoldMetaEffect::StoreSize { bucket, delta } => self.apply_store_size(bucket, delta)?,
+            FoldMetaEffect::CountGroup { group, steps } => self.apply_group_count(group, &steps)?,
         }
         Ok(())
     }
@@ -424,6 +436,7 @@ impl FoldMeta {
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("store-size-buckets", self.store_sizes.len() > limits.store_size_buckets),
+            ("count-groups", self.group_counts.len() > limits.count_groups),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))

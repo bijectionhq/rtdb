@@ -1,16 +1,21 @@
-//! The fold state a candidate's row writes move: the store's byte balances.
+//! The fold state a candidate's row writes move: the store's byte balances and the counts of grouped constraints.
 
-use rtdb_index::store::{VALUE_COLUMN, sizes::{SizeBucket, SizeDelta, size_change}, store_table};
+use rtdb_index::{
+    fold_meta::{BranchTable, CountedGroup, GroupedCount, keeps_group_counts},
+    store::{VALUE_COLUMN, sizes::{SizeBucket, SizeDelta, size_change}, store_table},
+};
 use rtdb_types::{EntityId, Result, TableRef, Timestamp, Value};
 
 use super::super::holder::{Version, visible};
 use super::super::state::Rows;
 use super::*;
 
+type Steps = BTreeMap<Timestamp, i64>;
+
 impl Candidate<'_> {
     /// Whether a write to `table` moves fold state, so its prior history has to be kept until [`Self::fold_tallies`].
     fn tallied(&self, table: &TableRef) -> bool {
-        *table == store_table()
+        *table == store_table() || self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
     }
 
     /// Keeps the history `id` had before this candidate's first write to it since the last fold.
@@ -21,10 +26,11 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    /// Folds what the remembered writes did to the store's balances, as meta effects.
+    /// Folds what the remembered writes did to the store's balances and the grouped counts, as meta effects.
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
         let now = self.cut.system_time;
         let mut sizes = BTreeMap::<SizeBucket, SizeDelta>::new();
+        let mut groups = BTreeMap::<CountedGroup, Steps>::new();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.history(&table, &id)?;
             if table == store_table() {
@@ -33,10 +39,63 @@ impl Candidate<'_> {
                     let sum = sizes.entry(bucket).or_default();
                     *sum = sum.plus(delta)?;
                 }
+                continue;
+            }
+            let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
+            for (constraint, rule) in rules {
+                for (sign, history) in [(-1, &before), (1, &after)] {
+                    for (group, steps) in contribution(&rule, history, now)? {
+                        let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), group }).or_default();
+                        for (time, step) in steps { *into.entry(time).or_default() += sign * step; }
+                    }
+                }
             }
         }
         for (bucket, delta) in sizes {
             if !delta.is_zero() { self.push_meta(FoldMetaEffect::StoreSize { bucket, delta })?; }
+        }
+        for (group, steps) in groups {
+            let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
+            if steps.is_empty() { continue; }
+            self.counted.insert(group.clone());
+            self.push_meta(FoldMetaEffect::CountGroup { group, steps })?;
+        }
+        Ok(())
+    }
+
+    /// Counts every row of `table` under the grouped constraints whose counts the fold did not keep across
+    /// `previous` becoming `definition`.
+    pub(super) fn count_declared_groups(&mut self, table: &TableRef, previous: Option<&BranchTable>, definition: &BranchTable) -> Result<()> {
+        let now = self.cut.system_time;
+        let declared = definition.grouped_constraints.iter()
+            .filter(|(name, _)| !keeps_group_counts(previous, definition, name))
+            .map(|(name, rule)| (name.clone(), rule.clone()))
+            .collect::<Vec<_>>();
+        if declared.is_empty() || definition.dropped { return Ok(()); }
+        let mut groups = BTreeMap::<CountedGroup, Steps>::new();
+        for (_, history) in self.entities(table)? {
+            for (constraint, rule) in &declared {
+                for (group, steps) in contribution(rule, &history, now)? {
+                    let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), group }).or_default();
+                    for (time, step) in steps { *into.entry(time).or_default() += step; }
+                }
+            }
+        }
+        for (group, steps) in groups {
+            let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
+            self.counted.insert(group.clone());
+            if !steps.is_empty() { self.push_meta(FoldMetaEffect::CountGroup { group, steps })?; }
+        }
+        Ok(())
+    }
+
+    /// Checks the groups this candidate moved against their constraints, each a point read of the fold.
+    pub(super) fn check_grouped_counts(&self) -> Result<()> {
+        for counted in &self.counted {
+            let Some(rule) = self.meta.table(&counted.table).and_then(|definition| definition.grouped_constraints.get(&counted.constraint)) else { continue; };
+            if self.meta.group_count(counted, rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
+                return Err(conflict("rtdb/grouped-count-constraint", format!("Grouped count constraint {} failed", counted.constraint)));
+            }
         }
         Ok(())
     }
@@ -46,5 +105,81 @@ fn value_len(history: &[Version], now: Timestamp) -> Option<usize> {
     match visible(history, now)?.cells.as_ref()?.get(VALUE_COLUMN)? {
         Value::Binary(value) => Some(value.len()),
         _ => None,
+    }
+}
+
+/// What one entity's history adds to each group of `rule`, as steps over valid time. A segment that ends at or
+/// before `now` cancels out once the fold merges the steps below the head, so it is not evaluated.
+fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Result<BTreeMap<Vec<u8>, Steps>> {
+    let mut groups = BTreeMap::<Vec<u8>, Steps>::new();
+    let mut add = |at: Timestamp, from: Timestamp, until: Option<Timestamp>| -> Result<()> {
+        let Some(cells) = visible(history, at).and_then(|version| version.cells.as_ref()) else { return Ok(()); };
+        let Some(group) = rule.group(cells)? else { return Ok(()); };
+        let steps = groups.entry(group.to_vec()).or_default();
+        *steps.entry(from).or_default() += 1;
+        if let Some(until) = until { *steps.entry(until).or_default() -= 1; }
+        Ok(())
+    };
+    if let Some(at) = rule.valid_at {
+        add(at, Timestamp::MIN, None)?;
+        return Ok(groups);
+    }
+    let mut bounds = history.iter().flat_map(|version| [version.valid.lower(), version.valid.upper()])
+        .filter(|bound| *bound > now)
+        .collect::<BTreeSet<_>>();
+    bounds.insert(now);
+    let bounds = bounds.into_iter().collect::<Vec<_>>();
+    for (index, &start) in bounds.iter().enumerate() {
+        if start == Timestamp::MAX { break; }
+        let end = bounds.get(index + 1).copied().filter(|end| *end != Timestamp::MAX);
+        add(start, if start == now { Timestamp::MIN } else { start }, end)?;
+    }
+    Ok(groups)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::{Interval, StructFields};
+
+    use super::*;
+
+    fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
+        GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    fn put(room: &[u8], from: i64, until: Timestamp) -> Version {
+        Version {
+            system_from: Timestamp(from), valid: Interval::new(Timestamp(from), until).unwrap(),
+            cells: Some(StructFields::from([("room".into(), Value::Binary(room.to_vec()))])),
+        }
+    }
+
+    #[test]
+    fn a_row_counts_from_the_head_until_its_valid_time_ends() -> Result<()> {
+        let history = [put(b"a", 10, Timestamp(90))];
+        assert_eq!(contribution(&rule(None), &history, Timestamp(20))?,
+            BTreeMap::from([(b"a".to_vec(), Steps::from([(Timestamp::MIN, 1), (Timestamp(90), -1)]))]));
+        assert!(contribution(&rule(None), &history, Timestamp(90))?.is_empty(), "a row that ended before the head counts nowhere");
+        Ok(())
+    }
+
+    #[test]
+    fn a_row_moving_group_in_the_future_counts_in_each_from_when_it_is_visible_there() -> Result<()> {
+        let history = [put(b"b", 50, Timestamp::MAX), put(b"a", 10, Timestamp::MAX)];
+        let groups = contribution(&rule(None), &history, Timestamp(20))?;
+        assert_eq!(groups, BTreeMap::from([
+            (b"a".to_vec(), Steps::from([(Timestamp::MIN, 1), (Timestamp(50), -1)])),
+            (b"b".to_vec(), Steps::from([(Timestamp(50), 1)])),
+        ]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_valid_time_rule_counts_only_what_is_visible_then() -> Result<()> {
+        let history = [put(b"a", 10, Timestamp(30))];
+        assert_eq!(contribution(&rule(Some(Timestamp(15))), &history, Timestamp(100))?,
+            BTreeMap::from([(b"a".to_vec(), Steps::from([(Timestamp::MIN, 1)]))]));
+        assert!(contribution(&rule(Some(Timestamp(40))), &history, Timestamp(100))?.is_empty());
+        Ok(())
     }
 }

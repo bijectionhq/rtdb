@@ -141,19 +141,6 @@ pub(crate) trait Rows {
         let at = range.valid_at.unwrap_or(default_at);
         Ok(self.count(range, &index, at)? <= range.n)
     }
-
-    fn grouped_count_at_most(&self, table: &TableRef, rule: &GroupedCount, default_at: Timestamp) -> Result<bool> {
-        let at = rule.valid_at.unwrap_or(default_at);
-        let mut counts = BTreeMap::<Vec<u8>, u64>::new();
-        for (_, history) in self.entities(table)? {
-            let Some(cells) = visible(&history, at).and_then(|version| version.cells.as_ref()) else { continue; };
-            let Some(key) = rule.group(cells)? else { continue; };
-            let count = counts.entry(key.to_vec()).or_default();
-            if *count == rule.n { return Ok(false); }
-            *count += 1;
-        }
-        Ok(true)
-    }
 }
 
 /// Drops the versions a table drop superseded: they predate the table's current generation.
@@ -605,10 +592,9 @@ pub(super) fn read_keys(meta: &FoldMeta, request: &Transact, authority: Option<S
     keys
 }
 
-/// A table with grouped constraints is scanned whole after its writes; a range constraint is a count.
+/// A range constraint is a count; a grouped one is the fold's own count, read from the metadata.
 fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
     let Some(definition) = meta.table(table) else { return; };
-    if !definition.grouped_constraints.is_empty() { keys.insert(whole_table(table)); }
     for range in definition.constraints.values() {
         if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
             keys.insert(holder::count_key(range, index, at));
