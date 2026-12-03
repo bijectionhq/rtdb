@@ -1,11 +1,5 @@
 # Rust build blockers
 
-## Multi scoped receipts need projection at their recorded cut
-
-`rust/crates/db/src/multi.rs:667` fails with E0599 because `TransactState` has no `project_receipt` after the prefetched `ReadSet` cutover in `da844dbc01`.
-`c1111bad79` introduced visible-cut receipts, and `f86a9e4386` wired them into Multi's scoped write pipeline.
-Options are to project from `rtdb$batches` at the receipt's exact cut when delivering each response, as the Default serving path does, or to compute and carry the scoped projection with the admitted receipt so delivery can stay synchronous.
-
 ## The descendant erasure deadline test needs a keyring-era entry point
 
 `rust/crates/index/src/fold_meta/erasure.rs:118` and line 121 fail with E0599 because `a2ee06b289` removed `FoldMeta::adopt_erase_by` when the erase job replaced ancestor notices.

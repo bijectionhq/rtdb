@@ -693,14 +693,23 @@ impl NativeServing {
 }
 
 async fn project_receipt(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, mut receipt: Receipt, scope: Option<&NativeServingScope>,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, receipt: Receipt, scope: Option<&NativeServingScope>,
 ) -> Result<Receipt> {
     require_armed_erase_receipt(&receipt)?;
-    if let Some(scope) = scope {
-        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-        let position = projected_basis(head, storage, memory, cut, &scope.labels).await?;
-        receipt.basis = Basis::new(receipt.basis.incarnation(), position);
+    match scope {
+        Some(scope) => project_scoped_receipt(head, storage, memory, receipt, &scope.labels).await,
+        None => Ok(receipt),
     }
+}
+
+/// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
+/// label the scope reads.
+pub async fn project_scoped_receipt(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, mut receipt: Receipt, labels: &LabelScope,
+) -> Result<Receipt> {
+    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let position = projected_basis(head, storage, memory, cut, labels).await?;
+    receipt.basis = Basis::new(receipt.basis.incarnation(), position);
     Ok(receipt)
 }
 

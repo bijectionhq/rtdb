@@ -123,7 +123,7 @@ impl MultiDatabase {
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
         let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
-            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).map(Ordered::Published),
+            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).await.map(Ordered::Published),
             Planned::Append(write) => write,
         };
         let original = match &write.entry.record {
@@ -145,7 +145,7 @@ impl MultiDatabase {
         }
         let (witnessed, receipts) = self.commit_one(tenure, write).await?;
         if original.before.is_none() {
-            return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope)
+            return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
                 .map(Ordered::Published);
         }
         Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some(), witnessed }))
@@ -165,6 +165,6 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let terminal_at = terminal.at;
         let (_, receipts) = self.commit_one(tenure, terminal).await?;
-        self.project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope)
+        self.project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope).await
     }
 }

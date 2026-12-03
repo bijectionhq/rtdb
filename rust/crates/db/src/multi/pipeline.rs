@@ -1007,6 +1007,7 @@ async fn burst(
                     {
                         database_guard
                             .project_receipt(receipt, work.scope.as_ref().map(Scope::authority))
+                            .await
                     }
                     _ => Err(missing_receipt()),
                 };
@@ -1059,7 +1060,7 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
         match database.decide_group(&requests, &claims).await {
             Ok(decisions) => {
                 for (work, decision) in queued.into_iter().zip(decisions) {
-                    stage(database, staged, work, decision);
+                    stage(database, staged, work, decision).await;
                 }
             }
             Err(error) => {
@@ -1075,12 +1076,12 @@ async fn stage_batch(database: &mut MultiDatabase, staged: &mut VecDeque<Staged>
                 work.scope.as_ref().map(Scope::authority),
                 &work.claims,
             ).await;
-            stage(database, staged, work, decision);
+            stage(database, staged, work, decision).await;
         }
     }
 }
 
-fn stage(
+async fn stage(
     database: &MultiDatabase,
     staged: &mut VecDeque<Staged>,
     work: Work,
@@ -1094,7 +1095,7 @@ fn stage(
         }),
         Ok(Planned::Answer(receipt)) => {
             let receipt =
-                database.project_receipt(receipt, work.scope.as_ref().map(Scope::authority));
+                database.project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
             trace_store_receipt(database, &work.request, &receipt);
             let _ = work.reply.send(receipt);
         }

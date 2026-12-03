@@ -568,7 +568,7 @@ impl MultiDatabase {
             }
             self.arm_obligations().await;
         }
-        self.project_receipt(result?, scope)
+        self.project_receipt(result?, scope).await
     }
 
     async fn transact_serial(
@@ -645,7 +645,7 @@ impl MultiDatabase {
         if receipt.erasure == Some(Erasure::Pending) {
             return Err(erasure_pending());
         }
-        self.project_receipt(receipt, scope)
+        self.project_receipt(receipt, scope).await
     }
 
     /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
@@ -659,15 +659,15 @@ impl MultiDatabase {
         }).await?.0)
     }
 
-    fn project_receipt(
+    async fn project_receipt(
         &self,
         receipt: Receipt,
         scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
         match scope {
-            Some(scope) => self
-                .durable_transactions()
-                .project_receipt(receipt, scope.labels),
+            Some(scope) => rtdb_replication::project_scoped_receipt(
+                self.durable_transactions().head(), &self.options.buffers, &self.options.memory, receipt, scope.labels,
+            ).await,
             None => Ok(receipt),
         }
     }
