@@ -317,6 +317,17 @@
 --
 -- A query MUST NEVER see a transaction the leader has not read back: external snapshots open at the durable head.
 --
+-- The read law (IDEAL §4): every read of a database is `read(root, suffix, cut)`, and nothing else cuts one.
+-- Serving reads pass no suffix; the writer's resolver passes the decided writes above its durable root, and reads at their top.
+-- The filters apply in order: the floor, definitions at the cut, the fork and restore caps, lineage erasures, custody revocation, and the missing-key law.
+-- A cut below the history floor refuses `rtdb/history-window`, and so does any later lowering of the read's system-time cap, SQL `SNAPSHOT_TIME` included.
+-- Definitions, ranked and ordered index declarations among them, resolve as of the cut, not the head.
+-- An entity erased in the database or in any ancestor reads as absent at every cut for each version at or below the erase's admission time.
+-- Every row a revoked custody group placed reads as absent at every cut, whether or not its envelope is ever opened.
+-- A unit whose key is punctured or destroyed reads as absent where an erase or a revocation the read applies names an iid of its page at or after the page's oldest version.
+-- Otherwise it refuses `rtdb/unit-unreadable`; storage itself never answers absent, because it cannot tell an erase from a lost key.
+-- A serving view holds a `Read`, which only `read` makes, so no serving path can scan an unfiltered snapshot.
+--
 -- Date64 values retain their raw epoch milliseconds in source and data files.
 -- A same-type Date64 cast and a Date64 extremum preserve the selected raw milliseconds.
 -- Date subtraction checks that both epoch days and their difference fit the signed 32-bit result type.

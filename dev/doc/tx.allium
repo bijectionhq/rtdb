@@ -505,6 +505,8 @@
 -- Redeclaration can change a projection's maximum while retaining its bucket identities and coverage. Tightening checks every bucket against the transaction's final state.
 -- A hosted Root commit can declare capacity alongside catalog effects, guarded by the checked installation authority.
 -- An admitted hosted PgWire catalog transaction can submit the same capacity effect against the installed writer's exact revision. Capacity validation and catalog writes share the final ordered outcome.
+-- Every decision, validation and maintenance step of the writer reads its durable root, and the staged suffix above it, through the read law of `db.allium`.
+-- So an erased entity and a revoked custody group's rows are absent to the resolver exactly as they are to a query: a put-if-absent or a uniqueness check ignores them.
 -- The ordered resolver validates the final prefix memberships and commits covered counter deltas with the current-valid fact changes.
 -- A hosted Root commit can retire owned Root relations alongside its catalog effects.
 -- Retirement records the relation, its retirement transaction and a retention of at most one hundred years in the principal's retired catalog.
@@ -531,6 +533,7 @@
 -- A database or partition the token omits reads through its head.
 -- Each partition's timestamp is normalized by carrying nanoseconds into seconds and must fall within the Java Instant range.
 -- Capping a portable token with SNAPSHOT_TIME preserves its database and partition entries and caps each time at the requested instant, including its nanosecond fraction.
+-- A SNAPSHOT_TIME below the database's history floor refuses `rtdb/history-window`.
 -- The system-time bound is checked against the latest completed transaction at the precision supplied in the token.
 -- A database is read by name at the token's times: a missing database propagates `xtdb/unknown-db`, a time after a partition's latest completed transaction refuses with `xtdb/unindexed-tx`, a token that does not decode refuses with `xtdb.basis/invalid-basis` (incorrect), and erased rows stay erased.
 -- Issuing or redeeming a snapshot token for a view with world overlays refuses with `rtdb/snapshot-token-overlay` (unsupported).
