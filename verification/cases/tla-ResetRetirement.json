@@ -1,49 +1,37 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/ResetRetirement.cfg",
-    "source": "verification/tla/ResetRetirement.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 803,
-      "name": "tlc-reset-retirement"
+      "name": "tlc-reset-retirement",
+      "config": "verification/tla/RTDBReclaim-reset-retirement.cfg"
     },
     {
       "order": 804,
       "name": "tlc-reset-retirement-early-receipt",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"skip_adoption\""
-      }
+      "violation": "ResetRetirementSafe",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-early-receipt.cfg"
     },
     {
       "order": 805,
       "name": "tlc-reset-retirement-held-reader",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_reader\""
-      }
+      "violation": "ResetRetirementSafe",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-held-reader.cfg"
     },
     {
       "order": 806,
       "name": "tlc-reset-retirement-unpersisted-floor",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"skip_floor\""
-      }
+      "violation": "ResetRetirementSafe",
+      "config": "verification/tla/RTDBReclaim-reset-retirement-unpersisted-floor.cfg"
     },
     {
       "order": 807,
       "name": "tlc-reset-retirement-resumed-release-witness",
       "violation": "NeverSettlesAfterRestart",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverSettlesAfterRestart"
-      }
+      "config": "verification/tla/RTDBReclaim-reset-retirement-resumed-release-witness.cfg"
     }
   ]
 }

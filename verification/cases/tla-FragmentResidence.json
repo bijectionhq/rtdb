@@ -1,58 +1,43 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/FragmentResidence.cfg",
-    "source": "verification/tla/FragmentResidence.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 750,
       "name": "tlc-fragment-residence-rebind",
       "violation": "SameHistory",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"rebind_to_route\""
-      }
+      "config": "verification/tla/RTDBReclaim-fragment-residence-rebind.cfg"
     },
     {
       "order": 751,
       "name": "tlc-fragment-residence-trust-plan",
       "violation": "SameHistory",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trust_plan\""
-      }
+      "config": "verification/tla/RTDBReclaim-fragment-residence-trust-plan.cfg"
     },
     {
       "order": 752,
       "name": "tlc-fragment-residence-ignore-epoch",
       "violation": "SameHistory",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_epoch\""
-      }
+      "config": "verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg"
     },
     {
       "order": 753,
-      "name": "tlc-fragment-residence"
+      "name": "tlc-fragment-residence",
+      "config": "verification/tla/RTDBReclaim-fragment-residence.cfg"
     },
     {
       "order": 754,
       "name": "tlc-fragment-residence-matching-witness",
       "violation": "NoMatchingResponse",
-      "mutation": {
-        "find": "INVARIANT SameHistory",
-        "replace": "INVARIANT NoMatchingResponse"
-      }
+      "config": "verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg"
     },
     {
       "order": 755,
       "name": "tlc-fragment-residence-receiver-refusal-witness",
       "violation": "NoReceiverFallback",
-      "mutation": {
-        "find": "INVARIANT SameHistory",
-        "replace": "INVARIANT NoReceiverFallback"
-      }
+      "config": "verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg"
     }
   ]
 }

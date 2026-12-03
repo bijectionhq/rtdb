@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/MonotoneReferenceManifest.lean"
+      "verification/rtdb/RTDB/Reclaim/ReferenceManifest.lean"
     ],
     "files": [
-      "verification/lean/MonotoneReferenceManifest.lean"
+      "verification/rtdb/RTDB/Reclaim/ReferenceManifest.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MonotoneReferenceManifest.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReferenceManifest.lean",
           "find": "current name owner ∧ ¬ requested name owner",
           "replace": "current name owner"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MonotoneReferenceManifest.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReferenceManifest.lean",
           "find": "def mayPrune (slot confirmed : Nat) : Prop := slot < confirmed",
           "replace": "def mayPrune (slot confirmed : Nat) : Prop := slot ≤ confirmed"
         }

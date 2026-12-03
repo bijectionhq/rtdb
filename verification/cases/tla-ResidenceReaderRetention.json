@@ -1,128 +1,89 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/ResidenceReaderRetention.cfg",
-    "source": "verification/tla/ResidenceReaderRetention.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 871,
       "name": "tlc-residence-reader-floor-stale-admission",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"admit_stale\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-stale-admission.cfg"
     },
     {
       "order": 872,
       "name": "tlc-residence-reader-floor-ignore-holds",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_holds\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-holds.cfg"
     },
     {
       "order": 873,
       "name": "tlc-residence-reader-floor-late-release",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trust_late_release\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-late-release.cfg"
     },
     {
       "order": 874,
       "name": "tlc-residence-reader-floor-ignore-drain",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_drain\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-drain.cfg"
     },
     {
       "order": 875,
       "name": "tlc-residence-reader-exact-ignore-drain",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
-        "replace": "Policy = \"exact\"\n    Mutation = \"ignore_drain\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-drain.cfg"
     },
     {
       "order": 876,
       "name": "tlc-residence-reader-exact-late-release",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
-        "replace": "Policy = \"exact\"\n    Mutation = \"trust_late_release\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-late-release.cfg"
     },
     {
       "order": 877,
-      "name": "tlc-residence-reader-floor"
+      "name": "tlc-residence-reader-floor",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor.cfg"
     },
     {
       "order": 878,
       "name": "tlc-residence-reader-floor-conservative",
-      "mutation": {
-        "find": "INVARIANTS TypeOK ServingReadable ReaderReadable",
-        "replace": "INVARIANTS TypeOK ServingReadable ReaderReadable LaterObjectRetainedWithEarlierReader"
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-conservative.cfg"
     },
     {
       "order": 879,
       "name": "tlc-residence-reader-exact-selective-progress",
       "violation": "LaterObjectRetainedWithEarlierReader",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"\nINVARIANTS TypeOK ServingReadable ReaderReadable",
-        "replace": "Policy = \"exact\"\n    Mutation = \"none\"\nINVARIANT LaterObjectRetainedWithEarlierReader"
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-selective-progress.cfg"
     },
     {
       "order": 880,
       "name": "tlc-residence-reader-exact",
-      "mutation": {
-        "find": "Policy = \"floor\"",
-        "replace": "Policy = \"exact\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact.cfg"
     },
     {
       "order": 881,
       "name": "tlc-residence-reader-exact-stale-admission",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
-        "replace": "Policy = \"exact\"\n    Mutation = \"admit_stale\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-stale-admission.cfg"
     },
     {
       "order": 882,
       "name": "tlc-residence-reader-exact-ignore-holds",
       "violation": "ReaderReadable",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
-        "replace": "Policy = \"exact\"\n    Mutation = \"ignore_holds\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-holds.cfg"
     },
     {
       "order": 883,
       "name": "tlc-residence-reader-floor-collection-witness",
       "violation": "ReleasedWhileLatestReaderNeverObserved",
-      "mutation": {
-        "find": "INVARIANTS TypeOK ServingReadable ReaderReadable",
-        "replace": "INVARIANT ReleasedWhileLatestReaderNeverObserved"
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-collection-witness.cfg"
     },
     {
       "order": 884,
       "name": "tlc-residence-reader-exact-collection-witness",
       "violation": "ReleasedWhileLatestReaderNeverObserved",
-      "mutation": {
-        "find": "Policy = \"floor\"\n    Mutation = \"none\"\nINVARIANTS TypeOK ServingReadable ReaderReadable",
-        "replace": "Policy = \"exact\"\n    Mutation = \"none\"\nINVARIANT ReleasedWhileLatestReaderNeverObserved"
-      }
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-collection-witness.cfg"
     }
   ]
 }
