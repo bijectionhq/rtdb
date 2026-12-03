@@ -71,7 +71,7 @@ The second review narrows the fork decision to shared custody and defines how er
 | Retry identities | An exact transaction retry is scoped to its registered receiver, database and principal, with a body digest and a conflict outcome. An owned publication orders its separate slot witness with the guarded decision and effects. Business intent and application command comparison belong to the application boundary. |
 | Acceptance-relative periods | The placed resolver instantiates explicit relative periods from the original receiver observation or the advertised prepared reading. A local receiver without that authority uses the original source append sample. The replica stores concrete effects and recovery carries those effects forward. The system-time harness checks the production selection and substitutes append time as a negative control. |
 | Transaction metadata | Retained only for the receipt window, and erasable with its unit before then (R8). |
-| Physical erasure and noninterference | G12 bounds physical erasure over the complete in-domain inventory, while G11 and G19.4 govern visible results. |
+| Physical erasure and noninterference | G12 bounds physical erasure over the complete in-domain inventory. G11 and G19.4 govern visible results, including fresh metadata under G11.4. |
 | Compatibility | RTDB and XTDB use separate on-disk store and log formats. The existing SQL and wire compatibility rules still apply. [Format decision and operating guidance](https://github.com/bijectionhq/rtdb/commit/e56786fb4e18ad8cee44fae273e116cdd779a13e) |
 
 ## Workstreams
@@ -529,6 +529,10 @@ The release gate needs the retirement retry with another object keeping the same
 The orphan and disposal-prefix cases must preserve each seal when a slow deleting pass is still active after another pass becomes eligible to resume its intent. [Sweep intents](https://github.com/bijectionhq/rtdb/commit/74b8163a8d70f81cd183cfa2c2aba84490b66112)
 It also needs a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
+The ordered descendant sketch drop gives replicas a common replay event when they encounter the original or replacement statistics page.
+Fresh metadata also needs to forget counts that include erased rows.
+The Lean count control and fresh estimate laws distinguish invalidating sketches from rebuilding public statistics over retained rows.
+The native case must compare two histories that differ by an erased row and check the same planning outputs after a sharing child reopens. [Count disclosure control](rtdb/evidence/W7-erased-catalog-counts.md) · [Fresh estimate laws](rtdb/evidence/W5-fresh-stats-landed.md)
 
 The holder arms durable control-plane work for a pending erase and hands over its obligations on park.
 The agent dispatches the erase job through domain storage. [Due items](../rust/crates/db/src/multi/due.rs) · [Due-item reconciler](../rust/crates/multi/src/agent.rs)
