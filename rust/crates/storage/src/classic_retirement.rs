@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_format::{log::proto::PublishedObjectVersion, keys::{is_compacted_catalog_file, is_compacted_primary_file, is_receipt_l0_file}, search_manifest::is_ranged_run, trie_retirement::InstalledRetirement};
+use rtdb_format::{log::proto::PublishedObjectVersion, keys::{is_compacted_catalog_file, is_compacted_primary_file}, search_manifest::is_ranged_run, trie_retirement::InstalledRetirement};
 use rtdb_types::{Anomaly, CatalogCut, PhysicalObjectVersion, Result, S3ObjectNamespace};
 
 use crate::{IoRegion, ObjectKey, ObjectStore, sealing::ObjectCipher};
@@ -32,13 +32,6 @@ impl<'a> TrieDeletionGrant<'a> {
 
         let recovery_gate = if let Some(local) = store.local_maintenance_store() {
             let Some(gate) = local.try_lock_recovery_deletion().await? else { return Ok(None); };
-            let cut = installed.cut();
-            if files.iter().any(|(file, _)| is_receipt_l0_file(file.as_str()))
-                && !local.retained_repair_anchor().await?.is_some_and(|anchor|
-                    anchor.boundary.epoch() == cut.replica_epoch && anchor.boundary >= cut.through)
-            {
-                return Ok(None);
-            }
             Some(gate)
         } else { None };
 

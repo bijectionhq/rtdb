@@ -1,25 +1,13 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs2::FileExt;
-use rtdb_format::{catalog::same_publication_digest, keys::is_compacted_primary_file, search_manifest::is_ranged_run};
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, CatalogCut, ReplicaPosition, Result, StorageEpoch};
+use rtdb_format::{keys::is_compacted_primary_file, search_manifest::is_ranged_run};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, StorageEpoch};
 
-use crate::{AppleSync, Error, repair_anchor_decision::{self, AnchorInstallation, RecoveryCollection}};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LocalRepairAnchor {
-    pub block: BlockIndex,
-    pub boundary: ReplicaPosition,
-    pub sha256: [u8; 32],
-    pub primary_inventory_sha256: [u8; 32],
-}
-
-impl LocalRepairAnchor {
-    fn well_formed(self) -> bool { repair_anchor_decision::valid_anchor(self.block.0, self.boundary.0) }
-}
+use crate::{AppleSync, Error};
 
 pub(crate) fn terminal_name(key: &str) -> bool {
     is_compacted_primary_file(key) || is_ranged_run(key)
@@ -172,33 +160,6 @@ impl LocalCatalogLedger {
         }
     }
 
-    pub(crate) fn install_repair_anchor(&self, next: LocalRepairAnchor) -> Result<()> {
-        let _gate = self.lock()?;
-        if !next.well_formed() {
-            return Err(invalid("Invalid local repair anchor"));
-        }
-        let prior = self.repair_anchor()?;
-        let decision = repair_anchor_decision::install_anchor(
-            prior.map(|anchor| (anchor.block.0, anchor.boundary.0)), next.block.0, next.boundary.0,
-            prior.is_some_and(|anchor| same_publication_digest(anchor.sha256, next.sha256)
-                && same_publication_digest(anchor.primary_inventory_sha256, next.primary_inventory_sha256)),
-        );
-        match decision {
-            AnchorInstallation::Replace => (),
-            AnchorInstallation::Confirm => return self.sync_ledger(),
-            AnchorInstallation::Refuse => return Err(invalid("The repair anchor must advance in the same replica journal")),
-        }
-
-        let mut staged = tempfile::NamedTempFile::new_in(&self.directory)
-            .map_err(|error| Error::io(&self.directory, error))?;
-        staged.write_all(&serde_json::to_vec(&(next.block, next.boundary, next.sha256, next.primary_inventory_sha256)).map_err(invalid)?)
-            .map_err(|error| Error::io(staged.path(), error))?;
-        crate::sync_file(staged.as_file(), self.apple_sync).map_err(|error| Error::io(staged.path(), error))?;
-        let path = self.directory.join("repair-anchor");
-        staged.persist(&path).map_err(|error| Error::io(&path, error.error))?;
-        self.sync_ledger()
-    }
-
     pub(crate) fn hold_recovery_open(&self) -> Result<File> {
         let path = self.directory.join("recovery-open");
         let gate = self.open_gate(&path)?;
@@ -214,41 +175,6 @@ impl LocalCatalogLedger {
             Err(error) if error.kind() == fs2::lock_contended_error().kind() => Ok(None),
             Err(error) => Err(Error::io(path, error).into()),
         }
-    }
-
-    pub(crate) fn collect_recovery_file(&self, block: BlockIndex, remove: impl FnOnce() -> crate::Result<()>) -> Result<()> {
-        let Some(_recovery) = self.try_lock_recovery_deletion()? else { return Ok(()); };
-        let _gate = self.lock()?;
-        let first = self.repair_anchor()?.map(|anchor| anchor.block.0);
-        match repair_anchor_decision::collect_recovery_file(first, block.0) {
-            RecoveryCollection::Keep => return Ok(()),
-            RecoveryCollection::SynchronizeAndRemove => self.sync_ledger()?,
-            RecoveryCollection::Remove => (),
-        }
-        Ok(remove()?)
-    }
-
-    pub(crate) fn retained_repair_anchor(&self) -> Result<Option<LocalRepairAnchor>> {
-        let _gate = self.lock()?;
-        let anchor = self.repair_anchor()?;
-        if anchor.is_some() { self.sync_ledger()?; }
-        Ok(anchor)
-    }
-
-    fn repair_anchor(&self) -> Result<Option<LocalRepairAnchor>> {
-        let path = self.directory.join("repair-anchor");
-        let mut file = match File::open(&path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::io(path, error).into()),
-        };
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file).take(1025).read_to_end(&mut bytes).map_err(|error| Error::io(&path, error))?;
-        if bytes.len() > 1024 { return Err(invalid("Local repair anchor exceeds its format bound")); }
-        let (block, boundary, sha256, primary_inventory_sha256) = serde_json::from_slice(&bytes).map_err(invalid)?;
-        let anchor = LocalRepairAnchor { block, boundary, sha256, primary_inventory_sha256 };
-        if !anchor.well_formed() { return Err(invalid("Malformed local repair anchor")); }
-        Ok(Some(anchor))
     }
 
     fn sync_ledger(&self) -> Result<()> {
@@ -323,7 +249,7 @@ mod tests {
         let epoch = StorageEpoch(0);
         let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full);
         let name = |block| TableSlug::recorded("public$docs").unwrap()
-            .data_key(&TrieKey::new(1, None, Vec::new(), BlockIndex(block)).unwrap());
+            .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_types::kernel::Pos(block)).unwrap());
         let (retired, other) = (name(2), name(3));
         assert_eq!(ledger.close_admission(cut(epoch, 8), &[Some(&retired), None]).unwrap(), [true, true]);
         assert!(ledger.publication_gate(&crate::ObjectKey::new(retired).unwrap()).is_err(), "a retired name is never published again");

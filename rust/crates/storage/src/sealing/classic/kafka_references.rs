@@ -140,7 +140,7 @@ fn invalid_reference(error: impl std::fmt::Display) -> Error {
 #[cfg(test)]
 mod tests {
     use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope};
-    use rtdb_types::{BlockIndex, Term};
+    use rtdb_types::Term;
 
     use super::*;
 
@@ -156,7 +156,6 @@ mod tests {
             None,
             StorageVersion(1),
             StorageEpoch(2),
-            BlockIndex(3),
             "body".into(),
             b"detached",
         );

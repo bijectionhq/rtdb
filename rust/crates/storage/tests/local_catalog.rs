@@ -30,16 +30,10 @@ async fn a_local_trie_release_waits_for_recovery_but_never_for_a_reader() -> rtd
     assert_eq!(collector.release_trie_files(&receipt, forged.into()).await.unwrap_err().code, "rtdb.storage/trie-release");
 
     let recovery = reader.hold_recovery_open().await?;
-    let old_catalog = ObjectKey::new("blocks/b00.binpb")?;
-    collector.put(&old_catalog, Bytes::from_static(b"protected checkpoint metadata")).await?;
     assert!(!collector.release_trie_files(&receipt, bytes.clone()).await?, "recovery custody still defers the release");
-    collector.collect_recovery_file(&old_catalog).await?;
-    assert_eq!(reader.get(&old_catalog).await?, Bytes::from_static(b"protected checkpoint metadata"));
     assert!(reader.head(&file).await.is_ok());
     drop(recovery);
 
-    collector.collect_recovery_file(&old_catalog).await?;
-    assert!(matches!(reader.head(&old_catalog).await, Err(Error::MissingObject(_))));
     // The retirement was selected from tries superseded before the GC window, so no reader of an older catalog holds it.
     assert!(collector.release_trie_files(&receipt, bytes.clone()).await?);
     assert!(matches!(collector.head(&file).await, Err(Error::MissingObject(_))));
@@ -67,25 +61,6 @@ async fn a_newer_local_journal_retires_without_waiting_for_the_prior_journal() -
     let successor = open(replica_epoch);
     assert!(successor.advance_catalog_floor(current).await?);
     assert!(predecessor.advance_catalog_floor(current).await.is_err(), "a ledger refuses a cut of another journal");
-    Ok(())
-}
-
-#[tokio::test]
-async fn malformed_repair_anchor_prevents_collection_after_reopen() -> rtdb_types::Result<()> {
-    let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path())?;
-    let file = ObjectKey::new("oversized/b00-payload.binpb")?;
-    store.put(&file, Bytes::from_static(b"replica bytes")).await?;
-    store.install_repair_anchor(rtdb_storage::LocalRepairAnchor {
-        block: rtdb_types::BlockIndex(1), boundary: ReplicaPosition(7), sha256: [1; 32],
-        primary_inventory_sha256: [2; 32],
-    }).await?;
-    drop(store);
-    std::fs::write(location.path().join(".tmp/catalog-ledger/repair-anchor"), b"{").unwrap();
-
-    let reopened = LocalStore::open(location.path())?;
-    assert_eq!(reopened.collect_recovery_file(&file).await.unwrap_err().code, "rtdb.storage/catalog-ledger");
-    assert_eq!(reopened.get(&file).await?, Bytes::from_static(b"replica bytes"));
     Ok(())
 }
 

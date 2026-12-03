@@ -163,7 +163,7 @@ impl ObjectStore for CachedStore {
         self.remote.permits_search_release(key, publication, cut).await
     }
     async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        checkpoint: rtdb_types::BlockIndex, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
+        checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         let _scope = self.io.admit()?;
         self.remote.permits_search_tombstone_prune(key, publication, checkpoint, cut).await
     }
@@ -338,13 +338,6 @@ impl ObjectStore for CachedStore {
         Ok(true)
     }
     fn queues_offloaded_payload_reclamation(&self) -> bool { self.remote.queues_offloaded_payload_reclamation() }
-    async fn collect_recovery_file(&self, key: &ObjectKey) -> rtdb_types::Result<()> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.invalidate(&self.key(key)?)?;
-        self.remote.collect_recovery_file(key).await?;
-        self.cache.invalidate(&self.key(key)?).map_err(Into::into)
-    }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
 }

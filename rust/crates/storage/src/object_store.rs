@@ -437,10 +437,11 @@ pub trait ObjectStore: Send + Sync {
     /// Checks storage-side dependencies before attempting to release a retired search run.
     async fn permits_search_release(&self, _key: &ObjectKey, _publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
         _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> { Ok(true) }
-    /// Checks that the retirement is recorded before a search tombstone is pruned.
+    /// Checks that the retirement is recorded before a search tombstone is pruned; `checkpoint` is the `through` of the
+    /// oldest retained root.
     /// On Classic local storage the caller holds the exclusive recovery gate during this check and durable publication.
     async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        _checkpoint: rtdb_types::BlockIndex, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
+        _checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         if self.defers_trie_releases() {
             if self.local_maintenance_store().is_none() || !self.advance_catalog_floor(cut).await? { return Ok(false); }
         }
@@ -666,10 +667,6 @@ pub trait ObjectStore: Send + Sync {
     /// drained. A false result leaves the collector's obligation pending.
     async fn reclaim_unreachable_object(&self, _key: &ObjectKey) -> Result<bool> {
         Ok(false)
-    }
-    /// Collects an eligible checkpoint or offloaded replica file unless recovery still retains its block.
-    async fn collect_recovery_file(&self, key: &ObjectKey) -> rtdb_types::Result<()> {
-        self.delete(key).await.map_err(Into::into)
     }
     /// Drops any copy of the object held on this node, leaving the remote object untouched.
     async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
@@ -1183,20 +1180,6 @@ impl LocalStore {
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.verifies_erasure_admission(cut))).await?
     }
 
-    /// Persists a verified repair anchor selected at the current checkpoint under exclusive maintenance.
-    pub async fn install_repair_anchor(&self, anchor: crate::LocalRepairAnchor) -> rtdb_types::Result<()> {
-        let ledger = Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), anchor.boundary.epoch(), self.apple_sync));
-        self.io.read(ledger, "repair-anchor", move |ledger, _| Ok(ledger.install_repair_anchor(anchor))).await?
-    }
-
-    /// Loads the durable repair anchor at this local storage root.
-    pub async fn retained_repair_anchor(&self) -> rtdb_types::Result<Option<crate::LocalRepairAnchor>> {
-        let ledger = self.catalog.clone().unwrap_or_else(|| {
-            Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), rtdb_types::StorageEpoch(0), self.apple_sync))
-        });
-        self.io.read(ledger, "repair-anchor", |ledger, _| Ok(ledger.retained_repair_anchor())).await?
-    }
-
     /// Rejects new work and joins this store's I/O region, including cancelled callers' blocking work.
     pub async fn close_and_wait(&self) { self.io.close_and_wait().await; }
 
@@ -1687,25 +1670,6 @@ impl ObjectStore for LocalStore {
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
-    }
-
-    async fn collect_recovery_file(&self, key: &ObjectKey) -> rtdb_types::Result<()> {
-        use rtdb_format::keys::{block_index_from_key, oversized_block_index};
-        let block = if key.as_str().starts_with("oversized/") {
-            oversized_block_index(key.as_str()).ok_or_else(|| Error::InvalidKey(key.to_string()))?
-        } else {
-            block_index_from_key(key.as_str())?
-        };
-        check_key(key)?;
-        let path = self.path(key);
-        let root = self.root.clone();
-        let apple_sync = self.apple_sync;
-        let ledger = Arc::new(crate::local_catalog::LocalCatalogLedger::new(root.clone(), rtdb_types::StorageEpoch(0), apple_sync));
-        let mapped = Arc::clone(&self.mapped);
-        let segments = Arc::clone(&self.segments);
-        self.io.read(ledger, ("repair-anchor", key.clone(), block), move |ledger, (_, key, block)| {
-            Ok(ledger.collect_recovery_file(*block, || remove_object(&segments, &root, key, &path, &mapped, apple_sync)))
-        }).await?
     }
 }
 

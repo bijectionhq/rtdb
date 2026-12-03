@@ -115,10 +115,7 @@ pub(super) fn publish(
         if collected_with_block(&key) { collected.push((key, payload)) } else { data.push((key, payload)) }
     }
     #[cfg(feature = "checkpoint-bench")]
-    let block = collected.iter().find_map(|(key, _)| {
-        let name = key.as_str().strip_prefix("blocks/")?;
-        rtdb_format::keys::block_index_from_key(name).ok()
-    });
+    let block = collected.iter().find_map(|(key, _)| key.as_str().strip_prefix("blocks/").map(str::to_owned));
     let groups: Vec<_> = [data, collected].into_iter().filter(|group| !group.is_empty()).collect();
     if groups.is_empty() { return Ok(()); }
 
@@ -187,7 +184,7 @@ pub(super) fn publish(
     if let Some(block) = block.filter(|_| result.is_ok()) {
         let storage_wall_ns = started.elapsed().as_nanos() as u64;
         eprintln!("RTDB_CHECKPOINT_STORAGE {}", serde_json::json!({
-            "block": block.0,
+            "block": block,
             "pack_ns": timing.pack_ns,
             "sync_ns": timing.sync_ns(),
             "phases": &timing,
