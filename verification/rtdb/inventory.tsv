@@ -687,10 +687,10 @@ verification/tla/PlacedReceiverSlotsStaleCut.cfg	-	tla	move	r-w9-retire-docs	Bij
 verification/tla/PlacedReceiverSlotsVolatileApply.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/PlacedServingAuthority.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/PlacedServingAuthority.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
-verification/tla/PositionNamedRecovery.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/PositionNamedRecovery.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/PositionNamedRecovery_control_group_by_time.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/PositionNamedRecovery_witness.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
+verification/tla/PositionNamedRecovery.cfg	-	tla	retire	r-w9-retire-docs	exact positional replay and install (8c125d30ab, 19e2c41ad3); strict time across restart (8d181784b4, f31c593176) supersedes T7 ties	design	retired
+verification/tla/PositionNamedRecovery.tla	-	tla	retire	r-w9-retire-docs	exact positional replay and install (8c125d30ab, 19e2c41ad3); strict time across restart (8d181784b4, f31c593176) supersedes T7 ties	design	retired
+verification/tla/PositionNamedRecovery_control_group_by_time.cfg	-	tla	retire	r-w9-retire-docs	exact positional replay and install (8c125d30ab, 19e2c41ad3); strict time across restart (8d181784b4, f31c593176) supersedes T7 ties	design	retired
+verification/tla/PositionNamedRecovery_witness.cfg	-	tla	retire	r-w9-retire-docs	exact positional replay and install (8c125d30ab, 19e2c41ad3); strict time across restart (8d181784b4, f31c593176) supersedes T7 ties	design	retired
 verification/tla/PreparedReplay.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PreparedReplay.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PublicationTagIdentity.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active

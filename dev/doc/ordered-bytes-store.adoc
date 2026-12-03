@@ -310,7 +310,9 @@ The transaction buffer positions every staged event (`EventPosition { transactio
 
 * V9′: `TransactState::resolve_store`'s clock decision equals `judge::admit(head, last, sample, not_before, before, write_free)` with the raw sample and last store reading.
   Control: smoothing the sample past the head must break it.
-* `PositionNamedRecovery.tla`: recovery groups events by position and keeps transactions atomic (`TxAtomic`); grouping by system time with ties merges two transactions (control config).
+* Recovery applies the entire original batch at its journal position and installs the exact prefix fold. link:../../verification/rtdb/RTDB/Recovery/Cursor.lean[`Cursor.replay_exact`], link:../../verification/rtdb/RTDB/Recovery/Install.lean[`Install.install_exact`].
+  Assigned transaction times strictly increase from genesis and across restart, including when observations repeat. link:../../verification/rtdb/RTDB/Core/History/Time.lean[Clock order laws], link:../../verification/rtdb/evidence/W4-temporal-switch-audit.md[Clock controls].
+  The earlier model's time-tie witness describes the withdrawn clock rule. link:https://github.com/bijectionhq/rtdb/commit/23a8b3adb58795bf2cd3302b7599c2a911121f31[Historical model and configurations].
 * Clock continuity: a writer waits for a sample at least equal to the last store reading in its inherited prefix.
   The wait contributes to ordering-point timing.
 
