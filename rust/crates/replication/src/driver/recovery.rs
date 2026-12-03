@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{future::Future, sync::Arc, time::Duration};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_fold::{
@@ -8,7 +8,7 @@ use rtdb_fold::{
     kafka::TermFence,
     select::{AnnouncePosition, bases},
 };
-use rtdb_format::envelope::chained::ChainedReplicaFrame;
+use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
 use rtdb_storage::log::StoredLogRecord;
 use rtdb_types::{
     Anomaly, Result,
@@ -16,11 +16,116 @@ use rtdb_types::{
 };
 use sha2::{Digest as _, Sha256};
 
+use crate::PartitionLogs;
+
 use super::{
     external_checkpoint::ExternalResumes,
     kafka_fold::{KafkaFold, KafkaOrigin, KafkaReplayAnchor, next_effective},
-    replay_frame::{KafkaReplay, KafkaReplayFrame},
+    replay_frame::{KafkaFrame, KafkaReplay, KafkaReplayFrame},
 };
+
+pub(super) struct AnnouncedCut {
+    pub at: Pos,
+    pub announcement: Announce,
+    _reservation: Arc<MemoryReservation>,
+}
+
+enum AnnouncementRecord {
+    Barrier,
+    Hint(Option<Pos>),
+    Announced(AnnouncedCut),
+}
+
+/// Looks up an in-band candidate. `KafkaRestart::install` certifies its membership through replay.
+pub(super) async fn read_announcement(
+    logs: &PartitionLogs,
+    evidence: Evidence,
+    timeout: Duration,
+) -> Result<Option<AnnouncedCut>> {
+    find_announcement(evidence, logs.memory(), |at| {
+        logs.read_kafka_replica_at(at, timeout)
+    })
+    .await
+}
+
+async fn find_announcement<Read>(
+    evidence: Evidence,
+    memory: &Arc<MemoryBudget>,
+    mut fetch: impl FnMut(Pos) -> Read,
+) -> Result<Option<AnnouncedCut>>
+where
+    Read: Future<Output = Result<StoredLogRecord>>,
+{
+    if evidence.floor == 0 {
+        return Ok(None);
+    }
+    let retained = evidence.floor..=evidence.head;
+    let mut try_hint = true;
+    for coordinate in retained.clone().rev() {
+        let at = Pos(coordinate);
+        match classify_announcement(evidence, at, fetch(at).await?, memory)? {
+            AnnouncementRecord::Announced(announcement) => return Ok(Some(announcement)),
+            // The head may be a losing writer's entry. A hint still needs the in-band record.
+            AnnouncementRecord::Hint(Some(pointed))
+                if std::mem::take(&mut try_hint)
+                    && retained.contains(&pointed.0)
+                    && pointed < at =>
+            {
+                if let AnnouncementRecord::Announced(announcement) =
+                    classify_announcement(evidence, pointed, fetch(pointed).await?, memory)?
+                {
+                    return Ok(Some(announcement));
+                }
+            }
+            AnnouncementRecord::Hint(None) => try_hint = false,
+            AnnouncementRecord::Hint(_) | AnnouncementRecord::Barrier => {}
+        }
+    }
+    Ok(None)
+}
+
+fn classify_announcement(
+    evidence: Evidence,
+    at: Pos,
+    record: StoredLogRecord,
+    memory: &Arc<MemoryBudget>,
+) -> Result<AnnouncementRecord> {
+    let bound = crate::logs::replica_decode_bound(record.record.payload.len())?;
+    let reservation = memory.reserve(bound)?;
+    let frame = KafkaReplayFrame::decode(&record)?;
+    if frame.at != at {
+        return Err(invalid_announcement());
+    }
+    Ok(match frame.frame {
+        KafkaFrame::Barrier(_) => AnnouncementRecord::Barrier,
+        KafkaFrame::Entry(ChainedReplicaFrame {
+            body: ChainedBody::Announce(announcement),
+            ..
+        }) if is_candidate(evidence, at, &announcement) => {
+            AnnouncementRecord::Announced(AnnouncedCut {
+                at,
+                announcement,
+                _reservation: reservation,
+            })
+        }
+        KafkaFrame::Entry(entry) => AnnouncementRecord::Hint(entry.header.replay_from),
+    })
+}
+
+fn is_candidate(evidence: Evidence, at: Pos, announcement: &Announce) -> bool {
+    let position = AnnouncePosition {
+        at: at.0,
+        through: announcement.through.0,
+    };
+    !bases(evidence.floor, evidence.head, &[position]).is_empty()
+}
+
+fn invalid_announcement() -> Anomaly {
+    Anomaly::fault(
+        "rtdb/journal-regressed",
+        "Kafka returned a different position during announcement discovery",
+    )
+}
 
 pub(super) enum RecoveryError<M: Machine> {
     Fault(Anomaly),
@@ -70,11 +175,7 @@ impl<M: Machine> KafkaRestart<M> {
         anchor: KafkaReplayAnchor,
         external_checkpoint: &[u8],
     ) -> std::result::Result<Self, RecoveryError<M>> {
-        let position = AnnouncePosition {
-            at: announcement_at.0,
-            through: announcement.through.0,
-        };
-        if bases(evidence.floor, evidence.head, &[position]).is_empty() {
+        if !is_candidate(evidence, announcement_at, &announcement) {
             return Err(RecoveryError::Refused(Refusal::Unannounced));
         }
         image.root = kafka_image_root(image.root, anchor, external_checkpoint);
@@ -173,5 +274,168 @@ fn announced<'a>(evidence: &Evidence, announce: &'a Announce) -> ImageHeader<'a>
         codec: announce.codec,
         keys: &announce.keys,
         fold: announce.fold,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::ready;
+
+    use bytes::Bytes;
+    use rtdb_fold::{digest::stored_frame_digest, install::EvidenceKind};
+    use rtdb_format::envelope::{ReplicaBody, barrier::Barrier};
+    use rtdb_storage::log::{LogMetadata, LogOffset, LogRecord};
+    use rtdb_types::{
+        Term, TermSequence, Timestamp,
+        kernel::{Header, Incarnation},
+    };
+
+    use super::*;
+
+    fn stored(at: u64, bytes: Bytes) -> StoredLogRecord {
+        let digest = stored_frame_digest(&bytes);
+        let metadata = LogMetadata {
+            offset: LogOffset(i64::try_from(at).unwrap() - 1),
+            timestamp: Timestamp(10),
+        };
+        StoredLogRecord {
+            record: LogRecord::new(metadata, bytes),
+            digest,
+            authenticated: None,
+        }
+    }
+
+    fn message(at: u64, body: ChainedBody, replay_from: Option<Pos>) -> StoredLogRecord {
+        let bytes = ChainedReplicaFrame {
+            header: Header {
+                prev: [7; 32],
+                replay_from,
+            },
+            term: Term(2),
+            sequence: TermSequence(1),
+            body,
+        }
+        .encode()
+        .unwrap();
+        stored(at, bytes.into())
+    }
+
+    fn announce() -> Announce {
+        Announce {
+            through: Pos(2),
+            root: [1; 32],
+            codec: 1,
+            keys: vec![],
+            chain: [2; 32],
+            fold: [3; 32],
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_announcement_follows_the_retained_pointer_past_barriers() {
+        let mut requested = Vec::new();
+        let evidence = Evidence {
+            kind: EvidenceKind::Restart,
+            incarnation: Incarnation([5; 32]),
+            floor: 3,
+            head: 8,
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let announced = find_announcement(evidence, &memory, |at| {
+            requested.push(at);
+            let record = match at.0 {
+                8 => stored(
+                    8,
+                    Bytes::copy_from_slice(&Barrier::new(Term(2), [4; 16]).unwrap().encode()),
+                ),
+                7 => message(
+                    7,
+                    ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+                    Some(Pos(3)),
+                ),
+                3 => message(3, ChainedBody::Announce(announce()), None),
+                _ => panic!("the replay pointer must jump to the announcement"),
+            };
+            ready(Ok(record))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(requested, [Pos(8), Pos(7), Pos(3)]);
+        assert_eq!(announced.at, Pos(3));
+        assert_eq!(announced.announcement, announce());
+        assert!(memory.used_bytes() > 0);
+        drop(announced);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn recovery_announcement_scans_the_retained_log_after_an_invalid_hint() {
+        let evidence = Evidence {
+            kind: EvidenceKind::Restart,
+            incarnation: Incarnation([5; 32]),
+            floor: 3,
+            head: 8,
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        for pointed in [Pos(2), Pos(3), Pos(9)] {
+            let announced = find_announcement(evidence, &memory, |at| {
+                let record = match at.0 {
+                    7 => message(7, ChainedBody::Announce(announce()), None),
+                    8 | 3 => message(
+                        at.0,
+                        ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+                        Some(pointed),
+                    ),
+                    _ => panic!("the retained announcement must end candidate discovery"),
+                };
+                ready(Ok(record))
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(announced.at, Pos(7));
+            assert_eq!(announced.announcement, announce());
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_announcement_scans_the_first_retained_record_after_an_unusable_announcement()
+    {
+        let mut requested = Vec::new();
+        let evidence = Evidence {
+            kind: EvidenceKind::Restart,
+            incarnation: Incarnation([5; 32]),
+            floor: 3,
+            head: 5,
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let announced = find_announcement(evidence, &memory, |at| {
+            requested.push(at);
+            let record = match at.0 {
+                5 => message(
+                    at.0,
+                    ChainedBody::Announce(Announce {
+                        through: Pos(1),
+                        ..announce()
+                    }),
+                    None,
+                ),
+                4 => message(
+                    at.0,
+                    ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+                    None,
+                ),
+                3 => message(at.0, ChainedBody::Announce(announce()), None),
+                _ => panic!("candidate discovery must stay in the retained log"),
+            };
+            ready(Ok(record))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(requested, [Pos(5), Pos(4), Pos(3)]);
+        assert_eq!(announced.at, Pos(3));
+        assert_eq!(announced.announcement, announce());
     }
 }

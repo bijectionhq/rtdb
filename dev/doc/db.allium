@@ -32,6 +32,9 @@
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
+-- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.
+-- The first retained record can carry the announcement for the preceding cut.
+-- Replay of the retained suffix certifies the candidate before installation.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.
