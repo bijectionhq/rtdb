@@ -16,7 +16,10 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
 use rtdb_format::generated::xtdb::aws::proto as pb;
 use rtdb_format::keys::StorageRoot;
-use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::{RankedAdmission, RankedAdmissionScope, RemoteKeyLayout, RemoteStore}};
+use rtdb_storage::{
+    IoRegion, ObjectKey, ObjectStore,
+    remote::{RemoteKeyLayout, RemoteStore},
+};
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -150,46 +153,6 @@ impl S3Config {
     ) -> Result<Arc<dyn ObjectStore>> {
         let store = self.open_classic(storage_root, remotes, io, RemoteKeyLayout::Escaped).await?;
         Ok(Arc::new(Arc::unwrap_or_clone(store).with_read_drain(scope)))
-    }
-
-    pub fn ranked_allocation(&self, root: &ObjectKey) -> Result<(S3ObjectNamespace, String)> {
-        let region = self.region.as_ref().filter(|region| !region.is_empty())
-            .ok_or_else(|| Anomaly::incorrect("rtdb.s3/ranked-admission", "Ranked admission requires an explicit S3 region"))?;
-        if self.bucket.is_empty() || self.terminal_scope.is_some() {
-            return Err(Anomaly::incorrect("rtdb.s3/ranked-admission", "Ranked admission requires an ordinary S3 allocation"));
-        }
-        self.require_cell_root(root)?;
-        let (endpoint, _) = self.endpoint_addressing()?;
-        Ok((S3ObjectNamespace {
-            bucket: self.bucket.clone(),
-            endpoint: endpoint.map(|endpoint| endpoint.to_string()),
-            region: Some(region.clone()),
-        }, self.object_prefix(root)?.to_string()))
-    }
-
-    /// Opens ranked admission on the same original provider allocation as serving objects.
-    pub async fn ranked_admission(
-        &self,
-        storage_root: &ObjectKey,
-        remotes: &dyn S3CredentialResolver,
-        io: Arc<IoRegion>,
-        scope: RankedAdmissionScope,
-    ) -> Result<RankedAdmission> {
-        if self.terminal_scope.is_some() {
-            return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "Ranked admission requires an ordinary S3 allocation"));
-        }
-        self.require_cell_root(storage_root)?;
-        let store = self.open_store(storage_root, remotes, io, StoreKind::Classic(RemoteKeyLayout::Escaped)).await?;
-        let admission = store.ranked_admission(scope)?;
-        #[cfg(feature = "versioning")]
-        let admission = {
-            let inventory = self.open_inventory(storage_root, remotes).await?;
-            if store.s3_namespace() != Some(inventory.namespace()) {
-                return Err(Anomaly::incorrect("rtdb.s3/ranked-admission", "Ranked staging and admission must use the same S3 namespace"));
-            }
-            admission.with_staging_uploads(inventory.namespace().clone(), Arc::new(inventory))
-        };
-        Ok(admission)
     }
 
     pub async fn open_classic_jvm_literal(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
