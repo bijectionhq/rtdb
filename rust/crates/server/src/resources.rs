@@ -204,7 +204,7 @@ async fn domain_key_home(
              Arc::new(kms))
         }
         #[cfg(feature = "s3")]
-        KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, .. } => {
+        KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
             use keyhome::{AwsKms, ObjectStoreBucket, Versioning};
 
             fn bucket(name: &str, bucket: &str, key: &crate::config::KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
@@ -216,11 +216,16 @@ async fn domain_key_home(
                         format!("The key-home bucket {bucket} does not open: {error}")))?;
                 Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unknown)))
             }
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-                .region(aws_config::Region::new(kms_key.region().to_owned())).load().await;
+            async fn kms_client(key: &crate::config::KmsKeyArn) -> aws_sdk_kms::Client {
+                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                    .region(aws_config::Region::new(key.region().to_owned())).load().await;
+                aws_sdk_kms::Client::new(&aws)
+            }
+            let kms = AwsKms::with_replica(kms_client(kms_key).await, kms_key.as_str().to_owned(),
+                kms_client(replica_kms_key).await, replica_kms_key.as_str().to_owned(), settings.domain.as_str());
             (bucket("primary", primary_bucket, kms_key)?,
-             bucket("secondary", replica_bucket, kms_key)?,
-             Arc::new(AwsKms::new(aws_sdk_kms::Client::new(&aws), kms_key.as_str().to_owned(), settings.domain.as_str())))
+             bucket("secondary", replica_bucket, replica_kms_key)?,
+             Arc::new(kms))
         }
         #[cfg(not(feature = "s3"))]
         KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(

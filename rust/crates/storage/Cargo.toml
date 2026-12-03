@@ -18,7 +18,7 @@ rtdb-crypt.workspace = true
 rtdb-format.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-affinity.workspace = true
-keyhome = { path = "../keyhome" }
+keyhome.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 crc32fast.workspace = true

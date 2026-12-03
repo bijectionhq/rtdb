@@ -3178,18 +3178,19 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dda679a9916bc8c6c0daa030e6fe81e41c181e22#dda679a9916bc8c6c0daa030e6fe81e41c181e22"
 dependencies = [
  "bytes",
  "ring",
  "serde",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dda679a9916bc8c6c0daa030e6fe81e41c181e22#dda679a9916bc8c6c0daa030e6fe81e41c181e22"
 dependencies = [
  "bytes",
  "journal-contract",
@@ -3228,12 +3229,13 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dda679a9916bc8c6c0daa030e6fe81e41c181e22#dda679a9916bc8c6c0daa030e6fe81e41c181e22"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
  "futures",
+ "journal-contract",
  "libc",
- "logkeeper",
  "object_store",
  "parking_lot",
  "ring",
@@ -3392,7 +3394,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=dda679a9916bc8c6c0daa030e6fe81e41c181e22#dda679a9916bc8c6c0daa030e6fe81e41c181e22"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -5489,6 +5491,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "keyhome",
  "libc",
  "parking_lot",
  "prost",

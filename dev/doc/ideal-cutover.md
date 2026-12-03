@@ -9,7 +9,7 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 
 ### Landed
 
-- `rust/crates/keyhome`, a standalone crate with no `rtdb_*` dependencies, so it can move into the Logkeeper workspace at M4.
+- `keyhome`, now in the Logkeeper workspace (`bijectionhq/logkeeper` `keyhome/`), pinned at `dda679a9` with the contract crates.
 - `KeyHome`: two unversioned buckets under `keys/<domain>/`; every write and tombstone is acknowledged only once both buckets acknowledge it.
 - Nothing in the key home is deleted: a tombstone overwrites retired key material, and a tombstoned name refuses `Punctured` and is never created again.
 - `LineageSecrets`: one key per fork family, wrapped by `Kms` (`AwsKms` over AWS KMS, `MemoryKms` for tests), leased for at most `L_KEY` on a boot-time clock, with one unwrap per lineage at a time.

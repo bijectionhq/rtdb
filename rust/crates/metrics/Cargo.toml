@@ -17,6 +17,7 @@ rtdb-plan.workspace = true
 rtdb-columnar.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-storage.workspace = true
+keyhome.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
 rtdb-pg-source = { workspace = true, optional = true }
 tokio.workspace = true
