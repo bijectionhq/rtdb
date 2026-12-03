@@ -2,24 +2,29 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
+use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     Snapshot,
-    branches::{BranchCut, BranchIndex, BranchView, BranchWrite, RowImage, store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes}},
+    fold_meta::FoldMeta,
+    head::{ChangedBatch, Cut, HeadState},
+    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes},
 };
-use rtdb_index::branches::store::watch::StoreWatchIndex;
+use rtdb_index::store::watch::StoreWatchIndex;
+use rtdb_query::read_set::{Admission, ReadKey, ReadSet, prefetch};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
 pub use rtdb_db::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, MemoryReservation, Result, TableRef, Timestamp,
-    rtdb_v1::{At, Basis, Branch, Claim, Layer},
+    Anomaly, AnomalyCategory, EntityId, Interval, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
+    rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) mod custody;
 pub mod custody_release;
+pub(crate) mod cut;
 pub(crate) mod default;
 pub mod ranked_ivf;
 mod store_changes;
@@ -27,13 +32,11 @@ mod store_watch_window;
 mod visibility;
 pub use visibility::{ServingScope, ROW_VISIBILITY};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
-pub use rtdb_index::branches::ScopedHold;
+pub use rtdb_index::fold_meta::ScopedHold;
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct QuerySource {
-    pub branch: Branch,
     pub at: At,
-    pub layer: Layer,
 }
 
 pub struct FamilyReviewSelection {
@@ -50,7 +53,7 @@ pub struct WorkloadReadCut {
 
 pub struct QueryView {
     pub snapshot: Snapshot,
-    pub cut: BranchCut,
+    pub cut: Cut,
     pub claim: Option<Claim>,
     pub custody_groups: BTreeSet<CustodyGroupId>,
     pub custody_contributors: Option<custody_release::CustodyContributors>,
@@ -75,7 +78,6 @@ pub enum ChangeImages {
 
 #[derive(Clone)]
 pub struct Changes {
-    pub branch: Branch,
     pub tables: BTreeSet<TableRef>,
     pub after: Option<Basis>,
     pub until: Option<Basis>,
@@ -156,7 +158,7 @@ pub struct ChangePage {
 }
 
 pub struct ChangeGroup {
-    pub cut: BranchCut,
+    pub cut: Cut,
     pub rows: Vec<ChangeRow>,
 }
 
@@ -173,89 +175,180 @@ pub struct ChangeRow {
     pub valid: Option<Interval>,
     pub kind: ChangeKind,
     pub erased_written_basis: Option<Basis>,
-    pub before: Option<Arc<RowImage>>,
-    pub after: Option<Arc<RowImage>>,
+    pub before: Option<Arc<StructFields<Value>>>,
+    pub after: Option<Arc<StructFields<Value>>>,
 }
 
+/// The applied batches a change feed reads: the files of `(floor, through]` below the trim floor and
+/// the log above it, with the head that their before images are read against.
+pub(crate) struct ChangeSource<'a> {
+    pub head: &'a HeadState,
+    pub batches: &'a [ChangedBatch],
+    pub floor: u64,
+    pub through: u64,
+    pub generation: Option<u64>,
+}
+
+/// The bytes one change group may prefetch for its before images.
+pub(crate) const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
+
+pub(crate) async fn change_page(
+    source: ChangeSource<'_>,
+    request: &Changes,
+    memory: &Arc<rtdb_types::MemoryBudget>,
+) -> Result<ChangePage> {
+    let incarnation = source.head.cut().basis.incarnation();
+    let position = |basis: Basis| {
+        if basis.incarnation() != incarnation {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        }
+        Ok(basis.position())
+    };
+    if request.limit == 0 {
+        return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
+    }
+    let after = request.after.map(position).transpose()?.unwrap_or(0);
+    if after < source.floor {
+        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
+    }
+    let until = request.until.map(position).transpose()?;
+    if until.is_some_and(|until| until < after) {
+        return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
+    }
+    if after > source.through {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+    }
+    let upper = until.unwrap_or(u64::MAX).min(source.through);
+    let descending = request.order == ChangeOrder::Descending;
+    let order: Box<dyn Iterator<Item = &ChangedBatch> + Send> = if descending {
+        Box::new(source.batches.iter().rev())
+    } else {
+        Box::new(source.batches.iter())
+    };
+    let mut page = Vec::new();
+    let mut next = None;
+    for batch in order.filter(|batch| batch.cut.basis.position() > after && batch.cut.basis.position() <= upper) {
+        let writes = batch.writes.iter()
+            .filter(|write| request.tables.is_empty() || request.tables.contains(&write.table))
+            .collect::<Vec<_>>();
+        if writes.is_empty() {
+            continue;
+        }
+        if page.len() == request.limit {
+            next = Some(batch.cut.basis.position());
+            break;
+        }
+        let before = point_histories(
+            source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+            CHANGE_IMAGE_READ_BYTES, memory,
+        ).await?;
+        let mut rows = Vec::new();
+        for write in writes {
+            let previous = before.point(&write.table, write.event.iid);
+            append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
+        }
+        page.push(ChangeGroup { cut: batch.cut, rows });
+    }
+    let through = match (descending, next, page.last()) {
+        (true, Some(next), _) => next,
+        (false, Some(_), Some(group)) => group.cut.basis.position(),
+        (true, None, _) => after,
+        _ => upper.max(after),
+    };
+    Ok(ChangePage {
+        read_custody: None,
+        scoped_custody: None,
+        groups: page,
+        through: Basis::new(incarnation, through),
+        complete: next.is_none() && until.is_none_or(|until| until <= source.through),
+        custody_groups: BTreeSet::new(),
+        key_generation: source.generation,
+    })
+}
+
+/// The refusal of every in-database branch feature: forks are sharing forks of whole databases now.
+pub(crate) fn branches_retired() -> Anomaly {
+    Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
+}
+
+/// A scope that names the whole database, the only read scope since in-database branches retired.
+pub(crate) fn claim_scope(basis: Basis) -> ClaimScope {
+    ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
+}
+
+/// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary
+/// of `before`, the entity's history visible at the previous cut (newest first).
 pub(crate) fn append_change_rows(
     output: &mut Vec<ChangeRow>,
-    write: &BranchWrite,
-    before: Option<&BranchView<'_>>,
-    after: Option<&BranchView<'_>>,
+    table: &TableRef,
+    id: &EntityId,
+    written: &StoredEvent,
+    before: &[StoredEvent],
     images: ChangeImages,
 ) -> Result<()> {
     let row = |valid, kind, before, after| ChangeRow {
-        table: write.table.clone(),
-        id: write.id.clone(),
-        valid,
-        kind,
-        erased_written_basis: write.erased_written_basis,
-        before,
-        after,
+        table: table.clone(), id: id.clone(), valid, kind, erased_written_basis: None, before, after,
     };
-    let Some(valid) = write.valid.filter(|_| write.erased_written_basis.is_none()) else {
-        output.push(row(write.valid, ChangeKind::Erased, None, None));
-        return Ok(());
+    let valid = written.valid_time;
+    let current = match &written.operation {
+        StoredOperation::Erase | StoredOperation::Redacted => {
+            output.push(row(Some(valid), ChangeKind::Erased, None, None));
+            return Ok(());
+        }
+        StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
+        StoredOperation::Delete => None,
     };
     let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
-    for view in before.into_iter().chain(after) {
-        for event in view.history(&write.table, &write.id) {
-            let expiry = event.image.as_ref().and_then(|image| image.expires_at);
-            boundaries.extend([Some(event.valid.lower()), Some(event.valid.upper()), expiry]
-                .into_iter().flatten().filter(|boundary| valid.contains(*boundary)));
-        }
-    }
-    fn image_at<'a>(view: Option<&BranchView<'a>>, write: &BranchWrite, from: Timestamp) -> Option<&'a Arc<RowImage>> {
-        view?.row(&write.table, &write.id, from)?.image.as_ref()
+    for event in before {
+        boundaries.extend([event.valid_time.lower(), event.valid_time.upper()].into_iter()
+            .filter(|boundary| valid.contains(*boundary)));
     }
     let starts = boundaries.iter().copied();
     for (from, to) in starts.clone().zip(starts.skip(1)) {
-        let valid = Some(Interval::new(from, to)?);
-        let previous = image_at(before, write, from);
-        let current = image_at(after, write, from);
+        let slice = Some(Interval::new(from, to)?);
+        let previous = image_at(before, from);
         if previous.is_some() || current.is_none() {
-            let image = previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both)).cloned();
-            output.push(row(valid, ChangeKind::Closed, image, None));
+            let image = previous.filter(|_| matches!(images, ChangeImages::Before | ChangeImages::Both));
+            output.push(row(slice, ChangeKind::Closed, image, None));
         }
         if current.is_some() {
-            let image = current.filter(|_| matches!(images, ChangeImages::After | ChangeImages::Both)).cloned();
-            output.push(row(valid, ChangeKind::Opened, None, image));
+            let image = current.clone().filter(|_| matches!(images, ChangeImages::After | ChangeImages::Both));
+            output.push(row(slice, ChangeKind::Opened, None, image));
         }
     }
     Ok(())
 }
 
+/// The image `history` (newest first) shows at `valid_at`: the newest event covering it, if a put.
+pub(crate) fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<Arc<StructFields<Value>>> {
+    match &history.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
+        StoredOperation::Put(cells) => Some(Arc::new(cells.clone())),
+        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+    }
+}
+
 #[test]
-fn change_rows_share_the_selected_image_only_inside_its_expiry_slice() {
-    use rtdb_index::branches::{BranchEffect, BranchEvent, WrittenVersion};
-    use rtdb_types::{StructFields, Value, rtdb_v1::MAIN_BRANCH};
+fn change_rows_close_the_previous_image_and_open_the_written_one() {
+    use rtdb_types::Iid;
 
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);
-    let valid = Interval::new(Timestamp(0), Timestamp(10)).unwrap();
-    let image = Arc::new(RowImage {
-        cells: StructFields::from([("_id".into(), Value::I64(2))]),
-        expires_at: Some(Timestamp(4)), custody_group: None, custody_payload: None,
-    });
-    let mut index = BranchIndex::new([1; 16]);
-    let cut = BranchCut { basis: Basis::new([1; 16], 1), system_time: Timestamp(1) };
-    index.advance(cut).unwrap();
-    index.apply(BranchEffect::Write {
-        branch: MAIN_BRANCH.into(),
-        table: table.clone(),
-        event: BranchEvent { id: id.clone(), valid, cut, image: Some(Arc::clone(&image)), written: WrittenVersion::Branch },
-    }).unwrap();
-    let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut.system_time).unwrap();
-    let write = BranchWrite { branch: MAIN_BRANCH.into(), table, id, valid: Some(valid), erased_written_basis: None };
+    let event = |valid: Interval, system_from: i64, title: &str| StoredEvent {
+        position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
+        commit_position: 0, valid_time: valid, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("title".into(), Value::Utf8(title.into()))])),
+    };
+    let previous = event(Interval::new(Timestamp(0), Timestamp(4)).unwrap(), 1, "one");
+    let written = event(Interval::new(Timestamp(0), Timestamp(10)).unwrap(), 2, "two");
     let mut rows = Vec::new();
-    append_change_rows(&mut rows, &write, None, Some(&view), ChangeImages::Both).unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].valid, Some(Interval::new(Timestamp(0), Timestamp(4)).unwrap()));
-    assert!(rows[0].kind == ChangeKind::Opened);
-    assert!(Arc::ptr_eq(rows[0].after.as_ref().unwrap(), &image));
-    assert_eq!(rows[1].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
-    assert!(rows[1].kind == ChangeKind::Closed);
-    assert!(rows[1].after.is_none());
+    append_change_rows(&mut rows, &table, &id, &written, std::slice::from_ref(&previous), ChangeImages::Both).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0].kind == ChangeKind::Closed);
+    assert_eq!(rows[0].before.as_ref().unwrap()["title"], Value::Utf8("one".into()));
+    assert!(rows[1].kind == ChangeKind::Opened);
+    assert_eq!(rows[1].valid, Some(Interval::new(Timestamp(0), Timestamp(4)).unwrap()));
+    assert!(rows[2].kind == ChangeKind::Opened);
+    assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
 }
 
 pub struct FundingSubmission {
@@ -351,7 +444,7 @@ pub trait ServingDriver: Send + Sync {
     }
 
     #[cfg(feature = "multi")]
-    async fn restore_checkpoint(&self, _export: rtdb_db::PinnedExport, _cancellation: &CancellationToken) -> Result<BranchCut> {
+    async fn restore_checkpoint(&self, _export: rtdb_db::PinnedExport, _cancellation: &CancellationToken) -> Result<Cut> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/restore-checkpoint", "The serving attachment has no independent checkpoint restore"))
     }
 
@@ -378,7 +471,7 @@ pub trait ServingDriver: Send + Sync {
         Ok(None)
     }
 
-    async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<BranchIndex> {
+    async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<Arc<FoldMeta>> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
     }
 
@@ -590,18 +683,44 @@ pub trait ServingDriver: Send + Sync {
 }
 
 pub(crate) async fn store_size_snapshot(
-    index: BranchIndex, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken,
+    head: &HeadState, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<StorageSizes> {
-    use rtdb_types::{Anomaly, AnomalyCategory};
-
-    if index.has_custody_groups() || index.has_visibility_history() {
-        return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
-    }
-    let cancellation = cancellation.clone();
-    tokio::task::spawn_blocking(move || index.storage_sizes(now, epoch, || {
+    require_unlabelled_store(&head.meta)?;
+    rtdb_index::store::sizes::measure(head, now, epoch, || {
         if cancellation.is_cancelled() {
             return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"));
         }
         Ok(())
-    })).await.map_err(|error| Anomaly::fault("rtdb.store/size-snapshot", error.to_string()))?
+    }).await
+}
+
+/// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.
+const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
+
+/// One Store page at `cut`, read as a prefetched range of the store relation.
+pub(crate) async fn store_page(
+    head: &HeadState, at: Cut, read: &StoreRead, memory: &Arc<rtdb_types::MemoryBudget>,
+) -> Result<StorePage> {
+    let keys = rtdb_index::store::read_keys(read);
+    let mut admission = Admission::reserve(memory, STORE_PAGE_READ_BYTES)?;
+    let reads = prefetch(head, &keys, at, &mut admission).await?;
+    rtdb_index::store::page(&reads, read, at)
+}
+
+/// Every version of the given entities visible at `at`, newest first per entity.
+pub(crate) async fn point_histories(
+    head: &HeadState, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>, bytes: u64,
+    memory: &Arc<rtdb_types::MemoryBudget>,
+) -> Result<ReadSet> {
+    let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
+    let mut admission = Admission::reserve(memory, bytes)?;
+    prefetch(head, &keys, at, &mut admission).await
+}
+
+pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {
+    meta.require_local_custody()?;
+    if meta.has_custody_groups() || meta.has_visibility_history() {
+        return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
+    }
+    Ok(())
 }

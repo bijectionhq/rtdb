@@ -21,7 +21,8 @@ use rtdb_format::{
 };
 use rtdb_index::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TableMeta, TrieCatalog, TrieState,
-    branches::{BranchCut, BranchView, RankedIndexDeclaration, RankedIndexKind},
+    fold_meta::{FoldMeta, RankedIndexDeclaration, RankedIndexKind},
+    head::{Cut, HeadState},
 };
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_storage::{
@@ -32,7 +33,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, BlockIndex, CatalogCut, MemoryBudget, MemoryReservation, PhysicalObjectVersion,
     ReplicaPosition, Result, StorageEpoch, TableRef, Timestamp, TransactionKey, TxId,
-    rtdb_v1::{At, Layer, MAIN_BRANCH},
+    rtdb_v1::At,
 };
 use rtdb_vector::{mounted_native_definition, stage_native_generation};
 use serde::{Deserialize, Serialize};
@@ -133,52 +134,31 @@ impl MultiServing {
     async fn capture_ranked(
         &self,
         source: &QuerySource,
-        now: Timestamp,
         follower: Option<&Arc<()>>,
         cancellation: &CancellationToken,
-    ) -> Result<(
-        rtdb_index::branches::BranchIndex,
-        u64,
-        Option<RankedPublication>,
-    )> {
+    ) -> Result<(HeadState, Cut, u64, Option<RankedPublication>)> {
         cancellation
             .run_until_cancelled(async {
                 let mut database = self.database.lock().await;
-                let (index, generation) = match follower {
+                let (head, generation) = match follower {
                     Some(owner) => {
-                        let (index, generation) = database.follower_view(owner)?;
-                        super::require_plain_follower(&index)?;
-                        if let At::Exactly(basis) = source.at {
-                            index.cut(At::AtLeast(basis))?;
-                        }
-                        (index, generation)
+                        let (head, generation) = database.follower_view(owner)?;
+                        super::require_plain_follower(&head.meta)?;
+                        (head, generation)
                     }
                     None => database.fresh_view().await?,
                 };
-                index.require_local_custody()?;
-                let cut = index
-                    .view(&source.branch, source.at, source.layer, now)
-                    .map_err(|error| {
-                        if follower.is_some() && error.is(rtdb_types::AnomalyKind::UnknownBasis) {
-                            Anomaly::new(
-                                rtdb_types::AnomalyCategory::NotFound,
-                                "rtdb/cursor-expired",
-                                "The replica has no retained exact cut at this basis",
-                            )
-                        } else {
-                            error
-                        }
-                    })?
-                    .cut();
+                head.meta.require_local_custody()?;
+                let cut = crate::serving::cut::resolve(&head, source.at).await?;
                 let publication = if ranked_source(source)
-                    && !index.has_custody_groups()
-                    && !index.has_visibility_history()
+                    && !head.meta.has_custody_groups()
+                    && !head.meta.has_visibility_history()
                 {
                     database.ranked_publication(cut)
                 } else {
                     None
                 };
-                Ok((index, generation, publication))
+                Ok((head, cut, generation, publication))
             })
             .await
             .ok_or_else(interrupted)?
@@ -195,13 +175,13 @@ impl MultiServing {
         if !ranked_source(&source) {
             return Err(ranked_ivf::unsupported());
         }
-        let (index, generation, publication) = self
-            .capture_ranked(&source, now, follower, cancellation)
+        let (head, cut, generation, publication) = self
+            .capture_ranked(&source, follower, cancellation)
             .await?;
-        let branch = index.view(&source.branch, source.at, source.layer, now)?;
         let mounted = open(
             publication.as_ref().ok_or_else(ranked_ivf::uncovered)?,
-            &branch,
+            &head,
+            cut,
             generation,
             &self.memory,
             cancellation,
@@ -220,7 +200,7 @@ impl MultiServing {
             mounted: true,
         };
         Ok((
-            query_view(mounted.snapshot, branch.cut(), generation),
+            query_view(mounted.snapshot, cut, generation),
             catalog,
         ))
     }
@@ -239,19 +219,19 @@ impl MultiServing {
             }
             return super::ServingDriver::query(self, source, false, now, cancellation).await;
         }
-        let (index, generation, publication) = self
-            .capture_ranked(&source, now, follower, cancellation)
+        let (head, cut, generation, publication) = self
+            .capture_ranked(&source, follower, cancellation)
             .await?;
-        if index.has_custody_groups() || index.has_visibility_history() {
+        if head.meta.has_custody_groups() || head.meta.has_visibility_history() {
             return super::ServingDriver::query(self, source, false, now, cancellation).await;
         }
-        let branch = index.view(&source.branch, source.at, source.layer, now)?;
         let mut ready = BTreeSet::new();
         let mut retained = None;
         if let Some(publication) = publication {
             match open(
                 &publication,
-                &branch,
+                &head,
+                cut,
                 generation,
                 &self.memory,
                 cancellation,
@@ -260,7 +240,7 @@ impl MultiServing {
             {
                 Ok(mounted) => {
                     let context =
-                        mounted.context(database, branch.cut(), &self.memory, cancellation)?;
+                        mounted.context(database, cut, &self.memory, cancellation)?;
                     for (table, definitions) in &mounted.definitions {
                         for (name, declaration) in definitions {
                             let definition = mounted_native_definition(table, name, declaration)?;
@@ -287,23 +267,19 @@ impl MultiServing {
                 Err(_) => (),
             }
         }
-        let names = ready.iter().map(String::as_str).collect();
-        let mut snapshot =
-            rtdb_query::branch_snapshot_with_ranked_artefacts(&branch, &self.memory, &names)?;
+        let mut snapshot = crate::serving::cut::snapshot(&head, cut)?.with_ready_ranked_artefacts(ready);
         if let Some(retained) = retained {
             snapshot = snapshot.with_catalog_read(retained);
         }
-        Ok(query_view(snapshot, branch.cut(), generation))
+        Ok(query_view(snapshot, cut, generation))
     }
 }
 
 fn ranked_source(source: &QuerySource) -> bool {
-    source.branch == MAIN_BRANCH
-        && source.layer == Layer::Merged
-        && matches!(source.at, At::Exactly(_))
+    matches!(source.at, At::Exactly(_))
 }
 
-fn query_view(snapshot: Snapshot, cut: BranchCut, generation: u64) -> QueryView {
+fn query_view(snapshot: Snapshot, cut: Cut, generation: u64) -> QueryView {
     QueryView {
         snapshot,
         cut,
@@ -316,9 +292,9 @@ fn query_view(snapshot: Snapshot, cut: BranchCut, generation: u64) -> QueryView 
 }
 
 fn ivf_definitions(
-    branch: &BranchView<'_>,
+    meta: &FoldMeta,
 ) -> BTreeMap<TableRef, BTreeMap<String, RankedIndexDeclaration>> {
-    branch
+    meta
         .tables()
         .filter_map(|(table, definition)| {
             let indexes: BTreeMap<_, _> = definition
@@ -339,23 +315,11 @@ async fn stage(
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
 ) -> Result<Option<(Vec<u8>, Vec<Bytes>)>> {
-    let index = &build.index;
-    let head = index.head();
-    let branch = index.view(
-        MAIN_BRANCH,
-        At::Exactly(head.basis),
-        Layer::Merged,
-        head.system_time,
-    )?;
-    let definitions = ivf_definitions(&branch);
+    let definitions = ivf_definitions(&build.head.meta);
     if definitions.is_empty() {
         return Ok(None);
     }
-    let snapshot = rtdb_query::branch_primary_snapshot(
-        &branch,
-        memory,
-        &definitions.keys().cloned().collect(),
-    )?;
+    let snapshot = &build.head.snapshot;
     let mut inventory = Vec::new();
     let mut files = Vec::new();
     for (table, definitions) in definitions {
@@ -417,7 +381,8 @@ fn file_bytes(file: &mut File, memory: &Arc<MemoryBudget>) -> Result<Bytes> {
 
 async fn open(
     publication: &RankedPublication,
-    branch: &BranchView<'_>,
+    head: &HeadState,
+    cut: Cut,
     generation: u64,
     memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken,
@@ -425,10 +390,10 @@ async fn open(
     cancellation
         .run_until_cancelled(async {
             let files = publication.open(memory).await?;
-            if files.cut != branch.cut() || files.generation != generation {
+            if files.cut != cut || files.generation != generation {
                 return Err(ranked_ivf::uncovered());
             }
-            mount(files, branch, memory)
+            mount(files, &head.meta, memory)
         })
         .await
         .ok_or_else(interrupted)?
@@ -436,7 +401,7 @@ async fn open(
 
 fn mount(
     files: RankedFiles,
-    branch: &BranchView<'_>,
+    meta: &FoldMeta,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Mounted> {
     let _decode = memory.reserve(files.inventory.len().saturating_mul(8).saturating_add(4096))?;
@@ -447,7 +412,7 @@ fn mount(
     let mut tries = TrieCatalog::default();
     let mut definitions = BTreeMap::new();
     let mut schemas = BTreeMap::new();
-    let expected = ivf_definitions(branch);
+    let expected = ivf_definitions(meta);
     for primary in &inventory {
         if expected.get(&primary.table) != Some(&primary.definitions)
             || definitions
@@ -586,7 +551,7 @@ impl Mounted {
     fn context(
         &self,
         database: &str,
-        cut: BranchCut,
+        cut: Cut,
         memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {

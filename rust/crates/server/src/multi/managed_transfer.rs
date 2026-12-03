@@ -425,7 +425,7 @@ mod tests {
     use rtdb_node::ManagedCheckpointProvider;
     use rtdb_storage::sealing::PlaintextView;
     use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact};
-    use rtdb_types::{EntityId, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+    use rtdb_types::{EntityId, TableRef, Value};
 
     use super::*;
 
@@ -499,7 +499,6 @@ mod tests {
                 .managed_checkpoint_view(self.reservation)
                 .await?;
             if read.generation != generation
-                || read.branch != MAIN_BRANCH
                 || read.table != &TableRef::new("public", "docs")
                 || read.id != &EntityId::Integer(1)
                 || read.carrier != b"fixture"
@@ -572,7 +571,6 @@ mod tests {
             window: Default::default(),
             guards: vec![],
             ops: vec![Op::Put {
-                branch: MAIN_BRANCH.into(),
                 table: table.clone(),
                 if_absent: false,
                 rows: vec![Row {
@@ -694,7 +692,6 @@ mod tests {
             .unwrap();
         let read = |carrier: &'static [u8]| ManagedCheckpointRead {
             generation,
-            branch: MAIN_BRANCH,
             table: &table,
             id: &id,
             carrier,

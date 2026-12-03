@@ -7,7 +7,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{database::proto::{DatabaseConfig, database_config}, keys::TrieKey, log::proto::{ArtefactsAdded, ArtefactsRemoved, TriesAdded}};
 use rtdb_index::PartitionState;
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, ArtefactPublisher, BlockCollector, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource, TrieCollector, TrieDeletionPublisher};
-use rtdb_replication::{BlockStore, PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
+use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, TableRef, Term, TransactionKey};
@@ -474,8 +474,6 @@ impl DatabaseFactory {
             let (memory, placement_cpu) = placed_serving.as_ref().and_then(|placed| placed.budget.clone())
                 .map_or((memory, None), |(memory, cpu)| (memory, Some(cpu)));
             let storage = Arc::new(BufferPool::with_metadata_budget(Arc::clone(&resources.store), Arc::clone(&self.cache), Arc::clone(&memory)));
-            let blocks = BlockStore::new(Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory), self.options.file_size_target)?;
-            let recovered = blocks.recover(self.options.trie, SourcePosition(-1), self.clock.now(), resources.blocks).await?;
             let opened_logs = if native_history || sealed_local_erasure {
                 self.resources.open_logs_with_replica_lineage(&name, &configuration, access, log_cancellation.clone(), &resources).await?
             } else {
@@ -489,46 +487,17 @@ impl DatabaseFactory {
                 || opened_logs.replica.checkpoint_key_retirement().is_none())
             { return Err(local_erasure_unavailable()); }
             let journal_lineage = opened_logs.replica.journal_lineage();
-            if let crate::AwaitAuthority::Checkpoint { block, through, root, .. } = &opened_logs.await_authority
-                && (!read_only || through.0 < 0 || through.epoch() != opened_logs.replica_epoch
-                    || !matches!(resources.blocks,
-                        rtdb_replication::BlockDiscovery::AtPublished(checkpoint)
-                        | rtdb_replication::BlockDiscovery::AtErasure(checkpoint)
-                        if checkpoint.block == *block && checkpoint.boundary == *through && checkpoint.root_sha256 == Some(*root))
-                    || !recovered.block.as_ref().is_some_and(|loaded| loaded.block_index() == *block
-                        && loaded.boundary_replica_position() == Some(*through) && loaded.publication_sha256() == Some(*root)))
-            {
-                return Err(Anomaly::fault("rtdb.node/checkpoint-await-cut", "The opened checkpoint does not establish its await-token cut"));
-            }
             let logs = PartitionLogs::new(opened_logs.source, opened_logs.replica, opened_logs.source_epoch, opened_logs.replica_epoch,
                 resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory))?
                 .with_placed_transfer(opened_logs.placed_transfer)?;
-            // Replica replay reads the logs, so an out-of-sync source log has to be reported before it fails there instead.
-            if let Some(boundary) = recovered.block.as_ref().and_then(|block| block.latest_source_position()) {
-                logs.validate_source_boundary(&name, boundary)?;
-            }
-            let recovered = if self.options.replication.enabled {
-                blocks.recover_for_replay(recovered, &logs, self.options.trie, self.clock.now(), &cancellation).await?
-            } else {
-                let through = match &recovered.block {
-                    Some(block) => block.boundary_replica_position()
-                        .filter(|position| position.after_offset(logs.replica_epoch) >= 0),
-                    None => Some(logs.replica_floor()?),
-                };
-                if let Some(through) = through {
-                    recovered.partition.publish_catalog_cut(CatalogCut {
-                        storage_version: logs.storage_version, storage_epoch: logs.storage_epoch,
-                        replica_epoch: logs.replica_epoch, through,
-                    })?;
-                }
-                recovered.with_source_floor(logs.source_floor()?)
-            };
+            // Open reads the newest Announce at or below the replica head, installs its catalog root and
+            // replays at most `U` bytes of log above it, whatever the size of the database.
+            let recovered = rtdb_replication::open_from_root(
+                &logs, Arc::clone(&storage), Arc::clone(&memory), self.options.trie, self.clock.now(), &cancellation,
+            ).await?;
             if let Some(install) = &default_restore {
-                let block = recovered.block.as_ref().ok_or_else(crate::node::default_restore::unsupported)?;
-                install.seed.validate_cursor(block, logs.source_epoch, logs.replica_epoch)?;
-                install.seed.validate_journal_heads(block, logs.latest_source_position()?, logs.latest_replica_position()?)?;
+                install.seed.validate_root(recovered.root(), logs.latest_source_position()?, logs.latest_replica_position()?)?;
             }
-            logs.install_replica_reference_source(recovered.block.clone(), self.options.file_size_target)?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,
@@ -536,7 +505,7 @@ impl DatabaseFactory {
                 "node_allocated_bytes": self.memory.used_bytes(),
                 "node_limit_bytes": self.memory.limit_bytes(),
             }));
-            let secondaries = recovered.block.as_ref().map(|block| block.secondary_databases().clone()).unwrap_or_default();
+            let secondaries = recovered.secondary_databases().clone();
             let partition = Arc::clone(&recovered.partition);
             let progress = ProgressMonitor::new(recovered.progress.clone());
             let resolve = Arc::new(ResolveContext {
@@ -559,12 +528,9 @@ impl DatabaseFactory {
             replication_options.may_lead &= !read_only;
             replication_options.external_source = configuration.external_source.is_some();
             replication_options.assertion_interval = assertion_interval(configuration.log.as_ref(), replication_options.assertion_interval);
-            replication_options.deferred_checkpoints |= matches!(&configuration.log, Some(database_config::Log::LocalLog(_)))
-                && !logs.uses_volatile_intake()
-                && resources.store.checkpoint_publication_store().is_some_and(|store| store.checkpoint_segments());
             // Native serving stamps its transactions on this clock, so it must be the one queries read at.
             let replication_clock = { let clock = Arc::clone(&self.clock); Arc::new(move || clock.now()) };
-            let (replication, replica_driver) = ReplicationDriver::new_with_clock(replication_options, Arc::clone(&logs), blocks, recovered, progress, Arc::clone(&resolve), effects, cancellation.clone(), replication_clock)?;
+            let (replication, replica_driver) = ReplicationDriver::new_with_clock(replication_options, Arc::clone(&logs), recovered, progress, Arc::clone(&resolve), effects, cancellation.clone(), replication_clock)?;
             let snapshots: Arc<dyn SnapshotSource> = partition.clone();
             let mut builders = if read_only || sealed_local_erasure || self.options.artefact_threads == 0 { Vec::new() } else {
                 let history = match self.resources.table_history(&configuration)? {

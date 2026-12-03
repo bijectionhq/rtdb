@@ -4687,11 +4687,8 @@ impl NativeSessionService {
 async fn open_journal_sql(
     attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<crate::JournalQueryCapture> {
-    use rtdb_types::rtdb_v1::{Layer, MAIN_BRANCH};
     let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
-    let (view, storage) = driver.query_sql(crate::serving::QuerySource {
-        branch: MAIN_BRANCH.into(), at, layer: Layer::Merged,
-    }, now, cancellation).await.map_err(|error| {
+    let (view, storage) = driver.query_sql(crate::serving::QuerySource { at }, now, cancellation).await.map_err(|error| {
         if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {

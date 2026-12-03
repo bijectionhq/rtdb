@@ -4,15 +4,15 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_db::{ChangeHistory, MultiDatabase, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, Role, ServingAuthority, WritePipeline};
-use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, BranchWrite};
-use rtdb_index::branches::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
+use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
+use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
     CustodyGroupId, CustodyWriterFence, PHYSICAL_ERASURE, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{
-        At, Basis, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH, ManagedCheckpointReservation, ManagedCheckpointTarget,
+        At, Basis, ClaimEvidence, ManagedCheckpointReservation, ManagedCheckpointTarget,
         NativeCheckpointCustody, NativeCheckpointMember, NativeCustodyFence, NativeDependentCustodyDisposition,
         NativeDependentCustodyEnrollment, NativeDependentCustodyOrder, NativeDependentCustodyScope, NativeDependentRead, NativeDependentSourceGeneration, PinnedCheckpointIdentity,
     },
@@ -24,13 +24,12 @@ use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, FamilyReviewSelection, QuerySource, QueryView, ROW_VISIBILITY,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
-    WorkloadReadCut, append_change_rows,
+    WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
 use crate::{Database, DatabaseCatalog};
 
 mod ranked;
 mod read_fence;
-mod sql_runs;
 mod view_cache;
 mod work_gate;
 pub use ranked::MaintenanceSchedule;
@@ -76,9 +75,8 @@ enum ServingAccess {
 }
 
 struct FreshViewReply {
-    index: BranchIndex,
+    head: HeadState,
     generation: u64,
-    checkpoint: Option<Arc<rtdb_db::SqlCheckpoint>>,
 }
 
 pub struct MultiServing {
@@ -96,10 +94,8 @@ pub struct MultiServing {
     ranked_schedule: Mutex<Option<Instant>>,
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
-    sql_runs: sql_runs::SqlRuns,
     fresh_views: view_cache::FreshViewCoalescer<Arc<FreshViewReply>>,
     quorum_head: view_cache::FreshViewCoalescer<u64>,
-    snapshot_cache: view_cache::SnapshotCache,
 }
 
 pub struct MultiFollower {
@@ -143,24 +139,27 @@ impl MultiFollower {
     }
 
     pub async fn read_store(
-        &self, read: StoreRead, at: At, now: Timestamp, cancellation: &CancellationToken,
+        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(StorePage, FollowerStoreDelivery)> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
+                let (head, generation) = self.follower_head().await?;
+                let selected = cut::resolve(&head, at).await?;
+                let page = crate::serving::store_page(&head, selected, &read, &self.serving.memory).await?;
                 let database = self.serving.database.lock().await;
-                let (index, generation) = database.follower_view(&self.owner)?;
-                require_plain_follower(&index)?;
-                if let At::Exactly(basis) = at {
-                    index.cut(At::AtLeast(basis))?;
-                }
-                let page = index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, at, Layer::Merged, now)?.store_page(&read)?;
                 database.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 database.check_generation(generation).await?;
                 let delivery = FollowerStoreDelivery { basis: page.cut.basis, generation, owner: Arc::downgrade(&self.owner) };
                 Ok((page, delivery))
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+
+    async fn follower_head(&self) -> Result<(HeadState, u64)> {
+        let (head, generation) = self.serving.database.lock().await.follower_view(&self.owner)?;
+        require_plain_follower(&head.meta)?;
+        Ok((head, generation))
     }
 
     pub async fn check_store_delivery(
@@ -171,14 +170,13 @@ impl MultiFollower {
                 if !delivery.owner.ptr_eq(&Arc::downgrade(&self.owner)) {
                     return Err(interrupted());
                 }
-                let database = self.serving.database.lock().await;
-                let (index, generation) = database.follower_view(&self.owner)?;
-                require_plain_follower(&index)?;
+                let (head, generation) = self.follower_head().await?;
                 if generation != delivery.generation
-                    || index.head().basis.incarnation() != delivery.basis.incarnation()
+                    || head.cut().basis.incarnation() != delivery.basis.incarnation()
                 {
                     return Err(interrupted());
                 }
+                let database = self.serving.database.lock().await;
                 database.check_follower_store_basis(&self.owner, delivery.basis, ranges).await?;
                 database.check_generation(generation).await
             }).await.ok_or_else(interrupted)?
@@ -186,10 +184,7 @@ impl MultiFollower {
     }
 
     pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, FollowerStoreDelivery)> {
-        {
-            let (index, _) = self.serving.database.lock().await.follower_view(&self.owner)?;
-            require_plain_follower(&index)?;
-        }
+        self.follower_head().await?;
         let (result, generation) = self.serving.watch_store_with_generation(watch, cancellation).await?;
         let delivery = FollowerStoreDelivery { basis: watch.after, generation, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, &watch.ranges, cancellation).await?;
@@ -197,10 +192,7 @@ impl MultiFollower {
     }
 
     pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, FollowerStoreDelivery)> {
-        {
-            let (index, _) = self.serving.database.lock().await.follower_view(&self.owner)?;
-            require_plain_follower(&index)?;
-        }
+        self.follower_head().await?;
         let (page, generation) = self.serving.changed_store_keys_with_generation(changes, cancellation).await?;
         let delivery = FollowerStoreDelivery { basis: changes.after, generation, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
@@ -224,15 +216,15 @@ impl MultiFollower {
         Ok((view, progress))
     }
 
-    async fn progress(&self, cut: BranchCut, observe: bool, cancellation: &CancellationToken)
+    async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
         -> Result<Option<MultiFollowerProgress>> {
         self.serving.serve(async {
             if !observe { return Ok(None); }
             cancellation.run_until_cancelled(async {
                 let mut database = self.serving.database.lock().await;
-                let (index, _) = database.follower_view(&self.owner)?;
-                let applied_position = index.applied_position(cut)?;
-                let retained_from = index.oldest_retained_cut().basis;
+                let (head, _) = database.follower_view(&self.owner)?;
+                let applied_position = cut.basis.position();
+                let retained_from = head.history_floor();
                 let (writer_head, writer_head_position) = database.follower_writer_head(&self.owner).await?;
                 if writer_head.incarnation() != cut.basis.incarnation() || writer_head_position < applied_position {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-progress-unavailable", "The writer head does not cover the selected follower cut"));
@@ -258,50 +250,30 @@ impl MultiFollower {
     }
 
     async fn query_view(
-        &self, at: At, now: Timestamp, cancellation: &CancellationToken,
+        &self, at: At, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
-                let (index, generation) = self.serving.database.lock().await.follower_view(&self.owner)?;
-                require_plain_follower(&index)?;
-                match at {
-                    At::Exactly(basis) => { index.cut(At::AtLeast(basis))?; }
-                    At::Latest | At::AtLeast(_) => (),
-                    _ => return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly")),
+                if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
+                    return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
                 }
-                let view = index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, at, Layer::Merged, now).map_err(|error| {
-                    if error.is(AnomalyKind::UnknownBasis) {
-                        Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The replica has no retained exact cut at this basis")
-                    } else { error }
-                })?;
-                let cut = view.cut();
-                let key = view_cache::SnapshotCacheKey {
-                    branch: rtdb_types::rtdb_v1::MAIN_BRANCH.into(),
-                    cut,
-                    layer: Layer::Merged,
-                    generation,
-                    erased: index.last_erased(),
-                };
-                let snapshot = self.serving.snapshot_cache.get_or_build(key, &self.serving.memory, || {
-                    rtdb_query::branch_snapshot(&view, &self.serving.memory)
-                }).await?;
+                let (head, generation) = self.follower_head().await?;
+                let selected = cut::resolve(&head, at).await?;
                 Ok(QueryView {
-                    snapshot, cut, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot: cut::snapshot(&head, selected)?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, key_generation: Some(generation),
                 })
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    pub async fn check_delivery(&self, basis: Basis, generation: u64, now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
+    pub async fn check_delivery(&self, basis: Basis, generation: u64, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let database = self.serving.database.lock().await;
-                let (index, _) = database.follower_view(&self.owner)?;
-                require_plain_follower(&index)?;
-                index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, At::Exactly(basis), Layer::Merged, now)?;
-                database.check_generation(generation).await
+                let (head, _) = self.follower_head().await?;
+                cut::exact(&head, basis).await?;
+                self.serving.database.lock().await.check_generation(generation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -309,18 +281,16 @@ impl MultiFollower {
     pub async fn check_retained_delivery(&self, generation: u64, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let database = self.serving.database.lock().await;
-                let (index, _) = database.follower_view(&self.owner)?;
-                require_plain_follower(&index)?;
-                database.check_generation(generation).await
+                self.follower_head().await?;
+                self.serving.database.lock().await.check_generation(generation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 }
 
-fn require_plain_follower(index: &BranchIndex) -> Result<()> {
-    index.require_local_custody()?;
-    if index.has_custody_groups() || index.has_visibility_history() {
+fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
+    meta.require_local_custody()?;
+    if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())
@@ -328,7 +298,6 @@ fn require_plain_follower(index: &BranchIndex) -> Result<()> {
 
 pub struct ManagedCheckpointRead<'a> {
     pub generation: u64,
-    pub branch: &'a str,
     pub table: &'a TableRef,
     pub id: &'a EntityId,
     pub carrier: &'a [u8],
@@ -385,16 +354,12 @@ impl MultiServing {
             cancellation.run_until_cancelled(async {
                 let mut database = self.recovered_database().await?;
                 let history = database.fresh_history_since(Some(changes.after)).await?;
-                history.index.require_local_custody()?;
-                if history.index.has_custody_groups() || history.index.has_visibility_history() {
-                    return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
-                }
-                history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
-                history.index.require_store_closure_ready_at(changes.ranges(), changes.after)?;
+                require_unlabelled_store(&history.head.meta)?;
+                history.head.meta.require_store_closure_ready_at(changes.ranges(), changes.after)?;
                 let floor = Basis::new(self.incarnation, history.after_floor);
                 let head = Basis::new(self.incarnation, history.through);
-                let start = history.groups.partition_point(|group| group.cut.basis <= changes.after);
-                let groups = history.groups[start..].iter().map(|group| (group.cut.basis, group.effects.len(), group.store_keys()));
+                let start = history.batches.partition_point(|batch| batch.cut.basis <= changes.after);
+                let groups = history.batches[start..].iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
                 Ok((changes.page(floor, head, groups)?, history.generation))
             }).await.ok_or_else(interrupted)?
         }).await
@@ -409,15 +374,11 @@ impl MultiServing {
                     {
                         let mut database = self.recovered_database().await?;
                         let history = database.fresh_history_since(Some(watch.after)).await?;
-                        history.index.require_local_custody()?;
-                        if history.index.has_custody_groups() || history.index.has_visibility_history() {
-                            return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
-                        }
+                        require_unlabelled_store(&history.head.meta)?;
                         let floor = Basis::new(self.incarnation, history.after_floor);
                         let through = Basis::new(self.incarnation, history.through);
-                        history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
-                        history.index.require_store_closure_ready_at(&watch.ranges, watch.after)?;
-                        let result = watch.inspect(history.store_touches, floor, through)?;
+                        history.head.meta.require_store_closure_ready_at(&watch.ranges, watch.after)?;
+                        let result = watch.inspect(&history.store_touches, floor, through)?;
                         if result.touched.is_some() || Instant::now() >= watch.deadline {
                             return Ok((result, history.generation));
                         }
@@ -496,8 +457,8 @@ impl MultiServing {
         let owner = Arc::new(());
         let mut database = self.database.lock().await;
         database.assign_follower(&owner).await?;
-        let (index, _) = database.follower_view(&owner)?;
-        require_plain_follower(&index)?;
+        let (head, _) = database.follower_view(&owner)?;
+        require_plain_follower(&head.meta)?;
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
 
@@ -549,10 +510,9 @@ impl MultiServing {
     }
 
     pub async fn has_native_checkpoint_custody(&self) -> Result<bool> {
-        let mut database = self.recovered_database().await?;
-        let index = database.fresh_index().await?;
-        index.require_local_custody()?;
-        Ok(index.has_custody_groups())
+        let (head, _) = self.recovered_database().await?.fresh_view().await?;
+        head.meta.require_local_custody()?;
+        Ok(head.meta.has_custody_groups())
     }
 
     pub async fn claim_native_checkpoint_copy(&self, reservation: ManagedCheckpointReservation) -> Result<NativeCheckpointCustody> {
@@ -570,16 +530,17 @@ impl MultiServing {
     pub async fn native_dependent_custody(
         &self, scope: NativeDependentCustodyScope,
     ) -> Result<Option<(NativeDependentCustodyEnrollment, Option<NativeDependentCustodyDisposition>)>> {
-        Ok(self.recovered_database().await?.fresh_index().await?.native_dependent_custody(scope)?
+        let (head, _) = self.recovered_database().await?.fresh_view().await?;
+        Ok(head.meta.native_dependent_custody(scope)?
             .map(|(enrollment, disposition)| (enrollment.clone(), disposition.cloned())))
     }
 
     pub async fn native_dependent_custody_roster(&self, scope: NativeDependentCustodyScope) -> Result<Vec<NativeCheckpointMember>> {
-        self.recovered_database().await?.fresh_index().await?.native_dependent_custody_roster(scope)
+        self.recovered_database().await?.fresh_view().await?.0.meta.native_dependent_custody_roster(scope)
     }
 
     pub async fn require_native_dependent_publication(&self, reservation: ManagedCheckpointReservation, basis: Basis) -> Result<()> {
-        self.recovered_database().await?.fresh_index().await?.require_native_dependent_publication(reservation, basis)
+        self.recovered_database().await?.fresh_view().await?.0.meta.require_native_dependent_publication(reservation, basis)
     }
 
     pub async fn require_native_dependent_fence(&self, scope: NativeDependentCustodyScope, fence: &NativeCustodyFence) -> Result<()> {
@@ -635,18 +596,18 @@ impl MultiServing {
     }
 
     pub async fn native_checkpoint_forward(&self, reservation: ManagedCheckpointReservation) -> Result<Option<(NativeCheckpointCustody, Option<Basis>)>> {
-        let (index, generation) = self.recovered_database().await?.fresh_view().await?;
+        let (head, generation) = self.recovered_database().await?.fresh_view().await?;
         self.database.lock().await.check_generation(generation).await?;
-        Ok(index.native_checkpoint_forward(reservation)?.map(|(custody, terminal)| (custody.clone(), terminal)))
+        Ok(head.meta.native_checkpoint_forward(reservation)?.map(|(custody, terminal)| (custody.clone(), terminal)))
     }
 
     pub async fn check_native_export_read(&self, custody: &NativeCheckpointCustody, destination: Basis, group: CustodyGroupId, occurrence: [u8; 32]) -> Result<()> {
-        let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-        index.check_native_export_read(custody, destination, group, occurrence)?;
+        let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+        head.meta.check_native_export_read(custody, destination, group, occurrence)?;
         let vault = self.tokens.custody_vault();
         for &(group, _) in &custody.groups { vault.check_readable(group).await?; }
         let mut database = self.recovered_database().await?;
-        database.fresh_index().await?.check_native_export_read(custody, destination, group, occurrence)?;
+        database.fresh_view().await?.0.meta.check_native_export_read(custody, destination, group, occurrence)?;
         database.check_generation(generation).await
     }
 
@@ -658,11 +619,11 @@ impl MultiServing {
         self.database.lock().await.require_managed_checkpoint_destination(reservation).await
     }
 
-    pub async fn restore_managed_checkpoint(&self, export: &PinnedExport, reservation: ManagedCheckpointReservation) -> Result<BranchCut> {
+    pub async fn restore_managed_checkpoint(&self, export: &PinnedExport, reservation: ManagedCheckpointReservation) -> Result<Cut> {
         self.database.lock().await.restore_managed_checkpoint(export, reservation).await
     }
 
-    pub async fn managed_checkpoint_view(&self, reservation: ManagedCheckpointReservation) -> Result<(Basis, BranchIndex, u64)> {
+    pub async fn managed_checkpoint_view(&self, reservation: ManagedCheckpointReservation) -> Result<(Basis, HeadState, u64)> {
         self.database.lock().await.require_managed_checkpoint_restore(reservation).await
     }
 
@@ -690,7 +651,6 @@ impl MultiServing {
     }
 
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
-        let database = database.with_manifest_budget(Arc::clone(&memory)).with_sql_checkpoints(Arc::clone(&memory));
         let incarnation = database.incarnation();
         let access = match database.serving_authority() {
             Some(authority) => ServingAccess::Activated(authority),
@@ -704,7 +664,7 @@ impl MultiServing {
         }
         features.extend([
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
-            "query.linearizable", "branch.local-layer", "changes", "changes.progress-only", "transact", "tx-status",
+            "query.linearizable", "changes", "changes.progress-only", "transact", "tx-status",
             "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT, rtdb_types::rtdb_v1::RANKED_ARTEFACT_READINESS,
         ]);
@@ -727,10 +687,8 @@ impl MultiServing {
             ranked_schedule: Mutex::new(None),
             work_gate: None,
             residence_gate: None,
-            sql_runs: sql_runs::SqlRuns::default(),
             fresh_views: view_cache::FreshViewCoalescer::default(),
             quorum_head: view_cache::FreshViewCoalescer::default(),
-            snapshot_cache: view_cache::SnapshotCache::default(),
         }
     }
 
@@ -753,7 +711,6 @@ impl MultiServing {
         let gate = self.residence_gate.as_ref().ok_or_else(interrupted)?;
         gate.close();
         gate.wait_drained().await;
-        self.snapshot_cache.clear();
         Ok(())
     }
 
@@ -767,24 +724,18 @@ impl MultiServing {
         self
     }
 
-    async fn fresh_view_coalesced(&self, sql: bool) -> Result<Arc<FreshViewReply>> {
-        Box::pin(self.fresh_views.run(sql, |want_checkpoint| {
+    async fn fresh_view_coalesced(&self) -> Result<Arc<FreshViewReply>> {
+        Box::pin(self.fresh_views.run(false, |_| {
             Box::pin(async move {
-                let mut database = self.recovered_database().await?;
-                let (index, generation) = database.fresh_view().await?;
-                let checkpoint = if want_checkpoint {
-                    database.sql_checkpoint(&self.memory)?.map(Arc::new)
-                } else {
-                    None
-                };
-                Ok(Arc::new(FreshViewReply { index, generation, checkpoint }))
+                let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                Ok(Arc::new(FreshViewReply { head, generation }))
             })
         })).await
     }
 
     async fn open_query_view(
-        &self, mut source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        &self, mut source: QuerySource, track: bool, cancellation: &CancellationToken,
+    ) -> Result<QueryView> {
         if let At::AtLeast(basis) = source.at
             && basis.incarnation() != self.incarnation
             && let ServingAccess::Activated(authority) = &self.access
@@ -793,38 +744,15 @@ impl MultiServing {
                 authority.translate_read_floor(basis)
             ).await.ok_or_else(interrupted)??);
         }
-        if sql && source.branch == MAIN_BRANCH && source.layer == Layer::Merged {
-            let cold = self.serve(async {
-                cancellation.run_until_cancelled(async {
-                    let mut database = self.database.lock().await;
-                    let Some((snapshot, storage, cut, generation)) = database.cold_sql_snapshot(source.at, now, &self.memory).await? else {
-                        return Ok(None);
-                    };
-                    drop(database);
-                    self.generations.check(generation).await?;
-                    Ok(Some((QueryView {
-                        snapshot, cut, claim: None, custody_groups: BTreeSet::new(),
-                        custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None,
-                        key_generation: Some(generation),
-                    }, Some(storage))))
-                }).await.ok_or_else(interrupted)?
-            }).await?;
-            if let Some(cold) = cold { return Ok(cold); }
-        }
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let mut bypassed_checkpoint = false;
-                let reply = if sql && source.at == At::Linearizable {
-                    let (index, generation, checkpoint) = self.writes.confirmed_sql_view(&self.memory).await?;
-                    Arc::new(FreshViewReply { index, generation, checkpoint: checkpoint.map(Arc::new) })
-                } else if matches!(self.access, ServingAccess::Activated(_))
+                let reply = if matches!(self.access, ServingAccess::Activated(_))
                     && let Some((basis, exact_only)) = match source.at {
                         At::Exactly(basis) => Some((basis, true)),
                         At::AtLeast(basis) => Some((basis, false)),
                         _ => None,
                     }
                     && let Some(mirrored) = self.exact_mirror.probe(basis)
-                    && (exact_only || !mirrored.has_checkpoint_base)
                 {
                     let live_head = self.quorum_head.run(false, |_| {
                         let probe = mirrored.probe.clone();
@@ -832,93 +760,36 @@ impl MultiServing {
                     }).await?;
                     rtdb_db::ExactQuorumHeadProbe::require_at_least(live_head, mirrored.committed_head)?;
                     if exact_only || live_head == mirrored.committed_head {
-                        bypassed_checkpoint = true;
-                        Arc::new(FreshViewReply {
-                            index: mirrored.index,
-                            generation: mirrored.generation,
-                            checkpoint: None,
-                        })
+                        Arc::new(FreshViewReply { head: mirrored.head, generation: mirrored.generation })
                     } else {
-                        self.fresh_view_coalesced(sql).await?
+                        self.fresh_view_coalesced().await?
                     }
                 } else {
                     if source.at == At::Linearizable { self.confirm_linearizable().await?; }
-                    self.fresh_view_coalesced(sql).await?
+                    self.fresh_view_coalesced().await?
                 };
-                let index = &reply.index;
+                let head = &reply.head;
                 let generation = reply.generation;
-                index.require_local_custody()?;
-                let at = if source.at == At::Linearizable { At::Latest } else { source.at };
-                let cut = index.view(&source.branch, at, source.layer, now)?.cut();
-                let mut storage = None;
-                let custody = index.has_custody_groups();
-                let (snapshot, custody_groups, custody_contributors) = if custody {
-                    self.snapshot_cache.clear();
-                    if sql { self.sql_runs.invalidate().await; }
-                    let view = index.view(&source.branch, at, source.layer, now)?;
-                    crate::serving::custody::snapshot(&view, &self.memory, &self.tokens.custody_vault()).await?
-                } else {
-                    if sql && !bypassed_checkpoint && reply.checkpoint.is_none() { self.sql_runs.invalidate().await; }
-                    let mounted = if let Some(checkpoint) = &reply.checkpoint
-                        && cut == index.head() && source.branch == MAIN_BRANCH && source.layer == Layer::Merged
-                    {
-                        if let Some((primary, backing)) = self.sql_runs.open(checkpoint, &self.memory, cancellation).await? {
-                            let view = index.view(&source.branch, at, source.layer, now)?;
-                            let suffix = rtdb_query::branch_sql_suffix(&view, &self.memory, checkpoint.cut.basis, &checkpoint.changed)?;
-                            storage = Some(backing);
-                            Some(suffix.with_primary_base(&primary))
-                        } else { None }
-                    } else { None };
-                    let snapshot = match mounted {
-                        Some(snapshot) => {
-                            self.snapshot_cache.clear();
-                            snapshot
-                        }
-                        None if !index.has_visibility_history() => {
-                            let key = view_cache::SnapshotCacheKey {
-                                branch: source.branch.clone(),
-                                cut,
-                                layer: source.layer,
-                                generation,
-                                erased: index.last_erased(),
-                            };
-                            if let Some(hit) = self.snapshot_cache.lookup(&key) {
-                                hit
-                            } else {
-                                let _building = self.snapshot_cache.lock_build().await;
-                                if let Some(hit) = self.snapshot_cache.lookup(&key) {
-                                    hit
-                                } else {
-                                    self.snapshot_cache.clear();
-                                    let view = index.view(&source.branch, at, source.layer, now)?;
-                                    let snapshot = rtdb_query::branch_snapshot(&view, &self.memory)?;
-                                    self.snapshot_cache.store(key, &snapshot, &self.memory);
-                                    snapshot
-                                }
-                            }
-                        }
-                        None => {
-                            self.snapshot_cache.clear();
-                            let view = index.view(&source.branch, at, source.layer, now)?;
-                            rtdb_query::branch_snapshot(&view, &self.memory)?
-                        }
-                    };
-                    (snapshot, BTreeSet::new(), Some(BTreeSet::new()))
-                };
+                head.meta.require_local_custody()?;
+                if head.meta.has_custody_groups() {
+                    return Err(crate::serving::custody::protected_scan_pending());
+                }
+                let selected = cut::resolve(head, source.at).await?;
+                let snapshot = cut::snapshot(head, selected)?;
                 drop(reply);
                 let claim = if track {
                     Some(self.tokens.seal_claim(&ClaimEvidence {
-                        scope: ClaimScope { branch: source.branch, basis: cut.basis, layer: source.layer },
+                        scope: claim_scope(selected.basis),
                         footprint: Default::default(),
                     }).await?)
                 } else {
                     None
                 };
                 self.generations.check(generation).await?;
-                Ok((QueryView {
-                    snapshot, cut, claim, custody_groups, custody_contributors,
-                    scoped_source_basis: None, key_generation: Some(generation),
-                }, storage))
+                Ok(QueryView {
+                    snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
+                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, key_generation: Some(generation),
+                })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1009,7 +880,7 @@ impl MultiServing {
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
-        self.recovered_database().await?.fresh_index().await?;
+        self.recovered_database().await?.fresh_view().await?;
         Ok(())
     }
 
@@ -1116,7 +987,7 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn restore_checkpoint(&self, export: rtdb_db::PinnedExport, cancellation: &CancellationToken) -> Result<BranchCut> {
+    async fn restore_checkpoint(&self, export: rtdb_db::PinnedExport, cancellation: &CancellationToken) -> Result<Cut> {
         self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(self.writes.restore(export)).await.ok_or_else(interrupted)?
@@ -1154,10 +1025,9 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                    index.require_local_custody()?;
-                    let vault = index.has_custody_groups().then(|| self.tokens.custody_vault());
-                    match scope.query(&index, source.clone(), now, &self.memory, vault.as_ref()).await {
+                    let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                    head.meta.require_local_custody()?;
+                    match scope.query(&head, source, now).await {
                         Ok((mut view, raw)) => {
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
@@ -1208,34 +1078,9 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn query_original_family_review(&self, source: QuerySource, review: FamilyReviewSelection,
-        now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
-        self.serve(async {
-            let At::Exactly(basis) = source.at else { return Err(workload::denied()); };
-            if source.layer != Layer::Merged || basis < review.created {
-                return Err(workload::denied());
-            }
-            cancellation.run_until_cancelled(async {
-                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                index.require_local_custody()?;
-                if index.has_visibility_history() { return Err(workload::denied()); }
-                workload::require_family_branch(&index, &source.branch, review.created, now)?;
-                let view = index.view(&source.branch, At::Exactly(basis), Layer::Merged, now)?;
-                let (_, _, selected) = index.custody_review_at(&source.branch, basis, review.valid_at, review.group, review.selected)?;
-                let target = &selected.target;
-                let event = view.row(&target.table, &target.id, review.valid_at).ok_or_else(workload::denied)?;
-                if view.custody_event_contributor(&target.table, event) != Some((review.group, review.selected)) {
-                    return Err(workload::denied());
-                }
-                let snapshot = rtdb_query::branch_family_review_snapshot(&view, &self.memory, &target.table, event)?;
-                self.database.lock().await.check_generation(generation).await?;
-                Ok(QueryView {
-                    snapshot, cut: view.cut(), claim: None, scoped_source_basis: None,
-                    custody_groups: BTreeSet::from([review.group]), key_generation: Some(generation),
-                    custody_contributors: Some(BTreeSet::from([(review.group, review.selected)])),
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
+    async fn query_original_family_review(&self, _source: QuerySource, _review: FamilyReviewSelection,
+        _now: Timestamp, _cancellation: &CancellationToken) -> Result<QueryView> {
+        Err(crate::serving::branches_retired())
     }
 
     async fn transact_scoped(&self, request: Transact, scope: ServingScope,
@@ -1275,16 +1120,19 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                    index.require_local_custody()?;
-                    let mut page = scope.changes(&index, &request)?;
+                    let mut database = self.recovered_database().await?;
+                    let history = database.fresh_history_since(request.after).await?;
+                    history.head.meta.require_local_custody()?;
+                    if history.head.meta.has_custody_groups() {
+                        return Err(crate::serving::custody::protected_scan_pending());
+                    }
+                    let mut page = scope.changes(change_source(&history), &request, &self.memory).await?;
+                    let generation = history.generation;
+                    drop(database);
                     let remaining = request.wait.saturating_sub(start.elapsed());
                     if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
                         self.database.lock().await.check_generation(generation).await?;
                         page.key_generation = Some(generation);
-                        if index.has_custody_groups() {
-                            return crate::serving::custody::open_changes(&index, &self.tokens.custody_vault(), page).await;
-                        }
                         return Ok(page);
                     }
                     applied.changed(Instant::now() + remaining).await?;
@@ -1294,28 +1142,21 @@ impl ServingDriver for MultiServing {
     }
 
     async fn query(
-        &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.open_query_view(source, track, false, now, cancellation).await.map(|(view, _)| view)
-    }
-
-    async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
-        -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
-        self.open_query_view(source, false, true, now, cancellation).await
+        self.open_query_view(source, track, cancellation).await
     }
 
     async fn read_store(
-        &self, read: rtdb_index::branches::store::StoreRead, at: At, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<rtdb_index::branches::store::StorePage> {
+        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<StorePage> {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 if at == At::Linearizable { self.confirm_linearizable().await?; }
-                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                if index.has_custody_groups() || index.has_visibility_history() {
-                    return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
-                }
-                let at = if at == At::Linearizable { At::Latest } else { at };
-                let page = index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, at, Layer::Merged, now)?.store_page(&read)?;
+                let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                require_unlabelled_store(&head.meta)?;
+                let selected = cut::resolve(&head, at).await?;
+                let page = crate::serving::store_page(&head, selected, &read, &self.memory).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -1363,8 +1204,8 @@ impl ServingDriver for MultiServing {
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                let sizes = crate::serving::store_size_snapshot(index, epoch, now, cancellation).await?;
+                let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                let sizes = crate::serving::store_size_snapshot(&head, epoch, now, cancellation).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(sizes)
             }).await.ok_or_else(interrupted)?
@@ -1396,16 +1237,17 @@ impl ServingDriver for MultiServing {
     }
 
     async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, cut: WorkloadReadCut, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                index.require_local_custody()?;
-                if source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || source.layer != Layer::Merged
-                    || index.has_visibility_history() || cut.basis.incarnation() != self.incarnation
-                {
+                let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                head.meta.require_local_custody()?;
+                if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
                     return Err(workload::denied());
+                }
+                if cut.custody_groups.is_some() || head.meta.has_custody_groups() {
+                    return Err(crate::serving::custody::protected_scan_pending());
                 }
                 let basis = match source.at {
                     At::Exactly(basis) if basis.incarnation() == self.incarnation && basis <= cut.basis => basis,
@@ -1414,22 +1256,12 @@ impl ServingDriver for MultiServing {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let view = index.view(&source.branch, At::Exactly(basis), source.layer, now)?;
-                let snapshot = if let Some(groups) = &cut.custody_groups {
-                    if !matches!(source.at, At::Exactly(_)) { return Err(workload::denied()); }
-                    for group in groups {
-                        if !index.custody_group_live(*group)? { return Err(workload::denied()); }
-                    }
-                    rtdb_query::branch_workload_custody_snapshot(&view, &self.memory, groups)?
-                } else {
-                    let tables = view.tables().filter(|(table, _)| !index.has_custody_relation(table))
-                        .map(|(table, _)| table.clone()).collect();
-                    rtdb_query::branch_workload_clear_snapshot(&view, &self.memory, &tables)?
-                };
+                let selected = crate::serving::cut::exact(&head, basis).await?;
+                let snapshot = crate::serving::cut::snapshot(&head, selected)?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
                     snapshot,
-                    cut: view.cut(),
+                    cut: selected,
                     claim: None,
                     custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()),
@@ -1451,11 +1283,11 @@ impl ServingDriver for MultiServing {
             cancellation.run_until_cancelled(async {
                 let mut database = self.recovered_database().await?;
                 let history = database.fresh_history_since(request.after).await?;
-                history.index.require_local_custody()?;
-                if request.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || history.index.has_visibility_history()
-                    || cut.incarnation() != self.incarnation
-                    || history.index.has_custody_groups() && (request.tables.is_empty()
-                        || request.tables.iter().any(|table| history.index.has_custody_relation(table)))
+                let meta = &history.head.meta;
+                meta.require_local_custody()?;
+                if meta.has_visibility_history() || cut.incarnation() != self.incarnation
+                    || meta.has_custody_groups() && (request.tables.is_empty()
+                        || request.tables.iter().any(|table| meta.has_custody_relation(table)))
                 {
                     return Err(workload::denied());
                 }
@@ -1465,7 +1297,7 @@ impl ServingDriver for MultiServing {
                 }
                 let until = request.until;
                 request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = changes_page(&history, &request, self.incarnation)?;
+                let mut page = change_page(change_source(&history), &request, &self.memory).await?;
                 if until.is_some_and(|until| until > cut) { page.complete = false; }
                 page.key_generation = Some(history.generation);
                 Ok(page)
@@ -1518,10 +1350,9 @@ impl ServingDriver for MultiServing {
             let serving = self.serving_permit().await?;
             let started = std::time::Instant::now();
             if !groups.is_empty() {
-                let mut database = self.database.lock().await;
-                let index = database.fresh_index().await?;
-                index.require_local_custody()?;
-                crate::serving::custody::check_delivery(index, &self.tokens.custody_vault(), groups).await?;
+                let (head, _) = self.database.lock().await.fresh_view().await?;
+                head.meta.require_local_custody()?;
+                crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if let Some(generation) = generation {
                 self.generations.check(generation).await?;
@@ -1538,14 +1369,14 @@ impl ServingDriver for MultiServing {
         }).await.ok_or_else(interrupted)?
     }
 
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<BranchIndex> {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<Arc<FoldMeta>> {
         self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
-                index.require_local_custody()?;
+                let (head, generation) = self.recovered_database().await?.fresh_view().await?;
+                head.meta.require_local_custody()?;
                 self.database.lock().await.check_generation(generation).await?;
-                Ok(index)
+                Ok(head.meta)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1575,9 +1406,9 @@ impl ServingDriver for MultiServing {
                 let vault = self.tokens.custody_vault();
                 for &group in groups { vault.check_readable(group).await?; }
                 let mut database = self.recovered_database().await?;
-                let (index, current_generation) = database.fresh_view().await?;
-                index.require_local_custody()?;
-                crate::serving::custody_release::check_release_cut(&index, writer, groups, crate::Clock::now(&crate::SystemClock))?;
+                let (head, current_generation) = database.fresh_view().await?;
+                head.meta.require_local_custody()?;
+                crate::serving::custody_release::check_release_cut(&head, writer, groups, crate::Clock::now(&crate::SystemClock)).await?;
                 database.check_generation(current_generation).await?;
                 if let Some(selected) = generation.filter(|selected| *selected != current_generation) {
                     database.check_generation(selected).await?;
@@ -1590,9 +1421,9 @@ impl ServingDriver for MultiServing {
     async fn reconcile_custody(&self, cancellation: &CancellationToken) -> Result<()> {
         self.require_unmanaged_effects()?;
         cancellation.run_until_cancelled(async {
-            let (index, _) = self.recovered_database().await?.fresh_view().await?;
-            index.require_local_custody()?;
-            crate::serving::custody::reconcile_revocations(&index, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
+            let (head, _) = self.recovered_database().await?.fresh_view().await?;
+            head.meta.require_local_custody()?;
+            crate::serving::custody::reconcile_revocations(&head, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
         }).await.ok_or_else(interrupted)?
     }
 
@@ -1666,18 +1497,16 @@ impl ServingDriver for MultiServing {
                         applied.mark_seen();
                         let mut database = self.recovered_database().await?;
                         let history = database.fresh_history_since(request.after).await?;
-                        history.index.require_local_custody()?;
-                        let page = changes_page(&history, &request, self.incarnation)?;
+                        history.head.meta.require_local_custody()?;
+                        if history.head.meta.has_custody_groups() {
+                            return Err(crate::serving::custody::protected_scan_pending());
+                        }
+                        let page = change_page(change_source(&history), &request, &self.memory).await?;
+                        drop(database);
                         let remaining = request.wait.saturating_sub(start.elapsed());
                         if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
-                            let index = history.index.has_custody_groups().then(|| history.index.clone());
-                            drop(database);
-                            return match index {
-                                Some(index) => crate::serving::custody::open_changes(&index, &self.tokens.custody_vault(), page).await,
-                                None => Ok(page),
-                            };
+                            return Ok(page);
                         }
-                        drop(database);
                         applied.changed(Instant::now() + remaining).await?;
                     }
                 })
@@ -1697,137 +1526,12 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
     Ok(())
 }
 
-fn changes_page(
-    history: &ChangeHistory<'_>,
-    request: &Changes,
-    incarnation: [u8; 16],
-) -> Result<ChangePage> {
-    let position = |basis: Basis| {
-        if basis.incarnation() != incarnation {
-            return Err(Anomaly::incorrect(
-                "rtdb/foreign-basis",
-                "The basis belongs to another database incarnation",
-            ));
-        }
-        Ok(basis.position())
-    };
-    let floor = history.after_floor;
-    let after = request.after.map(position).transpose()?.unwrap_or(0);
-    if after < floor {
-        return Err(Anomaly::new(
-            AnomalyCategory::NotFound,
-            "rtdb/cursor-expired",
-            "The changes cursor is below the retained floor",
-        ));
-    }
-    let until = request.until.map(position).transpose()?;
-    if until.is_some_and(|until| until < after) {
-        return Err(Anomaly::incorrect(
-            "rtdb/change-range",
-            "The change interval is inverted",
-        ));
-    }
-    if after > history.through {
-        return Err(Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb/change-basis-ahead",
-            "The requested basis has not applied",
-        ));
-    }
-    let upper = until.unwrap_or(u64::MAX).min(history.through);
-    let index = history.index;
-    index.view(&request.branch, At::Latest, Layer::Merged, history.now)?;
-    let descending = request.order == ChangeOrder::Descending;
-    let groups = history.groups.iter();
-    let order: Box<dyn Iterator<Item = _>> = if descending {
-        Box::new(groups.rev())
-    } else {
-        Box::new(groups)
-    };
-    let mut page = Vec::new();
-    let mut next = None;
-    for group in order
-        .filter(|group| group.cut.basis.position() > after && group.cut.basis.position() <= upper)
-    {
-        let before = index
-            .view(
-                &request.branch,
-                At::Exactly(group.previous.basis),
-                Layer::Merged,
-                group.cut.system_time,
-            )
-            .ok();
-        let after = index.view(&request.branch, At::Exactly(group.cut.basis), Layer::Merged, group.cut.system_time).ok();
-        let mut rows = Vec::new();
-        for effect in &group.effects {
-            match effect {
-                BranchEffect::Write {
-                    branch,
-                    table,
-                    event,
-                } if branch == &request.branch && matches_table(request, table) => {
-                    let write = BranchWrite {
-                        branch: branch.clone(), table: table.clone(), id: event.id.clone(),
-                        valid: Some(event.valid), erased_written_basis: None,
-                    };
-                    append_change_rows(&mut rows, &write, before.as_ref(), after.as_ref(), request.images)?;
-                }
-                BranchEffect::Erase { branch, table, id }
-                    if branch
-                        .as_ref()
-                        .is_none_or(|branch| branch == &request.branch)
-                        && matches_table(request, table) =>
-                {
-                    let write = BranchWrite {
-                        branch: request.branch.clone(),
-                        table: table.clone(),
-                        id: id.clone(),
-                        valid: None,
-                        erased_written_basis: None,
-                    };
-                    append_change_rows(&mut rows, &write, None, None, request.images)?;
-                }
-                BranchEffect::RevokeCustodyGroup { group: id } => {
-                    for write in index.custody_revocation_writes(*id, group.cut)?.into_iter().filter(|write| {
-                        write.branch == request.branch && matches_table(request, &write.table)
-                    }) {
-                        append_change_rows(&mut rows, &write, None, None, request.images)?;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if rows.is_empty() {
-            continue;
-        }
-        if page.len() == request.limit {
-            next = Some(group.cut.basis.position());
-            break;
-        }
-        page.push(ChangeGroup {
-            cut: group.cut,
-            rows,
-        });
-    }
-    let through = match (descending, next, page.last()) {
-        (true, Some(next), _) => next,
-        (false, Some(_), Some(group)) => group.cut.basis.position(),
-        (true, None, _) => after,
-        _ => upper.max(after),
-    };
-    Ok(ChangePage {
-            read_custody: None,
-        scoped_custody: None,
-        groups: page,
-        through: Basis::new(incarnation, through),
-        complete: next.is_none() && until.is_none_or(|until| until <= history.through),
-        custody_groups: BTreeSet::new(),
-        key_generation: Some(history.generation),
-    })
-}
 
-fn matches_table(request: &Changes, table: &TableRef) -> bool {
-    request.tables.is_empty() || request.tables.contains(table)
+fn change_source(history: &ChangeHistory) -> crate::serving::ChangeSource<'_> {
+    crate::serving::ChangeSource {
+        head: &history.head, batches: &history.batches, floor: history.after_floor, through: history.through,
+        generation: Some(history.generation),
+    }
 }
 
 fn interrupted() -> Anomaly {
@@ -1852,10 +1556,7 @@ mod tests {
     use rtdb_storage::cache::BufferPool;
     use rtdb_store::MemoryStore;
     use rtdb_tx::transact::{Cell, Op, Outcome, Row, Window};
-    use rtdb_types::{
-        EntityId, Interval, StructFields, Value,
-        rtdb_v1::MAIN_BRANCH,
-    };
+    use rtdb_types::{EntityId, Interval, StructFields, Value};
     use uuid::Uuid;
 
     use super::*;
@@ -1878,7 +1579,6 @@ mod tests {
             guards: vec![],
             requires: vec![],
             ops: vec![Op::Put {
-                branch: MAIN_BRANCH.into(),
                 table: TableRef::new("public", "notes"),
                 rows: vec![Row {
                     id: EntityId::Integer(1),
@@ -1899,7 +1599,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_close_fences_delivery_and_scans_around_a_blocked_route() {
-        use rtdb_index::branches::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
+        use rtdb_index::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
             StoreAppend, StoreClose, StoreFactClose, StoreWrite};
 
@@ -1998,7 +1698,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
-        use rtdb_index::branches::store::{Projection, StoreWriterFence};
+        use rtdb_index::store::{Projection, StoreWriterFence};
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
 
         let journal = MemoryJournal::default();
@@ -2175,10 +1875,7 @@ mod tests {
             ..rows[0].clone()
         });
         let first = writer.transact(&initial).await.unwrap();
-        let original_index = writer.fresh_index().await.unwrap();
-        let original = original_index
-            .view(MAIN_BRANCH, At::Exactly(first.basis), Layer::Merged, first.system_time).unwrap();
-        let original = rtdb_query::branch_snapshot(&original, &memory).unwrap();
+        let original = writer.fresh_view().await.unwrap().0.snapshot;
         let follower_node = IpAddr::from([127, 0, 0, 2]);
         let follower = Arc::new(MultiServing::new(open(follower_node, Identity::from_static("urn:rtdb:test:2")), Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
@@ -2186,8 +1883,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(at, Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
-            range: rtdb_index::branches::store::KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_index::branches::store::Projection::Keys,
+            range: rtdb_index::store::KeyRange { start: Vec::new(), end: None },
+            after: None, limit: 1, projection: rtdb_index::store::Projection::Keys,
             filter: None, reverse: false,
         };
         assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().0.cut.basis, first.basis);
@@ -2251,7 +1948,7 @@ mod tests {
     #[tokio::test]
     async fn multi_ivf_mounts_the_writer_catalogue_and_rebuilds_at_the_restored_basis() {
         use crate::serving::ranked_ivf::{Request, Target};
-        use rtdb_index::branches::{RankedIndexDefinition, RankedIndexKind};
+        use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
         use rtdb_tx::transact::Declaration;
 
         let journal = MemoryJournal::default();
@@ -2291,7 +1988,7 @@ mod tests {
         stored[0].cells.insert("embedding".into(), Cell::Value(Value::list(vec![Value::F32(1.0), Value::F32(0.0)])));
         let written = writer.transact(rows, &cancel).await.unwrap();
         assert_eq!(written.outcome, Outcome::Then);
-        let source = |basis| QuerySource { branch: MAIN_BRANCH.into(), at: At::Exactly(basis), layer: Layer::Merged };
+        let source = |basis| QuerySource { at: At::Exactly(basis) };
         assert_eq!(
             writer.query_ranked_ivf(source(written.basis), &target, Timestamp(10), &cancel).await.err().unwrap().code,
             "rtdb.vector/native-uncovered",
@@ -2377,11 +2074,7 @@ mod tests {
 
         let view = driver
             .query(
-                QuerySource {
-                    branch: MAIN_BRANCH.into(),
-                    at: At::Linearizable,
-                    layer: Layer::Merged,
-                },
+                QuerySource { at: At::Linearizable },
                 true,
                 Timestamp(11),
                 &cancel,
@@ -2434,7 +2127,6 @@ mod tests {
         );
 
         let changes = || Changes {
-            branch: MAIN_BRANCH.into(),
             tables: BTreeSet::new(),
             after: Some(first.basis),
             until: Some(second.basis),
@@ -2480,7 +2172,7 @@ mod tests {
         let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
         let wait = Duration::from_secs(30);
         let request = Changes {
-            branch: MAIN_BRANCH.into(), tables: BTreeSet::new(), after: Some(first.basis), until: None,
+            tables: BTreeSet::new(), after: Some(first.basis), until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait,
         };
         let waiting = tokio::spawn({
@@ -2534,13 +2226,13 @@ mod tests {
         let receipt = driver.transact_scoped(labelled(2, 1, 1), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.transact(labelled(3, 2, 2), &cancel).await.unwrap();
-        let source = QuerySource { branch: MAIN_BRANCH.into(), at: At::Linearizable, layer: Layer::Merged };
+        let source = QuerySource { at: At::Linearizable };
         let view = driver.query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
         assert_ne!(view.cut.basis.incarnation(), raw.basis.incarnation());
         let claim = view.claim.unwrap();
         let changes = || Changes {
-            branch: MAIN_BRANCH.into(), tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
+            tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
             order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 1, wait: Duration::ZERO,
         };
         let page = driver.changes_scoped(changes(), &scope, &cancel).await.unwrap();
@@ -2552,7 +2244,7 @@ mod tests {
         assert!(driver.tx_status(&[2; 16], &cancel).await.is_err());
 
         let version = |id, expect| Guard::Version {
-            branch: MAIN_BRANCH.into(), table: TableRef::new("public", "notes"),
+            table: TableRef::new("public", "notes"),
             id: EntityId::Integer(id), valid_at: None, expect,
         };
         let mut transaction = labelled(4, 1, 3);
@@ -2587,59 +2279,5 @@ mod tests {
         let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
         let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
         assert_eq!(row.id, EntityId::Integer(4));
-    }
-
-    #[tokio::test]
-    async fn multi_serving_caches_exact_snapshot_invalidates_on_erasure_and_clears_on_drain() {
-        async fn open_driver(memory: &Arc<MemoryBudget>, node: IpAddr) -> Arc<MultiServing> {
-            let journal = MemoryJournal::default();
-            let id = Uuid::from_u128(19);
-            let database = MultiDatabase::new(
-                MultiOptions { database: id, stream: reference_genesis(id).stream_id(), node, lease_micros: 100, drift_micros: 1 },
-                Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
-                Arc::new(MemoryStore::default()),
-                Arc::new(LocalKms::new(|| 10)),
-                Arc::new(|| Timestamp(10)),
-            ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-            database.create().await.unwrap();
-            Arc::new(MultiServing::new(database, Arc::clone(memory)).with_residence_gate())
-        }
-
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let memory = MemoryBudget::new(64 * 1024 * 1024);
-        let driver = Box::pin(open_driver(&memory, node)).await;
-        driver.tick(&BTreeSet::from([node])).await.unwrap();
-        let cancel = CancellationToken::new();
-
-        let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
-        let source = QuerySource { branch: MAIN_BRANCH.into(), at: At::Exactly(first.basis), layer: Layer::Merged };
-        {
-            let (view1, _) = driver.query_sql(source.clone(), Timestamp(11), &cancel).await.unwrap();
-            let (view2, _) = driver.query_sql(source.clone(), Timestamp(11), &cancel).await.unwrap();
-            let seg1 = view1.snapshot.segments(&TableRef::new("public", "notes"));
-            let seg2 = view2.snapshot.segments(&TableRef::new("public", "notes"));
-            assert!(Arc::ptr_eq(&seg1[0], &seg2[0]));
-        }
-
-        let mut erase = write(2, "unused", None);
-        erase.ops = vec![Op::Erase {
-            branch: Some(MAIN_BRANCH.into()),
-            table: TableRef::new("public", "notes"),
-            ids: vec![EntityId::Integer(1)],
-        }];
-        driver.transact(erase, &cancel).await.unwrap();
-        let erased = driver.query_sql(source, Timestamp(12), &cancel).await.err().expect("erased cut rejected");
-        assert_eq!(erased.code, "rtdb/erased-under-view");
-
-        let latest = QuerySource { branch: MAIN_BRANCH.into(), at: At::Latest, layer: Layer::Merged };
-        {
-            let (after_erase, _) = driver.query_sql(latest, Timestamp(12), &cancel).await.unwrap();
-            assert_eq!(after_erase.snapshot.segments(&TableRef::new("public", "notes"))[0].row_count(), 0);
-        }
-        let retained_before_drain = memory.used_bytes();
-
-        driver.drain_residence().await.unwrap();
-        let retained_after_drain = memory.used_bytes();
-        assert!(retained_after_drain < retained_before_drain, "drain_residence should drop cached snapshot ({retained_after_drain} < {retained_before_drain})");
     }
 }

@@ -1,9 +1,7 @@
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use rtdb_columnar::MemoryBudget;
-use rtdb_index::{Snapshot, branches::BranchCut};
-use rtdb_types::{Result, rtdb_v1::{Basis, Layer}};
+use rtdb_types::Result;
 use tokio::sync::{Notify, watch};
 
 struct WaitingRound<T> {
@@ -136,72 +134,10 @@ impl<T: Clone> FreshViewCoalescer<T> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct SnapshotCacheKey {
-    pub(super) branch: String,
-    pub(super) cut: BranchCut,
-    pub(super) layer: Layer,
-    pub(super) generation: u64,
-    pub(super) erased: Option<Basis>,
-}
-
-/// Monitor Object holding at most one immutable plain branch snapshot.
-/// Drops any prior entry before building a replacement so peak memory stays
-/// bounded to one snapshot, and clears on residence drain.
-#[derive(Default)]
-pub(super) struct SnapshotCache {
-    slot: Mutex<Option<(SnapshotCacheKey, Snapshot)>>,
-    build: tokio::sync::Mutex<()>,
-}
-
-impl SnapshotCache {
-    pub(super) fn clear(&self) {
-        let evicted = self.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-        drop(evicted);
-    }
-
-    pub(super) fn lookup(&self, key: &SnapshotCacheKey) -> Option<Snapshot> {
-        let slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_ref().filter(|(cached, _)| cached == key).map(|(_, snapshot)| snapshot.clone())
-    }
-
-    pub(super) async fn lock_build(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.build.lock().await
-    }
-
-    pub(super) fn store(&self, key: SnapshotCacheKey, snapshot: &Snapshot, memory: &Arc<MemoryBudget>) {
-        if memory.used_bytes() <= memory.limit_bytes() / 2 {
-            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-            *slot = Some((key, snapshot.clone()));
-        }
-    }
-
-    pub(super) async fn get_or_build(
-        &self,
-        key: SnapshotCacheKey,
-        memory: &Arc<MemoryBudget>,
-        build_snapshot: impl FnOnce() -> Result<Snapshot>,
-    ) -> Result<Snapshot> {
-        if let Some(hit) = self.lookup(&key) {
-            return Ok(hit);
-        }
-        let _building = self.lock_build().await;
-        if let Some(hit) = self.lookup(&key) {
-            return Ok(hit);
-        }
-        self.clear();
-        let snapshot = build_snapshot()?;
-        self.store(key, &snapshot, memory);
-        Ok(snapshot)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    use rtdb_types::Timestamp;
+    use std::{sync::Arc, time::Duration};
 
     use super::*;
 
@@ -280,40 +216,5 @@ mod tests {
         let recovered = tokio::time::timeout(Duration::from_secs(5), follower)
             .await.expect("follower wakes after cancelled leader").unwrap().unwrap();
         assert_eq!(recovered, (3, false));
-    }
-
-    #[tokio::test]
-    async fn snapshot_cache_reuses_cut_and_invalidates_on_erasure_generation_and_clear() {
-        let cache = SnapshotCache::default();
-        let memory = MemoryBudget::new(8 << 20);
-        let builds = AtomicUsize::new(0);
-        let inc = [3u8; 16];
-        let key = |pos: u64, generation: u64, erased: Option<u64>| SnapshotCacheKey {
-            branch: "main".into(),
-            cut: BranchCut { basis: Basis::new(inc, pos), system_time: Timestamp(100) },
-            layer: Layer::Merged,
-            generation,
-            erased: erased.map(|e| Basis::new(inc, e)),
-        };
-        let make = || -> Result<Snapshot> {
-            builds.fetch_add(1, Ordering::SeqCst);
-            let index = rtdb_index::branches::BranchIndex::new(inc);
-            let view = index.view("main", rtdb_types::rtdb_v1::At::Latest, Layer::Merged, Timestamp(100))?;
-            rtdb_query::branch_snapshot(&view, &memory)
-        };
-
-        let first = cache.get_or_build(key(1, 1, None), &memory, make).await.unwrap();
-        let second = cache.get_or_build(key(1, 1, None), &memory, make).await.unwrap();
-        assert_eq!(builds.load(Ordering::SeqCst), 1);
-        drop((first, second));
-
-        let _gen2 = cache.get_or_build(key(1, 2, None), &memory, make).await.unwrap();
-        assert_eq!(builds.load(Ordering::SeqCst), 2);
-        let _erased = cache.get_or_build(key(1, 2, Some(1)), &memory, make).await.unwrap();
-        assert_eq!(builds.load(Ordering::SeqCst), 3);
-        drop((_gen2, _erased));
-
-        cache.clear();
-        assert_eq!(memory.used_bytes(), 0);
     }
 }

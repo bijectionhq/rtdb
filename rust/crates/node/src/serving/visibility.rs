@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use rtdb_crypt::CustodyVault;
-use rtdb_index::branches::BranchIndex;
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_index::{fold_meta::Visibility, head::{Cut, HeadState}};
+use rtdb_query::visibility::{projected_basis, source_cut};
 use rtdb_tx::transact::ScopedTransact;
-use rtdb_types::{
-    Anomaly, MemoryBudget,
-    rtdb_v1::{LabelScope, MAIN_BRANCH},
-};
+use rtdb_types::{Anomaly, MemoryBudget, rtdb_v1::LabelScope};
 
 use super::*;
 
@@ -25,49 +23,44 @@ impl ServingScope {
         ScopedTransact { labels: &self.labels, receipt_namespace: self.receipt_namespace }
     }
 
-    pub async fn query(
-        &self, index: &BranchIndex, source: QuerySource, now: Timestamp, memory: &Arc<MemoryBudget>,
-        vault: Option<&CustodyVault>,
-    ) -> Result<(QueryView, Basis)> {
-        check_source(&source.branch, source.layer)?;
-        let projected = index.project_main_visibility(&self.labels)?;
-        let at = if source.at == At::Linearizable { At::Latest } else { source.at };
-        let view = projected.index().view(MAIN_BRANCH, at, Layer::Merged, now)?;
-        let cut = view.cut();
-        if let Some(hold) = self.hold {
-            index.check_scoped_hold_view(hold, self.receipt_namespace, now, &projected, cut.basis)?;
+    /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
+    /// Returns the view, whose cut is projected, and the raw basis it reads.
+    pub async fn query(&self, head: &HeadState, source: QuerySource, now: Timestamp) -> Result<(QueryView, Basis)> {
+        if head.meta.has_custody_groups() {
+            return Err(if self.custody_evidence { super::custody::protected_scan_pending() } else { protected_read_required() });
         }
-        let raw_cut = if matches!(at, At::Latest | At::AtLeast(_)) {
-            index.head().basis
-        } else {
-            projected.source_basis(cut.basis)?
+        let raw = match source.at {
+            At::Latest | At::Linearizable => head.cut(),
+            At::AtLeast(projected) => {
+                source_cut(head, &self.labels, projected).await?;
+                head.cut()
+            }
+            At::Exactly(projected) => source_cut(head, &self.labels, projected).await?,
+            At::AsOf(_) => super::cut::resolve(head, source.at).await?,
         };
-        let protected = projected.index().has_custody_groups() && view.tables().any(|(table, _)| {
-            view.ids(table).into_iter().any(|id| view.history(table, id).iter().any(|event| {
-                event.image.as_ref().is_some_and(|image| image.custody_group.is_some())
-            }))
-        });
-        if protected && !self.custody_evidence { return Err(protected_read_required()); }
-        let (snapshot, custody_groups, custody_contributors) = if protected {
-            let vault = vault.ok_or_else(|| Anomaly::unsupported("rtdb/row-custody", "The scoped query has no custody vault"))?;
-            super::custody::snapshot_with_contributors(&view, memory, vault, |_, event| {
-                projected.custody_contributor(event.image.as_deref()?)
-            }).await?
-        } else {
-            (rtdb_query::branch_snapshot(&view, memory)?, BTreeSet::new(), Some(BTreeSet::new()))
+        let projected = projected_basis(head, &self.labels, raw).await?;
+        if let Some(hold) = self.hold {
+            head.meta.check_scoped_hold_view(hold, self.receipt_namespace, now, projected)?;
+        }
+        let snapshot = super::cut::snapshot(head, raw)?.with_label_scope(self.labels.clone());
+        let view = QueryView {
+            snapshot, cut: Cut { basis: projected, system_time: raw.system_time }, claim: None,
+            custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
+            scoped_source_basis: Some(raw.basis), key_generation: None,
         };
-        Ok((QueryView { snapshot, cut, claim: None, custody_groups, custody_contributors, scoped_source_basis: Some(raw_cut), key_generation: None }, raw_cut))
+        Ok((view, raw.basis))
     }
 
-    pub fn changes(&self, index: &BranchIndex, request: &Changes) -> Result<ChangePage> {
-        check_source(&request.branch, Layer::Merged)?;
+    /// The change page in projected coordinates: only batches with a row visible to the scope count,
+    /// and a row whose label leaves the scope closes its last visible image.
+    pub(crate) async fn changes(&self, source: ChangeSource<'_>, request: &Changes, memory: &Arc<MemoryBudget>) -> Result<ChangePage> {
         if request.limit == 0 {
             return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
         }
-        let projected = index.project_main_visibility(&self.labels)?;
-        let head = projected.index().head().basis;
+        let head = source.head;
+        let projected_head = projected_basis(head, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
-            if basis.incarnation() != head.incarnation() {
+            if basis.incarnation() != projected_head.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
             }
             Ok(basis.position())
@@ -77,55 +70,46 @@ impl ServingScope {
         if until.is_some_and(|until| until < after) {
             return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
         }
-        let upper = until.unwrap_or(u64::MAX).min(head.position());
+        let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
         let descending = request.order == ChangeOrder::Descending;
         let mut groups = Vec::new();
         let mut more = false;
-        let mut contributors = Some(BTreeSet::new());
-        let ordered: Box<dyn Iterator<Item = _>> = if descending {
-            Box::new(projected.changes().iter().rev())
+        let ordered: Box<dyn Iterator<Item = _> + Send> = if descending {
+            Box::new(source.batches.iter().rev())
         } else {
-            Box::new(projected.changes().iter())
+            Box::new(source.batches.iter())
         };
-        for group in ordered.filter(|group| {
-            group.cut.basis.position() > after && group.cut.basis.position() <= upper
-        }) {
-            let rows = group.rows.iter().filter(|row| {
-                request.tables.is_empty() || request.tables.contains(&row.table)
-            }).map(|row| ChangeRow {
-                table: row.table.clone(),
-                id: row.id.clone(),
-                valid: Some(row.valid),
-                kind: match (row.erased, &row.after) {
-                    (true, _) => ChangeKind::Erased,
-                    (false, Some(_)) => ChangeKind::Opened,
-                    (false, None) => ChangeKind::Closed,
-                },
-                erased_written_basis: row.erased_written_basis,
-                before: row.before.as_ref().filter(|_| matches!(request.images, ChangeImages::Before | ChangeImages::Both))
-                    .cloned(),
-                after: row.after.as_ref().filter(|_| matches!(request.images, ChangeImages::After | ChangeImages::Both))
-                    .cloned(),
-            }).collect::<Vec<_>>();
+        for batch in ordered {
+            let projected = projected_basis(head, &self.labels, batch.cut).await?;
+            if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
+            let writes = batch.writes.iter()
+                .filter(|write| request.tables.is_empty() || request.tables.contains(&write.table))
+                .collect::<Vec<_>>();
+            if writes.is_empty() { continue; }
+            let before = super::point_histories(
+                head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+                CHANGE_IMAGE_READ_BYTES, memory,
+            ).await?;
+            let mut rows = Vec::new();
+            for write in writes {
+                let visibility = head.meta.visibility(&write.table);
+                let visible_before = before.point(&write.table, write.event.iid).iter()
+                    .filter(|event| visible(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
+                let written = if visible(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
+                    write.event.clone()
+                } else {
+                    StoredEvent { operation: StoredOperation::Delete, ..write.event.clone() }
+                };
+                if matches!(written.operation, StoredOperation::Delete) && visible_before.is_empty() { continue; }
+                if is_erasure(&written) && visible_before.is_empty() { continue; }
+                append_change_rows(&mut rows, &write.table, &write.id, &written, &visible_before, request.images)?;
+            }
             if rows.is_empty() { continue; }
             if groups.len() == request.limit {
                 more = true;
                 break;
             }
-            for image in rows.iter().flat_map(|row| [&row.before, &row.after]).flatten() {
-                let Some(group) = image.custody_group else { continue; };
-                if !index.custody_group_live(group)? { continue; }
-                if !self.custody_evidence { return Err(protected_read_required()); }
-                if let Some(inventory) = &mut contributors {
-                    match projected.custody_contributor(image) {
-                        Some(contributor) if inventory.len() < 512 || inventory.contains(&contributor) => {
-                            inventory.insert(contributor);
-                        }
-                        _ => contributors = None,
-                    }
-                }
-            }
-            groups.push(ChangeGroup { cut: group.cut, rows });
+            groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
         }
         let through = match (descending, more, groups.last()) {
             (true, true, Some(group)) => group.cut.basis.position().saturating_sub(1),
@@ -135,21 +119,24 @@ impl ServingScope {
         };
         Ok(ChangePage {
             read_custody: None,
-            scoped_custody: contributors.map(|inventory| (index.head().basis, inventory)),
+            scoped_custody: Some((head.cut().basis, BTreeSet::new())),
             groups,
-            through: Basis::new(head.incarnation(), through),
-            complete: !more && until.is_none_or(|until| until <= head.position()),
+            through: Basis::new(projected_head.incarnation(), through),
+            complete: !more && until.is_none_or(|until| until <= projected_head.position()),
             custody_groups: BTreeSet::new(),
-            key_generation: None,
+            key_generation: source.generation,
         })
     }
 }
 
-fn check_source(branch: &str, layer: Layer) -> Result<()> {
-    if branch != MAIN_BRANCH || layer != Layer::Merged {
-        return Err(Anomaly::unsupported("rtdb/scoped-branch", "Scoped reads select the merged main branch"));
-    }
-    Ok(())
+/// A version is visible iff its table declares a label column and the label is in the read scope.
+fn visible(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
+    let StoredOperation::Put(cells) = &event.operation else { return false };
+    visibility.and_then(|visibility| visibility.label(cells)).is_some_and(|label| labels.read.contains(label))
+}
+
+fn is_erasure(event: &StoredEvent) -> bool {
+    matches!(event.operation, StoredOperation::Erase | StoredOperation::Redacted)
 }
 
 fn protected_read_required() -> Anomaly {
@@ -162,111 +149,21 @@ pub(super) fn unsupported() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::branches::{BranchCut, BranchEffect, BranchEvent, BranchTable, RowImage, Visibility};
+    use rtdb_types::{Iid, Interval, StructFields, Value};
 
     use super::*;
-    use rtdb_types::{StructFields, Value};
 
     #[test]
-    fn scoped_change_page_hides_unrelated_raw_progress_and_private_images() {
-        let mut index = BranchIndex::new([1; 16]);
-        let table = TableRef::new("public", "docs");
-        let id = EntityId::Integer(1);
-        let advance = |index: &mut BranchIndex, position: u64| {
-            let cut = BranchCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) };
-            index.advance(cut).unwrap();
-            cut
+    fn only_a_declared_label_in_the_read_scope_is_visible() {
+        let labels = LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        let event = |label: u8| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))])),
         };
-        let write = |index: &mut BranchIndex, cut, id: EntityId, label| {
-            let cells = StructFields::from([("label".into(), Value::Binary(vec![label]))]);
-            index.apply(BranchEffect::Write {
-                branch: MAIN_BRANCH.into(), table: table.clone(),
-                event: BranchEvent { cut, id, valid: Interval::ALL, written: Default::default(), image: Some(Arc::new(RowImage { cells, expires_at: None, custody_group: None, custody_payload: None })) },
-            }).unwrap();
-        };
-        let first = advance(&mut index, 1);
-        index.apply(BranchEffect::Declare { table: table.clone(), definition: BranchTable {
-            visibility: Some(Visibility { column: "label".into() }), ..Default::default()
-        } }).unwrap();
-        write(&mut index, first, id.clone(), 1);
-        let scope = ServingScope {
-            labels: LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() }, receipt_namespace: [2; 32], custody_evidence: false, hold: None,
-        };
-        let mut request = Changes { branch: MAIN_BRANCH.into(), tables: BTreeSet::new(), after: None, until: None,
-            order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 3, wait: Duration::ZERO };
-        let initial = scope.changes(&index, &request).unwrap();
-        request.after = Some(initial.through);
-        let hidden = advance(&mut index, 2);
-        write(&mut index, hidden, EntityId::Integer(2), 2);
-        let page = scope.changes(&index, &request).unwrap();
-        assert_eq!(page.through, initial.through);
-        assert!(page.groups.is_empty());
-        let mask = advance(&mut index, 3);
-        write(&mut index, mask, id, 2);
-        let page = scope.changes(&index, &request).unwrap();
-        assert_eq!(page.through.position(), 2);
-        let [group] = page.groups.as_slice() else { panic!("expected one projected group") };
-        let [row] = group.rows.as_slice() else { panic!("expected one masked row") };
-        assert!(matches!(row.kind, ChangeKind::Closed));
-        assert!(row.before.is_some());
-        assert!(row.after.is_none());
+        let declared = Visibility { column: "label".into() };
+        assert!(!visible(None, &event(1), &labels));
+        assert!(visible(Some(&declared), &event(1), &labels));
+        assert!(!visible(Some(&declared), &event(2), &labels));
     }
-
-    #[test]
-    fn scoped_changes_keep_their_cut_across_hidden_erasure() {
-        let mut index = BranchIndex::new([1; 16]);
-        let table = TableRef::new("public", "docs");
-        let advance = |index: &mut BranchIndex, position: u64| {
-            let cut = BranchCut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) };
-            index.advance(cut).unwrap();
-            cut
-        };
-        let write = |index: &mut BranchIndex, cut, id, label| {
-            index.apply(BranchEffect::Write {
-                branch: MAIN_BRANCH.into(), table: table.clone(),
-                event: BranchEvent {
-                    cut, id: EntityId::Integer(id), valid: Interval::ALL, written: Default::default(),
-                    image: Some(Arc::new(RowImage {
-                        cells: StructFields::from([
-                            ("label".into(), Value::Binary(vec![label])),
-                            ("content".into(), Value::Utf8("erased payload".into())),
-                        ]),
-                        expires_at: None, custody_group: None, custody_payload: None,
-                    })),
-                },
-            }).unwrap();
-        };
-        let erase = |index: &mut BranchIndex, id| index.apply(BranchEffect::Erase {
-            branch: Some(MAIN_BRANCH.into()), table: table.clone(), id: EntityId::Integer(id),
-        }).unwrap();
-        let first = advance(&mut index, 1);
-        index.apply(BranchEffect::Declare { table: table.clone(), definition: BranchTable {
-            visibility: Some(Visibility { column: "label".into() }), ..Default::default()
-        } }).unwrap();
-        write(&mut index, first, 1, 1);
-        let scope = ServingScope {
-            labels: LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() },
-            receipt_namespace: [2; 32], custody_evidence: false, hold: None,
-        };
-        let request = Changes {
-            branch: MAIN_BRANCH.into(), tables: BTreeSet::new(), after: None, until: None,
-            order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
-        };
-        let baseline = scope.changes(&index, &request).unwrap();
-        let hidden = advance(&mut index, 2);
-        write(&mut index, hidden, 2, 2);
-        advance(&mut index, 3);
-        erase(&mut index, 2);
-        let after_hidden = scope.changes(&index, &request).unwrap();
-        assert_eq!(after_hidden.through, baseline.through);
-        assert_eq!(after_hidden.groups.len(), baseline.groups.len());
-        assert_eq!(after_hidden.groups[0].rows[0].after, baseline.groups[0].rows[0].after);
-        advance(&mut index, 4);
-        erase(&mut index, 1);
-        let after_visible = scope.changes(&index, &request).unwrap();
-        assert_eq!(after_visible.through.position(), baseline.through.position() + 1);
-        assert!(after_visible.groups[0].rows[0].after.is_none());
-        assert!(matches!(after_visible.groups[1].rows[0].kind, ChangeKind::Erased));
-    }
-
 }

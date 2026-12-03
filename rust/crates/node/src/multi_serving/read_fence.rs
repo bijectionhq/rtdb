@@ -59,7 +59,7 @@ mod tests {
     use rtdb_store::MemoryStore;
     use rtdb_stream_journal::{Journal as _, StreamJournal};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-    use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+    use rtdb_types::{EntityId, StructFields, TableRef, Value};
     use rtdb_stream_journal::testing::{self, Cluster, Options};
     use uuid::Uuid;
 
@@ -82,7 +82,6 @@ mod tests {
             guards: vec![],
             requires: vec![],
             ops: vec![Op::Put {
-                branch: MAIN_BRANCH.into(),
                 table: TableRef::new("public", "notes"),
                 rows: vec![Row {
                     id: EntityId::Integer(id),
@@ -107,7 +106,6 @@ mod tests {
 
     fn linearizable() -> QuerySource {
         QuerySource {
-            branch: MAIN_BRANCH.into(),
             at: At::Linearizable,
             layer: Layer::Merged,
         }
@@ -255,14 +253,14 @@ mod tests {
             crate::NOT_HELD,
             "the deposed holder does not answer from its stale state"
         );
-        let store = rtdb_index::branches::store::StoreRead {
+        let store = rtdb_index::store::StoreRead {
             range: KeyRange {
                 start: Vec::new(),
                 end: None,
             },
             after: None,
             limit: 1,
-            projection: rtdb_index::branches::store::Projection::Keys,
+            projection: rtdb_index::store::Projection::Keys,
             filter: None,
             reverse: false,
         };
