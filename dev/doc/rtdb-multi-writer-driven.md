@@ -446,33 +446,6 @@ The installed checkpoint binds each reused provider version, and custody acquisi
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
 The normal source-selection path remains available for a lossless move without a pre-stage and for recovery from quorum loss.
 
-Run the regional standby drill with two loopback gateways, an independent activation journal, and a disposable Object Lock store.
-
-```sh
-python3 rust/bench/local_gateway_recovery.py --rounds 1 \
-  --case regional-standby-reaper --case regional-standby-installer-retry \
-  --case regional-standby-no-crash --case regional-standby-directory-retry \
-  --case regional-standby-warm-reaper \
-  --output /tmp/rtdb-regional-standby
-```
-
-The fixture uses the private TLS installer for source admission and destination preparation.
-It checks that a mismatched recovery is refused and an exact repeat leaves one charged `Restoring` placement.
-After the authority publishes the signed successor, the drill pauses the directory update and verifies that the destination still refuses Flight writes.
-One case restarts the reaper to activate the standby.
-The other retries `prepare_recovery` with both the original reaper and the broker stopped, then starts a replacement reaper to acknowledge the same work.
-The fixture resolves cutover with `active_binding` and keeps the Flight client endpoint stable across the change of serving cell.
-Both cases check the signed successor and custody receipt and read back every acknowledged write.
-The no-crash case measures publication and activation without a reaper restart or directory fault.
-The directory-retry case refuses the first activation update and checks that the signed standby still refuses writes.
-The same reaper then retries, activates the original signed revision, and acknowledges its work.
-Both cases compare publication with the pinned acquisition readback taken before serving starts.
-The comparison reports four observations from confirmed quorum loss through signed publication, directory activation, the first successful successor write, and queue acknowledgement.
-The publication and directory observers poll independently, so near-simultaneous observations can arrive in either order.
-The no-crash and directory-retry cases report the interval from the recorded installation response to the first reaper pickup, including reaper startup.
-The directory-retry case also measures the interval from the refusal to the next directory attempt using the reaper's log timestamps.
-The warm-reaper case observes a prior poll and measures pickup from the moment the waiting reaper can see the prepared placement.
-
 #### Application root bootstrap
 
 The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same journal record.
