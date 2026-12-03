@@ -545,7 +545,7 @@ mod tests {
             &store,
             PageCache::new(Arc::clone(&memory)),
             TrieConfig::default(),
-            rtdb_types::IidKey::for_tests(),
+            rtdb_types::LineageKeys::for_tests(),
         );
         let key = TransactionKey {
             tx_id: TxId(1),

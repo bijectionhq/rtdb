@@ -10,7 +10,7 @@ use rtdb_types::{Result, Timestamp, Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()

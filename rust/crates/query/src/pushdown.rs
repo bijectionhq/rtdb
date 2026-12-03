@@ -545,7 +545,7 @@ mod tests {
     fn seed() -> StatsSeed { StatsSeed::for_tests() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
-    fn probe_iids() -> TableIids { rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
+    fn probe_iids() -> TableIids { rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]

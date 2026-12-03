@@ -4185,7 +4185,7 @@ mod tests {
     use super::*;
     use std::ops::Range;
 
-    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::IidKey::for_tests().table(table).of(id) }
+    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::LineageKeys::for_tests().table(table).of(id) }
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch},
         ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
@@ -4201,7 +4201,7 @@ mod tests {
         use crate::{CandidateIids, OwnedSpatialProjection, open_owned_spatial_refinement};
         use rtdb_types::OwnedRelation;
 
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests())?;
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
         let memory = MemoryBudget::new(1 << 24);
         let relation = OwnedRelation::new("places")?;
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
@@ -4372,7 +4372,7 @@ mod tests {
     fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
         let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::IidKey::for_tests().table(&table.name.table);
+        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
         let scan = |predicate: Expr| Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, iids: None, predicates: vec![predicate], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
         let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
@@ -4399,7 +4399,7 @@ mod tests {
     #[test]
     fn keyword_and_uuid_id_equalities_select_the_one_keyed_iid_their_table_writes() {
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let iids = rtdb_types::IidKey::for_tests().table(&table.name.table);
+        let iids = rtdb_types::LineageKeys::for_tests().table(&table.name.table);
         let scan = |data_type: ScalarType, value: Expr| {
             let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(data_type) };
             Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
@@ -4428,7 +4428,7 @@ mod tests {
     }
 
     fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
-        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let memory = MemoryBudget::new(1 << 20);
@@ -4542,7 +4542,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(1 << 27);
         let first = Iid([0; 16]);
@@ -4733,7 +4733,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_receipt_uses_its_assigned_position_even_when_history_times_tie() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", rtdb_types::HOSTED_ROOT_RECEIPTS_TABLE);
         let id = EntityId::String("receipt".to_owned());
@@ -4763,7 +4763,7 @@ mod tests {
 
     #[tokio::test]
     async fn tied_root_publications_keep_the_original_marker_at_a_position_cut() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new(rtdb_types::OWNED_ROOT_PUBLICATION_RELATION).unwrap();
         let data = rtdb_types::OwnedRelation::new("docs").unwrap();
         let id = EntityId::String("head".into());
@@ -4800,7 +4800,7 @@ mod tests {
 
     #[tokio::test]
     async fn world_clock_selects_an_earlier_reading_with_tied_history_time() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let world = Iid([12; 16]);
         let id = EntityId::Uuid(world.0);
@@ -4908,7 +4908,7 @@ mod tests {
 
     #[tokio::test]
     async fn arrow_search_owned_candidate_cursor_scopes_full_keys_at_colliding_locators() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let memory = MemoryBudget::new(1 << 24);
@@ -4957,7 +4957,7 @@ mod tests {
     async fn held_lifetime_lookup_requires_each_complete_key_and_uses_its_original_expiry() {
         use arrow_array::{ArrayRef, RecordBatch, StringArray};
 
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let memory = MemoryBudget::new(1 << 24);
@@ -5006,7 +5006,7 @@ mod tests {
 
     #[tokio::test]
     async fn owned_position_points_and_windows_hide_only_the_selected_commit_suffix() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let id = EntityId::Integer(1);
@@ -7355,7 +7355,7 @@ mod tests {
 
     #[tokio::test]
     async fn retained_metadata_uses_the_captured_clock_and_keeps_receipt_and_original_cells() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("xt", "txs");
         let receipts = TableRef::new("xt", "idempotency_receipts");
@@ -7437,7 +7437,7 @@ mod tests {
 
     #[tokio::test]
     async fn frozen_control_history_resolves_ties_by_position_and_respects_erase() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "bj_archive_fixture");
         let memory = MemoryBudget::new(1 << 24);
         for (id, value) in [(0, 9), (1, 10)] {
@@ -7496,7 +7496,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_scan_admits_resolved_history_before_projecting_fragments() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let write_memory = MemoryBudget::new(1 << 20);
         let put = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };

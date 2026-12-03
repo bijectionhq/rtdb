@@ -639,7 +639,7 @@ mod tests {
             "fingerprint": vec![4; 32], "commit_positions": [4],
             "assertion_lines": {"lines": [vec![1; 16]], "by_position": [0]},
         })).unwrap();
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() };
         let world = Iid([1; 16]);
         let table = OwnedRelation::world_clock_table("owner");

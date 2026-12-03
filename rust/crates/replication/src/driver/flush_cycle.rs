@@ -106,7 +106,7 @@ impl CatalogFold {
                 Arc::clone(self.head.snapshot.trie_catalog_ref()),
                 schema,
                 Arc::clone(&live),
-                self.head.snapshot.iid_key().clone(),
+                self.head.snapshot.lineage_keys().clone(),
             ),
             catalog, meta: Arc::clone(&self.head.meta),
         };
@@ -541,9 +541,9 @@ mod tests {
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
-            rtdb_types::IidKey::for_tests(),
+            rtdb_types::LineageKeys::for_tests(),
         );
-        let partition = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let partition = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let before = Arc::clone(partition.value().live());
         let mut fold = CatalogFold {
             root: Arc::clone(&head.catalog),
@@ -569,7 +569,7 @@ mod tests {
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
-            rtdb_types::IidKey::for_tests(),
+            rtdb_types::LineageKeys::for_tests(),
         );
         let expected = Header {
             prev: [0x22; 32],
@@ -705,7 +705,7 @@ mod tests {
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
-            rtdb_types::IidKey::for_tests(),
+            rtdb_types::LineageKeys::for_tests(),
         );
         let body = Announce {
             through: Pos(5),

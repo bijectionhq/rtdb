@@ -24,9 +24,9 @@ pub fn verify_archived_transaction(
     message: &rtdb_format::log::proto::ResolvedTx,
     predecessor: rtdb_types::TransactionKey,
     memory: &std::sync::Arc<rtdb_columnar::MemoryBudget>,
-    iid_key: &rtdb_types::IidKey,
+    lineage_keys: &rtdb_types::LineageKeys,
 ) -> rtdb_types::Result<()> {
-    rtdb_tx::decode_replica(message, Some(predecessor), memory, iid_key).map(|_| ())
+    rtdb_tx::decode_replica(message, Some(predecessor), memory, lineage_keys).map(|_| ())
 }
 pub use flush::{FlushPolicy, flush_cut, write_root};
 pub use admission_step::{Admission, TermFence, TermPosition, Verdict};

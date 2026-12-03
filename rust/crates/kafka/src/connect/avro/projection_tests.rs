@@ -89,7 +89,7 @@ fn document_page(data: ConnectData) -> Vec<u8> {
         panic!("expected document");
     };
     let id = Value::I64(42);
-    let iid = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id.entity_id().unwrap());
+    let iid = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id.entity_id().unwrap());
     fields.insert("_id".into(), id);
     let put_schema = fields
         .iter()

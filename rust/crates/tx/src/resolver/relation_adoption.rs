@@ -656,7 +656,7 @@ mod tests {
     use rtdb_query::QueryOptions;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{
-        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, IidKey, Interval, OwnedChange, OwnedChangeKind, OwnedRelation,
+        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, LineageKeys, Interval, OwnedChange, OwnedChangeKind, OwnedRelation,
         OwnedSchema, PlacedAttemptScope, ROOT_ROW_CARRIERS, Result, RootRowCarrier, SHARED_COLUMN_CARRIERS,
         SourcePosition, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
     };
@@ -669,7 +669,7 @@ mod tests {
 
     const PAYLOAD: &str = "c_0123456789abcdef0123456789abcdef";
 
-    fn fixture_iid(id: &EntityId) -> Iid { IidKey::for_tests().table(&TableRef::new("public", "docs")).of(id) }
+    fn fixture_iid(id: &EntityId) -> Iid { LineageKeys::for_tests().table(&TableRef::new("public", "docs")).of(id) }
 
     fn read_durable_fixture(history: &mut History, batch: &IndexBatch, expected: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         let mut bytes = Cursor::new(write_file(batch.arrow().schema_ref(), std::slice::from_ref(batch.arrow()))?);
@@ -931,8 +931,8 @@ mod tests {
         let assertion = EntityId::Binary(carrier.assertion_key());
         let retirement = EntityId::Binary(carrier.retirement_key());
         let position = |tx, ordinal| EventPosition { transaction: TxId(tx), ordinal };
-        let data_iids = IidKey::for_tests().table(&TableRef::new("owned", "data"));
-        let journal_iids = IidKey::for_tests().table(&TableRef::new("owned", "journal"));
+        let data_iids = LineageKeys::for_tests().table(&TableRef::new("owned", "data"));
+        let journal_iids = LineageKeys::for_tests().table(&TableRef::new("owned", "journal"));
         let put = |iids: &rtdb_types::TableIids, id: &EntityId, position, valid_time, commit_position, mut fields: StructFields<Value>| {
             fields.insert("_id".into(), id.as_value());
             StoredEvent {
@@ -1027,7 +1027,7 @@ mod tests {
                 ]}}, "optional": false, "nullable": true,
             }]}
         ]}))?;
-        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let key = |id, time| TransactionKey { tx_id: TxId(id), system_time: Timestamp(time) };
         let control = |id: &str, value| StructFields::from([
             ("_id".into(), Value::Utf8(id.into())), ("layout".into(), Value::I64(value)),
@@ -1136,8 +1136,8 @@ mod tests {
         let ReplicaBody::ResolvedTx(wire) = body.body() else { unreachable!() };
         let mut incomplete = wire.clone();
         incomplete.table_data.remove(&target.change_journal(owner)?.schema_and_table());
-        assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory, &rtdb_types::IidKey::for_tests()).is_err());
-        let reopened = crate::decode_replica(wire, base.tx_basis(), &memory, &rtdb_types::IidKey::for_tests())?;
+        assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory, &rtdb_types::LineageKeys::for_tests()).is_err());
+        let reopened = crate::decode_replica(wire, base.tx_basis(), &memory, &rtdb_types::LineageKeys::for_tests())?;
         let table = target.table(owner);
         let data = reopened.writes.tables()[&table].batch().expect("adopted data");
         let journal = reopened.writes.tables()[&target.change_journal(owner)?].batch().expect("adopted journal");

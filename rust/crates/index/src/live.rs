@@ -1621,7 +1621,7 @@ impl TransactionBuffer {
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
     /// The key of the database this transaction writes.
-    pub fn iid_key(&self) -> &rtdb_types::IidKey { self.base.iid_key() }
+    pub fn lineage_keys(&self) -> &rtdb_types::LineageKeys { self.base.lineage_keys() }
 
     /// The iids of `table` in the database this transaction writes.
     pub fn iids(&self, table: &TableRef) -> TableIids { self.base.iids(table) }
@@ -2112,7 +2112,7 @@ fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalTy
 mod differential_tests;
 
 #[cfg(test)]
-fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::IidKey::for_tests().table(table).of(id) }
+fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::LineageKeys::for_tests().table(table).of(id) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }
 
@@ -2318,7 +2318,7 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
     use rtdb_types::ScalarType;
 
     let memory = MemoryBudget::new(16 << 20);
-    let base = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let base = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "vectors");
@@ -2355,7 +2355,7 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     use arrow_array::Int64Array;
 
     let memory = MemoryBudget::new(16 << 20);
-    let base = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let base = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(7), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "docs");
@@ -2415,7 +2415,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let batch = IndexBatch::copy_events(&[event.clone()], &StructFields::new(), &memory).unwrap();
     let first = document_type_bytes("_id", &batch.put_types()["_id"], None).unwrap();
     let budget = MemoryBudget::new(table.schema.len() + table.table.len() + 4096 + first);
-    let partition = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let partition = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&budget)).unwrap();
 
@@ -2430,7 +2430,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
 fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
     let memory = MemoryBudget::new(1 << 20);
     let table = TableRef::new("public", "docs");
-    let iids = rtdb_types::IidKey::for_tests().table(&table);
+    let iids = rtdb_types::LineageKeys::for_tests().table(&table);
     let write = |id, system_from| {
         let event = StoredEvent { position: None,
             origin: None,
@@ -2469,7 +2469,7 @@ fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
 fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
     let memory = MemoryBudget::new(1 << 20);
     let docs = TableRef::new("public", "docs");
-    let iids = rtdb_types::IidKey::for_tests().table(&docs);
+    let iids = rtdb_types::LineageKeys::for_tests().table(&docs);
     let event = StoredEvent {
         position: None, origin: None, commit_position: 0, entity_key: None, iid: iids.of(&EntityId::Integer(7)),
         system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -2479,9 +2479,9 @@ fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
         .append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap())), Timestamp(1))
         .unwrap();
     assert!(live.has_canonical_entity_iids(&iids));
-    let other_lineage = rtdb_types::IidKey::derive(&[1; 32]).unwrap().table(&docs);
+    let other_lineage = rtdb_types::LineageKeys::derive(&[1; 32]).unwrap().table(&docs);
     assert!(!live.has_canonical_entity_iids(&other_lineage));
-    let other_table = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "other"));
+    let other_table = rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "other"));
     assert!(!live.has_canonical_entity_iids(&other_table));
 }
 
@@ -2494,7 +2494,7 @@ fn canonical_iid_verification_reads_unsigned_execution_bits_and_active_legs() {
         (EntityId::Integer(-1), Value::U16(u16::MAX)),
         (EntityId::String("second".into()), Value::Utf8("second".into())),
     ];
-    let iids = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs"));
+    let iids = rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs"));
     let events = documents.iter().map(|(id, value)| StoredEvent {
         position: None,
         origin: None, commit_position: 0, entity_key: None, iid: iids.of(id), system_from, valid_time: Interval::ALL,
@@ -2524,7 +2524,7 @@ fn foreign_id_aliases_cannot_attest_canonical_iids() {
     ).unwrap();
     let fields = vec![Field::new("_id", ids.data_type().clone(), false)].into();
     let docs = Arc::new(StructArray::try_new(fields, vec![Arc::new(ids)], None).unwrap());
-    let iids = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs"));
+    let iids = rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs"));
     let headers = [EntityId::String("id".into()), EntityId::Integer(1)].map(|id| EventHeader {
         position: None,
         commit_position: 0, iid: iids.of(&id), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
@@ -2837,7 +2837,7 @@ mod chunk_tests {
 
     #[test]
     fn a_transaction_contains_the_tables_its_snapshot_contains() {
-        let state = crate::PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let (base, pending, absent) = (TableRef::new("public", "base"), TableRef::new("public", "pending"), TableRef::new("public", "absent"));
         let put = |transaction: &mut TransactionBuffer, table: &TableRef| {
             let document = StructFields::from([("_id".into(), Value::I64(1))]);
@@ -2859,7 +2859,7 @@ mod chunk_tests {
 
     #[test]
     fn locating_some_iids_of_a_leaf_keeps_exactly_their_rows_in_leaf_order() {
-        let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         for round in 0..4i64 {
             let key = TransactionKey { tx_id: rtdb_types::TxId(round), system_time: Timestamp(10 + round) };
@@ -2912,7 +2912,7 @@ mod chunk_tests {
 
     #[test]
     fn direct_replay_distinguishes_original_effects_from_regenerated_writes() {
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
         transaction.retain_archived_owned_positions(vec![1, 3]).unwrap();
@@ -2955,7 +2955,7 @@ mod chunk_tests {
     #[test]
     fn archive_world_effects_claim_their_own_positions_without_advancing_root_effects() {
         let memory = MemoryBudget::new(1 << 24);
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, memory).unwrap();
         transaction.retain_archived_owned_positions(vec![3, 4, 6, 7]).unwrap();
@@ -3014,7 +3014,7 @@ mod chunk_tests {
     #[test]
     fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snapshot_reads() {
         let memory = MemoryBudget::new(32 << 20);
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -3040,7 +3040,7 @@ mod chunk_tests {
     #[test]
     fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_chunk() {
         let memory = MemoryBudget::new(32 << 20);
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -3263,7 +3263,7 @@ mod chunk_tests {
 
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
-        let partition = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let partition = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let documents = |ids: std::ops::Range<i64>| -> arrow_array::ArrayRef {
             let ids = arrow_array::Int64Array::from_iter_values(ids);
             Arc::new(StructArray::try_new(vec![Field::new("_id", DataType::Int64, false)].into(), vec![Arc::new(ids) as ArrayRef], None).unwrap())

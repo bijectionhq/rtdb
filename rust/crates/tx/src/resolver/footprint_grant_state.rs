@@ -780,7 +780,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let context = grant_test_context(&memory);
         let options = crate::SubmitOptions::default();
-        let base = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let base = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
         let table = ss8_footprint_grants_table();
@@ -827,7 +827,7 @@ mod tests {
         use rtdb_types::{TransactionKey, TxId};
 
         let table = ss8_footprint_grants_table();
-        let base = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let base = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let options = crate::SubmitOptions::default();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut waiter = DurableGrantRow {

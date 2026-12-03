@@ -319,7 +319,7 @@ mod tests {
             EntityIdRef::Integer(i64::MIN),
             EntityIdRef::Uuid([4; 16]),
         ] {
-            let iids = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+            let iids = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
             assert_eq!(id.iid_in(&iids), iids.of(&id.into_owned()));
         }
     }
@@ -359,7 +359,7 @@ mod tests {
             let expected = crate::read_execution_value(&field, array.as_ref(), 0).unwrap().entity_id().unwrap();
             let actual = crate::read_execution_entity_id_as(None, &field, array.as_ref(), 0).unwrap().unwrap();
             assert_eq!(actual.into_owned(), expected);
-            let iids = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+            let iids = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
             assert_eq!(actual.iid_in(&iids), iids.of(&expected));
             assert_eq!(reader.read_entity_id(array.as_ref(), 1).unwrap(), None);
         }

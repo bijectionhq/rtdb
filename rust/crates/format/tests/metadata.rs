@@ -117,7 +117,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None,
     }).collect::<Vec<_>>();
     let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
@@ -193,7 +193,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
+            iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("sku".into(), Value::Utf8(format!("sku-{id}")))])), recency: None,
         }).collect::<Vec<_>>();
         let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("sku".into(), LogicalType::Scalar(ScalarType::Utf8))]);

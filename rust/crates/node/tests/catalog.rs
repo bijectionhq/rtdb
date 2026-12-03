@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 28);
-    let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     if let Some(document) = document {
         let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, Arc::clone(&memory)).unwrap();
         tx.put(TableRef::new("public", "docs"), document, Interval::from_micros(0, i64::MAX).unwrap()).unwrap();

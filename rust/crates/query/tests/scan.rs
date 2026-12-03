@@ -13,7 +13,7 @@ use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, Scal
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
-fn iid(id: &EntityId) -> Iid { rtdb_types::IidKey::for_tests().table(&table()).of(id) }
+fn iid(id: &EntityId) -> Iid { rtdb_types::LineageKeys::for_tests().table(&table()).of(id) }
 fn document(id: i64, value: Value) -> StructFields<Value> { StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)]) }
 fn tx(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64, system: i64) -> TransactionBuffer {
     TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(id), system_time: Timestamp(system) }, Arc::clone(budget)).unwrap()
@@ -27,7 +27,7 @@ async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     use rtdb_query::{collect_owned_identity_candidates, owned_identity_candidates};
     use rtdb_types::{OwnedIdentityScan, OwnedRelation, WorldShadow};
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 24);
     let world = Iid([7; 16]);
     let overlay = OwnedRelation::new("overlay-page").unwrap().in_world(world).unwrap();
@@ -39,7 +39,7 @@ async fn local_overlay_candidate_collection_proves_and_funds_the_lookahead() {
     for id in keys.iter().rev() {
         write.append(table.clone(), StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: Some(id.handle_bytes().into()),
-            iid: rtdb_types::IidKey::for_tests().table(&table).of(id), system_from: system, valid_time: Interval::ALL,
+            iid: rtdb_types::LineageKeys::for_tests().table(&table).of(id), system_from: system, valid_time: Interval::ALL,
             operation: StoredOperation::Put(WorldShadow::Deleted.record(id).unwrap()), recency: None,
         }).unwrap();
     }
@@ -111,7 +111,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
         }
     }
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut put = tx(&state, &memory, 0, 10);
@@ -161,7 +161,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
         }
     }
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut put = tx(&state, &memory, 0, 10);
@@ -193,7 +193,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
     use arrow_schema::DataType;
     use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let width = 1 << 16;
@@ -245,7 +245,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
 async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
     use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
 
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let writes = MemoryBudget::new(1 << 27);
     let row = |id, value, payload: String| {
         let mut row = document(id, value);
@@ -304,7 +304,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
 async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     use rtdb_query::{ScanFragment, TriePrefix, evaluate_fragment};
 
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let writes = MemoryBudget::new(1 << 24);
     let mut write = tx(&state, &writes, 0, 10);
     write.put(table(), document(1, Value::I64(0)), Interval::ALL).unwrap();
@@ -341,7 +341,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
 
 #[tokio::test]
 async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let writes = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let width = 1 << 16;
@@ -435,7 +435,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
     }
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let inner = MemoryStore::default();
     let mut put = tx(&state, &memory, 0, 10);
@@ -479,7 +479,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 #[tokio::test]
 async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_storage() {
     let budget = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let mut transaction = tx(&state, &budget, 0, 0);
     transaction.put(table(), document(1, Value::Struct(StructFields::from([("scalar".into(), Value::U64(u64::MAX)), ("list".into(), Value::list(vec![Value::U8(255)]))]))), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
@@ -506,7 +506,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
 async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_charges() {
     use rtdb_format::ipc::ArrowFile;
     use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     for (id, time, value) in [(0, 10, "old"), (1, 20, "new")] {
         let mut transaction = tx(&state, &memory, id, time);
@@ -547,7 +547,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
 
 #[tokio::test]
 async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut transaction = tx(&state, &memory, 0, 10);
@@ -564,7 +564,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     }
     let trie = CatalogTrie::notification(key, original.data_file_size, original.metadata).unwrap();
     let catalog = TrieCatalog::default().with_tries(table(), [trie], Timestamp(20)).unwrap();
-    let snapshot = Snapshot::new(Arc::new(catalog), Arc::clone(value.table_catalog()), Arc::clone(value.live()), rtdb_types::IidKey::for_tests());
+    let snapshot = Snapshot::new(Arc::new(catalog), Arc::clone(value.table_catalog()), Arc::clone(value.live()), rtdb_types::LineageKeys::for_tests());
     for bypass in [false, true] {
         let context = query_context(snapshot.clone(), Arc::clone(&store), bypass);
         assert_eq!(collect(scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None), context).await.unwrap(), vec![vec![Value::Utf8("wide recency".into())]]);
@@ -573,7 +573,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
 
 #[tokio::test]
 async fn trie_stats_admits_java_maximum_recency_with_date32_narrowing() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut transaction = tx(&state, &memory, 0, 10);
     transaction.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
@@ -587,7 +587,7 @@ async fn trie_stats_admits_java_maximum_recency_with_date32_narrowing() {
 
 #[tokio::test]
 async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l0_coverage() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
@@ -619,7 +619,7 @@ async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l
 
 #[tokio::test]
 async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
@@ -645,7 +645,7 @@ async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_s
         }
     }
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut first = tx(&state, &memory, 0, 10);
     first.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
@@ -681,7 +681,7 @@ async fn a_cell_opener_sees_each_row_version_with_its_needed_columns_and_drops_e
         }
     }
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut write = tx(&state, &memory, 0, 10);
     write.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
@@ -710,7 +710,7 @@ impl rtdb_query::CellOpener for Negating {
 }
 
 fn governed(opener: &Arc<Negating>) -> Arc<QueryContext> {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut write = tx(&state, &memory, 0, 10);
     for id in 1..=3 { write.put(table(), document(id, Value::I64(id)), Interval::ALL).unwrap(); }
@@ -736,7 +736,7 @@ async fn a_where_on_a_sealed_column_filters_the_opened_cells() {
 
 #[tokio::test]
 async fn an_id_written_into_a_partition_is_point_read_through_a_later_snapshot_of_the_database() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut write = tx(&state, &memory, 0, 10);
@@ -871,7 +871,7 @@ fn string_join(context: &QueryContext, value: &str) -> Arc<Relation> {
 #[tokio::test]
 async fn computed_projection_reusing_a_column_id_stops_an_inherited_iid_filter() {
     use rtdb_plan::{JoinKind, NamedExpr, RelationNode, Schema};
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut transaction = tx(&state, &memory, 0, 1_000);
     transaction.put(table(), document(1, Value::Utf8("original".into())), Interval::ALL).unwrap();
@@ -891,7 +891,7 @@ async fn computed_projection_reusing_a_column_id_stops_an_inherited_iid_filter()
 #[tokio::test]
 async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_superseder() {
     for newer_superseder in [false, true] {
-        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 27); let store = Arc::new(MemoryStore::default());
         let mut first = tx(&state, &memory, 0, 1_000);
         first.put(table(), document(1, Value::Utf8(if newer_superseder { "match" } else { "absent" }.into())), Interval::ALL).unwrap();
@@ -919,7 +919,7 @@ async fn join_bloom_prunes_a_nonmatching_older_page_and_preserves_a_newer_supers
 async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
     use rtdb_plan::{JoinKind, RelationNode, Schema};
 
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let mut write = tx(&state, &memory, 0, 100);
     for id in 1..=4 {
@@ -971,7 +971,7 @@ async fn join_iid_admission_uses_distinct_keys_and_reports_header_pruning() {
 
 #[tokio::test]
 async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state, &memory, 0, 100);
@@ -993,7 +993,7 @@ async fn tracing_scan_reports_only_consulted_files_pages_and_loaded_rows() {
 
 #[tokio::test]
 async fn persisted_and_live_history_resolves_before_value_filtering() {
-    let state = PartitionState::empty(TrieConfig::new(2, 2).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(2, 2).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state, &budget, 0, 100);
@@ -1027,7 +1027,7 @@ async fn persisted_and_live_history_resolves_before_value_filtering() {
 #[tokio::test]
 async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_sizes() {
     use rtdb_plan::{NamedExpr,RelationNode,Schema,SortExpr};
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state,&memory,0,100);
@@ -1054,7 +1054,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
 
 #[tokio::test]
 async fn erase_suppresses_history_before_its_system_time_and_reinsert_starts_new_history() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state, &budget, 0, 100);
@@ -1078,7 +1078,7 @@ async fn erase_suppresses_history_before_its_system_time_and_reinsert_starts_new
 
 #[tokio::test]
 async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() {
-    let state = PartitionState::empty(TrieConfig::new(1, 2).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(1, 2).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut write = tx(&state, &budget, 0, 100);
@@ -1101,7 +1101,7 @@ async fn iid_lookup_and_pruned_scans_match_general_history_across_live_leaves() 
 
 #[tokio::test]
 async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_of_its_basis() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut write = tx(&state, &budget, 0, 100);
@@ -1111,7 +1111,7 @@ async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_
     let value = state.value();
     let flushed = value.live().flushed();
     let reopened = PartitionState::new(PartitionValue::loaded(
-        value.trie_catalog().as_ref().clone(), value.table_catalog().as_ref().clone(), flushed, TrieConfig::default(), rtdb_types::IidKey::for_tests()));
+        value.trie_catalog().as_ref().clone(), value.table_catalog().as_ref().clone(), flushed, TrieConfig::default(), rtdb_types::LineageKeys::for_tests()));
     let context = query_context(reopened.value().snapshot(), Arc::clone(&store), false);
     assert_eq!(collect(scan(&context, &["v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap(), vec![vec![Value::I64(9)]]);
     let context = query_context(reopened.value().snapshot(), store, false);
@@ -1120,7 +1120,7 @@ async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_
 
 #[tokio::test]
 async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_valid() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state, &budget, 0, 100);
@@ -1140,7 +1140,7 @@ async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_v
 
 #[tokio::test]
 async fn independent_query_cap_keeps_the_captured_live_generation_and_durable_identity() {
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let mut first = tx(&state, &budget, 0, 100);
@@ -1173,7 +1173,7 @@ async fn each_partition_uses_its_own_read_basis() {
     let store = Arc::new(MemoryStore::default());
     let mut partitions = Vec::new();
     for id in [1, 2] {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         for (tx_id, system, value) in [(0, 100, 1), (1, 200, 2)] {
             let mut write = tx(&state, &budget, tx_id, system);
             write.put(table(), document(id, Value::I64(value)), Interval::ALL).unwrap();
@@ -1241,7 +1241,7 @@ async fn collect_with_scan_counts(relation: Arc<Relation>, context: Arc<QueryCon
 async fn is_not_null_prunes_a_known_zero_root_through_direct_columns_and_identity_aliases() {
     use rtdb_plan::{NamedExpr, UnaryOp};
 
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
     let valid = Interval::from_micros(0, 100).unwrap();
@@ -1308,7 +1308,7 @@ async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matchin
     use rtdb_types::EventOp;
 
     for operation in [EventOp::Put, EventOp::Delete, EventOp::Erase] {
-        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let budget = MemoryBudget::new(1 << 27);
         let store = Arc::new(MemoryStore::default());
         let original = Interval::from_micros(0, 100).unwrap();
@@ -1366,7 +1366,7 @@ async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matchin
 
 #[tokio::test]
 async fn an_inverted_temporal_range_matches_nothing() {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let mut transaction = tx(&state, &budget, 0, 10);
     transaction.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
@@ -1382,7 +1382,7 @@ async fn an_inverted_temporal_range_matches_nothing() {
 
 #[tokio::test]
 async fn a_nonmatching_page_overlapping_no_emitted_version_in_valid_time_is_pruned() {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27); let store = Arc::new(MemoryStore::default());
     for (index, (system, v, from, to)) in [(100, 1, 100, 200), (200, 2, 300, 400), (300, 1, 500, 700), (400, 3, 600, 800)].into_iter().enumerate() {
         let mut transaction = tx(&state, &budget, index as i64, system);
@@ -1402,7 +1402,7 @@ async fn a_nonmatching_page_overlapping_no_emitted_version_in_valid_time_is_prun
 
 #[tokio::test]
 async fn future_system_time_ranges_see_versions_live_at_the_basis() {
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 27);
     let store = Arc::new(MemoryStore::default());
 

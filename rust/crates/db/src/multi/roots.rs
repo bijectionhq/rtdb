@@ -348,7 +348,7 @@ pub(crate) async fn current_colds(store: &dyn ObjectStore) -> Result<Vec<(Uuid, 
 impl super::MultiDatabase {
     /// Retires this database's superseded root objects (`DomainStorage::retire_root_objects_of`).
     pub(super) async fn retire_root_objects(&self) -> Result<()> {
-        crate::domain::retire_root_objects(&self.store, self.options.iid_key.object_names().clone(), Arc::clone(&self.catalogs.cache), self.options.database).await?;
+        crate::domain::retire_root_objects(&self.store, self.options.lineage_keys.object_names().clone(), Arc::clone(&self.catalogs.cache), self.options.database).await?;
         Ok(())
     }
 

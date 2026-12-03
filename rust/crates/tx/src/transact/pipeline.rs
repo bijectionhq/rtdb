@@ -201,7 +201,7 @@ impl TransactPipeline {
 
     /// The first-round keys of `request`; see [`TransactState::read_keys`].
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        state::read_keys(&self.meta, self.durable.head().snapshot.iid_key(), request, authority)
+        state::read_keys(&self.meta, self.durable.head().snapshot.lineage_keys(), request, authority)
     }
 
     fn speculative(&self) -> Result<HeadState> {
@@ -377,9 +377,9 @@ impl TransactPipeline {
             Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
         };
         let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
-        let effect_reads = state::read_keys(&durable.meta, durable.snapshot.iid_key(), effect, None);
+        let effect_reads = state::read_keys(&durable.meta, durable.snapshot.lineage_keys(), effect, None);
         if written.effects.iter().filter_map(Effect::row_key)
-            .any(|(table, id)| effect_reads.contains(&holder::point(durable.snapshot.iid_key(), table, &id))
+            .any(|(table, id)| effect_reads.contains(&holder::point(durable.snapshot.lineage_keys(), table, &id))
                 || effect.guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range, .. }
                     if *table == store_table() && matches!(&id, EntityId::Binary(key) if range.contains(key)))))
         {
@@ -668,7 +668,7 @@ mod reclaim_tests {
     fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests());
+            rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
         pipeline.reclaim_store_history(3).unwrap();
@@ -678,7 +678,7 @@ mod reclaim_tests {
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
         let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests());
+            rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
     }
 
@@ -786,7 +786,7 @@ mod reclaim_tests {
                 (*head.catalog).clone(),
                 meta,
                 live,
-                head.snapshot.iid_key().clone(),
+                head.snapshot.lineage_keys().clone(),
             )?;
         }
         let cut = head.cut();

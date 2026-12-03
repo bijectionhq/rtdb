@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn redeeming_caps_the_current_catalog_at_the_issued_times_whenever_it_is_redeemed() {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let partition = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let partition = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let apply = |key| {
             let write = TransactionBuffer::new(partition.snapshot(), key, Arc::clone(&memory)).unwrap().stage().unwrap();
             partition.apply(&write).unwrap();

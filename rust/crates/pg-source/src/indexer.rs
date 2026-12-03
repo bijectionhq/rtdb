@@ -197,7 +197,7 @@ mod tests {
         let field = Field::new("_id", DataType::Int32, true);
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(Int32Array::from(vec![None::<i32>]))]).unwrap();
         let table = TableRef::new("public", "docs");
-        let iids = rtdb_types::IidKey::for_tests().table(&table);
+        let iids = rtdb_types::LineageKeys::for_tests().table(&table);
         let error = put_header(&iids, &batch, 0, 0, None, None, Timestamp(1), || missing_id(&table, RowKind::Put)).unwrap_err();
         assert_eq!(error.code, "xtdb.postgres/missing-id");
         assert_eq!(error.message.as_deref(), Some("Missing '_id' in row from public.docs"));

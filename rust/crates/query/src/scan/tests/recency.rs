@@ -83,7 +83,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let compacted = Snapshot::new(
         Arc::clone(head.trie_catalog()),
         Arc::clone(head.table_catalog()),
-        Arc::new(rtdb_index::LiveIndex::new(head.live().latest_completed_tx(), Default::default())), rtdb_types::IidKey::for_tests(),
+        Arc::new(rtdb_index::LiveIndex::new(head.live().latest_completed_tx(), Default::default())), rtdb_types::LineageKeys::for_tests(),
     );
     assert!(compacted.segments(&table).is_empty());
     assert_eq!(compacted.trie_entries(&table).len(), 2);

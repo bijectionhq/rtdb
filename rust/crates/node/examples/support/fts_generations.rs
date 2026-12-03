@@ -37,7 +37,7 @@ impl Bundle {
     fn write(directory: &Path, name: &str, rows: Vec<&Row>, basis: Timestamp) -> Self {
         let mut rows: Vec<_> = rows.into_iter().map(|row| SearchRow {
             position: None,
-            identity: None, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id(row))).0,
+            identity: None, iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id(row))).0,
             system_from: basis.0,
             valid_from: Timestamp::MIN.0,
             valid_to: Timestamp::MAX.0,
@@ -162,7 +162,7 @@ impl Overlay {
     ) -> Option<Self> {
         if !complete || through < base.basis { return None; }
         let rows = snapshot_rows(session, base.valid, through, &where_ids(ids.iter().copied())).await;
-        let changed = ids.iter().map(|id| rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(*id)).0).collect();
+        let changed = ids.iter().map(|id| rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(*id)).0).collect();
         let rows = by_iid(rows);
         let bundle = Bundle::write(directory, "overlay", rows.values().collect(), through);
         Some(Self { from: base.basis, through, valid: base.valid, changed, rows, bundle })
@@ -174,7 +174,7 @@ async fn snapshot_rows(session: &mut NativeSession, valid: Timestamp, basis: Tim
 }
 
 fn by_iid(rows: Vec<Row>) -> BTreeMap<Iid, Row> {
-    rows.into_iter().map(|row| (rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id(&row))).0, row)).collect()
+    rows.into_iter().map(|row| (rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id(&row))).0, row)).collect()
 }
 
 struct Search<'a> {

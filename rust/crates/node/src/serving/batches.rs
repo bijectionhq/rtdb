@@ -285,7 +285,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
         let put = |tx: i64| {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&docs()).of(&EntityId::Integer(tx)),
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(tx)),
                 system_from: Timestamp(tx * 10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(tx))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
@@ -311,7 +311,7 @@ mod tests {
         }
         store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
-        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_types::IidKey::for_tests()).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default()), rtdb_types::LineageKeys::for_tests()).unwrap();
         (head, Arc::new(BufferPool::new(store, 1 << 20)))
     }
 

@@ -14,7 +14,7 @@ fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(10 + id), valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(),
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(10 + id), valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(),
         operation: match id % 4 {
             0 => doc(id, Some(Value::list(vec![Value::Utf8("a".into()), Value::Utf8(format!("t{id}"))]))),
             1 => doc(id, None),
@@ -64,7 +64,7 @@ fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_even
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(),
+            iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(),
             operation: if id % 7 == 6 { StoredOperation::Delete } else {
                 let mut document = StructFields::from([("_id".into(), Value::I64(id))]);
                 for name in columns { document.insert((*name).into(), cell(name, id)); }
@@ -117,7 +117,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
+            iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(document), recency: Some(Timestamp(100 + id)),
         }
     };
@@ -155,7 +155,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
 
 #[test]
 fn compaction_admits_typed_null_padding_before_allocating_it() {
-    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL,
+    let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::new()), recency: None };
     let page = build_event_batch_with_recency(&[event], Some(StructFields::new()), None, false).unwrap();
     let page = EventBatch::new(page).unwrap().page_events().unwrap();
@@ -181,7 +181,7 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("record".into(), record), ("fixed".into(), fixed)])),
     };
     let record = |value| Value::Struct(StructFields::from([("x".into(), value)]));
@@ -213,7 +213,7 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("v".into(), Value::Struct(StructFields::from([("x".into(), value)])))])),
     };
     let events = [event(1, Value::Undefined), event(2, Value::Utf8("present".into())), event(3, Value::Null)];
@@ -245,7 +245,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
     };
     let events = [
@@ -287,7 +287,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
         let target = StructFields::from([("v".into(), source_type.join(&text))]);
         let events = values.into_iter().enumerate().map(|(row, value)| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
-            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(row as i64)), system_from: Timestamp(10), valid_time: Interval::ALL,
+            iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(row as i64)), system_from: Timestamp(10), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
         }).collect::<Vec<_>>();
         let page = EventBatch::new(build_event_batch_with_recency(&events, Some(source), None, false).unwrap()).unwrap();
@@ -308,7 +308,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
 fn row_backed_event_columns_admit_all_cells_before_building_the_uri_array() {
     let event = |value| StoredEvent {
         position: None, origin: None, commit_position: 0, entity_key: None, recency: None,
-        iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(10), valid_time: Interval::ALL,
+        iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(10), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
     };
     let fields = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::Uri))]);

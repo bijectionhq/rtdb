@@ -186,7 +186,7 @@ impl ReplicationDriver {
                             message,
                             value.live().latest_completed_tx(),
                             &self.resolve.memory,
-                            value.snapshot().iid_key(),
+                            value.snapshot().lineage_keys(),
                         )?;
                         self.apply_transaction(
                             &writes,

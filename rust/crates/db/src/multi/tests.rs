@@ -238,7 +238,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let staged = rtdb_index::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
         .unwrap();
     let live = head.live().apply(&staged).unwrap();
-    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.iid_key().clone()).unwrap();
+    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.lineage_keys().clone()).unwrap();
 
     assert!(head.live().last_writes().is_empty());
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
@@ -2916,7 +2916,7 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, -1, "registers the table")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
-    let keyed = rtdb_types::IidKey::for_tests().table(&table());
+    let keyed = rtdb_types::LineageKeys::for_tests().table(&table());
     writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), keyed.of(&EntityId::Integer(id)))).collect()).await.unwrap();
 
     let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog).unwrap());
@@ -3619,7 +3619,7 @@ impl rtdb_types::LineageSecrets for Lineages {
 
 /// Whether `database`'s live rows hold `id` of `table()` under the iid `secret` derives.
 fn holds_under(database: &MultiDatabase, secret: [u8; 32], id: i64) -> bool {
-    let iid = rtdb_types::IidKey::derive(&secret).unwrap().table(&table()).of(&EntityId::Integer(id));
+    let iid = rtdb_types::LineageKeys::derive(&secret).unwrap().table(&table()).of(&EntityId::Integer(id));
     !database.head().live().point(&table(), iid, &rtdb_types::MemoryBudget::new(1 << 20)).unwrap().is_empty()
 }
 

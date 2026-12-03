@@ -20,7 +20,7 @@ use rtdb_query::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 pub use rtdb_temporal::time_map::receipts_table;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Iid, IidKey, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, EntityId, Iid, LineageKeys, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
     rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
 };
@@ -46,13 +46,13 @@ pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
     ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
 }
 
-/// The read of one entity of `table`, in the database `iid_key` keys.
-pub(crate) fn point(iid_key: &IidKey, table: &TableRef, id: &EntityId) -> ReadKey {
-    ReadKey::Point { table: table.clone(), iid: iid_key.table(table).of(id) }
+/// The read of one entity of `table`, in the database `lineage_keys` keys.
+pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId) -> ReadKey {
+    ReadKey::Point { table: table.clone(), iid: lineage_keys.table(table).of(id) }
 }
 
-pub(crate) fn store_point(iid_key: &IidKey, key: &[u8]) -> ReadKey {
-    point(iid_key, &store_table(), &EntityId::Binary(key.to_vec()))
+pub(crate) fn store_point(lineage_keys: &LineageKeys, key: &[u8]) -> ReadKey {
+    point(lineage_keys, &store_table(), &EntityId::Binary(key.to_vec()))
 }
 
 /// The read a count constraint over `index` makes, evaluated at `at`.
@@ -120,14 +120,14 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
 /// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
 pub(crate) struct Reads<'a> {
     set: &'a ReadSet,
-    iid_key: IidKey,
+    lineage_keys: LineageKeys,
     misses: RefCell<BTreeSet<ReadKey>>,
 }
 
 impl<'a> Reads<'a> {
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
     pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
-        Self { set, iid_key: head.snapshot.iid_key().clone(), misses: RefCell::default() }
+        Self { set, lineage_keys: head.snapshot.lineage_keys().clone(), misses: RefCell::default() }
     }
 
     fn held(&self, key: ReadKey) -> Result<()> {
@@ -139,11 +139,11 @@ impl<'a> Reads<'a> {
     pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
 
     /// The ordered store at `cut`, read through this decision's set.
-    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut, &self.iid_key) }
+    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut, &self.lineage_keys) }
 
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        self.history_iid(table, self.iid_key.table(table).of(id))
+        self.history_iid(table, self.lineage_keys.table(table).of(id))
     }
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
@@ -291,7 +291,7 @@ pub(crate) fn stage(
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
 ) -> Result<Staged> {
-    let addresses = rtdb_index::fold_meta::Addresses::new(catalog, base.snapshot.iid_key());
+    let addresses = rtdb_index::fold_meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance(cut)?;

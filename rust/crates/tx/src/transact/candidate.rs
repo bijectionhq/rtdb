@@ -111,7 +111,7 @@ impl<'a> Candidate<'a> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let addresses = rtdb_index::fold_meta::Addresses::new(catalog, snapshot.iid_key());
+        let addresses = rtdb_index::fold_meta::Addresses::new(catalog, snapshot.lineage_keys());
         self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
@@ -128,7 +128,7 @@ impl<'a> Candidate<'a> {
 
     fn addresses(&self) -> rtdb_index::fold_meta::Addresses<'_> {
         let snapshot = &self.view.head.snapshot;
-        rtdb_index::fold_meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.iid_key())
+        rtdb_index::fold_meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {

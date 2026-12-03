@@ -23,8 +23,8 @@ impl CustodyWriterFence {
         result.map(Lookup::Found)
     }
 
-    /// The read [`Self::matches`] makes, in the database `iid_key` keys.
-    pub fn read_key(&self, iid_key: &rtdb_types::IidKey) -> holder::ReadKey { holder::point(iid_key, &self.table, &self.id) }
+    /// The read [`Self::matches`] makes, in the database `lineage_keys` keys.
+    pub fn read_key(&self, lineage_keys: &rtdb_types::LineageKeys) -> holder::ReadKey { holder::point(lineage_keys, &self.table, &self.id) }
 
     pub(super) fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
         let current = now.max(rows.head().system_time);

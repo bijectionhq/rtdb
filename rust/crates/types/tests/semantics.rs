@@ -35,7 +35,7 @@ fn structure(fields: &[(&str, T)]) -> T {
 }
 
 fn iids() -> rtdb_types::TableIids {
-    rtdb_types::IidKey::derive(&[0x5a; 32]).unwrap().table(&TableRef::new("public", "docs"))
+    rtdb_types::LineageKeys::derive(&[0x5a; 32]).unwrap().table(&TableRef::new("public", "docs"))
 }
 
 #[test]

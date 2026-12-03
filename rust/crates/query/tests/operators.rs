@@ -379,7 +379,7 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
 
 #[test]
 fn transaction_catalog_contains_exactly_one_database_and_resolving_partition() {
-    let state = rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     for partitions in [vec![], vec![snapshot.clone(), snapshot.clone()]] {

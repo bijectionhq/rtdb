@@ -415,7 +415,7 @@ mod tests {
         TransactionKey { tx_id: TxId(tx), system_time: Timestamp(time) }
     }
 
-    fn iids() -> TableIids { rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
+    fn iids() -> TableIids { rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
 
     fn canonical_bucket(
         id: EntityId, rows: impl IntoIterator<Item = (EntityId, TransactionKey)>,

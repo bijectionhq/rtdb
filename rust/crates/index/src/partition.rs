@@ -4,7 +4,7 @@ use std::sync::Arc;
 use parking_lot::{Mutex, RwLock};
 use rtdb_format::keys::TrieKey;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, CatalogCheckpoint, IidKey, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
 use crate::{
     CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
@@ -23,15 +23,15 @@ pub struct PartitionValue {
     live_snapshot: Option<Arc<LiveIndex>>,
     catalog_publication: Option<CatalogPublication>,
     head: Option<(Arc<BoundedCatalog>, Arc<FoldMeta>)>,
-    iid_key: IidKey,
+    lineage_keys: LineageKeys,
 }
 
 impl PartitionValue {
-    /// A partition over a catalog whose rows run through `flushed`, in a database of the lineage `iid_key` keys.
-    pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, flushed: Option<TransactionKey>, config: TrieConfig, iid_key: IidKey) -> Self {
+    /// A partition over a catalog whose rows run through `flushed`, in a database of the lineage `lineage_keys` keys.
+    pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, flushed: Option<TransactionKey>, config: TrieConfig, lineage_keys: LineageKeys) -> Self {
         Self { trie_catalog: Arc::new(trie_catalog), table_catalog: Arc::new(table_catalog),
             live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
-            head: None, iid_key }
+            head: None, lineage_keys }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.table_catalog }
@@ -48,7 +48,7 @@ impl PartitionValue {
     }
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
-        Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live), self.iid_key.clone())
+        Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live), self.lineage_keys.clone())
             .with_catalog_publication(self.catalog_publication)
     }
 }
@@ -127,8 +127,8 @@ impl PartitionState {
             published: Mutex::new(None),
         }
     }
-    pub fn empty(config: TrieConfig, iid_key: IidKey) -> Result<Self> {
-        Ok(Self::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables()?, None, config, iid_key)))
+    pub fn empty(config: TrieConfig, lineage_keys: LineageKeys) -> Result<Self> {
+        Ok(Self::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables()?, None, config, lineage_keys)))
     }
     pub fn value(&self) -> Arc<PartitionValue> { Arc::clone(&self.value.read()) }
 
@@ -389,7 +389,7 @@ mod tests {
     fn the_published_snapshot_keeps_its_announced_checkpoint() {
         use rtdb_types::{StorageEpoch, StorageVersion};
 
-        let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
         let cut = CatalogCut {
             storage_version: StorageVersion(1), storage_epoch: StorageEpoch(0),
             replica_epoch: StorageEpoch(0), through: ReplicaPosition(5),
@@ -417,7 +417,7 @@ mod tests {
     fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let write = |id: i64| {
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) };
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn a_reader_of_a_superseded_catalog_never_protects_a_garbage_trie() {
-        let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
         let reader = state.snapshot();
         let collection = state.trie_collection();
         assert!(Arc::ptr_eq(collection.current().trie_catalog(), reader.trie_catalog_ref()),
@@ -448,7 +448,7 @@ mod tests {
     fn a_write_that_no_longer_follows_the_live_index_is_refused_and_leaves_it_unchanged() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};
-        let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
         let mut transaction = crate::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();

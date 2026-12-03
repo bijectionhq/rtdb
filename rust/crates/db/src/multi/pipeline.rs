@@ -1241,13 +1241,13 @@ impl MultiDatabase {
         self.refresh().await?;
         let tenure = self.authority()?;
         self.check_managed_appointment(tenure.epoch, appointment, Timestamp::MIN).await?;
-        Ok(self.durable_lookup(appointment.read_keys(&self.options.iid_key), |state, set| appointment.status(state, set, key)).await?.0)
+        Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.status(state, set, key)).await?.0)
     }
 
     /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
     pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
         let now = self.append_authority(epoch)?.upper().max(self.durable_transactions().cut().system_time.next()?).max(at);
-        Ok(self.durable_lookup(appointment.read_keys(&self.options.iid_key), |state, set| appointment.check_current(state, set, now)).await?.1)
+        Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
     }
 
     pub fn write_features(&self) -> &'static [&'static str] {
@@ -1423,7 +1423,7 @@ impl MultiDatabase {
         let upper = self.append_authority(tenure.epoch)?.upper();
         let decision_time = now.max(self.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
-        let (prepared, _) = self.durable_lookup(request.read_keys(&self.options.iid_key), |state, set| request.prepare(state, set, decision_time)).await?;
+        let (prepared, _) = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
         let (mut transaction, admission) = match prepared {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
@@ -1445,7 +1445,7 @@ impl MultiDatabase {
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.append_authority(tenure.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }
-            self.durable_lookup(request.read_keys(&self.options.iid_key), |state, set| request.check_effect(state, set, clock)).await?;
+            self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
             (self.clock)()
         } else {
@@ -1467,7 +1467,7 @@ impl MultiDatabase {
         let (upper, receipts) = self.commit_one(tenure, write).await?;
         let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
             // The original's own witnessed `hi`: its terminal folds that witness, and the ack waits for the terminal.
-            let current = self.durable_lookup(request.read_keys(&self.options.iid_key), |state, set| request.check_terminal(state, set, upper, &claims)).await;
+            let current = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.check_terminal(state, set, upper, &claims)).await;
             let terminal_clock = if current.is_ok() {
                 upper
             } else {

@@ -730,7 +730,7 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     let range = read.range.page_range(read.after.as_deref(), read.reverse);
     let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: range.start, hi: range.end.unwrap_or_default() };
     let reads = reads::read(head, storage, &BTreeSet::from([key]), at, STORE_PAGE_READ_BYTES).await?;
-    StoreView::new(&reads, &head.meta, at, head.snapshot.iid_key()).store_page(read)
+    StoreView::new(&reads, &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
 }
 
 /// Refuses while a store closure over `ranges` is still building at `served`.
@@ -743,7 +743,7 @@ pub(crate) async fn require_store_closure_ready(
     let cut = head.cut();
     let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: Vec::new(), hi: Vec::new() };
     let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
-    StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.iid_key()).require_store_closure_ready_at(ranges, served)
+    StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
 
 /// Answers every key range of the store from one read of the whole store, since a closure check reads ranges of

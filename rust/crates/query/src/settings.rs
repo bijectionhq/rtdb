@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn settings_that_keep_every_partition_cap_share_the_captured_catalog() {
         let memory = MemoryBudget::new(1 << 26);
-        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         for tx in [1, 2] {
             let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) }, Arc::clone(&memory)).unwrap();
             buffer.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(tx))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
@@ -514,7 +514,7 @@ mod tests {
         use rtdb_expr::PgCatalogLookup;
         let memory = MemoryBudget::new(1 << 26);
         let partition = |table: &str| {
-            let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+            let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
             let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
             let mut buffer = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
             buffer.put(TableRef::new("public", table), StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
@@ -548,7 +548,7 @@ mod tests {
         }
 
         let memory = MemoryBudget::new(1 << 26);
-        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         for tx in [1, 2] {
             let mut buffer = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) }, Arc::clone(&memory)).unwrap();
             buffer.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(tx))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();

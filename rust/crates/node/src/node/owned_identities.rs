@@ -612,7 +612,7 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
     use rtdb_types::{Iid, Interval, TransactionKey, TxId, WorldShadow};
     use tokio_util::sync::CancellationToken;
 
-    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests())?;
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
     let memory = rtdb_columnar::MemoryBudget::new(1 << 26);
     let relation = OwnedRelation::new("overlay-page")?.in_world(Iid([7; 16]))?;
     let table = relation.table("alice");

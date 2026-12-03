@@ -107,7 +107,7 @@ mod tests {
     fn head(history_floor: u64) -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
-            rtdb_types::IidKey::for_tests());
+            rtdb_types::LineageKeys::for_tests());
         let catalog = head.catalog.with_fold(rtdb_index::catalog::FoldImage { history_floor, ..head.catalog.fold().clone() });
         HeadState { catalog: Arc::new(catalog), ..head }
     }
@@ -144,7 +144,7 @@ mod tests {
         let catalog = catalog.step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
         store.delete(&rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 6), system_time: Timestamp(60) }).unwrap();
-        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(5)), TrieConfig::default()), rtdb_types::IidKey::for_tests()).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(5)), TrieConfig::default()), rtdb_types::LineageKeys::for_tests()).unwrap();
         (head, store)
     }
 

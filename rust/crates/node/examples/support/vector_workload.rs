@@ -280,7 +280,7 @@ async fn churn(node: &Node, session: &mut NativeSession, captured: &CapturedInde
     let fresh = data.clusters.len() as i64 + 1;
     let initial = session.query_context().await.unwrap();
     let before = captured.plans.search(&initial, query, VALID_AT, Filter::All, None).await;
-    let reassigned_only = BTreeSet::from([rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(reassigned as i64))]);
+    let reassigned_only = BTreeSet::from([rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(reassigned as i64))]);
     let filter = Filter::RandomBelow(10);
     assert!(captured.plans.search(&initial, query, VALID_AT, filter, Some(&reassigned_only)).await.is_empty());
 
@@ -307,7 +307,7 @@ async fn churn(node: &Node, session: &mut NativeSession, captured: &CapturedInde
     assert_eq!(result, expected);
     assert!(all_probes["changed_iids"].as_u64().unwrap() >= 66);
 
-    let stale_ids = removed.into_iter().chain([reassigned as i64, fresh]).map(|id| rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(id))).collect();
+    let stale_ids = removed.into_iter().chain([reassigned as i64, fresh]).map(|id| rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(id))).collect();
     let without_shadowing = captured.plans.search(&current, query, VALID_AT, Filter::All, Some(&stale_ids)).await;
     assert!(without_shadowing.len() < TOP);
     let samples = compare_routes(&current, captured, data, query_count, filters, probes).await;

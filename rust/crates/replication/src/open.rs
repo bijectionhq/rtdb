@@ -24,7 +24,7 @@ use rtdb_storage::{
 };
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, IidKey, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
+    Anomaly, LineageKeys, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
     kernel::{Announce, Digest, Header, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
@@ -133,7 +133,7 @@ impl RecoveredPartition {
 /// `BoundedCatalog::install` of its root, then a replay cursor over the retained log.
 ///
 /// The log is trimmed through the previous announce, so the scan for the newest one reads at most two flush intervals.
-/// `iid_key` is the key of the database's lineage, which every iid it writes or reads is derived under.
+/// `lineage_keys` is the key of the database's lineage, which every iid it writes or reads is derived under.
 #[allow(clippy::too_many_arguments)]
 pub async fn open_from_root(
     logs: &Arc<PartitionLogs>,
@@ -141,7 +141,7 @@ pub async fn open_from_root(
     cache: Arc<PageCache>,
     config: TrieConfig,
     limits: FoldMetaLimits,
-    iid_key: IidKey,
+    lineage_keys: LineageKeys,
     replay: Replay,
     cancellation: &CancellationToken,
 ) -> Result<RecoveredPartition> {
@@ -181,7 +181,7 @@ pub async fn open_from_root(
             Some(announced) => {
                 require_catalog_codec(announced.announce.codec)?;
                 let root = root_of(kernel, &announced.announce);
-                let catalog = BoundedCatalog::install(root, logs.store(), iid_key.object_names().clone(), cache).await.map_err(refuse)?;
+                let catalog = BoundedCatalog::install(root, logs.store(), lineage_keys.object_names().clone(), cache).await.map_err(refuse)?;
                 validate_open_image(
                     &catalog,
                     root,
@@ -194,7 +194,7 @@ pub async fn open_from_root(
                 kernel,
                 TableCatalog::default().with_system_tables()?,
                 logs.store(),
-                iid_key.object_names().clone(),
+                lineage_keys.object_names().clone(),
                 cache,
             ),
         });
@@ -217,14 +217,14 @@ pub async fn open_from_root(
             catalog.as_ref().clone(),
             meta,
             LiveIndex::new(flushed, config),
-            iid_key.clone(),
+            lineage_keys.clone(),
         ).map_err(refuse)?;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
             head.snapshot.trie_catalog().clone(),
             catalog.table_catalog().as_ref().clone(),
             flushed,
             config,
-            iid_key,
+            lineage_keys,
         )));
         partition.install_head(
             Arc::clone(&head.catalog),
@@ -627,7 +627,7 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
             FoldMetaLimits::default(),
-            IidKey::for_tests(),
+            LineageKeys::for_tests(),
             Replay::All,
             &CancellationToken::new(),
         )
@@ -789,7 +789,7 @@ mod tests {
         };
         replica.enqueue(transaction.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let cancel = CancellationToken::new();
-        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), IidKey::for_tests(), Replay::All, &cancel);
+        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), LineageKeys::for_tests(), Replay::All, &cancel);
         let before_announce = reopen(Arc::clone(&pages)).await.unwrap();
         assert!(before_announce.announced.is_none());
         assert!(before_announce.progress.tx_key.is_none());
@@ -847,7 +847,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let reopen = || open_from_root(
             &logs, [3; 16], PageCache::new(Arc::clone(&memory)), TrieConfig::default(),
-            FoldMetaLimits::default(), IidKey::for_tests(), Replay::All, &cancel,
+            FoldMetaLimits::default(), LineageKeys::for_tests(), Replay::All, &cancel,
         );
         let claim = ReplicaEnvelope {
             term: Term(1), term_sequence: Some(TermSequence(0)),

@@ -185,7 +185,7 @@ mod tests {
         };
         let owner = "owner";
         let options = SubmitOptions { user: Some(owner.into()), ..Default::default() };
-        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let root = OwnedRelation::new(SHARED_COLUMN_CARRIERS)?;
         let overlay = OwnedRelation::new("fact_unit_column_payloads")?;
         let fence = "ab".repeat(32);

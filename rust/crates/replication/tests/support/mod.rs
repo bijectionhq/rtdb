@@ -136,7 +136,7 @@ impl Harness {
     /// Opens the partition from its newest announced root, as a restarting node does.
     pub async fn open(&self) -> Result<RecoveredPartition> {
         open_from_root(&self.logs(), INCARNATION, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
-            rtdb_types::IidKey::for_tests(), Replay::All, &CancellationToken::new()).await
+            rtdb_types::LineageKeys::for_tests(), Replay::All, &CancellationToken::new()).await
     }
 
     pub async fn start(&self) -> Running { self.start_with(false).await }
@@ -177,7 +177,7 @@ impl Harness {
     async fn run(&self, replay: Replay, config: ReplicationConfig, serving: bool) -> Running {
         let logs = self.logs();
         let recovered = open_from_root(&logs, INCARNATION, Arc::clone(&self.pages), TrieConfig::default(),
-            FoldMetaLimits::default(), rtdb_types::IidKey::for_tests(), replay, &CancellationToken::new()).await.unwrap();
+            FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), replay, &CancellationToken::new()).await.unwrap();
         let storage = self.storage();
         let partition = Arc::clone(&recovered.partition);
         let progress = ProgressMonitor::new(recovered.progress.clone());

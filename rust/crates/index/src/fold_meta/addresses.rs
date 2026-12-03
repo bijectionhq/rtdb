@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, EntityId, Iid, IidKey, Result, TableRef};
+use rtdb_types::{Anomaly, EntityId, Iid, LineageKeys, Result, TableRef};
 
 use crate::catalog::TableCatalog;
 
@@ -8,11 +8,11 @@ use crate::catalog::TableCatalog;
 #[derive(Clone, Copy)]
 pub struct Addresses<'a> {
     catalog: &'a TableCatalog,
-    iids: &'a IidKey,
+    iids: &'a LineageKeys,
 }
 
 impl<'a> Addresses<'a> {
-    pub fn new(catalog: &'a TableCatalog, iids: &'a IidKey) -> Self { Self { catalog, iids } }
+    pub fn new(catalog: &'a TableCatalog, iids: &'a LineageKeys) -> Self { Self { catalog, iids } }
 
     /// The oid of `table`, which the catalog must already hold.
     pub fn oid(&self, table: &TableRef) -> Result<u32> {

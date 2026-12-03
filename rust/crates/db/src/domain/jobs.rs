@@ -113,15 +113,15 @@ impl DomainStorage {
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
         let all = catalog.tables().cloned().collect::<Vec<_>>();
-        let iid_key = self.iid_key(inc).await?;
-        let head = HeadState::from_parts(catalog.as_ref().clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), iid_key.clone())?
+        let lineage_keys = self.lineage_keys(inc).await?;
+        let head = HeadState::from_parts(catalog.as_ref().clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys.clone())?
             .make_resident(tables.unwrap_or(&all)).await?;
         let flushed = TransactionKey {
             tx_id: TxId(i64::try_from(root.through).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root position overflows"))?),
             system_time: head.cut().system_time,
         };
         Ok(Some(Arc::new(PartitionValue::loaded(head.snapshot.trie_catalog().clone(), head.snapshot.table_catalog().clone(),
-            Some(flushed), TrieConfig::default(), iid_key))))
+            Some(flushed), TrieConfig::default(), lineage_keys))))
     }
 
     async fn build_compaction(

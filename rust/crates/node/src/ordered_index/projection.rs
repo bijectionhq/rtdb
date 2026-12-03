@@ -588,7 +588,7 @@ mod tests {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&Value::I64(id).entity_id().unwrap()),
+            iid: rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&Value::I64(id).entity_id().unwrap()),
             system_from: Timestamp(system),
             valid_time: valid,
             operation: StoredOperation::Put(StructFields::from([

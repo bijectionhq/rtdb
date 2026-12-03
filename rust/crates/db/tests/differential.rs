@@ -23,7 +23,7 @@ const AFTER_CUT: &[Write] = &[Write::Put(2, "two again"), Write::Delete(3), Writ
 type Documents = BTreeMap<Iid, StructFields<Value>>;
 
 /// The IID both routes key an integer `_id` by: both open under the test lineage secret, so they derive the same one.
-fn iid(id: i64) -> Iid { rtdb_types::IidKey::for_tests().table(&docs()).of(&EntityId::Integer(id)) }
+fn iid(id: i64) -> Iid { rtdb_types::LineageKeys::for_tests().table(&docs()).of(&EntityId::Integer(id)) }
 
 /// Each live entity's text by `_id` at the end of each cut.
 const EXPECTED: [&[(i64, &str)]; 2] = [&[(1, "one"), (2, "two"), (3, "three")], &[(1, "one"), (2, "two again"), (4, "four")]];

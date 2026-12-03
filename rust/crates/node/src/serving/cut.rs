@@ -217,7 +217,7 @@ mod tests {
     async fn a_statement_that_does_not_bind_returns_its_bind_error() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(legacy_incarnation(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
-            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::IidKey::for_tests());
+            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
         assert!(snapshot(&head, head.cut(), &reads).await.is_err());
     }

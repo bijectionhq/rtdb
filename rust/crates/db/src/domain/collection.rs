@@ -21,7 +21,7 @@ use rtdb_index::catalog::{BoundedCatalog, root_name};
 use rtdb_storage::sealing::unit_keys::{unit_key_generation, unit_key_object};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
-use rtdb_types::{Anomaly, IidKey, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
 use uuid::Uuid;
 
 use super::{
@@ -338,7 +338,7 @@ fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
 
 /// The key `inc`'s catalog top pages are named under, from its lineage secret.
 pub(crate) async fn object_names(secrets: &dyn LineageSecrets, inc: Uuid) -> Result<ObjectNameKey> {
-    Ok(IidKey::of(&*secrets.of(*inc.as_bytes())).await?.object_names().clone())
+    Ok(LineageKeys::of(&*secrets.of(*inc.as_bytes())).await?.object_names().clone())
 }
 
 /// A root with the database whose lineage names its top page, which a walk of it has to know.

@@ -1167,7 +1167,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let delta_memory = MemoryBudget::new(8 << 20);
         let cancellation = CancellationToken::new();
-        let row = |id, operation| StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&table).of(&EntityId::Integer(id)),
+        let row = |id, operation| StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&table).of(&EntityId::Integer(id)),
             system_from: Timestamp(2), commit_position: 0, valid_time: Interval::ALL, operation, recency: None };
         let events = [
             row(1, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("ignored prefix".into()))]))),
@@ -1381,7 +1381,7 @@ mod live_coverage_tests {
         let root = LiveTable::new(TableRef::new("public", "docs"), Pos(0), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {
             let identity = EntityId::Integer(id);
-            let event = StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs")).of(&identity), system_from: Timestamp(id),
+            let event = StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs")).of(&identity), system_from: Timestamp(id),
                 commit_position: 0, valid_time: Interval::ALL, recency: None,
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), Value::I64(id)), ("body".into(), Value::Utf8(body.into())),

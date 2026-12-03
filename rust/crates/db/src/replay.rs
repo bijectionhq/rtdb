@@ -101,7 +101,7 @@ pub(crate) struct Catalogs {
     /// The caps on the fold metadata's maps, which an installed root does not carry.
     pub(crate) fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
-    pub(crate) iid_key: rtdb_types::IidKey,
+    pub(crate) lineage_keys: rtdb_types::LineageKeys,
 }
 
 /// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.

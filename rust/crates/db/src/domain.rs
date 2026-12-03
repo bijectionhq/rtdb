@@ -199,8 +199,8 @@ impl DomainStorage {
     }
 
     /// The key every iid of `inc` is derived under, from its lineage secret.
-    pub(crate) async fn iid_key(&self, inc: Uuid) -> Result<rtdb_types::IidKey> {
-        rtdb_types::IidKey::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
+    pub(crate) async fn lineage_keys(&self, inc: Uuid) -> Result<rtdb_types::LineageKeys> {
+        rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
     }
 
     /// The key `inc`'s catalog top pages are named under, from its lineage secret.
@@ -236,7 +236,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             retired_generation_grace: self.options.retired_generation_grace,
             domain_storage: self.clone(),
-            iid_key: self.iid_key(inc).await?,
+            lineage_keys: self.lineage_keys(inc).await?,
             ledgers: Arc::new(match holder {
                 Some(signer) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

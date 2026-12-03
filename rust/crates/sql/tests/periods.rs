@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
+    let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let mut first = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, Arc::clone(&memory)).unwrap();
     first.put(TableRef::new("public", "foo"), StructFields::from([("_id".into(), V::I64(1)), ("v".into(), V::Utf8("old".into()))]), Interval::new(Timestamp(10), Timestamp(30)).unwrap()).unwrap();
     first.put(TableRef::new("public", "bar"), StructFields::from([("_id".into(), V::I64(2)), ("v".into(), V::Utf8("bar".into()))]), Interval::new(Timestamp(20), Timestamp::MAX).unwrap()).unwrap();

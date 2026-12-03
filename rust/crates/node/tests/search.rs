@@ -914,7 +914,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_body ON docs (body)")], AutonomousTxOptions::default()).await.unwrap().committed());
 
     let mut entities: Vec<i64> = (0..24).collect();
-    let iids = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+    let iids = rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
     entities.sort_by_key(|id| iids.of(&rtdb_types::EntityId::Integer(*id)));
     let operations = entities.iter().enumerate().map(|(offset, id)| {
         let end = if offset % 2 == 1 { "01:00:00" } else { "12:00:00" };
@@ -1385,7 +1385,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let catalog = catalog.without_artefacts(&table, [(earlier.key.clone(), record.clone())]);
     assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))));
     let mixed = Snapshot::new(Arc::new(catalog), Arc::new(pinned.table_catalog().clone()),
-        Arc::new(LiveIndex::new(pinned.through(), pinned.tx_basis(), Default::default())), pinned.iid_key().clone());
+        Arc::new(LiveIndex::new(pinned.through(), pinned.tx_basis(), Default::default())), pinned.lineage_keys().clone());
     let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
         partitions: vec![mixed], storage: Arc::clone(database.storage()),
     })]), false).unwrap();

@@ -3112,7 +3112,7 @@ impl AppliedState {
         let head = rtdb_index::head::HeadState::empty(
             rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(FIXTURE_INCARNATION)),
             rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
-            Default::default(), rtdb_types::IidKey::for_tests(),
+            Default::default(), rtdb_types::LineageKeys::for_tests(),
         );
         Self {
             state: tokio::sync::Mutex::new(rtdb_tx::transact::TransactState::new(head, MemoryBudget::new(1 << 27))),

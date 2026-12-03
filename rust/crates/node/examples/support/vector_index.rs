@@ -139,7 +139,7 @@ impl VectorIndex {
             let ids = UInt32Array::from_iter_values(members.iter().map(|id| u32::try_from(*id).unwrap()));
             let mut iids = FixedSizeBinaryBuilder::with_capacity(members.len(), 16);
             for id in &members {
-                iids.append_value(rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(*id as i64)).0).unwrap();
+                iids.append_value(rtdb_types::LineageKeys::for_tests().table(&rtdb_types::TableRef::new("public", "vectors")).of(&EntityId::Integer(*id as i64)).0).unwrap();
             }
             let child = Float32Array::from_iter_values(members.iter().flat_map(|id| data.vector(*id).iter().copied()));
             let vectors = FixedSizeListArray::try_new(Arc::clone(&item), width, Arc::new(child), None).unwrap();

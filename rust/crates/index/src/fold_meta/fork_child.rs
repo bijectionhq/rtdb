@@ -133,7 +133,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let secrets = TableRef::new("public", "secrets");
         let catalog = crate::TableCatalog::default().with_entries_for([secrets.clone()])?;
-        let key = rtdb_types::IidKey::for_tests();
+        let key = rtdb_types::LineageKeys::for_tests();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?

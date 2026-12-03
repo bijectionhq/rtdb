@@ -90,7 +90,7 @@ async fn recover(logs: &Arc<rtdb_replication::PartitionLogs>) -> rtdb_replicatio
         PageCache::new(MemoryBudget::new(1 << 24)),
         rtdb_trie::TrieConfig::default(),
         FoldMetaLimits::default(),
-        rtdb_types::IidKey::for_tests(),
+        rtdb_types::LineageKeys::for_tests(),
         rtdb_replication::Replay::All,
         &tokio_util::sync::CancellationToken::new(),
     )
@@ -297,7 +297,7 @@ async fn completing_a_snapshot_does_not_offer_an_empty_transaction_to_the_custom
 
     let memory = MemoryBudget::new(1 << 26);
     let context = source_resolve_context(&memory);
-    let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let mut resolver = rtdb_tx::TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
     let indexer = Arc::new(NonemptyMirror::default());
     let (mut rows, _) = crate::decoder::tests::transactions(&memory);
@@ -325,7 +325,7 @@ async fn pg_source_arrow_wal_keeps_replica_table_bytes_and_event_ordinals() {
 
     let memory = MemoryBudget::new(1 << 26);
     let context = source_resolve_context(&memory);
-    let partition = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
+    let partition = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let (actual, legacy) = crate::decoder::tests::transactions(&memory);
     let mut replicas = Vec::new();
     for transaction in [actual, legacy] {
