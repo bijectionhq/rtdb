@@ -57,7 +57,7 @@ The second review narrows the fork decision to shared custody and defines how er
 | Acceptance-relative periods | The placed resolver instantiates explicit relative periods from the original receiver observation or the advertised prepared reading. A local receiver without that authority uses the original source append sample. The replica stores concrete effects and recovery carries those effects forward. The system-time harness checks the production selection and substitutes append time as a negative control. |
 | Transaction metadata | Retained only for the receipt window, and erasable with its unit before then (R8). |
 | Physical erasure and noninterference | G12 bounds physical erasure over the complete in-domain inventory, while G11 and G19.4 govern visible results. |
-| Compatibility | The kernel rollout versions its own wire and storage formats and retires the JVM parity obligations. |
+| Compatibility | RTDB and XTDB use separate on-disk store and log formats. The existing SQL and wire compatibility rules still apply. [Format decision and operating guidance](https://github.com/bijectionhq/rtdb/commit/e56786fb4e18ad8cee44fae273e116cdd779a13e) |
 
 ## Workstreams
 

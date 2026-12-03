@@ -23,7 +23,8 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
   Each child's writer applies the inherited erasure under its own epoch.
   An independent export or archive is re-encrypted and governed by its own custody authority.
 * Transaction user metadata is retained only for the retry-receipt window, and is erasable with its unit before then.
-* XTDB wire, configuration and storage compatibility is not a constraint.
+* RTDB and XTDB use separate on-disk formats for stores and logs.
+  The existing SQL and wire compatibility rules still apply. link:https://github.com/bijectionhq/rtdb/commit/e56786fb4e18ad8cee44fae273e116cdd779a13e[Format decision and operating guidance].
 
 == Coordinates
 
