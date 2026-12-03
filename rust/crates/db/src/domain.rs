@@ -57,6 +57,9 @@ pub struct DomainOptions {
     pub retired_generation_grace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
     pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
+    /// Told of each incarnation a holder's erasure deadline leaves unreadable; scratch readers and workers never destroy
+    /// a generation, so they need none.
+    pub erasure_observer: Option<Arc<dyn crate::ErasureObserver>>,
 }
 
 /// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
@@ -153,6 +156,7 @@ impl DomainStorage {
             stamps: Arc::clone(&self.options.stamps),
             units: self.units.clone(),
             domain: self.domain.as_str().to_owned(),
+            erasure_observer: self.options.erasure_observer.clone(),
             ledgers: Arc::new(match holder {
                 Some((_, signer)) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

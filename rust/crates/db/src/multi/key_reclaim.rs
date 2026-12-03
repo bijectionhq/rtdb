@@ -24,6 +24,12 @@ pub struct ReclaimedKeys {
     pub forced_unreadable: Vec<uuid::Uuid>,
 }
 
+/// Told of every erasure deadline that destroyed a key generation some incarnation's roots still named, whichever pass
+/// (an admin reclaim or the one after a flush) destroyed it.
+pub trait ErasureObserver: Send + Sync {
+    fn forced_unreadable(&self, database: uuid::Uuid, generation: u64, incarnations: &[uuid::Uuid]);
+}
+
 impl MultiDatabase {
     /// One reclaim pass: applies the erasure notices of this incarnation's ancestors, then reclaims keys.
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
@@ -99,6 +105,9 @@ impl MultiDatabase {
                             metric = "rtdb_erasure_forced_unreadable", inc = %inc, generation = old.generation,
                             "The erasure deadline destroyed a key generation this incarnation's roots still name; its reads of those units refuse rtdb/unit-erased",
                         );
+                    }
+                    if !namers.is_empty() && let Some(observer) = &self.options.erasure_observer {
+                        observer.forced_unreadable(self.options.database, old.generation, &namers);
                     }
                     reclaimed.retired_generation = Some(old.generation);
                     reclaimed.forced_unreadable = namers;

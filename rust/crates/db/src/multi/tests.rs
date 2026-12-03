@@ -32,8 +32,23 @@ impl crate::StampSource for Stamps {
     }
 }
 
+/// Every `forced_unreadable` call, in order.
+#[derive(Default)]
+struct ForcedUnreadable(std::sync::Mutex<Vec<(Uuid, u64, Vec<Uuid>)>>);
+
+impl crate::ErasureObserver for ForcedUnreadable {
+    fn forced_unreadable(&self, database: Uuid, generation: u64, incarnations: &[Uuid]) {
+        self.0.lock().unwrap().push((database, generation, incarnations.to_vec()));
+    }
+}
+
+impl ForcedUnreadable {
+    fn calls(&self) -> Vec<(Uuid, u64, Vec<Uuid>)> { self.0.lock().unwrap().clone() }
+}
+
 /// One cell: a reference journal, a domain store and key service, and a clock the test moves.
 struct Cell {
+    forced: Arc<ForcedUnreadable>,
     stamps: Arc<Stamps>,
     journal: MemoryJournal,
     store: Arc<MemoryStore>,
@@ -57,6 +72,7 @@ impl Cell {
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
         let stamps = Arc::new(Stamps::default());
+        let forced = Arc::new(ForcedUnreadable::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             drift_micros: 5,
@@ -71,6 +87,7 @@ impl Cell {
     retired_generation_grace: Duration::from_secs(60),
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
+            erasure_observer: Some(forced.clone()),
         };
         let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)
@@ -82,7 +99,7 @@ impl Cell {
             "a retired generation must outlast collection's grace");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap();
-        Self { stamps, journal: MemoryJournal::new(), store, time, storage }
+        Self { forced, stamps, journal: MemoryJournal::new(), store, time, storage }
     }
 
     fn keepers(&self, node: u8) -> Keepers {
@@ -1365,6 +1382,8 @@ async fn a_flush_past_the_erasure_deadline_destroys_the_retired_generation() {
         writer.retained_root(None).await.unwrap();
     }
     assert!(keys.destroyed(1).await.unwrap(), "the flush past the erasure deadline destroyed it, drained or not");
+    assert_eq!(cell.forced.calls(), [(DATABASE, 1, vec![DATABASE])],
+        "the flush's pass tells the observer once of the incarnation whose root still named it");
 }
 
 #[tokio::test]
@@ -1382,6 +1401,7 @@ async fn a_generation_its_roots_did_not_drain_by_the_erasure_deadline_is_destroy
     let reclaimed = writer.reclaim_keys().await.unwrap();
     assert_eq!(reclaimed.retired_generation, Some(1), "reachability does not postpone the destruction past the deadline");
     assert_eq!(reclaimed.forced_unreadable, [DATABASE], "the incarnation whose root still named it is reported");
+    assert_eq!(cell.forced.calls(), [(DATABASE, 1, vec![DATABASE])], "the observer is told once, with the pass's list");
     assert!(keys.destroyed(1).await.unwrap());
 }
 

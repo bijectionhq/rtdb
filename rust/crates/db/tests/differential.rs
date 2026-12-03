@@ -114,6 +114,7 @@ collection_grace: Duration::from_secs(60),
 retired_generation_grace: Duration::from_secs(60),
         artefact_kinds: Vec::new(),
         stamps: Arc::new(NoStamps),
+        erasure_observer: None,
     };
     let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
     let buffers = storage.buffers();

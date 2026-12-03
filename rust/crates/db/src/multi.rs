@@ -45,7 +45,7 @@ pub use pipeline::WritePipeline;
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
-pub use key_reclaim::ReclaimedKeys;
+pub use key_reclaim::{ErasureObserver, ReclaimedKeys};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
@@ -198,6 +198,7 @@ pub struct MultiOptions {
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
     /// The storage domain, whose objects the database's erasure notices are named under.
     pub domain: String,
+    pub erasure_observer: Option<Arc<dyn ErasureObserver>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
