@@ -14,7 +14,7 @@ use rtdb_stream_journal::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
-use super::{MultiDatabase, Tenure, fork::ParentRoot, roots::{ColdImage, ColdRoot}};
+use super::{MultiDatabase, Tenure, fork::ParentRoot, roots::{ColdImage, ColdRoot, root_key}};
 use crate::{journal::Seat, replay::Committed};
 
 /// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
@@ -187,7 +187,10 @@ impl MultiDatabase {
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
     /// - a fork child's `RootBasis::Fork` names the parent and the parent root its `ForkRoot` names
     ///   ([`FORK_BASIS`]); the parent root, read from the store by that digest, is remembered for Logkeeper's
-    ///   `RootFetch`, and a read that fails only goes unremembered.
+    ///   `RootFetch`, and a read that fails only goes unremembered;
+    /// - a cold re-root's `prev` names the root object it replaced ([`REROOT_ROOT`]), and its one leaf is the
+    ///   `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only that the leaves fold
+    ///   the previous chain onto the new one, so a re-root naming leaves of records its root does not hold would pass.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, prev }) => {
@@ -203,6 +206,22 @@ impl MultiDatabase {
                 Ok(())
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_BASIS, "A fork child's head is not on a Fork basis")),
+            (ColdRoot::Root(_), RootBasis::Reroot { prev }) => {
+                match self.store.get(&root_key(self.options.database, prev.through)?).await {
+                    Ok(previous) if root_digest(&previous) != prev.root => {
+                        return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
+                    }
+                    Ok(_) => {}
+                    Err(rtdb_storage::Error::MissingObject(_)) => tracing::warn!(database = %self.options.database,
+                        "The root a re-root replaced has been collected, so its digest goes unchecked"),
+                    Err(error) => return Err(error.into()),
+                }
+                let leaf = super::restore::folded_restore_leaf(&self.state().transactions.head().meta, cold.through())?;
+                if prev.leaves.as_slice() != std::slice::from_ref(&leaf) {
+                    return Err(Anomaly::fault(REROOT_LEAVES, "A re-root's leaves are not the Restored record its root folded"));
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -230,6 +249,12 @@ pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
 pub const FORK_BASIS: &str = "rtdb/fork-basis";
+
+/// The code of a cold re-root whose basis names a root other than the root object it replaced.
+pub const REROOT_ROOT: &str = "rtdb/reroot-root";
+
+/// The code of a cold re-root whose leaves are not the leaf of the `Restored` record its root folded.
+pub const REROOT_LEAVES: &str = "rtdb/reroot-leaves";
 
 /// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
 /// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The

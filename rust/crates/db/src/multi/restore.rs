@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use rtdb_stream_journal::log::{DbId, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use rtdb_stream_journal::log::{DbId, Digest32, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
 
 use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
 use crate::{journal::next, replay::Committed};
@@ -181,6 +181,17 @@ impl MultiDatabase {
             kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.kept_name(&child)?.to_owned() })),
         })
     }
+}
+
+/// The leaf digest of the `Restored` record a cold restore folded into a root exact at `through`, rebuilt from the newest
+/// restore `meta`, that root's fold, carries: the one leaf the re-root basis installing the root has to name.
+/// Refuses [`super::seat::REROOT_LEAVES`] when that restore's record is not at `through` or kept a fork, which a cold
+/// restore never does.
+pub(super) fn folded_restore_leaf(meta: &rtdb_index::fold_meta::FoldMeta, through: rtdb_stream_journal::Lsn) -> Result<Digest32> {
+    let restore = meta.restores().last().filter(|restore| restore.at == through.0 && restore.kept.is_none())
+        .ok_or_else(|| Anomaly::fault(super::seat::REROOT_LEAVES, "A re-root's root folds no Restored record at its position"))?;
+    let record = Record::Restored { cap: restore.cap.0, position: restore.position, at: restore.through, root: restore.root, kept: None };
+    Ok(leaf_digest(&LogRecord::masking(bytes::Bytes::from(record.encode()?))))
 }
 
 /// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head

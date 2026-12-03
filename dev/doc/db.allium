@@ -3430,6 +3430,7 @@ rule WriterOpensOnWonHead {
     -- A pool move's adopt continues the old `End`'s head versions (`after` is its version), and a create starts at version one.
     -- It opens from the root, replays the records above it, settles what a previous writer left pending, and only then appends, to its own segment alone.
     -- A fork child's writer opening on a `Fork` basis refuses `rtdb/fork-basis` unless the basis names the parent and the parent root its `ForkRoot` names; it remembers that parent root, read from the store by the digest, for Logkeeper's `RootFetch`.
+    -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
     -- A fork child's first writer appends `Forked` as the record right after the parent root's `through`.
     -- The writer's entries carry the head's version as their epoch, since head versions only grow.
     -- See: db/src/multi/seat.rs (MultiDatabase::open_writer)

@@ -218,6 +218,46 @@ fn fork_basis(head: &Head) -> (DbRef, rtdb_stream_journal::log::RootPrev) {
 }
 
 #[tokio::test]
+async fn a_re_root_whose_basis_names_another_previous_root_or_other_leaves_is_refused_at_open() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the restore point")).await.unwrap();
+    writer.flush().await.unwrap();
+    let c = writer.head().cut().system_time;
+    writer.transact(&put(2, 2, "undone")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+    let (sealed, _) = cell.storage.scratch(DATABASE).await.unwrap().restore_cold(&handle, db(), c).await.unwrap();
+    let Head::Cold { root, through, last_masking, basis: RootBasis::Reroot { prev }, .. } = sealed.head.clone() else {
+        panic!("a cold restore re-roots the parked root")
+    };
+
+    // The register's compare-and-set never inspects what it installs, so another log holds the same root on a basis
+    // that only Logkeeper's own check admits.
+    let forged = [
+        (rtdb_stream_journal::log::RootPrev { root: [9; 32], ..(*prev).clone() }, crate::multi::seat::REROOT_ROOT),
+        (rtdb_stream_journal::log::RootPrev { leaves: vec![[7; 32]], ..(*prev).clone() }, crate::multi::seat::REROOT_LEAVES),
+    ];
+    for (prev, code) in forged {
+        let other = MemoryLog::default();
+        let other = other.as_writer(KEY);
+        let chain = chain_fold_leaves(prev.chain, &prev.leaves);
+        let adopted = other.adopt(db(), root.clone(), through, chain, RootBasis::Reroot { prev: Box::new(prev) }, last_masking, HeadVersion(0))
+            .await.unwrap();
+        let won = other.seal(db(), adopted.version, Next::Hot { writer: KEY }).await.unwrap();
+        let segment = won.head.segment().expect("the wake installs a Hot head");
+        let mut database = residence(&cell).await;
+        let refused = database.open_writer(Won {
+            log: Arc::new(other.clone()), db: db(), version: won.version, segment,
+            root: ColdImage { root: root.clone(), through, last_masking }, tail: Vec::new(),
+        }).await.unwrap_err();
+        assert_eq!(refused.code, code);
+    }
+}
+
+#[tokio::test]
 async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_basis_naming_the_parents_root_and_reads_the_parent() {
     let cell = Cell::new();
     let log = MemoryLog::default();
