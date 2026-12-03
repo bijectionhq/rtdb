@@ -1021,8 +1021,6 @@ verification/tla/MonotoneReferenceManifest.cfg	r-w3-reclaim
 verification/tla/MonotoneReferenceManifest.tla	r-w3-reclaim
 verification/tla/OffloadedReplicaReclamation.cfg	r-w3-reclaim
 verification/tla/OffloadedReplicaReclamation.tla	r-w3-reclaim
-verification/tla/OrderedReaderRelease.cfg	r-w3-reclaim
-verification/tla/OrderedReaderRelease.tla	r-w3-reclaim
 verification/tla/OwnedRetirementAuthorization.cfg	r-w9-retire-docs
 verification/tla/OwnedRetirementAuthorization.tla	r-w9-retire-docs
 verification/tla/PackPublicationObservation.cfg	r-w5-compaction
