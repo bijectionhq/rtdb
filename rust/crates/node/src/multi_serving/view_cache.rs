@@ -23,7 +23,7 @@ impl<T> Default for CoalescerState<T> {
     }
 }
 
-/// Monitor Object that coalesces concurrent `fresh_view` refreshes into
+/// Monitor Object that coalesces concurrent head refreshes into
 /// linearizable two-phase single-flight rounds.
 /// Every caller receives a refresh started strictly after it entered `run`.
 pub(super) struct FreshViewCoalescer<T> {
@@ -142,7 +142,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn fresh_view_coalescer_batches_concurrent_callers_linearizably_and_recovers_on_cancel() {
+    async fn head_coalescer_batches_concurrent_callers_linearizably_and_recovers_on_cancel() {
         let coalescer = Arc::new(FreshViewCoalescer::<(usize, bool)>::default());
         let calls = Arc::new(AtomicUsize::new(0));
         let round0_started = Arc::new(Notify::new());

@@ -24,17 +24,20 @@ use super::*;
 impl MultiServing {
     /// Refuses unless this node's state covers every commit now. See the module.
     pub async fn confirm_linearizable(&self) -> Result<()> {
-        self.writes.confirm_read().await.map_err(|error| {
-            if error.is(AnomalyKind::NoWriter) {
-                Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    crate::NOT_HELD,
-                    "This node no longer holds the database",
-                )
-            } else {
-                error
-            }
-        })
+        self.writes.confirm_read().await.map_err(not_held)
+    }
+
+    /// The head covering every commit now, and its key generation.
+    pub(super) async fn linearizable_head(&self) -> Result<(HeadState, u64)> {
+        self.writes.confirmed_head().await.map_err(not_held)
+    }
+}
+
+fn not_held(error: Anomaly) -> Anomaly {
+    if error.is(AnomalyKind::NoWriter) {
+        Anomaly::new(AnomalyCategory::Unavailable, crate::NOT_HELD, "This node no longer holds the database")
+    } else {
+        error
     }
 }
 
@@ -105,10 +108,7 @@ mod tests {
     }
 
     fn linearizable() -> QuerySource {
-        QuerySource {
-            at: At::Linearizable,
-            layer: Layer::Merged,
-        }
+        QuerySource { at: At::Linearizable }
     }
 
     /// One database on a Logkeeper cluster, opened by several nodes. Each node
@@ -119,6 +119,7 @@ mod tests {
         store: Arc<MemoryStore>,
         kms: Arc<LocalKms>,
         memory: Arc<MemoryBudget>,
+        buffers: Arc<BufferPool>,
         database: Uuid,
     }
 
@@ -132,10 +133,12 @@ mod tests {
                 .create(testing::genesis(&cluster, 1))
                 .await
                 .unwrap();
+            let store = Arc::new(MemoryStore::default());
             Self {
                 cluster,
                 stream,
-                store: Arc::new(MemoryStore::default()),
+                buffers: Arc::new(BufferPool::new(store.clone(), 1 << 20)),
+                store,
                 kms: Arc::new(LocalKms::new(|| 10)),
                 memory: MemoryBudget::new(64 << 20),
                 database: Uuid::from_u128(7),
@@ -152,6 +155,11 @@ mod tests {
                     node: IpAddr::from([127, 0, 0, node]),
                     lease_micros: LEASE,
                     drift_micros: DRIFT,
+                    limits: rtdb_index::catalog::Limits { unannounced_bytes: 16 << 20, l0_files_per_table: 64 },
+                    flush_max_age: Duration::from_secs(60),
+                    cache_bytes: 1 << 20,
+                    memory: Arc::clone(&self.memory),
+                    buffers: Arc::clone(&self.buffers),
                 },
                 Arc::new(journal),
                 self.store.clone(),
@@ -162,7 +170,7 @@ mod tests {
         }
 
         fn serving(&self, database: MultiDatabase) -> Arc<MultiServing> {
-            Arc::new(MultiServing::new(database, Arc::clone(&self.memory)))
+            Arc::new(MultiServing::new(database, Arc::clone(&self.memory), Arc::clone(&self.buffers)))
         }
 
         /// The first holder, on a clock that stays at 10, holding epoch 1.
