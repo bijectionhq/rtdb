@@ -18,13 +18,6 @@ pub(crate) fn admits_entry(next: u64, position: u64, current_epoch: u64, entry_e
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (through == head && (announced == next || (!restore && announced > head))),
-))]
-pub(crate) fn admits_checkpoint(head: u64, next: u64, through: u64, announced: u64, restore: bool) -> bool {
-    through == head && (announced == next || (!restore && announced > head))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (floor > 0 && floor <= position && position <= page_head
         && position <= target && position == expected),
 ))]
