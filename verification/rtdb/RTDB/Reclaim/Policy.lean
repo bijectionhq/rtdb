@@ -1,3 +1,4 @@
+import RTDB.Reclaim.ReaderRetention
 import RTDB.Reclaim.Safety
 
 namespace RTDB.Reclaim
@@ -97,5 +98,20 @@ theorem feed_expiry_preserves_recovery (s : State) (time : Option RTDB.Core.Time
   obtain ⟨id, root, checkpoint, ⟨value, active, released⟩, owner, known⟩ := recovery
   refine ⟨id, root, checkpoint, ⟨value, ?_, released⟩, owner, known⟩
   simpa [owner, expireFeedHolds] using active
+
+namespace ReaderRetention
+
+def cutUses (state : State) (name : Name) (cut : Position) : Prop :=
+  Reach state.edges (fun root => root = state.cutName cut) name
+
+theorem cut_uses_is_reached {state : State} {id : RootId} {root : Root} {cut : Position}
+    {name : Name} (live : state.live id root) (includes : state.expand root.target (state.cutName cut))
+    (used : cutUses state name cut) : state.reach name := by
+  apply closure_mono (fun _ _ edge => edge) _ _ used
+  intro seed same
+  subst seed
+  exact Or.inr (Or.inr ⟨id, root, live, includes⟩)
+
+end ReaderRetention
 
 end RTDB.Reclaim

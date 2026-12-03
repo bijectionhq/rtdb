@@ -2,6 +2,7 @@ import RTDB.Reclaim.Classify
 import RTDB.Reclaim.Concurrency
 import RTDB.Reclaim.Interval
 import RTDB.Reclaim.Process
+import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Trace
 
 namespace RTDB.Reclaim.Controls
@@ -56,5 +57,49 @@ private def grant : GrantReceipt := ⟨.obj ⟨database, 4⟩, some (Vector.repl
 #guard !checkEvents [.admitLocal 0, .beginIO 0, .closeLocal 0, .dropLocal 0]
 #guard !checkEvents [.admitLocal 0, .closeLocal 0, .dropLocal 0, .admitLocal 0]
 #guard !(check "{bad json}").isOk
+
+section ReaderRetentionControls
+
+open ReaderRetention
+
+theorem ignore_reader_holds :
+    ¬ (∀ (used : Position → Prop) (retirement : Position) (sweep : Sweep),
+      Certified used retirement → retirement ≤ sweep.head →
+        ∀ generation, Covered sweep generation → ¬ used generation) := by
+  intro mutant
+  have certified : Certified (· = 0) 1 := by
+    intro generation retired dependency
+    change generation = 0 at dependency
+    subst generation
+    exact (by decide : ¬ (1 : Position) ≤ 0) retired
+  exact mutant (· = 0) 1 ⟨1, (· = 0)⟩ certified (by decide) 0 (Or.inl rfl) rfl
+
+theorem ignore_reader_drain :
+    ¬ (∀ root : LocalRoot, root.closing = true → dropLocal root = none) := by
+  intro mutant
+  have dropped := mutant ⟨3, 5, true, 1⟩ rfl
+  have drained := drop_local_waits_for_drain dropped
+  cases drained
+
+theorem admit_stale_reader :
+    ¬ (∀ (table : RootTable) (cut applied : Position), cut ≤ applied → table.canAdmit cut) := by
+  intro mutant
+  have admitted := mutant ⟨[], ⟨5, []⟩, none⟩ 4 5 (by decide)
+  simpa [RootTable.canAdmit, Cover.includes] using admitted.1
+
+theorem trust_late_release :
+    ¬ (∀ (used : Position → Prop) (retirement : Position) (sweep : Sweep),
+      Certified used retirement → (∀ generation, sweep.held generation → ¬ used generation) →
+        ∀ generation, Covered sweep generation → ¬ used generation) := by
+  intro mutant
+  have certified : Certified (· = 1) 2 := by
+    intro generation retired dependency
+    change generation = 1 at dependency
+    subst generation
+    exact (by decide : ¬ (2 : Position) ≤ 1) retired
+  exact mutant (· = 1) 2 ⟨1, fun _ => False⟩ certified (fun _ held => False.elim held)
+    1 (Or.inr (by decide)) rfl
+
+end ReaderRetentionControls
 
 end RTDB.Reclaim.Controls
