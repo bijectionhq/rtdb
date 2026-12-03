@@ -1,14 +1,14 @@
-//! The database's journal: one Logkeeper log, reached through the `LogHandle` its residence was given.
-//! Authority over the log is the Writer tenure the control plane claimed at `epoch`; the keepers fence every append
-//! and trim under a lower one, so nothing here checks it again.
+//! The database's journal: the segments of its log a writer's seat names (SPEC r4 §2).
+//! Authority over the log is the segment the writer's own head CAS installed; a seal fences the segment's appends and
+//! trims, so nothing here checks it again.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rtdb_crypt::Context;
 use rtdb_format::journal::{GrantAnchor, Record};
 use rtdb_index::fold_meta::FoldMetaEffect;
 use rtdb_stream_journal::{
-    Epoch, HeadLin, JournalError, LogHandle, Lsn, Page, Record as JournalRecord, Result as JournalResult, StreamId,
+    Epoch, JournalError, Lsn, Page, Record as JournalRecord, Result as JournalResult, StreamId,
 };
 use rtdb_tx::transact::{Effect, TransactionRecord};
 use rtdb_store::DatabaseKeys;
@@ -31,8 +31,6 @@ pub(crate) fn retained_charge(payload_len: usize) -> u64 {
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
     pub(crate) id: StreamId,
-    /// None for a scratch residence that reads only what storage holds.
-    log: Option<LogHandle>,
     pub(crate) keys: DatabaseKeys,
     tail: Arc<TailPoll>,
     /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
@@ -55,7 +53,7 @@ pub(crate) struct Seat {
     pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
 
-/// The log's linearizable head as a residence reads it: a seated writer's segment's `query`, or a keepers log's head.
+/// The log's linearizable head as a seated residence reads it: its segment's `query`.
 #[derive(Clone, Debug)]
 pub(crate) struct StreamHead {
     pub(crate) head: Lsn,
@@ -64,16 +62,10 @@ pub(crate) struct StreamHead {
     pub(crate) released: bool,
     /// The writer epoch this residence holds the log under, if it holds it.
     holder: Option<Epoch>,
-    pub(crate) fork: Option<rtdb_stream_journal::ForkBasis>,
 }
 
 impl StreamHead {
-    fn of(head: HeadLin) -> Self {
-        let holder = (head.mine && head.kind == Some(rtdb_stream_journal::Tenure::Writer)).then_some(head.epoch).flatten();
-        Self { head: head.head, last_masking: head.last_masking, ended: head.ended, released: head.released, holder, fork: head.fork }
-    }
-
-    /// This residence holds the Writer tenure at `epoch` of a live log.
+    /// This residence writes the unfenced segment of a live log at `epoch`.
     pub(crate) fn holds(&self, epoch: Epoch) -> bool {
         !self.ended && !self.released && self.holder == Some(epoch)
     }
@@ -120,8 +112,8 @@ pub(crate) struct Entry {
 }
 
 impl Stream {
-    pub(crate) fn new(database: Uuid, id: StreamId, log: Option<LogHandle>, keys: DatabaseKeys) -> Self {
-        Self { database, id, log, keys, tail: Arc::default(), seat: None }
+    pub(crate) fn new(database: Uuid, id: StreamId, keys: DatabaseKeys) -> Self {
+        Self { database, id, keys, tail: Arc::default(), seat: None }
     }
 
     /// This stream with its appends going to `seat`'s segment.
@@ -131,25 +123,31 @@ impl Stream {
 
     pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
-    fn log(&self) -> JournalResult<&LogHandle> {
-        self.log.as_ref().ok_or(JournalError::Unavailable)
+    /// The seat a page, an append or a trim goes through: a residence with none reads only what storage holds.
+    fn seated_on(&self) -> JournalResult<&Seat> {
+        self.seat.as_ref().ok_or(JournalError::Unavailable)
     }
 
-    pub(crate) fn handle(&self) -> Option<&LogHandle> { self.log.as_ref() }
-
-    /// The cell's floor on a log's quiet time: how long a fenced holder can go on acting before a successor claims.
+    /// How long a fenced writer can go on acting before a successor's seal: none, since the seal fences its segment.
     pub(crate) fn quiet_micros(&self) -> u64 {
-        self.log.as_ref().map_or(0, |log| log.keepers().limits().q_cell_ms.saturating_mul(1000))
+        0
     }
 
-    /// The largest record the cell's keepers accept.
+    /// The largest record the log names for funded envelopes to fit under: the head register names none, so funded
+    /// writes are unsupported.
     pub(crate) fn max_record_bytes(&self) -> Option<usize> {
-        self.log.as_ref().map(|log| log.keepers().limits().max_record_bytes as usize)
+        None
     }
 
-    /// The retained bytes the cell lets one log hold.
+    /// The retained bytes the log lets one database hold: the head register names no quota.
     pub(crate) fn quota_bytes(&self) -> Option<u64> {
-        self.log.as_ref().map(|log| log.keepers().limits().quota_bytes)
+        None
+    }
+
+    /// The application journal a timed Store append is checked against: the head register names none, so timed Store
+    /// appends are unsupported.
+    pub(crate) fn journal(&self) -> Option<rtdb_stream_journal::JournalId> {
+        None
     }
 
     /// Creates the first key generation; idempotent, so every residence of the incarnation runs it.
@@ -165,7 +163,7 @@ impl Stream {
     /// Seated, the head is the writer's segment's `query`: its committed end, and the writer's own while it is
     /// unfenced.
     pub(crate) async fn head_lin(&self) -> JournalResult<StreamHead> {
-        let Some(seat) = &self.seat else { return self.log()?.head_lin().await.map(StreamHead::of) };
+        let seat = self.seated_on()?;
         let query = seat.log.query(&seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
         Ok(StreamHead {
             head: query.commit,
@@ -173,20 +171,19 @@ impl Stream {
             ended: false,
             released: query.fenced,
             holder: (!query.fenced).then_some(seat.epoch),
-            fork: None,
         })
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> JournalResult<Page> {
-        self.page(from, PAGE_SIZE, Duration::ZERO).await
+        self.page(from, PAGE_SIZE).await
     }
 
     pub(crate) async fn read_record(&self, at: Lsn) -> JournalResult<Page> {
-        self.page(at, 1, Duration::ZERO).await
+        self.page(at, 1).await
     }
 
-    async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
-        let Some(seat) = &self.seat else { return self.log()?.read(from, limit, wait).await };
+    async fn page(&self, from: Lsn, limit: usize) -> JournalResult<Page> {
+        let seat = self.seated_on()?;
         // The writer is the only trimmer and a trim refuses a read below it, so the oldest segment's base is the floor a
         // page reports.
         let floor = seat.tail.first().unwrap_or(&seat.segment).genesis.base;
@@ -222,8 +219,7 @@ impl Stream {
             ended.as_mut().enable();
             if let Ok(guard) = tail.polling.try_lock() {
                 let _polling = Polling { guard: Some(guard), ended: &tail.ended };
-                let wait = until.saturating_duration_since(tokio::time::Instant::now());
-                if self.holds_after(applied, wait).await? {
+                if self.holds_after(applied).await? {
                     tail.found.send_replace(applied.0 + 1);
                 }
                 return Ok(());
@@ -240,10 +236,10 @@ impl Stream {
         }
     }
 
-    /// Waits up to `wait` for a committed record after `applied`.
+    /// Whether a committed record follows `applied`.
     /// A reader below the retained floor also has a record to apply.
-    async fn holds_after(&self, applied: Lsn, wait: Duration) -> Result<bool> {
-        match self.page(next(applied)?, 1, wait).await {
+    async fn holds_after(&self, applied: Lsn) -> Result<bool> {
+        match self.page(next(applied)?, 1).await {
             Ok(page) => Ok(!page.records.is_empty()),
             Err(JournalError::Trimmed { .. }) => Ok(true),
             Err(error) => Err(journal_error(error)),
@@ -257,7 +253,7 @@ impl Stream {
             return Err(invalid());
         }
         for at in [through, root] {
-            let page = self.page(at, 1, Duration::ZERO).await.map_err(journal_error)?;
+            let page = self.page(at, 1).await.map_err(journal_error)?;
             if page.head < minimum_head {
                 return Err(journal_error(JournalError::Unavailable));
             }
@@ -274,19 +270,15 @@ impl Stream {
         if certified.stream_id != self.id {
             return Err(JournalError::Corrupted);
         }
-        match &self.seat {
-            Some(seat) => {
-                seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch))?;
-                let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
-                for (segment, next) in seat.tail.iter().zip(bases) {
-                    if next.0.saturating_sub(1) <= certified.through.0 {
-                        seat.log.drop_segment(segment).await.map_err(|error| log_error(error, epoch))?;
-                    }
-                }
-                Ok(())
+        let seat = self.seated_on()?;
+        seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch))?;
+        let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
+        for (segment, next) in seat.tail.iter().zip(bases) {
+            if next.0.saturating_sub(1) <= certified.through.0 {
+                seat.log.drop_segment(segment).await.map_err(|error| log_error(error, epoch))?;
             }
-            None => self.log()?.trim(epoch, certified.through).await,
         }
+        Ok(())
     }
 
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
@@ -314,10 +306,7 @@ impl Stream {
     /// A group is split only at the journal's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
     pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, JournalRecord)>) -> JournalResult<Lsn> {
-        let log = match &self.seat {
-            Some(_) => None,
-            None => Some(self.log()?),
-        };
+        let seat = self.seated_on()?;
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
@@ -340,21 +329,16 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            head = match &self.seat {
-                Some(seat) => {
-                    let appended = match seat.log.append(&seat.segment, at, group).await {
-                        Err(rtdb_stream_journal::log::LogError::NotFound) if at == seat.segment.genesis.base => {
-                            seat.expired.store(true, std::sync::atomic::Ordering::Release);
-                            Err(log_error(rtdb_stream_journal::log::LogError::Fenced, epoch))
-                        }
-                        appended => appended.map_err(|error| log_error(error, epoch)),
-                    }?;
-                    seat.witnessed.committed(at, appended.end);
-                    seat.witnessed.witnessed(appended.witnessed);
-                    appended.end
+            let appended = match seat.log.append(&seat.segment, at, group).await {
+                Err(rtdb_stream_journal::log::LogError::NotFound) if at == seat.segment.genesis.base => {
+                    seat.expired.store(true, std::sync::atomic::Ordering::Release);
+                    Err(log_error(rtdb_stream_journal::log::LogError::Fenced, epoch))
                 }
-                None => log.ok_or(JournalError::Unavailable)?.append(epoch, at, group).await?,
-            };
+                appended => appended.map_err(|error| log_error(error, epoch)),
+            }?;
+            seat.witnessed.committed(at, appended.end);
+            seat.witnessed.witnessed(appended.witnessed);
+            head = appended.end;
             if head != expected {
                 return Err(JournalError::Unavailable);
             }

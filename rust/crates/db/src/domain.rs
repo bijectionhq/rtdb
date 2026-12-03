@@ -8,7 +8,6 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypt::KeyService;
 use rtdb_storage::{read_tiers::ReadTiers, reclaim::key_ledger::KeyLedger, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
-use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -176,14 +175,6 @@ impl DomainStorage {
         collection::owes_notices(&self.store, cache, self.domain.as_str(), inc).await
     }
 
-    /// What `inc` owes while parked, folded from its newest root and journal tail by a scratch residence, as an orderly
-    /// park at that head would have reported; for a database whose holder did not park.
-    pub async fn obligations(&self, inc: Uuid, log: LogHandle) -> Result<crate::ObligationSet> {
-        let mut database = self.scratch_on(inc, log).await?;
-        database.open_from_root().await?;
-        database.obligations().await
-    }
-
     /// The buffer pool every residence of the domain reads its objects through.
     pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
         Arc::clone(&self.buffers)
@@ -213,13 +204,13 @@ impl DomainStorage {
     }
 
     async fn open(
-        &self, inc: Uuid, log: Option<LogHandle>, holder: Option<Arc<dyn rtdb_identity::Signer>>, tenure: Option<Epoch>,
+        &self, inc: Uuid, holder: Option<Arc<dyn rtdb_identity::Signer>>,
     ) -> Result<MultiDatabase> {
         let opener = if holder.is_some() { ledger_key::Opener::Writer } else { ledger_key::Opener::Reader };
         let cipher = self.ledger_key(opener).await?;
         let options = MultiOptions {
             database: inc,
-            stream: log.as_ref().map_or(rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()), LogHandle::stream),
+            stream: rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
@@ -249,8 +240,8 @@ impl DomainStorage {
             }),
         };
         let keys = DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc));
-        let stream = Stream::new(inc, options.stream, log, keys);
-        MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock), tenure)
+        let stream = Stream::new(inc, options.stream, keys);
+        MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock))
     }
 
     /// The register of `inc`, written as its holder or the collector: its writes prune what they supersede.
@@ -262,32 +253,15 @@ impl DomainStorage {
     /// won: the head's version is its fencing token, and the `Log` in `Won` is the only log it appends to.
     /// `signer` is the node identity's key; it signs the grants the residence commits to its key ledgers.
     pub async fn residence(&self, inc: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
-        let database = self.open(inc, None, Some(signer), None).await?;
+        let database = self.open(inc, Some(signer)).await?;
         database.create_keys().await?;
-        Ok(database)
-    }
-
-    /// The residence of `inc` under the keepers Writer tenure the caller claimed at `epoch`, opened with
-    /// `open_from_root`: the claim-based path the test cells still drive, until they move onto `open_writer`.
-    #[doc(hidden)]
-    pub async fn claimed_residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(log), Some(signer), Some(epoch)).await?;
-        database.create_keys().await?;
-        database.begin_fork(epoch).await?;
         Ok(database)
     }
 
     /// A reader of `inc` that never appends or creates keys, over what storage holds: it restores, forks and closes
-    /// fork edges from `Cold` images, and has no log to open from (`open_from_root` refuses as unavailable).
+    /// fork edges from `Cold` images, and has no segment to read from.
     pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase> {
-        self.open(inc, None, None, None).await
-    }
-
-    /// A [`Self::scratch`] reader over the keepers log `log`, which `open_from_root` reads the tail of: the claim-based
-    /// path the test cells still drive, until they move onto the head register.
-    #[doc(hidden)]
-    pub async fn scratch_on(&self, inc: Uuid, log: LogHandle) -> Result<MultiDatabase> {
-        self.open(inc, Some(log), None, None).await
+        self.open(inc, None).await
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.

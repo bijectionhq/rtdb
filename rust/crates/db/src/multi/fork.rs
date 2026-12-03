@@ -1,7 +1,7 @@
 //! Retained roots and sharing forks (SPEC §5.7, §5.9).
 //!
-//! A child pins its basis by content: its log's genesis commits to the parent root, and the child's first record,
-//! `Forked`, repeats it, so the child never needs the parent's journal to have kept `Fork`.
+//! A child pins its basis by content: its birth root names the parent root, and the child's first record, `Forked`,
+//! repeats it, so the child never needs the parent's journal to have kept `Fork`.
 //! The parent folds each `Fork` into a pin and registers the pinned root with the domain's collector, until a
 //! `ForkReleased` drops it once the child has a registered root of its own or has been disposed.
 
@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
+use super::{Lsn, MultiDatabase, Tenure, flush::Trigger};
 use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
 use crate::domain::RegisteredPin;
 
@@ -139,23 +139,6 @@ impl MultiDatabase {
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root, keys(pin.at, pin.root)) })
             .collect();
         crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pins).await
-    }
-
-    /// A fork child's first holder writes the basis its log's genesis commits to as the log's first record; a log
-    /// that already has records keeps them, and a log created without a basis is no fork child.
-    pub(crate) async fn begin_fork(&self, epoch: Epoch) -> Result<()> {
-        let head = self.stream.head_lin().await.map_err(journal_error)?;
-        let Some(basis) = head.fork else { return Ok(()) };
-        if head.head != Lsn(0) {
-            return Ok(());
-        }
-        let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image, cap: basis.cap };
-        let entry = Entry { epoch, generation: 1, record, witnessed: None };
-        let encoded = self.stream.encode(Lsn(1), &entry, None).await?;
-        match self.stream.append(epoch, vec![(Lsn(1), encoded)]).await {
-            Ok(_) | Err(JournalError::Conflict { .. }) => Ok(()),
-            Err(error) => Err(journal_error(error)),
-        }
     }
 
     /// The system times a fork or restore of this database may be taken at, through its head, from the later of its

@@ -404,14 +404,12 @@ pub struct MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// A residence over `stream`, through `DomainStorage`. With a tenure it opens as the writer at its next
-    /// `open_from_root`; without one it only reads.
+    /// A residence over `stream`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
         stream: Stream,
         store: Arc<dyn ObjectStore>,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        tenure: Option<Epoch>,
     ) -> Result<Self> {
         if options.drift_micros < 0 {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
@@ -434,7 +432,7 @@ impl MultiDatabase {
             options,
             store,
             clock,
-            tenure: tenure.map(|epoch| Tenure { epoch }),
+            tenure: None,
             seat: None,
             fresh: None,
             token_keys,
@@ -713,49 +711,6 @@ impl MultiDatabase {
             catalog: Arc::clone(&head.catalog),
             meta: Arc::clone(&head.meta),
         })
-    }
-
-    /// Wake, and every open: the newest `Announce` at or below the head, `BoundedCatalog::install` of its root, then replay from `through + 1` (§2.9).
-    /// Returns the `through` of the installed root, or zero when the journal has never announced one.
-    /// Opens per §2.9: installs the newest announced root, replays the retained records above it and, under a tenure,
-    /// opens the writer at the head. Reports the root's `through`.
-    pub async fn open_from_root(&mut self) -> Result<Pos> {
-        if self.writer.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
-                "An active writer reopens only through a fresh residence"));
-        }
-        self.committed = None;
-        self.clear_exact_mirror();
-        self.refresh().await?;
-        if let Some(tenure) = self.tenure {
-            if self.state().epoch > tenure.epoch {
-                return Err(journal_error(JournalError::Fenced { current: self.state().epoch, tenure: rtdb_stream_journal::Tenure::Writer }));
-            }
-            self.start_writer(tenure, None).await?;
-        }
-        let state = self.state();
-        Ok(state.root.as_ref().map(|root| root.announce.through)
-            .or(state.forked.map(|(_, pin)| Pos(pin.at)))
-            .unwrap_or(Pos(0)))
-    }
-
-    /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
-    /// as its first record, then raises the format floor and finishes a pending erasure.
-    async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
-        self.refuse_pending(tenure).await?;
-        self.install_writer(tenure)?;
-        let started = async {
-            if let Some(first) = first {
-                self.append_control(tenure, first).await?;
-            }
-            self.register_roots(tenure, None).await?;
-            self.raise_format_floor(tenure).await?;
-            self.finish_pending_erasure().await
-        }.await;
-        if started.is_err() {
-            self.withdraw_writer();
-        }
-        started
     }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.
