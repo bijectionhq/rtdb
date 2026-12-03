@@ -1,4 +1,5 @@
 import RTDB.System.Assumptions.DeclaredLoss
+import RTDB.System.Assumptions.ErasureHeldView
 import RTDB.System.Assumptions.ErasureProgress
 import RTDB.System.Assumptions.ErasureReceipts
 import RTDB.System.Assumptions.ErasureRewrite
