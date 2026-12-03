@@ -297,3 +297,33 @@ An abandoned reservation (a refused, failed or cancelled resolution) is complete
 Admission (`admit_bytes`) runs before `reserve`, so a refusal consumes no position.
 In the Multi holder the journal `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
 `FoldImage.intake_hw` is the external-source cursor only; the root's transaction id is `through`.
+
+## 9. Fork and restore at any point in the history window (EG-W4, notes for SPEC r3)
+
+`MultiDatabase::restorable_range() -> RestorableRange { from, through }` gives the system times a database can be forked or restored at: from its read floor through its head system time.
+It reads the folded head, with no flush and no hold.
+`MultiDatabase::fork_point(time) -> ForkPoint { at, root, cap }` flushes and holds the newest root, as `retained_root(None)` does, and returns `cap = Some(time)` when `time` is below the root's head.
+It refuses `rtdb/basis-retired` below the read floor.
+The control plane writes the point into the child's genesis and then pins it with `fork(child, at)`.
+
+The genesis `ForkBasis` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
+`Forked { parent, at, root, cap }` repeats it, on wire `Fork.cap` (optional int64, tag 4).
+Until the pinned logkeeper carries the field, `begin_fork` records `cap: None`, and the lifecycle refuses a capped fork `rtdb.multi/fork-cap` before any intent.
+
+The child resolves the cap to the parent's last batch at or before it by bisecting the root's `rtdb$batches` times, and builds its fold metadata with `FoldMeta::fork_child` at that cut.
+Its definitions and custody groups are those set by the cut.
+Custody placements used, the store history floor and last reading, and the format floor are unversioned, so it takes the root's.
+`FoldMeta.fork_caps` records each cap, `ForkCap { at, position, system_time }`, and a grandchild keeps its parent's caps beside its own.
+
+A file is an ancestor's when the child's catalog admitted it at or before a cap's `at`, and it is read under the lowest such cap.
+The cap goes by origin, and the child's own files are never capped.
+Compaction drops an inherited input's events above its cap as each page decodes, before every other merge rule.
+A capped file above level 0 that no merge takes is rewritten alone at the next epoch.
+Reads are not filtered per event.
+Buffer-pool pages are keyed by file and shared with the parent, and page pruning and point directories see the hidden events.
+Instead, a capped child refuses reads and client writes with `rtdb/fork-materializing` (Unavailable) until `ForkMaterialized { at }` (wire tag 32) drops its caps.
+The holder appends `ForkMaterialized` after a job or a reclaim pass leaves no inherited file.
+
+The child's ancestor cursor starts at the cut's position.
+So the child applies every parent erasure notice after the cut, those inside the pinned root included, whose markers the cap hides.
+`Ancestor.start` records where each cursor began, and a capped fork rewinds every inherited ancestor cursor to its start.

@@ -139,6 +139,15 @@ contract DomainCollection {
         -- A fork child's log genesis commits to its basis, the parent's root and position, and a log whose genesis names a basis is a fork child.
         -- The child's first holder appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first announce.
 
+    @invariant ForkAnywhereInTheWindow
+        -- A database can be forked or restored at any system time in its restorable range, from its history floor through its head system time; reading that range takes no flush and no hold.
+        -- A fork at a time c below the head pins the newest root, flushed through the head, and carries c as its basis cap, in the microseconds of a timestamp.
+        -- Storage refuses a cap above the pinned root's head; a time above the newest root is reached by flushing first.
+        -- The cap applies by origin: the files the child inherits are read as of c, and the child's own writes never are.
+        -- The child's compaction drops an inherited file's events above c as it reads them, before every other merge rule, so the rewritten files hold exactly the state at c with the child's writes above it.
+        -- The child serves nothing until that compaction has rewritten every inherited file, then folds `ForkMaterialized`; an as-of read in the child at any time between c and the fork moment returns the state at c.
+        -- Erased data never comes back: the child applies every parent erasure notice after c, those already inside the pinned root included, and a notice applied twice changes nothing.
+
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
         -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
