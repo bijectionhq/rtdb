@@ -5466,7 +5466,7 @@ mod tests {
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
         let keyed = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
-        let object = |sequence, length| Some(publication::PhysicalObject {
+        let object = |sequence, length| Some(publication::PhysicalObject { sealed: None,
             name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()), sha256: Some(vec![0; 32]), length, version: None,
         });
         let data = store.get(&keyed.data_key(&slug).unwrap()).await.unwrap();

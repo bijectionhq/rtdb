@@ -1137,7 +1137,7 @@ mod tests {
     }
 
     fn object(sequence: u64) -> Option<publication::PhysicalObject> {
-        Some(publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+        Some(publication::PhysicalObject { sealed: None, name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
     }
 
     /// One published level-0 trie per source position `0..=through` of each table, and each run a derived file of the trie
@@ -1154,7 +1154,7 @@ mod tests {
         for (table, run) in runs.iter_mut() {
             run.object = Some(name(fresh()).into());
             let derived = publication::DerivedFile {
-                object: Some(publication::PhysicalObject { name: run.object.clone(), sha256: Some(vec![1; 32]), length: Some(8), version: None }),
+                object: Some(publication::PhysicalObject { sealed: None, name: run.object.clone(), sha256: Some(vec![1; 32]), length: Some(8), version: None }),
                 metadata: Some(SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap()),
             };
             let newest = usize::try_from(*run.blocks.last().unwrap()).unwrap();

@@ -101,6 +101,9 @@ pub struct FoldImage {
     pub external_intake: BTreeMap<String, (i64, u64)>,
     /// The reference digest of each armed key, by `(domain, generation)`.
     pub armed: BTreeMap<(Digest, u64), Digest>,
+    /// How many live objects are sealed under each incarnation key generation, by `(incarnation, generation)`: the
+    /// image names a generation for its files exactly when it counts one here. One entry per generation not yet drained.
+    pub sealed: BTreeMap<(Digest, u64), u64>,
 }
 
 impl FoldImage {
@@ -110,6 +113,18 @@ impl FoldImage {
         let external = self.external_intake.iter()
             .map(|(id, (t, ord))| (Src::External(id.clone()), Coord { t: Timestamp(*t), ord: *ord }));
         Watermarks::from_checkpoint(std::iter::once(source).chain(external).collect())
+    }
+
+    /// The generations the image's live files are sealed under.
+    pub fn sealed_keys(&self) -> impl Iterator<Item = KeyName> + '_ {
+        self.sealed.keys().map(|(domain, generation)| KeyName { domain: Incarnation(*domain), generation: *generation })
+    }
+
+    fn count_sealed(&mut self, changes: BTreeMap<(Digest, u64), i64>) {
+        for (key, change) in changes {
+            let count = self.sealed.get(&key).copied().unwrap_or(0).saturating_add_signed(change);
+            if count == 0 { self.sealed.remove(&key); } else { self.sealed.insert(key, count); }
+        }
     }
 
     pub fn armed_keys(&self) -> BTreeMap<KeyName, Digest> {
@@ -584,6 +599,7 @@ impl BoundedCatalog {
             };
             leaves.insert(prefix.clone(), page);
         }
+        self.fold.count_sealed(cat.sealed_changes(previous.as_ref().map(|body| &body.cat)));
         let page = self.name_page(&TablePage::of(&leaves));
         let slot = self.tables.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
@@ -859,7 +875,7 @@ mod tests {
     fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { incarnation: incarnation(), seq }, digest: [seq as u8; 32] } }
     fn l0(seq: u64) -> publication::File {
         publication::File {
-            data: Some(publication::PhysicalObject {
+            data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
             }),
             trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(seq)).unwrap().to_string()),
@@ -945,7 +961,7 @@ mod tests {
         let publish = |sequence: u64, base: Pos, tail, inputs| {
             let mut file = l0(sequence);
             let metadata = output(sequence + 1_000);
-            file.metadata = Some(publication::PhysicalObject {
+            file.metadata = Some(publication::PhysicalObject { sealed: None,
                 name: Some(metadata.name.into()),
                 sha256: Some(metadata.digest.to_vec()),
                 length: Some(32),
@@ -988,6 +1004,27 @@ mod tests {
         assert_eq!(&second_edges[&second.root().unwrap().name], children);
         assert_eq!(first_edges.len(), 1 + children.len());
         assert_eq!(second_edges.len(), 1);
+    }
+
+    #[test]
+    fn the_sealed_summary_holds_one_entry_per_generation_however_many_files() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let sealed = |seq: u64, generation: u64| {
+            let mut file = l0(seq);
+            file.data.as_mut().unwrap().sealed =
+                Some(publication::SealedUnder { incarnation: Some(incarnation().0.to_vec()), generation: Some(generation) });
+            file
+        };
+        for seq in 1..=200u64 {
+            let publication = Publication { table: table(), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
+                outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None };
+            let record = rtdb_format::PublishRecord::new(&publication, vec![sealed(seq, 1 + seq / 101)]).unwrap();
+            catalog = catalog.step(Pos(seq), &CatalogEvent::Publish(record)).unwrap();
+        }
+        assert_eq!(catalog.fold().sealed, BTreeMap::from([((incarnation().0, 1), 100), ((incarnation().0, 2), 100)]));
+        let retired = catalog.step(Pos(201), &CatalogEvent::RetireTable { table: table() }).unwrap();
+        assert!(retired.fold().sealed.is_empty(), "a generation leaves the summary with its last live file");
     }
 
     #[tokio::test]
@@ -1185,7 +1222,7 @@ mod tests {
         let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
-            armed: BTreeMap::from([(([9; 32], 1), [8; 32])]) };
+            armed: BTreeMap::from([(([9; 32], 1), [8; 32])]), sealed: BTreeMap::from([(([7; 32], 2), 3)]) };
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();

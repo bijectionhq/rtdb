@@ -58,7 +58,7 @@ impl StoredAllocation {
     /// Encodes the name, length and digest verified by the allocation writer.
     pub fn publication_object(&self) -> publication::PhysicalObject {
         let name = self.name.history_name();
-        publication::PhysicalObject {
+        publication::PhysicalObject { sealed: None,
             name: Some(publication::ObjectName {
                 incarnation: Some(name.incarnation.0.to_vec()),
                 sequence: Some(name.seq),

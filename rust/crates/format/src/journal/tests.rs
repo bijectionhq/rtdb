@@ -104,7 +104,7 @@ fn publication() -> kernel::Publication {
 fn files() -> Vec<crate::log::proto::publication::File> {
     use crate::log::proto::publication;
     vec![publication::File {
-        data: Some(publication::PhysicalObject { name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
+        data: Some(publication::PhysicalObject { sealed: None, name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
         trie_key: Some(crate::keys::TrieKey::l0(rtdb_types::kernel::Pos(8)).unwrap().to_string()),
         ..Default::default()
     }]

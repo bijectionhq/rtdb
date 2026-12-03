@@ -651,7 +651,7 @@ mod published_tests {
     }
 
     fn object(sequence: u64) -> Option<log_pb::publication::PhysicalObject> {
-        Some(log_pb::publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+        Some(log_pb::publication::PhysicalObject { sealed: None, name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
     }
 
     fn record(kind: &str) -> log_pb::ArtefactRecord {

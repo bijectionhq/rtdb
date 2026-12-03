@@ -51,7 +51,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
         return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
     }
     let file = publication::DerivedFile {
-        object: Some(publication::PhysicalObject {
+        object: Some(publication::PhysicalObject { sealed: None,
             name: Some(name.into()), sha256: Some(staged.sha256.to_vec()), length: Some(staged.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
@@ -107,7 +107,7 @@ mod tests {
     }
 
     fn object(sequence: u64) -> Option<publication::PhysicalObject> {
-        Some(publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+        Some(publication::PhysicalObject { sealed: None, name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
     }
 
     #[tokio::test]

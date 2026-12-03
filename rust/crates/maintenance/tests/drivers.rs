@@ -12,7 +12,7 @@ fn name(seq: u64) -> ObjectName { ObjectName { incarnation: Incarnation([7; 32])
 
 /// The descriptor of a file named `seq` under `key`.
 fn descriptor(seq: u64, key: &TrieKey) -> publication::File {
-    let object = |seq: u64| publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None };
+    let object = |seq: u64| publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None };
     publication::File { data: Some(object(seq)), metadata: Some(object(seq + 10_000)), trie_key: Some(key.to_string()), ..Default::default() }
 }
 

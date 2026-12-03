@@ -1052,8 +1052,8 @@ mod capture_tests {
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
         let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
         let descriptor = publication::File {
-            data: Some(publication::PhysicalObject { name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
-            metadata: Some(publication::PhysicalObject {
+            data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
+            metadata: Some(publication::PhysicalObject { sealed: None,
                 name: Some(ObjectName { seq: seq + 100, ..output.name }.into()),
                 sha256: Some(vec![1; 32]),
                 length: Some(32),

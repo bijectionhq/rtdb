@@ -12,7 +12,7 @@ fn name(seq: u64) -> ObjectName {
 
 fn object(seq: u64) -> publication::PhysicalObject {
     let name = name(seq);
-    publication::PhysicalObject { name: Some(name.into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None }
+    publication::PhysicalObject { sealed: None, name: Some(name.into()), sha256: Some(vec![seq as u8; 32]), length: Some(10), version: None }
 }
 
 /// The descriptor of a current file at `level` (level 0 being L0) under `part`.

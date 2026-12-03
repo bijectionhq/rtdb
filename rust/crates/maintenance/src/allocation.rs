@@ -80,7 +80,7 @@ impl SegmentCompactor {
         self.store.put_file(&key, path).await.map_err(|error| {
             rtdb_types::Anomaly::from(error).with_context("key", key.to_string().into()).with_context("operation", "put_file".into())
         })?;
-        Ok(publication::PhysicalObject {
+        Ok(publication::PhysicalObject { sealed: None,
             name: Some(ObjectName { incarnation: legacy_incarnation(name.incarnation), seq: name.sequence }.into()),
             sha256: Some(digest.to_vec()),
             length: Some(length),

@@ -1,12 +1,12 @@
 //! The bounded catalog fold (3-storage-engine §2.8): per table, the live files, the lifetime of every file not yet
 //! `Removed`, and scalars in place of the applied-publication and erasure lists.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, kernel::{EraseScope, ObjectName, Pos, Publication}};
+use rtdb_types::{Result, TableRef, kernel::{Digest, EraseScope, ObjectName, Pos, Publication}};
 
 use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, input_available};
 
@@ -108,7 +108,48 @@ pub trait DerivedPublisher: Send + Sync {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision>;
 }
 
+/// The `(incarnation, generation)` each object of a file descriptor is sealed under: its data, metadata and artefacts.
+pub fn sealed_under(descriptor: &publication::File) -> impl Iterator<Item = (Digest, u64)> + '_ {
+    let artefacts = descriptor.artefacts.iter().filter_map(|artefact| artefact.object.as_ref());
+    descriptor.data.iter().chain(descriptor.metadata.iter()).chain(artefacts)
+        .filter_map(|object| object.sealed.as_ref())
+        .filter_map(|sealed| Some((sealed.incarnation.as_deref()?.try_into().ok()?, sealed.generation?)))
+}
+
+fn count_sealed(changes: &mut BTreeMap<(Digest, u64), i64>, leaf: &Leaf, sign: i64) {
+    for file in leaf.live.values() {
+        for key in sealed_under(file.descriptor()) {
+            *changes.entry(key).or_insert(0) += sign;
+        }
+    }
+}
+
 impl TableCat {
+    /// The live objects `self` holds and `before` does not, counted +1, and the reverse −1, by the generation each is
+    /// sealed under. Only the leaves that changed are visited.
+    pub fn sealed_changes(&self, before: Option<&TableCat>) -> BTreeMap<(Digest, u64), i64> {
+        let mut changes = BTreeMap::new();
+        let empty = OrdMap::new();
+        let old = before.map_or(&empty, |cat| &cat.leaves);
+        for (prefix, leaf) in &self.leaves {
+            match old.get(prefix) {
+                Some(previous) if Arc::ptr_eq(previous, leaf) => {}
+                Some(previous) => {
+                    count_sealed(&mut changes, previous, -1);
+                    count_sealed(&mut changes, leaf, 1);
+                }
+                None => count_sealed(&mut changes, leaf, 1),
+            }
+        }
+        for (prefix, previous) in old {
+            if !self.leaves.contains_key(prefix) {
+                count_sealed(&mut changes, previous, -1);
+            }
+        }
+        changes.retain(|_, change| *change != 0);
+        changes
+    }
+
     pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.live_files().map(LiveFile::meta) }
     pub fn live_files(&self) -> impl Iterator<Item = &LiveFile> { self.leaves.values().flat_map(|leaf| leaf.live.values()) }
     pub fn life(&self) -> impl Iterator<Item = (&ObjectName, &Life)> { self.leaves.values().flat_map(|leaf| leaf.life.iter()) }
@@ -305,7 +346,7 @@ mod tests {
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {
         let outputs = p.outputs.iter().map(|output| publication::File {
-            data: Some(publication::PhysicalObject {
+            data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
             trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(output.name.seq)).unwrap().to_string()),
@@ -405,7 +446,7 @@ mod tests {
 
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
         publication::DerivedFile {
-            object: Some(publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
+            object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
             metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some(format!("geo-{trie}")),
                 definition_version: Some(version), ..Default::default() }),
         }

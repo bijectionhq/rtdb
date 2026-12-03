@@ -87,11 +87,20 @@ message Publication {
         uint64 upper = 2;
     }
 
+    // An incarnation key generation: the one a unit's stored bytes are sealed under.
+    message SealedUnder {
+        bytes incarnation = 1;
+        uint64 generation = 2;
+    }
+
+    // `sha256` covers the stored bytes, which are sealed when `sealed` is set; `length` is the plaintext length readers
+    // address.
     message PhysicalObject {
         ObjectName name = 1;
         bytes sha256 = 2;
         uint64 length = 3;
         PublishedObjectVersion version = 4;
+        SealedUnder sealed = 5;
     }
 
     message DerivedFile {

@@ -340,7 +340,7 @@ mod tests {
                 absorbs_erase: None,
             },
             vec![proto::publication::File {
-                data: Some(proto::publication::PhysicalObject {
+                data: Some(proto::publication::PhysicalObject { sealed: None,
                     name: Some(output.name.into()),
                     sha256: Some(output.digest.to_vec()),
                     length: Some(32),

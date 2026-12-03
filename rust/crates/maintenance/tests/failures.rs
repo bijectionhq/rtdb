@@ -39,7 +39,7 @@ fn input_name(sequence: u64) -> ObjectName {
 }
 
 fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject {
-    publication::PhysicalObject { name: Some(name.into()), sha256: Some(Sha256::digest(bytes).to_vec()),
+    publication::PhysicalObject { sealed: None, name: Some(name.into()), sha256: Some(Sha256::digest(bytes).to_vec()),
         length: Some(bytes.len() as u64), version: None }
 }
 

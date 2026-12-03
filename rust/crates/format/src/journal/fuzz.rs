@@ -35,7 +35,7 @@ fn seeded_checkpoint_envelopes() {
             let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
             let key = crate::keys::TrieKey::new(level as i64, recency, part, kernel::Pos(seed % 1024)).unwrap();
             crate::log::proto::publication::File {
-                data: Some(crate::log::proto::publication::PhysicalObject {
+                data: Some(crate::log::proto::publication::PhysicalObject { sealed: None,
                     name: Some(object.name.into()), sha256: Some(object.digest.to_vec()), length: Some(seed), version: None,
                 }),
                 trie_key: Some(key.to_string()),

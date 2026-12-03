@@ -282,7 +282,7 @@ fn physical(
     digest: [u8; 32],
     length: u64,
 ) -> publication::PhysicalObject {
-    publication::PhysicalObject {
+    publication::PhysicalObject { sealed: None,
         name: Some(
             ObjectName {
                 incarnation: legacy_incarnation(name.incarnation),

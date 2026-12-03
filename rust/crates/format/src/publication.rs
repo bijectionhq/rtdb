@@ -366,7 +366,7 @@ mod tests {
                 0x41, 0x99, 0xde, 0x47,
             ]
         );
-        let metadata = publication::PhysicalObject {
+        let metadata = publication::PhysicalObject { sealed: None,
             sha256: Some(vec![1; 32]),
             ..Default::default()
         };
@@ -384,10 +384,10 @@ mod tests {
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {
-            data: Some(publication::PhysicalObject {
+            data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(name(seq).into()), sha256: Some(vec![seq as u8; 32]), length: Some(64), version: None,
             }),
-            metadata: Some(publication::PhysicalObject {
+            metadata: Some(publication::PhysicalObject { sealed: None,
                 name: Some(name(seq + 100).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None,
             }),
             trie_key: Some(key.to_string()),
@@ -458,7 +458,7 @@ mod tests {
 
     fn derived_file(seq: u64) -> publication::DerivedFile {
         publication::DerivedFile {
-            object: Some(publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
+            object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
             metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1),
                 ..Default::default() }),
         }
