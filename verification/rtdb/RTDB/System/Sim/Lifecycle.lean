@@ -22,7 +22,7 @@ inductive FaultEvent where
   | healed (fault : FaultInstance)
 
 private inductive FaultState where
-  | armed
+  | armed (marker : Nat)
   | fired (marker : Nat) (phase : Phase)
   | healed
 
@@ -48,15 +48,17 @@ private def Scan.record (scan : Scan) (fault : FaultInstance) (state : FaultStat
 private def Scan.step (scan : Scan) : FaultEvent → Option Scan
   | .phase marker phase =>
       some { scan with phase := some (marker, phase) }
-  | .armed fault =>
+  | .armed fault => do
+      let (marker, _) ← scan.phase
       if scan.instances.any (fun entry => entry.fault.id == fault.id) then
         none
       else
-        some (scan.record fault .armed)
+        some (scan.record fault (.armed marker))
   | .fired fault => do
       let entry ← scan.instances.find? (fun entry => entry.fault == fault)
-      let .armed := entry.state | none
+      let .armed armedMarker := entry.state | none
       let (marker, phase) ← scan.phase
+      guard (marker == armedMarker)
       let nowFired := scan.record fault (.fired marker phase)
       let newPairs := scan.instances.filterMap fun other =>
         match other.state with
@@ -95,6 +97,10 @@ example :
     faultCoverage [.phase 1 .takeover, .armed netFault, .armed routeFault, .fired netFault,
         .fired routeFault, .healed netFault, .healed routeFault] =
       some ⟨[(.route, .takeover), (.net, .takeover)], [⟨.takeover, .net, .route⟩]⟩ := by decide
+
+example :
+    faultCoverage [.phase 1 .takeover, .armed netFault, .phase 2 .takeover,
+        .fired netFault, .healed netFault] = none := by decide
 
 example :
     faultCoverage [.phase 1 .takeover, .armed netFault, .fired netFault, .phase 2 .takeover,
