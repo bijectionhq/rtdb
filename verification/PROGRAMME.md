@@ -193,14 +193,16 @@ The release gate needs a durable retry across a crash between those steps and a 
 
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
-The adapter transport can encode a typed `Restored` reply with the cap to rebuild at and the marker to resume after, with no row data.
-It checks the requested database ID and `cap ≤ after < marker`.
-When a request bounds coverage with `through`, it also checks `marker ≤ through`.
+The registered adapter Changes route reads byte-table touches at the applied head, projects them through the feed selector and waits for an applied advance when a bounded request needs it.
+It can send a typed `Restored` reply with the cap and the marker to resume after, with no row data.
+It checks the requested database ID and returns the marker for `cap ≤ after < marker` even when the requested `through` is earlier than the marker. [Production Changes route](https://github.com/bijectionhq/rtdb/commit/c645c3621f635db519a75b32703550da4042fc3a)
 The canonical RTDB proto uses `ChangesRestored` at field 3 and carries the cap, marker and cap time.
 The feed selector pages through the intact prefix and gives the marker to a cursor at the cap or inside the undone interval.
 A cursor at the cap can continue after the marker. A cursor that consumed undone changes inside the interval rebuilds from the cap.
 The release gate needs the corresponding Bijection descriptor and a native exchange that derives the marker from the same admitted view as the page. [Published RTDB proto](https://github.com/bijectionhq/rtdb/commit/396a8616d8) · [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
-The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter reply](https://github.com/bijectionhq/rtdb/commit/6ff20dae6c55dcfbdcba29f086513cc91fdc8151)
+The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval.
+The ordinary-page control needs an applied head beyond the requested end to distinguish the observed head from the inspected positions.
+The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter Changes](../rust/crates/node/src/serving/adapter_changes.rs)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
 The joint gate still needs the production Flight exchange and the client rebuild when the requested projection selects no rows. [Bijection restore decision](https://github.com/bijectionhq/bijection/blob/ba52ab120ef38c7d9cef003910b1ede5db60411a/verification/kernel/DECISIONS.md) · [Bijection feed composition](https://github.com/bijectionhq/bijection/blob/a9565884f85f6eb00361d1f3a02db7e452375a80/verification/lean/Bijection/Laws/Lifecycle/Command.lean)
