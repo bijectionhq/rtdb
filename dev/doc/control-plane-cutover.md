@@ -528,6 +528,79 @@ wired; `domain_storage` takes no `StampSource`.
 - `create` and `fork` take a history window (`window_secs`) and a tier. A `free` create is born at 1 day; a fork
   without a window is born with its parent's, capped by its tier.
 
+### Draft 4: the adapter's lifecycle actions
+
+The client-facing adapter proto (`rtdb.adapter.v1`, `396a8616d8`) defines `create`, `drop`, `fork` and `restore` for
+the control plane, naming databases by their 16-byte id. They are served by the control process
+(`multi/src/lifecycle_api.rs`), not a node: only the control role may write `route/`, `named/` and `retry/`, and the
+control process already routes every act to a ranked node of the database's pool and follows `Redirect` to the writer.
+Clients never dial it. The node whose Flight server authenticated the client serves the exchange with
+`rtdb_adapter::lifecycle_exchange(relay.bind(principal), first, requests)` over a `LifecycleRelay`, which forwards
+each decoded request as `peer::Request::Lifecycle{principal, verb, request}` under the node's certificate (the node
+vouches for the principal, as ingress does for pgwire); the control process answers `Answer::Lifecycle` with the
+verb's reply. `peer::admits` takes it from `node` and `control` certificates.
+
+| Action | Before the act | Act | Answer |
+| --- | --- | --- | --- |
+| `create{name, window_micros?}` | route `name → --lifecycle-pool, --lifecycle-tier`; `named/<db>` | `Create{window_secs, db}` | `Created{db}` |
+| `drop{database_id}` | resolve the id | `Drop` | `Dropped` |
+| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier; `named/<child>` | `Fork{at_position, db}` | `Forked{child, Cut{parent, at}}` |
+| `restore{database_id, to_micros, keep_undone?}` | resolve the id; route the kept name at the tier; `named/<kept>` | `Restore{keep_as, kept}` | `RestoreDone{ChangesRestored, kept}` |
+
+- **Tier and window at birth.** A create is born at `--lifecycle-tier` (default `standard`) with the request's
+  window (whole seconds), else the tier's default; a fork and a kept fork take the parent's tier and window, capped by
+  it. There is no second window step. Without `--lifecycle-pool` a create is refused `Unsupported{create.pool}`.
+- **Ids to names.** `named/<cell>/<db> = {name, lost_successor?}` records the name every database the control
+  process makes was born under: an adapter create, fork or kept fork before its act, and an admin create, fork, kept
+  fork or declared-loss successor after it. A declared loss also sets the lost database's `lost_successor`. The record
+  is a hint like a route: an id resolves to a name whose `name/<pool>/<name>` must still bind it.
+- **Planned ids.** A create, fork or kept fork's database id is chosen before it acts and recorded under its retry
+  key (`CellLifecycle::{create_as, fork_as, restore_as}`, `Act::{Create, Fork}.db`, `Act::Restore.kept`). A repeat
+  finds the head and the name its earlier attempt made and finishes it. A planned head its timer already ended
+  refuses `rtdb.multi/planned-ended`; that attempt made nothing, so the API plans a new id and drives once more.
+- **Fork at a position.** `ForkRequest.at` is a commit position. `Act::Fork.at_position` reaches the seam as
+  `ForkAt::Position`; the node forks from the root exact there (the head's after a flush, or a retained root) and
+  refuses `rtdb.multi/fork-position` (`Unsupported{fork.position}`) when none is, before the child exists.
+- **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
+  `RestoreMark{cap, at}` (`rtdb_index::fold_meta::Restore{position, at}`), carried in `Acted.restored` to
+  `RestoreDone.restored`. A restore that changed nothing answers `Unsupported{restore.unchanged}`.
+
+**Retry keys, per principal.** Before acting, a request arms `due/<cell>/retry/<hh>/<at>/<principal>.<key>` and then
+stores the create-only `retry/<cell>/<hh>/<principal digest>/<key>` (timer before decision): the hex SHA-256 of the
+verb and request (retry key aside), the planned database, and, once decided, the encoded reply. The same key and
+request answers the recorded reply, or re-drives an unfinished one with its planned database. Another request under
+the key is refused `rtdb.multi/retry-key-reused`, `KeyConflict` on the wire. Undecided replies (`Unavailable`,
+`Overloaded`, `Redirect`, `NotHolder`) are not recorded. The control process lists the 256 retry prefixes every
+5 minutes and deletes records whose timer is due, 24 hours after the request (`lifecycle_api::RETRY_FOR`): record
+first, then timer.
+
+**Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.
+`Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. `Gone` reads the name: `Gone{LOST, rescope.database_id =
+successor}` when it binds the `lost_successor` that `named/` records; `Gone{REBOUND}` to another database it binds;
+`Gone{MOVED}` for a moved name; otherwise `Gone{DROPPED}`. An id `named/` does not know is `Gone` with no cause. A
+repeated drop that finds its database dropped answers `Dropped`. Anomalies map through
+`rtdb_adapter::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden`, incorrect ones (a window
+past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavailable`.
+
+**`Verdict::HolderActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
+database's id, so ingress's holder backoff (`IngressOptions::{holder_retries, backoff}`) went with it.
+
+**IAM delta for the control role** (registers bucket; the Terraform is separate):
+- `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `retry/<cell>/*` and `due/<cell>/retry/*`;
+- `s3:GetObject` and `s3:PutObject` on `named/<cell>/*`;
+- `s3:ListBucket` with `s3:prefix` `due/<cell>/retry/*`.
+
+The control role already reads `name/` and `member/` and writes `route/`. Nodes need nothing new.
+
+**Open.**
+- The Flight router hook: `rtdb_flight_sql`'s adapter routes have no lifecycle entry yet. The node needs one that calls
+  `lifecycle_exchange` over `LifecycleRelay::new(dialer, control_addr).bind(principal)`, and `rtdb-multi node` needs
+  the control process's address. Both are the storage session's (`flight-sql`, `server/src/runtime.rs`).
+- `ChangesRestored.cap_time_micros` is absent: the fold's `Restore.cap` is the restore's time, not the time of the
+  batch at `cap`.
+- The proto has no `NameTaken` or invalid-window refusal: a taken name answers `Forbidden`, and a window past the cap
+  `Unsupported{rtdb.multi/history-window}`.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |
@@ -539,7 +612,7 @@ wired; `domain_storage` takes no `StampSource`.
 | `rtdb-journal-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
-| `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
+| `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API, the adapter's lifecycle actions | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
 | `rtdb-simulation` | Session splice simulation | `rtdb-multi` |
 
 ## Names storage must adopt (rtdb-3c)
