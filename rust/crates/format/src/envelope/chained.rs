@@ -61,7 +61,9 @@ pub enum ChainedBody {
     Removed(Removed),
     External(super::intake::ExternalBatch),
     /// The lowest writer format every record from here on may need; a reader that supports less stops at it.
-    FormatFloor { version: u32 },
+    FormatFloor {
+        version: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,7 +131,9 @@ impl ChainedReplicaFrame {
             }
             ChainedBody::FormatFloor { version } => {
                 require_writer_sequence(Some(sequence))?;
-                Record::FormatFloor(proto::FormatFloor { version })
+                Record::FormatFloor(proto::FormatFloor {
+                    version: Some(version),
+                })
             }
         };
         let record = proto::SequencedKernelRecord {
@@ -184,7 +188,11 @@ impl ChainedReplicaFrame {
                     ),
                     Some(Record::FormatFloor(floor)) => (
                         require_writer_sequence(sequence)?,
-                        ChainedBody::FormatFloor { version: floor.version },
+                        ChainedBody::FormatFloor {
+                            version: floor.version.ok_or_else(|| {
+                                super::invalid("Chained format floor is missing its version")
+                            })?,
+                        },
                     ),
                     None => return Err(super::invalid("Chained kernel frame is missing its body")),
                 };
@@ -482,14 +490,52 @@ mod tests {
     #[test]
     fn envelope_chained_format_floor_round_trips_as_a_writer_record() {
         let floor = ChainedReplicaFrame {
-            header: Header { prev: [3; DIGEST_LENGTH], replay_from: None },
+            header: Header {
+                prev: [3; DIGEST_LENGTH],
+                replay_from: None,
+            },
             term: Term(2),
             sequence: TermSequence(1),
             body: ChainedBody::FormatFloor { version: 7 },
         };
         let encoded = floor.clone().encode().unwrap();
-        assert_eq!(ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(), floor);
-        assert!(ChainedReplicaFrame { sequence: TermSequence(0), ..floor }.encode().is_err(), "sequence zero is the claim's");
+        assert_eq!(
+            ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(),
+            floor
+        );
+        assert!(
+            ChainedReplicaFrame {
+                sequence: TermSequence(0),
+                ..floor
+            }
+            .encode()
+            .is_err(),
+            "sequence zero is the claim's"
+        );
+    }
+
+    #[test]
+    fn envelope_chained_format_floor_requires_an_explicit_version() {
+        use proto::sequenced_kernel_record::Record;
+
+        let mut encoded = Vec::new();
+        encode_header(
+            Header {
+                prev: [3; DIGEST_LENGTH],
+                replay_from: None,
+            },
+            &mut encoded,
+        )
+        .unwrap();
+        encoded.push(KERNEL_TAG);
+        proto::SequencedKernelRecord {
+            term_id: Some(2),
+            term_seq: Some(1),
+            record: Some(Record::FormatFloor(proto::FormatFloor { version: None })),
+        }
+        .encode(&mut encoded)
+        .unwrap();
+        assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err());
     }
 
     #[test]

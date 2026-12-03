@@ -44,6 +44,7 @@
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
+-- A format floor frame carries an explicit version.
 -- A flush writes its catalog pages before appending the announcement at the reserved replica position.
 -- The writer advances its catalog delta base after reading back that exact announcement at its reserved position.
 -- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.
