@@ -302,7 +302,7 @@ These runs used local stores and journals. S3 permissions and remote task-stop e
 
 ## S3 erasure ordering
 
-The deletion model tracks the recorded and legacy write lease deadlines, a delayed upload, two empty inventories, and publication of a receipt after key destruction. [RTDBDeletion.tla](../tla/RTDBDeletion.tla)
+The deletion model tracks the recorded and legacy write lease deadlines, a delayed upload, two empty inventories, and publication of a receipt after key destruction. [Deletion model](../../verification/multi/tla/RTDBDeletion.tla)
 The passing configuration assumes accepted uploads complete within one credential lifetime and administrative writers drain before deletion.
 With a two-tick credential lifetime, two-tick upload delay, and seven ticks of modeled time, TLC checked 11,007 distinct states.
 
@@ -313,4 +313,4 @@ With a two-tick credential lifetime, two-tick upload delay, and seven ticks of m
 | `RTDBDeletionWithoutSpacing.cfg` | An upload admitted before expiry can complete after the receipt. |
 | `RTDBDeletionUndrainedAdministrator.cfg` | A delayed administrative upload can recreate an object after the receipt. |
 
-Use `dev/tla/RTDBDeletion.tla` as the module for all four configurations with the same TLC command above.
+Run all four configurations from `verification/multi/tla` with `RTDBDeletion.tla` as the module and the TLC options shown above.
