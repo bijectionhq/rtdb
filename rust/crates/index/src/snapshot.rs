@@ -75,19 +75,10 @@ impl VisibleState {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct CatalogPublication {
     pub cut: CatalogCut,
     pub checkpoint: CatalogCheckpoint,
-}
-
-impl std::fmt::Debug for CatalogPublication {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("CatalogPublication")
-            .field("cut", &self.cut)
-            .field("checkpoint_boundary", &self.checkpoint.boundary)
-            .finish_non_exhaustive()
-    }
 }
 
 #[derive(Clone, Debug)]
