@@ -39,6 +39,33 @@ clock == state.receiptClock
 transport == state.transport
 ordered == state.orderedDelivery
 OrderedProfile == Profile = "ordered-reader"
+ReplicaProfile == Profile \in {"replica-reader", "replica-archive"}
+ReplicaReaders == {1, 2}
+ReplicaOffsets == 0..2
+NoPin == 3
+replica == state.replica
+reference == state.reference
+offloaded == state.offloaded
+OffloadedProfile == Profile = "offloaded-replica"
+OffloadedSource == "orphan"
+OffloadedReplacement == "new"
+OffloadedGranted == OffloadedSource \in ledger.granted
+OffloadedSettled == OffloadedSource \in ledger.dead
+OffloadedPresent == OffloadedSource \in present
+sharedReferences == state.sharedReferences
+ReferenceNames == {"reference-one", "reference-two", "reference-three"}
+NoSequence == 4
+ReferenceProfile == Profile = "reference-manifest"
+SharedProfile == Profile = "shared-reference-revision"
+archive == state.archive
+ReplicaRecord(position) == CASE position = 0 -> "journal-zero"
+                                [] position = 1 -> "journal-one"
+                                [] OTHER -> "journal-two"
+ReplicaNames == {ReplicaRecord(position) : position \in ReplicaOffsets}
+ReplicaPrefix(first) == {ReplicaRecord(position) : position \in {p \in ReplicaOffsets : p < first}}
+ReaderReplicaRoots == UNION {IF replica.readers[readerId].pin = NoPin THEN {}
+    ELSE ReplicaNames \ ReplicaPrefix(replica.readers[readerId].pin) : readerId \in ReplicaReaders}
+ArchiveReplicaRoots == IF archive.pin = "journal" \/ archive.copying THEN {ReplicaRecord(0)} ELSE {}
 OriginalReceipt == [history |-> "origin", position |-> 1, frontier |-> 7]
 SubstitutedReceipt == [history |-> "other", position |-> 1, frontier |-> 7]
 TransportProfile == Profile = "erasure-transport" \/ ExtendedResidenceReplay
@@ -53,6 +80,8 @@ DetachedRoot == UsesDetachedSteps("orphan") /\
     (body.coverage = {} \/ BodyPosition \in body.holds \/ body.read \/ body.upload)
 
 Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
+    \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
+    \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
 RecoveryNeeds == (IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {})
                  \cup (IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {})
@@ -70,6 +99,9 @@ ReachWithoutFork ==
     \cup (IF prefix.readHeld THEN Needs(prefix.captureCut) ELSE {})
     \cup (IF TransportActive THEN Needs(0) ELSE {})
     \cup (IF ordered.hold THEN Needs(1) ELSE {})
+    \cup (IF ReplicaProfile THEN ReaderReplicaRoots \cup ArchiveReplicaRoots ELSE {})
+    \cup (IF ReferenceProfile THEN reference.current ELSE {})
+    \cup (IF OffloadedProfile /\ (~offloaded.fenced \/ offloaded.read) THEN {OffloadedSource} ELSE {})
     \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
@@ -126,6 +158,18 @@ Init ==
              erasure |-> "open",
              cacheOutcome |-> "unset",
              transport |-> [phase |-> "unset", now |-> 0, deadline |-> 0, writes |-> {}],
+             replica |-> [authorized |-> 0, physical |-> 0,
+                 readers |-> [readerId \in ReplicaReaders |-> [phase |-> "idle", request |-> "none",
+                     first |-> NoPin, pin |-> NoPin, stopped |-> FALSE, timedOut |-> FALSE]]],
+             archive |-> [pin |-> "none", copying |-> FALSE, verified |-> FALSE],
+             reference |-> [head |-> 0, current |-> ReferenceNames, withdrawn |-> {}, writer |-> "idle",
+                 plannedAt |-> 0, planned |-> {}, backfilled |-> NoSequence, listed |-> NoSequence,
+                 readStale |-> FALSE, advancedAfterBackfill |-> FALSE],
+             sharedReferences |-> [referrers |-> {}, revision |-> 0, independent |-> FALSE, scan |-> "idle",
+                 startRevision |-> 0, inventory |-> {}, authorizedIncomplete |-> FALSE],
+             offloaded |-> [append |-> "pending", acknowledged |-> FALSE, bound |-> FALSE,
+                 successor |-> "unprepared", fenced |-> FALSE, read |-> FALSE, reopened |-> FALSE,
+                 journalTrimmed |-> FALSE, pending |-> FALSE, keyWithdrawn |-> FALSE, crashStage |-> "never"],
              orderedDelivery |-> [origin |-> TRUE, witness |-> {}, enrolled |-> FALSE,
                  hold |-> FALSE, lease |-> FALSE, applied |-> FALSE, evidence |-> {},
                  released |-> FALSE, releasedAfterClosure |-> FALSE, everHeld |-> FALSE, now |-> 0],
@@ -286,9 +330,13 @@ Collect(x) ==
     /\ x \notin ledger.granted
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
     /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
+    /\ (~OffloadedProfile \/
+        (x = OffloadedSource /\ offloaded.bound /\ offloaded.fenced /\ Mutation # "offloaded-global-floor"))
     /\ \/ x \in Candidates
        \/ Mutation = "grant-reachable"
        \/ RetryProfile /\ Mutation = "omit-retry-hold" /\ x = "old" /\ hold = "live"
+       \/ ReferenceProfile /\ Mutation = "remove-before-unlink" /\ x = "reference-one"
+       \/ OffloadedProfile /\ Mutation = "offloaded-ignore-live-read" /\ offloaded.read
        \/ Mutation = "grant-held-body" /\ x = "orphan" /\ 0 \in ledger.recovery
        \/ Mutation = "grant-active-recovery-body" /\ Profile = "residence" /\ x = "orphan"
           /\ 0 \notin ledger.recovery /\ state.activeRecovery = 0
@@ -299,13 +347,18 @@ Collect(x) ==
                          !.grantEpoch = ledger.epoch,
                          !.grantUnder = ledger.epoch,
                          !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @,
-                         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "granted" ELSE @]
+                         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "granted" ELSE @,
+                         !.offloaded.pending = IF OffloadedProfile THEN TRUE ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
     /\ (~UsesDetachedSteps(x) \/ body.phase = "key-withdrawn")
+    /\ (~OffloadedProfile \/
+        (offloaded.pending /\ (offloaded.keyWithdrawn \/ Mutation = "offloaded-delete-before-key")
+         /\ Mutation # "offloaded-wait-for-absent-journal"))
     /\ state' = [state EXCEPT !.present = present \ ({x} \cup
-        (IF Mutation = "reuse-generation-path" /\ x = "old" THEN {"new"} ELSE {})),
+        (IF (Mutation = "reuse-generation-path" /\ x = "old") \/ Mutation = "offloaded-delete-by-path"
+         THEN {OffloadedReplacement} ELSE {})),
         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
@@ -314,8 +367,10 @@ Settle(x) ==
     /\ Mutation # "withhold-settlement"
     /\ SettlementDue(x)
     /\ (~UsesDetachedSteps(x) \/ body.phase = "removed")
+    /\ (~OffloadedProfile \/ offloaded.pending)
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1],
-                             !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "settled" ELSE @]
+                             !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "settled" ELSE @,
+                             !.offloaded.pending = IF OffloadedProfile THEN FALSE ELSE @]
 
 LatePut ==
     /\ Profile = "composition"
@@ -761,6 +816,254 @@ RetryNext ==
 RetryFair ==
     /\ WF_Vars(RetryRescan) /\ WF_Vars(RetryCollect) /\ WF_Vars(Delete("old")) /\ WF_Vars(Settle("old"))
 
+EditReplicaReader(readerId, value) ==
+    state' = [state EXCEPT !.replica.readers[readerId] = value]
+
+RequestReplicaReader(readerId, first) ==
+    /\ replica.readers[readerId].phase = "idle"
+    /\ EditReplicaReader(readerId, [replica.readers[readerId] EXCEPT
+        !.phase = "opening", !.request = "pending", !.first = first])
+
+ApplyReplicaReader(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.request = "pending" /\ current.first >= replica.authorized
+    /\ EditReplicaReader(readerId, [current EXCEPT !.request = "applied", !.pin = current.first])
+
+ReceiveReplicaReader(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase = "opening" /\ current.request = "applied"
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = "open"])
+
+BeginReplicaRead(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase = "open"
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = "reading"])
+
+CancelReplicaReader(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase \in {"opening", "open", "reading"}
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = IF current.phase = "reading" THEN "draining" ELSE "drained"])
+
+CompleteReplicaRead(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase \in {"reading", "draining"}
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = IF current.phase = "draining" THEN "drained" ELSE "open"])
+
+LostReplicaProcess(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase \in {"opening", "open", "reading", "draining", "drained"}
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = "gone"])
+
+ConfirmReplicaStop(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase = "gone"
+    /\ EditReplicaReader(readerId, [current EXCEPT !.stopped = TRUE])
+
+ObserveReplicaTimeout(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ current.phase \in {"opening", "open", "reading", "draining", "drained", "gone"}
+    /\ EditReplicaReader(readerId, [current EXCEPT !.timedOut = TRUE])
+
+CloseReplicaReader(readerId) ==
+    LET current == replica.readers[readerId] IN
+    /\ \/ current.phase = "drained"
+       \/ current.phase = "gone" /\ current.stopped
+       \/ Mutation = "close-replica-on-cancel" /\ current.phase = "draining"
+       \/ Mutation = "replica-timeout-as-stop" /\ current.timedOut /\ current.phase # "released"
+    /\ EditReplicaReader(readerId, [current EXCEPT !.phase = "released", !.pin = NoPin,
+        !.request = IF Mutation = "skip-empty-replica-close" /\ current.pin = NoPin THEN @ ELSE "fenced"])
+
+AuthorizeReplicaTrim(first) ==
+    /\ replica.authorized < first
+    /\ \/ ReplicaPrefix(first) \cap Reach = {}
+       \/ Profile = "replica-archive" /\ Mutation = "ignore-pending-archive" /\ ~archive.copying
+       \/ Profile = "replica-archive" /\ Mutation = "ignore-copy-drain" /\ archive.pin # "journal"
+    /\ state' = [state EXCEPT !.replica.authorized = first]
+
+ApplyReplicaTrim(first) ==
+    /\ replica.physical < first /\ first <= replica.authorized
+    /\ state' = [state EXCEPT !.replica.physical = first, !.present = @ \ ReplicaPrefix(first)]
+
+ReplicaReaderNext ==
+    \/ \E readerId \in ReplicaReaders :
+        \/ \E first \in ReplicaOffsets : RequestReplicaReader(readerId, first)
+        \/ ApplyReplicaReader(readerId) \/ ReceiveReplicaReader(readerId) \/ BeginReplicaRead(readerId)
+        \/ CancelReplicaReader(readerId) \/ CompleteReplicaRead(readerId) \/ LostReplicaProcess(readerId)
+        \/ ConfirmReplicaStop(readerId) \/ ObserveReplicaTimeout(readerId) \/ CloseReplicaReader(readerId)
+    \/ \E first \in ReplicaOffsets : AuthorizeReplicaTrim(first) \/ ApplyReplicaTrim(first)
+
+PinArchiveJournal ==
+    /\ archive.pin = "none" /\ replica.authorized = 0
+    /\ state' = [state EXCEPT !.archive.pin = "journal"]
+
+StartArchiveCopy ==
+    /\ archive.pin = "journal" /\ ~archive.copying /\ replica.authorized = 0
+    /\ state' = [state EXCEPT !.archive.copying = TRUE]
+
+FinishArchiveCopy ==
+    /\ archive.copying
+    /\ state' = [state EXCEPT !.archive.copying = FALSE]
+
+VerifyArchiveInventory ==
+    /\ archive.pin = "journal" /\ archive.copying /\ ~archive.verified
+    /\ ReplicaRecord(0) \in present
+    /\ state' = [state EXCEPT !.archive.verified = TRUE]
+
+PublishArchiveInventory ==
+    /\ archive.pin = "journal" /\ (archive.verified \/ Mutation = "publish-unverified-archive")
+    /\ state' = [state EXCEPT !.archive.pin = "archive"]
+
+EndArchivePin ==
+    /\ archive.pin \in {"journal", "archive"}
+    /\ state' = [state EXCEPT !.archive.pin = "closed"]
+
+ReplicaArchiveNext ==
+    \/ PinArchiveJournal \/ StartArchiveCopy \/ FinishArchiveCopy \/ VerifyArchiveInventory \/ PublishArchiveInventory
+    \/ EndArchivePin \/ AuthorizeReplicaTrim(1) \/ ApplyReplicaTrim(1)
+
+PlanUnlink ==
+    /\ reference.writer \in {"idle", "submitted"}
+    /\ "reference-one" \in reference.current
+    /\ state' = [state EXCEPT !.reference.writer = "prepared", !.reference.plannedAt = reference.head,
+                         !.reference.planned = reference.current \ {"reference-one"}]
+
+UnlinkOther(name) ==
+    /\ name \in reference.current \ {"reference-one"}
+    /\ state' = [state EXCEPT !.reference.head = @ + 1, !.reference.current = @ \ {name},
+                         !.reference.withdrawn = @ \cup {name}, !.reference.backfilled = NoSequence]
+
+WriteUnlinkedManifest ==
+    /\ reference.writer = "prepared"
+    /\ LET sequence == IF Mutation = "append-stale-manifest" THEN reference.head + 1 ELSE reference.plannedAt + 1
+           advances == sequence > reference.head
+       IN state' = [state EXCEPT !.reference.writer = "submitted",
+            !.reference.head = IF advances THEN sequence ELSE @,
+            !.reference.current = IF advances THEN reference.planned ELSE @,
+            !.reference.backfilled = IF sequence < reference.head THEN sequence ELSE NoSequence,
+            !.reference.withdrawn = IF advances THEN @ \cup (reference.current \ reference.planned) ELSE @,
+            !.reference.advancedAfterBackfill = @ \/ (reference.backfilled # NoSequence /\ advances)]
+
+ConfirmUnlink ==
+    /\ reference.writer = "submitted"
+    /\ ("reference-one" \notin reference.current \/ Mutation = "confirm-unlink-put-reply")
+    /\ state' = [state EXCEPT !.reference.writer = "confirmed"]
+
+ReadReferenceHead ==
+    /\ reference.listed # reference.head
+    /\ state' = [state EXCEPT !.reference.listed = reference.head]
+
+ReadReferenceManifest ==
+    /\ reference.listed # NoSequence
+    /\ (reference.listed = reference.head \/
+        (reference.listed = reference.backfilled /\ Mutation = "trust-backfilled-reference"))
+    /\ state' = [state EXCEPT !.reference.listed = NoSequence,
+                         !.reference.readStale = @ \/ (reference.listed # reference.head)]
+
+ReferenceManifestNext ==
+    \/ PlanUnlink \/ WriteUnlinkedManifest \/ ConfirmUnlink \/ ReadReferenceHead \/ ReadReferenceManifest
+    \/ \E name \in ReferenceNames : UnlinkOther(name)
+    \/ Collect("reference-one") \/ Delete("reference-one") \/ Settle("reference-one")
+
+PublishSharedReference(child) ==
+    /\ child \in {1, 2} \ sharedReferences.referrers
+    /\ (child = 1 \/ 1 \in sharedReferences.referrers)
+    /\ state' = [state EXCEPT !.sharedReferences.referrers = @ \cup {child},
+        !.sharedReferences.revision = IF Mutation = "count-direct-parent-only" /\ child = 2 THEN @ ELSE @ + 1]
+
+PublishIndependentReference ==
+    /\ ~sharedReferences.independent
+    /\ state' = [state EXCEPT !.sharedReferences.independent = TRUE,
+        !.sharedReferences.revision = IF Mutation = "count-independent-reference" THEN @ + 1 ELSE @]
+
+RefuseSharedReference ==
+    /\ sharedReferences.revision < 2
+    /\ state' = [state EXCEPT !.sharedReferences.revision = IF Mutation = "count-refused-reference" THEN @ + 1 ELSE @]
+
+ScanReferences ==
+    /\ sharedReferences.scan = "idle"
+    /\ state' = [state EXCEPT !.sharedReferences.scan = "reading",
+        !.sharedReferences.startRevision = sharedReferences.revision]
+
+TakeReferenceInventory ==
+    /\ sharedReferences.scan = "reading"
+    /\ state' = [state EXCEPT !.sharedReferences.scan = "ready",
+        !.sharedReferences.inventory = sharedReferences.referrers]
+
+AuthorizeReferenceInventory ==
+    /\ sharedReferences.scan = "ready"
+    /\ (sharedReferences.revision = sharedReferences.startRevision \/ Mutation = "skip-reference-revision")
+    /\ state' = [state EXCEPT !.sharedReferences.scan = "accepted",
+        !.sharedReferences.authorizedIncomplete = (sharedReferences.inventory # sharedReferences.referrers)]
+
+RetryReferenceInventory ==
+    /\ sharedReferences.scan = "ready" /\ sharedReferences.revision # sharedReferences.startRevision
+    /\ state' = [state EXCEPT !.sharedReferences.scan = "idle"]
+
+SharedReferenceNext ==
+    \/ \E child \in {1, 2} : PublishSharedReference(child)
+    \/ PublishIndependentReference \/ RefuseSharedReference \/ ScanReferences \/ TakeReferenceInventory
+    \/ AuthorizeReferenceInventory \/ RetryReferenceInventory
+
+CommitOffloaded(acknowledged) ==
+    /\ offloaded.append = "pending"
+    /\ state' = [state EXCEPT !.offloaded.append = "committed", !.offloaded.acknowledged = acknowledged]
+
+SealAbsentOffloaded ==
+    /\ offloaded.append = "pending"
+    /\ state' = [state EXCEPT !.offloaded.append = "sealed-absent"]
+
+BindOffloadedPublication ==
+    /\ ~offloaded.bound
+    /\ \/ offloaded.append = "committed"
+       \/ offloaded.append = "pending" /\ Mutation = "offloaded-trust-pending-append"
+    /\ state' = [state EXCEPT !.offloaded.bound = TRUE, !.ledger.producer = FALSE]
+
+AdmitOffloadedRead ==
+    /\ offloaded.append = "committed" /\ ~offloaded.read
+    /\ (~offloaded.fenced \/ Mutation = "offloaded-reopen-fenced-route")
+    /\ state' = [state EXCEPT !.offloaded.read = TRUE, !.offloaded.reopened = offloaded.fenced]
+
+DrainOffloadedRead ==
+    /\ offloaded.read
+    /\ state' = [state EXCEPT !.offloaded.read = FALSE]
+
+PrepareOffloadedSuccessor ==
+    /\ offloaded.successor = "unprepared"
+    /\ state' = [state EXCEPT !.offloaded.successor =
+        IF Mutation = "offloaded-incomplete-successor" THEN "incomplete" ELSE "complete"]
+
+ExcludeOffloadedDependencies ==
+    /\ ~offloaded.fenced /\ Needs(1) \subseteq present
+    /\ \/ offloaded.successor = "complete"
+       \/ offloaded.successor = "incomplete" /\ Mutation = "offloaded-incomplete-successor"
+    /\ state' = [state EXCEPT !.offloaded.fenced = TRUE, !.ledger.version = @ + 1]
+
+TrimOffloadedActiveJournal ==
+    /\ offloaded.fenced /\ ~offloaded.read /\ ~offloaded.journalTrimmed
+    /\ state' = [state EXCEPT !.offloaded.journalTrimmed = TRUE]
+
+WithdrawOffloadedKey ==
+    /\ offloaded.pending /\ ~offloaded.keyWithdrawn
+    /\ state' = [state EXCEPT !.offloaded.keyWithdrawn = TRUE]
+
+CrashOffloadedCollector ==
+    /\ OffloadedGranted /\ ~OffloadedSettled /\ offloaded.crashStage = "never"
+    /\ LET stage == IF ~OffloadedPresent THEN "after-delete"
+                    ELSE IF offloaded.keyWithdrawn THEN "after-key" ELSE "before-key"
+       IN state' = [state EXCEPT !.offloaded.crashStage = stage,
+            !.offloaded.pending = IF Mutation = "offloaded-lose-grant-on-crash" THEN FALSE ELSE @]
+
+OffloadedNext ==
+    \/ \E acknowledged \in BOOLEAN : CommitOffloaded(acknowledged)
+    \/ SealAbsentOffloaded \/ BindOffloadedPublication \/ AdmitOffloadedRead \/ DrainOffloadedRead
+    \/ PrepareOffloadedSuccessor \/ ExcludeOffloadedDependencies \/ TrimOffloadedActiveJournal
+    \/ Collect(OffloadedSource) \/ WithdrawOffloadedKey \/ CrashOffloadedCollector
+    \/ Delete(OffloadedSource) \/ Settle(OffloadedSource)
+
+OffloadedFair ==
+    /\ WF_Vars(Collect(OffloadedSource)) /\ WF_Vars(WithdrawOffloadedKey)
+    /\ WF_Vars(Delete(OffloadedSource)) /\ WF_Vars(Settle(OffloadedSource))
+
 Next == CASE Profile = "cache" -> CacheNext
           [] RetryProfile -> RetryNext
           [] Profile = "dependencies" -> DependencyNext
@@ -768,6 +1071,11 @@ Next == CASE Profile = "cache" -> CacheNext
           [] Profile = "receipt-clock" -> ClockNext
           [] TransportProfile -> TransportNext
           [] OrderedProfile -> OrderedNext
+          [] Profile = "replica-reader" -> ReplicaReaderNext
+          [] Profile = "replica-archive" -> ReplicaArchiveNext
+          [] ReferenceProfile -> ReferenceManifestNext
+          [] SharedProfile -> SharedReferenceNext
+          [] OffloadedProfile -> OffloadedNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -777,7 +1085,10 @@ Fair ==
 Spec ==
     /\ Init /\ [][Next]_Vars
     /\ (RetryProfile => RetryFair)
-    /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport", "ordered-reader", "retry"} => Fair)
+    /\ (OffloadedProfile => OffloadedFair)
+    /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
+                            "ordered-reader", "retry", "replica-reader", "replica-archive", "reference-manifest",
+                            "shared-reference-revision", "offloaded-replica"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -875,6 +1186,23 @@ TypeOK ==
     /\ ordered.everHeld \in BOOLEAN
     /\ ordered.evidence \subseteq {OriginalReceipt, SubstitutedReceipt}
     /\ ordered.now \in 0..2
+    /\ replica.authorized \in ReplicaOffsets
+    /\ replica.physical \in 0..replica.authorized
+    /\ archive.pin \in {"none", "journal", "archive", "closed"}
+    /\ archive.copying \in BOOLEAN
+    /\ archive.verified \in BOOLEAN
+    /\ reference.head \in 0..3
+    /\ reference.current \subseteq ReferenceNames
+    /\ reference.withdrawn \subseteq ReferenceNames
+    /\ reference.writer \in {"idle", "prepared", "submitted", "confirmed"}
+    /\ reference.plannedAt \in 0..reference.head
+    /\ reference.planned \subseteq ReferenceNames
+    /\ reference.backfilled \in (0..reference.head) \cup {NoSequence}
+    /\ reference.listed \in (0..reference.head) \cup {NoSequence}
+    /\ sharedReferences.referrers \subseteq {1, 2}
+    /\ sharedReferences.revision \in 0..2
+    /\ sharedReferences.startRevision \in 0..sharedReferences.revision
+    /\ sharedReferences.inventory \subseteq {1, 2}
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
@@ -929,6 +1257,49 @@ NeverDisposesAfterTrimAndForkCopy ==
 NeverReclaimsWhileCurrentQueryOpen == ~(Serving /\ state.currentQuery = "open" /\ "old" \notin present)
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
+
+BindingNamesCommittedRecord == offloaded.bound => offloaded.append = "committed"
+AdmittedReaderCanResolve == offloaded.read => OffloadedPresent /\ ~offloaded.keyWithdrawn
+ExcludedRouteStaysClosed == ~offloaded.reopened
+FenceHasCompleteSuccessor == offloaded.fenced => offloaded.successor = "complete"
+DeletionHasExactGrant == ~OffloadedPresent =>
+    offloaded.bound /\ offloaded.fenced /\ OffloadedGranted /\ offloaded.keyWithdrawn
+SettlementHasExactPlan == OffloadedGranted /\ ~OffloadedSettled => offloaded.pending
+OtherVersionsSurvive == OffloadedReplacement \in present
+ReclaimsExcludedPublication == (offloaded.fenced /\ offloaded.bound /\ ~offloaded.read) ~> OffloadedSettled
+NeverSettlesLostReplyAfterCrash ==
+    ~(OffloadedSettled /\ ~offloaded.acknowledged /\ offloaded.crashStage = "after-key")
+NeverSettlesAfterDeleteCrash == ~(OffloadedSettled /\ offloaded.crashStage = "after-delete")
+
+NoWithdrawnReferenceReturns == reference.withdrawn \cap reference.current = {}
+ConfirmedWithdrawalIsCurrent == reference.writer = "confirmed" => "reference-one" \notin reference.current
+ReadUsesThePublishedHead == ~reference.readStale
+NoFallbackExposed == reference.current \subseteq present
+NeverConfirmsAfterBackfill == ~(reference.advancedAfterBackfill /\ reference.writer = "confirmed")
+NeverRemovesAfterUnlink == "reference-one" \in present
+RevisionCountsSharedPublications == sharedReferences.revision = Cardinality(sharedReferences.referrers)
+AuthorizationUsesCompleteInventory == ~sharedReferences.authorizedIncomplete
+NeverAcceptsGrandchildInventory == ~(sharedReferences.scan = "accepted" /\ 2 \in sharedReferences.inventory)
+NeverSeesObsoleteInventory == ~(sharedReferences.scan = "ready" /\ sharedReferences.inventory = {1}
+    /\ sharedReferences.referrers = {1, 2} /\ sharedReferences.startRevision # sharedReferences.revision)
+
+ActiveHoldCovered == \A readerId \in ReplicaReaders :
+    LET current == replica.readers[readerId] IN
+    current.phase \in {"open", "reading", "draining"} =>
+        current.pin = current.first /\ replica.physical <= current.first
+ReleaseAfterDrainOrStop == [][\A readerId \in ReplicaReaders :
+    LET before == replica.readers[readerId]
+        after == replica'.readers[readerId]
+    IN after.phase = "released" /\ before.phase # "released" =>
+        before.phase = "drained" \/ (before.phase = "gone" /\ before.stopped)]_Vars
+ClosedNeverRegainsHold == \A readerId \in ReplicaReaders :
+    LET current == replica.readers[readerId] IN current.phase = "released" => current.pin = NoPin
+NeverTrimsAfterConfirmedDeath == ~(replica.physical = 2 /\ \E readerId \in ReplicaReaders :
+    LET current == replica.readers[readerId] IN current.phase = "released" /\ current.first = 0 /\ current.stopped)
+PendingPinRetainsJournal == archive.pin = "journal" => replica.authorized = 0
+PublishedArchiveVerified == archive.pin = "archive" => archive.verified
+ActiveCopyRetainsJournal == archive.copying => replica.authorized = 0
+JournalReleasedDuringCapture == ~(archive.pin = "archive" /\ replica.physical = 1)
 
 EnrollmentOwnsLease == ordered.lease => ordered.enrolled
 OriginalEvidence == ordered.evidence # {} =>
