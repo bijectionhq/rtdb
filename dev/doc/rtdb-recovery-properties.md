@@ -196,8 +196,10 @@ The proof preserves the trim invariant across arbitrary interleavings of epoch c
 Durable pack completeness is a premise at upload, and publication checks the writer epoch and preserves the previous boundary.
 [Quorum.lean](../../verification/multi/lean/Quorum.lean) proves intersection for any finite voting inventory and excludes a new stale append quorum when sealed members refuse the append.
 Applying that theorem to Logkeepers requires distinct inventory entries tied to the correct journals and a durable promise that survives restart.
-[IdempotencyWindow.lean](../lean/IdempotencyWindow.lean) checks arbitrary commit, reply, and disconnect traces for a single eligible key before expiration.
-Its commit transition installs the outcome atomically with the only mutation, which is the contract the Rust resolver and idempotency table must establish.
+The kernel records the first outcome under an admitted key and replies from the committed receipt.
+A retry within the original window returns the original position and outcome without repeating its effect.
+The [kernel receipt laws](../../verification/rtdb/RTDB/Core/Resolve.lean) check first execution, receipt preservation and original replies.
+The [retry controls](../../verification/rtdb/RTDB/Core/Controls.lean) cover conflicting and expired attempts.
 [GatewayReplay.lean](../../verification/multi/lean/GatewayReplay.lean) proves effective-key preservation for a fixed application key or a private command key and ordinal.
 It also proves that any number of replacements preserve the first recovery cutoff.
 The [gateway model](../../verification/multi/tla/RTDBGatewayReplay.tla) checks a bounded single-command schedule with three weakened configurations.
@@ -214,7 +216,6 @@ Run the proofs with [Lean 4.24.0](https://github.com/leanprover/lean4/releases/t
 lean verification/multi/lean/CheckpointTrim.lean
 lean verification/multi/lean/CheckpointReplay.lean
 lean verification/multi/lean/Quorum.lean
-lean dev/lean/IdempotencyWindow.lean
 ```
 
 [RTDBRecoveryIdentity.tla](../tla/RTDBRecoveryIdentity.tla) checks two independent ways to violate S6.
