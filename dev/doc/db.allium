@@ -3270,6 +3270,85 @@ rule RestoreInPlace {
         CatalogRoot.created(incarnation: database, through: at, digest: database.root, fold_meta: restored(database.fold_meta, position, cap, at))
 }
 
+value RootObject {
+    -- Every root a writer cuts is also an object `db/<db>/roots/<through>`, `through` in twenty digits, so the newest root of an awake database is the last name one listing returns.
+    -- Its `through` is the position its image is exact at: a data root's `FlushCut`, or for a root a writer cuts with nothing appended, the end the log recovered.
+    -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
+    -- A root object is written after its Announce appends; a lost one leaves the previous root newest, which the next root supersedes.
+    -- See: db/src/multi/roots.rs
+    announce: Announce
+    through: trie_cat/Position
+    last_masking: trie_cat/Position
+}
+
+value ColdRoot {
+    -- What a `Cold` head's root bytes decode to: `Empty` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, cap}`.
+    -- A fork child's own log starts empty, so its `Cold` head's `through` is zero.
+    -- The bytes lead with a format number, and a node refuses one it does not know.
+    kind: empty | root | fork
+}
+
+rule WriterOpensOnWonHead {
+    -- The control plane installs a writer on a `Hot{segment, writer}` head it won by CAS, with the root it opens from and the fenced segments that hold the records above that root.
+    -- The writer reads the head first and appends nothing unless the head names its segment at the version its CAS produced.
+    -- It opens from the root, replays the records above it, settles what a previous writer left pending, and only then appends, to its own segment alone.
+    -- A fork child's first writer appends `Forked` as record 1.
+    -- The writer's entries carry the head's version as their epoch, since head versions only grow.
+    -- See: db/src/multi/seat.rs (MultiDatabase::open_writer)
+    when: WriterInstalled(database, head, root, tail)
+
+    requires: head.names_segment_at_version
+
+    ensures: database.writer_appends_only_to(head.segment)
+}
+
+rule ParkSealsColdRoot {
+    -- Park stops admission, flushes, fences the writer's own segment and recovers its end E.
+    -- It folds the log up to E, writes any rows recovery adopted past the flush as files folded into the catalog, and cuts a root exact at E with nothing appended.
+    -- It seals the head to `Cold{root, through: E}`; when the seal's own fence recovers a larger end, the log refuses `TailBeyondRoot{end}`, and park folds up to that end, cuts again and seals again, a bounded number of times.
+    -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
+    -- What the parked database owes is returned as `due/` timers: `Erasure` at each key deadline, `Sweep` a week out while any is owed, and `Collect` when the writer cut a root past the one it opened from.
+    -- A pin needs no timer: it expires by folded time.
+    -- See: db/src/multi/park.rs, db/src/multi/due.rs
+    when: ParkRequested(database)
+
+    ensures: database.head = Cold(root_at(E), E)
+}
+
+rule ColdRestore {
+    -- A parked database restores in place with one CAS and nothing woken.
+    -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it.
+    -- An awake database restores with RestoreInPlace, an append under its writer with no seal; parking afterwards is that, then ParkSealsColdRoot.
+    -- See: db/src/multi/restore.rs (MultiDatabase::restore_cold)
+    when: ColdRestoreRequested(database, c)
+
+    requires: database.head is Cold
+
+    ensures: database.head = Cold(restored_root(c), database.head.through + 1)
+}
+
+rule FreshRead {
+    -- A fresh read queries the head's segment, and answers at its `target` once local state covers it and `commit` has reached it.
+    -- A fenced segment sends the reader back to the head; a `Cold` head answers at its root's `through` and is never served from a cache.
+    -- An exact-cut mirror answers only while `last_masking` is at or below the cut it holds.
+    -- See: db/src/multi/fresh.rs
+    when: FreshReadRequested(database)
+
+    ensures: Answered(at: query(database.head.segment).target)
+}
+
+rule WriterTrimsOncePerEpoch {
+    -- Keepers seal records under a daily epoch key, deleted once no keeper holds a record of that epoch.
+    -- Once an epoch, the writer's periodic flush also cuts two roots and trims through the first, so its log holds only records appended this epoch.
+    -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
+    -- See: db/src/multi/flush.rs (trim_for_epoch)
+    when: EpochElapsed(database)
+
+    requires: database.writer_alive
+
+    ensures: database.log_holds_only_current_epoch
+}
+
 deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
   -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (MultiDatabase::restore_to)

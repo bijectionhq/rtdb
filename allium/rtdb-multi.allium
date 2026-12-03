@@ -962,6 +962,45 @@ rule DisposeNativeApplication {
 }
 
 ------------------------------------------------------------
+-- The writer on the head register (IDEAL draft 4 §2, SPEC r4 §3)
+------------------------------------------------------------
+
+-- `head/<pool>/<db>` is the only authority over who writes: `Hot{segment, writer}`, `Cold{root, through}` or `End`.
+-- The tenure rules above (TakeWriter, MoveHolder, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
+-- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterTrimsOncePerEpoch.
+
+rule WakeOnHead {
+    when: WakeRequested(database)
+
+    requires: database.head is Cold
+
+    ensures:
+        CreateSegmentGenesis(database)
+        CasColdToHot(database)
+        InstallWriterOnWonHead(database)
+}
+
+rule ParkOnHead {
+    when: IdleOrUnderPressure(database)
+
+    requires: database.head is Hot
+
+    ensures:
+        FenceOwnSegmentAndFoldRecoveredTail(database)
+        SealColdAtRecoveredEnd(database)
+        ArmOwedTimers(database)
+}
+
+rule ForkOnHead {
+    when: ForkRequested(parent, child, cut)
+
+    ensures:
+        OpenEdgeInParentLineage(parent, child)
+        ReadRootCoveringCut(parent, cut)
+        CreateColdForkRootHead(child)
+}
+
+------------------------------------------------------------
 -- Deferred Specifications
 ------------------------------------------------------------
 

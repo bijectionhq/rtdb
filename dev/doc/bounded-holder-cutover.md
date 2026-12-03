@@ -273,6 +273,35 @@ pub struct Parked { pub through: Pos, pub root: ObjectRef, pub announce_at: Pos 
 pub async fn open_from_root(&mut self) -> Result<Pos>;
 ```
 
+### 6.1 The writer on the head register (IDEAL draft 4 §2, SPEC r4 §3)
+
+```rust
+/// A Hot head this node's CAS installed. `root` is the Cold head it woke from, or on a failover the newest root object;
+/// `tail` the fenced segments holding the records between `root` and `segment`, oldest first.
+pub struct Won { pub log: Arc<dyn Log>, pub db: DbId, pub version: HeadVersion, pub segment: SegmentId,
+                 pub root: ColdImage, pub tail: Vec<SegmentId> }
+pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;
+/// Stops, flushes, fences its own segment and cuts a root exact at the recovered end.
+pub async fn park_cold(&mut self) -> Result<ColdParked>;
+pub struct ColdParked { pub cold: ColdImage, pub due: Vec<Due> }
+/// seal(Cold { root, through }); on TailBeyondRoot { end } it folds to `end` and seals again, at most three times.
+pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned>;
+/// A parked database's restore: one CAS to a catalog-only root, on a residence with no writer.
+pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)>;
+/// A fork child's Cold head: from a hot parent's fork point, or from a parked parent's root with its edge opened first.
+impl ForkPoint { pub fn cold(&self, parent: Uuid) -> Result<ColdImage>; }
+pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage>;
+/// Fresh reads for a reader: the head's segment's query.
+pub fn read_fresh(&mut self, probe: FreshProbe);
+```
+
+`Log` is `rtdb_journal_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
+A writer appends only to the segment of the head it observed its own CAS install.
+A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
+Every root is also an object `db/<db>/roots/<through>` carrying `last_masking`, and `newest_root(store, db)` finds the newest by one listing.
+`due` kinds are `rtdb_directory::registers::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
+A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
+
 ## 7. One position space
 
 Every batch of a database is ordered by its log position, and its transaction id is that position: `tx_id = Pos`.
