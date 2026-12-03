@@ -23,7 +23,8 @@ Init ==
                  rotated |-> FALSE, clipped |-> FALSE,
                  granted |-> FALSE, destroyed |-> FALSE, settlementRevision |-> 0,
                  receipt |-> FALSE, receiptRevision |-> 0,
-                 lateDisclosure |-> FALSE, wasArmed |-> FALSE, crashAvailable |-> TRUE]
+                 lateDisclosure |-> FALSE, wasArmed |-> FALSE, crashAvailable |-> TRUE,
+                 laterApplied |-> FALSE]
 
 Tick ==
     /\ state.now < IF state.stage = "confirmed" THEN LastTick ELSE LastSample
@@ -58,6 +59,13 @@ Restart ==
                            ELSE IF state.deadline > 0 THEN "proposed" ELSE "empty",
                  !.timely = state.stage = "confirmed",
                  !.deadline = IF Mutation = "restart_forgets_arm" THEN 0 ELSE @]
+
+Advance ==
+    /\ state.stage = "confirmed"
+    /\ ~state.receipt
+    /\ ~state.laterApplied
+    /\ state' = [state EXCEPT !.laterApplied = TRUE,
+                 !.deadline = IF Mutation = "advance_forgets_arm" THEN 0 ELSE @]
 
 Pull ==
     /\ state.reader = "fork"
@@ -132,7 +140,7 @@ Receipt ==
     /\ state' = [state EXCEPT !.receipt = TRUE, !.receiptRevision = state.settlementRevision]
 
 NextAt(applied) ==
-    Tick \/ (applied > 0 /\ Sample) \/ Publish \/ Confirm \/ Renew \/ Restart \/ Pull \/ Apply \/
+    Tick \/ (applied > 0 /\ Sample) \/ Publish \/ Confirm \/ Renew \/ Restart \/ Advance \/ Pull \/ Apply \/
     Disclose \/ Rotate \/ Clip \/ Grant \/ Destroy \/ ReplaySettlement \/ Receipt
 
 FairAt(applied) ==
@@ -167,6 +175,7 @@ TypeOK ==
     /\ state.lateDisclosure \in BOOLEAN
     /\ state.wasArmed \in BOOLEAN
     /\ state.crashAvailable \in BOOLEAN
+    /\ state.laterApplied \in BOOLEAN
 
 NoForeignLedgerWrites == state.inheritanceWriter /= "parent"
 CanAcknowledge == state.stage = "confirmed"
