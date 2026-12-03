@@ -105,7 +105,9 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let journal = journal(arguments.required("journal")?)?;
     let keepers = Keepers::connect(journal, &identity, limits).await.map_err(io)?;
-    let residences = rtdb_multi::application::residences(&configuration, &identity, &keepers).await?;
+    let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
+    let memory = execution_memory(&configuration, allocation_limit_bytes)?;
+    let residences = rtdb_multi::application::residences(&configuration, &identity, &keepers, &memory).await?;
     let defaults = AgentOptions::default();
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
@@ -121,7 +123,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
         ..defaults
     };
-    let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     // The pool's storage domain: `--domain`, else `domainStorage.domain`.
     let domain = match arguments.optional("domain") {
         Some(domain) => Domain::new(domain),
@@ -132,7 +133,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         ),
     };
     let running = process::start_node(NodeSettings {
-        identity, table, keepers, standing, residences, configuration, allocation_limit_bytes,
+        identity, table, keepers, standing, residences, configuration, allocation_limit_bytes, memory,
         domain,
         peer: arguments.address("peer")?,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -153,7 +154,8 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     let configuration = configuration(arguments)?;
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let addr = process::advertised(listener.local_addr().map_err(io)?, arguments.optional("advertise-host"))?;
-    let jobs = rtdb_multi::application::jobs(&configuration, &identity, Arc::clone(&table)).await?;
+    let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
+    let jobs = rtdb_multi::application::jobs(&configuration, &identity, Arc::clone(&table), &memory).await?;
     let settings = WorkerSettings {
         identity, table, jobs, listener, addr,
         zone: arguments.optional("zone").unwrap_or("local").to_owned(),
@@ -190,7 +192,11 @@ async fn reconcile(arguments: &Arguments) -> Result<()> {
     let drill_names = list(arguments.optional("drill-names"));
     let drill = match drill_names.is_empty() {
         true => None,
-        false => Some(rtdb_multi::application::scratch_residences(&configuration(arguments)?, &identity).await?),
+        false => {
+            let configuration = configuration(arguments)?;
+            let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
+            Some(rtdb_multi::application::scratch_residences(&configuration, &identity, &memory).await?)
+        }
     };
     let settings = ReconcileSettings {
         domains: list(arguments.optional("domains")).into_iter().map(Domain::new).collect(),
@@ -311,6 +317,11 @@ fn journal(hex: &str) -> Result<JournalId> {
     u128::from_str_radix(hex, 16).map(JournalId).map_err(|_| usage("--journal must be the journal id in hex".into()))
 }
 
+/// The process's execution memory budget, from the configuration and `--memory-limit`.
+fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: usize) -> Result<Arc<rtdb_types::MemoryBudget>> {
+    Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
+}
+
 fn configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
     NodeConfiguration::from_hosted_yaml(&yaml)
@@ -364,12 +375,12 @@ impl Arguments {
                 "max-batch-bytes", "zone", "formats", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit",
             ],
-            "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats"],
+            "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats", "memory-limit"],
             "ingress" => &[
                 "table", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
             ],
-            "reconcile" => &["table", "domains", "drill-names", "config"],
+            "reconcile" => &["table", "domains", "drill-names", "config", "memory-limit"],
             "release" => &["node", "inc", "to"],
             "drain" => &["node"],
             "lifecycle" => &["node", "request"],

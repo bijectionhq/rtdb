@@ -13,7 +13,7 @@ use rtdb_directory::{Domain, NodeId, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
-use rtdb_types::Result;
+use rtdb_types::{MemoryBudget, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
@@ -24,25 +24,25 @@ use crate::worker::JobService;
 
 /// A node's residences: databases over its own keepers handle, so every claim
 /// and append carries the node's certificate.
-pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers) -> Result<Arc<dyn Residences>> {
+pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), stamps).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), stamps, memory).await?;
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()) }))
 }
 
 /// The restore drill's residences (SPEC §5.11 step 6): scratch installs only.
 /// The reconciler has no keepers handle of its own, so its scratch installs
 /// read the archive through storage and never reach a keeper.
-pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &NodeIdentity) -> Result<Arc<dyn Residences>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps)).await?;
+pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
     Ok(Arc::new(DomainResidences { storage, keepers: None }))
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
 /// worker's verified listener, and the domain's collection. Only `node`
 /// certificates of the cell may send jobs (OD-SP14).
-pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, table: Arc<dyn Table>) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps)).await?;
+pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, table: Arc<dyn Table>, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn JobService>> {
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
     let every = configuration.domain_storage.as_ref().map_or(COLLECT_EVERY, |settings| settings.collection_interval);
     Ok(Arc::new(Jobs { storage, table, every }))
 }

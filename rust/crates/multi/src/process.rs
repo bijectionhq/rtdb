@@ -41,6 +41,8 @@ pub struct NodeSettings {
     pub residences: Arc<dyn Residences>,
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
+    /// The node's execution memory, shared by the serving engine and the storage domain's databases.
+    pub memory: Arc<MemoryBudget>,
     /// Where the node accepts verified peers: ingress preambles, admin and reconciler requests.
     pub peer: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
@@ -68,8 +70,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
-    let options = settings.configuration.node_options(settings.allocation_limit_bytes)?;
-    let memory = MemoryBudget::new(options.execution_memory_bytes);
+    // Validates the adjusted configuration; the budget itself was sized before the residences were built.
+    settings.configuration.node_options(settings.allocation_limit_bytes)?;
+    let memory = Arc::clone(&settings.memory);
     let fence = Arc::new(FenceSlot::default());
     let vouches = Arc::new(Vouches::default());
     let placed = PlacedOptions {
