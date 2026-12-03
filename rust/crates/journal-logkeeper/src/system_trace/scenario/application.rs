@@ -6,7 +6,7 @@ use rtdb_fold::{
     digest::{chain_link, stored_frame_digest},
 };
 use rtdb_tenure::{
-    port::{AppendError, Epoch as RtdbEpoch, Plan, Pos},
+    port::{AppendError, Epoch as RtdbEpoch, Head, Plan, Pos, TenureKind},
     session::{self, Effect, Event, Group, Phase, Session},
 };
 use rtdb_types::{
@@ -284,9 +284,8 @@ async fn confirm(
         .head(stream, Mode::Linearizable, Some(origin.request(0)))
         .await;
     let view = HeadLin::from(response.result.map_err(io::Error::other)?);
-    let head = view.view(Epoch(epoch.0)).head;
-    let position = head.head;
-    if !head.mine || position < group.basis() || position > group.last() {
+    let position = Pos(view.head.0);
+    if !view.holds(Epoch(epoch.0)) || position < group.basis() || position > group.last() {
         return Err(invalid("uncertain append lacks an owned committed view"));
     }
     let count = usize::try_from(position.0 - group.basis().0).map_err(io::Error::other)?;
@@ -301,7 +300,13 @@ async fn confirm(
         state,
         Event::Confirmed {
             epoch,
-            head,
+            head: Head {
+                head: position,
+                epoch,
+                tenure: Some(TenureKind::Writer),
+                mine: true,
+                ended: false,
+            },
             digest: group.digest(),
             matched_through: Some(matched),
         },

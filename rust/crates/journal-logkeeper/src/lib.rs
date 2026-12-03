@@ -541,7 +541,7 @@ mod tests {
             released: true,
             ..head.clone()
         };
-        assert!(!released.view(epoch).head.mine);
+        assert!(!released.holds(epoch));
         assert_eq!(
             confirm_serving(epoch, Lsn(12), released),
             Err(JournalError::Unavailable)
