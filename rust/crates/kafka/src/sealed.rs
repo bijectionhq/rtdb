@@ -3,14 +3,12 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_crypt::{
-    Context, Generation, KeyService, Kms, SealedRecord, ServiceGeneration, open, seal_record,
-    seal_with_service, sealed_record_size_bound, sealed_service_record_size_bound,
-    stored_frame_digest,
+    Context, KeyService, SealedRecord, ServiceGeneration, erased_under_view, open,
+    seal_with_service, sealed_service_record_size_bound, stored_frame_digest,
 };
 use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
 use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
-use rtdb_types::{Anomaly, Result};
-use uuid::Uuid;
+use rtdb_types::{Anomaly, Result, kernel::Incarnation};
 use zeroize::Zeroizing;
 
 pub(crate) struct SealedKafkaFrame {
@@ -29,20 +27,6 @@ impl SealedKafkaFrame {
 }
 
 pub(crate) async fn seal_kafka_frame(
-    kms: &dyn Kms,
-    generation: Generation,
-    header: SealHeader,
-    payload: &[u8],
-    memory: &Arc<MemoryBudget>,
-) -> Result<SealedKafkaFrame> {
-    let prepared = PreparedSeal::new(header, payload, memory, |length| {
-        sealed_record_size_bound(kms, length)
-    })?;
-    let sealed = seal_record(kms, generation, context(header.coordinate), &prepared.input).await?;
-    prepared.finish(sealed)
-}
-
-pub(crate) async fn seal_service_frame(
     keys: &dyn KeyService,
     generation: ServiceGeneration,
     header: SealHeader,
@@ -140,22 +124,24 @@ impl AsRef<[u8]> for StoredBytes {
 
 pub(crate) struct OpenedKafkaFrame<'a> {
     pub header: SealHeader,
-    pub generation: Generation,
+    pub generation: ServiceGeneration,
     pub stored_digest: [u8; 32],
-    kms: &'a dyn Kms,
+    keys: &'a dyn KeyService,
     payload: ClearPayload,
 }
 
 impl OpenedKafkaFrame<'_> {
     pub(crate) async fn admit(self) -> Result<Bytes> {
-        self.kms.check_readable(self.generation).await?;
+        if self.keys.destroyed(self.generation).await? {
+            return Err(erased_under_view());
+        }
         Ok(Bytes::from_owner(self.payload))
     }
 
     pub(crate) async fn admit_record(self, metadata: LogMetadata) -> Result<StoredLogRecord> {
         let authenticated = Some(AuthenticatedFrame {
             header: self.header,
-            generation: self.generation.number,
+            generation: self.generation.generation,
         });
         let digest = self.stored_digest;
         let payload = self.admit().await?;
@@ -180,22 +166,22 @@ impl AsRef<[u8]> for ClearPayload {
 }
 
 pub(crate) async fn open_kafka_frame<'a>(
-    kms: &'a dyn Kms,
-    database: Uuid,
+    keys: &'a dyn KeyService,
+    domain: Incarnation,
     stream: [u8; 32],
     stored: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<OpenedKafkaFrame<'a>> {
     let (header, encrypted) = SealHeader::decode(stream, stored)?;
     let allocation = memory.reserve(encrypted.len())?;
-    let clear = open(kms, database, context(header.coordinate), encrypted).await?;
+    let clear = open(keys, domain, context(header.coordinate), encrypted).await?;
     let payload = header.authenticated_payload(&clear.bytes)?;
     let payload_start = clear.bytes.len() - payload.len();
     Ok(OpenedKafkaFrame {
         header,
         generation: clear.generation,
         stored_digest: stored_frame_digest(stored),
-        kms,
+        keys,
         payload: ClearPayload {
             bytes: clear.bytes,
             start: payload_start,
@@ -225,11 +211,67 @@ fn too_large() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::{LocalKeyService, LocalKms, open_in_generation};
-    use rtdb_storage::log::LogOffset;
-    use rtdb_types::{Timestamp, kernel::Incarnation};
+    use std::{collections::BTreeMap, ops::RangeInclusive};
+
+    use rtdb_crypt::{LocalKeyService, open_in_generation};
+    use rtdb_storage::{
+        log::LogOffset,
+        reclaim::kernel::{
+            EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State,
+            erase::CondemnedKey, grant, install, release_allocation,
+        },
+    };
+    use rtdb_types::Timestamp;
 
     use super::*;
+
+    #[derive(Default)]
+    struct EmptyDatabase(BTreeMap<Src, SourcePosition>);
+
+    impl SourceWatermarks for EmptyDatabase {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> {
+            None
+        }
+    }
+
+    impl Edges for EmptyDatabase {
+        fn catalog(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
+            Some(&self.0)
+        }
+    }
+
+    fn condemn(generation: ServiceGeneration) -> CondemnedKey {
+        let producer = Incarnation([99; 32]);
+        let name = Name::Key(generation);
+        let initial = install(&State::new(generation.domain), 1).unwrap();
+        let allocated = initial
+            .allocate_key(
+                initial.require_installed(1).unwrap(),
+                producer,
+                generation.domain,
+                generation.generation,
+            )
+            .unwrap();
+        let released = release_allocation(&allocated, producer, &name).unwrap();
+        let (committed, grants) = grant(
+            released.require_installed(1).unwrap(),
+            &EmptyDatabase::default(),
+            &[name],
+        );
+        CondemnedKey::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+    }
 
     #[tokio::test]
     async fn seal_service_binds_source_and_replica_frames_to_the_full_generation() {
@@ -259,7 +301,7 @@ mod tests {
                 stream: [2; 32],
                 coordinate,
             };
-            let frame = seal_service_frame(&keys, generation, header, b"record", &memory)
+            let frame = seal_kafka_frame(&keys, generation, header, b"record", &memory)
                 .await
                 .unwrap();
             assert_eq!(frame.digest(), stored_frame_digest(frame.bytes()));
@@ -284,13 +326,13 @@ mod tests {
 
     #[tokio::test]
     async fn seal_binds_kafka_replay_to_its_stream_and_authenticated_role() {
-        let kms = LocalKms::new(|| 0);
+        let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
-        let generation = Generation {
-            database: Uuid::from_u128(17),
-            number: 2,
+        let generation = ServiceGeneration {
+            domain: Incarnation([17; 32]),
+            generation: 2,
         };
-        kms.create(generation).await.unwrap();
+        keys.create(generation).await.unwrap();
         let claim = SealHeader {
             stream: [1; 32],
             coordinate: SealCoordinate::Replica {
@@ -298,12 +340,12 @@ mod tests {
                 sequence: 0,
             },
         };
-        let sealed = seal_kafka_frame(&kms, generation, claim, b"claim", &memory)
+        let sealed = seal_kafka_frame(&keys, generation, claim, b"claim", &memory)
             .await
             .unwrap();
         let opened = open_kafka_frame(
-            &kms,
-            generation.database,
+            &keys,
+            generation.domain,
             claim.stream,
             sealed.bytes(),
             &memory,
@@ -324,7 +366,7 @@ mod tests {
             delivery.authenticated,
             Some(AuthenticatedFrame {
                 header: claim,
-                generation: generation.number,
+                generation: generation.generation,
             }),
         );
 
@@ -347,8 +389,8 @@ mod tests {
             transplanted.extend_from_slice(ciphertext);
             assert!(
                 open_kafka_frame(
-                    &kms,
-                    generation.database,
+                    &keys,
+                    generation.domain,
                     changed.stream,
                     &transplanted,
                     &memory
@@ -360,64 +402,57 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn seal_refuses_releasing_plaintext_after_the_generation_deadline() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicI64, Ordering},
-        };
-
-        let clock = Arc::new(AtomicI64::new(0));
-        let now = Arc::clone(&clock);
-        let kms = LocalKms::new(move || now.load(Ordering::Acquire));
+    async fn seal_refuses_releasing_plaintext_after_generation_destruction() {
+        let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
-        let generation = Generation {
-            database: Uuid::from_u128(17),
-            number: 2,
+        let generation = ServiceGeneration {
+            domain: Incarnation([17; 32]),
+            generation: 2,
         };
-        kms.create(generation).await.unwrap();
+        keys.create(generation).await.unwrap();
         let header = SealHeader {
             stream: [1; 32],
             coordinate: SealCoordinate::Source { admission: [3; 16] },
         };
-        let sealed = seal_kafka_frame(&kms, generation, header, b"source", &memory)
+        let sealed = seal_kafka_frame(&keys, generation, header, b"source", &memory)
             .await
             .unwrap();
         let opened = open_kafka_frame(
-            &kms,
-            generation.database,
+            &keys,
+            generation.domain,
             header.stream,
             sealed.bytes(),
             &memory,
         )
         .await
         .unwrap();
-        kms.retire(generation, 1).await.unwrap();
-        clock.store(1, Ordering::Release);
-        assert!(opened.admit().await.is_err());
+        keys.destroy(&condemn(generation)).await.unwrap();
+        let error = opened.admit().await.unwrap_err();
+        assert_eq!(error.code, "rtdb/erased-under-view");
     }
 
     #[tokio::test]
     async fn seal_holds_memory_charges_until_the_last_stored_and_clear_clone_drops() {
-        let kms = LocalKms::new(|| 0);
-        let generation = Generation {
-            database: Uuid::from_u128(17),
-            number: 2,
+        let keys = LocalKeyService::default();
+        let generation = ServiceGeneration {
+            domain: Incarnation([17; 32]),
+            generation: 2,
         };
-        kms.create(generation).await.unwrap();
+        keys.create(generation).await.unwrap();
         let header = SealHeader {
             stream: [2; 32],
             coordinate: SealCoordinate::Lineage,
         };
         let too_small = MemoryBudget::new(1);
         assert!(
-            seal_kafka_frame(&kms, generation, header, b"payload", &too_small)
+            seal_kafka_frame(&keys, generation, header, b"payload", &too_small)
                 .await
                 .is_err()
         );
         assert_eq!(too_small.used_bytes(), 0);
 
         let memory = MemoryBudget::new(1 << 20);
-        let sealed = seal_kafka_frame(&kms, generation, header, b"payload", &memory)
+        let sealed = seal_kafka_frame(&keys, generation, header, b"payload", &memory)
             .await
             .unwrap();
         let before_open = memory.used_bytes();
@@ -426,18 +461,12 @@ mod tests {
         drop(sealed);
         assert_eq!(memory.used_bytes(), before_open);
         assert!(
-            open_kafka_frame(
-                &kms,
-                generation.database,
-                header.stream,
-                &stored,
-                &too_small
-            )
-            .await
-            .is_err()
+            open_kafka_frame(&keys, generation.domain, header.stream, &stored, &too_small)
+                .await
+                .is_err()
         );
         assert_eq!(too_small.used_bytes(), 0);
-        let opened = open_kafka_frame(&kms, generation.database, header.stream, &stored, &memory)
+        let opened = open_kafka_frame(&keys, generation.domain, header.stream, &stored, &memory)
             .await
             .unwrap();
         let clear = opened.admit().await.unwrap();
@@ -453,18 +482,18 @@ mod tests {
 
     #[tokio::test]
     async fn seal_separates_lineage_from_a_term_zero_barrier() {
-        let kms = LocalKms::new(|| 0);
+        let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
-        let generation = Generation {
-            database: Uuid::from_u128(17),
-            number: 2,
+        let generation = ServiceGeneration {
+            domain: Incarnation([17; 32]),
+            generation: 2,
         };
-        kms.create(generation).await.unwrap();
+        keys.create(generation).await.unwrap();
         let lineage = SealHeader {
             stream: [2; 32],
             coordinate: SealCoordinate::Lineage,
         };
-        let sealed = seal_kafka_frame(&kms, generation, lineage, b"lineage", &memory)
+        let sealed = seal_kafka_frame(&keys, generation, lineage, b"lineage", &memory)
             .await
             .unwrap();
         let (_, ciphertext) = SealHeader::decode(lineage.stream, sealed.bytes()).unwrap();
@@ -480,8 +509,8 @@ mod tests {
         transplanted.extend_from_slice(ciphertext);
         assert!(
             open_kafka_frame(
-                &kms,
-                generation.database,
+                &keys,
+                generation.domain,
                 lineage.stream,
                 &transplanted,
                 &memory
@@ -490,8 +519,8 @@ mod tests {
             .is_err()
         );
         let opened = open_kafka_frame(
-            &kms,
-            generation.database,
+            &keys,
+            generation.domain,
             lineage.stream,
             sealed.bytes(),
             &memory,

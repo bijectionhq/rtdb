@@ -35,6 +35,8 @@
 -- A Local append attests the digest of the stored payload after its durability fence.
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- Bounded replica read-back advances the chain using the provider's exact stored-frame digest and checks the authenticated selector.
+-- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.
+-- The seal checks whether the generation was destroyed before releasing opened payload bytes.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.
 -- A skipped intake records no new acknowledgement at its replica position.
