@@ -1,4 +1,4 @@
-//! The applied batches a change feed reads (bounded-holder-cutover §2.8): each batch's cut, from the engine's recent
+//! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from the engine's recent
 //! batches or below them from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
 
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};

@@ -106,7 +106,7 @@ impl FoldMeta {
         self.scoped_holds.values().map(|held| held.floor).min()
     }
 
-    /// `publication` is the hold's publication row as the holder's label scope sees it at the hold's basis and valid
+    /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
     /// time ([`ScopedHold::publication_version`]).
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,

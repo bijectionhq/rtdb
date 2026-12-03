@@ -33,7 +33,7 @@ pub struct NodeSettings {
     pub logs: Arc<dyn crate::cell::Logs>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
-    /// Also opens the pool's storage domain (`residence::residences`), once the serving node exists: its holders
+    /// Also opens the pool's storage domain (`residence::residences`), once the serving node exists: its writers
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
@@ -48,7 +48,7 @@ pub struct NodeSettings {
     /// `peerCache.enabled: false` does too.
     pub peer_cache: Option<SocketAddr>,
     pub cache_dir: PathBuf,
-    /// Whether this node's holders compact their own databases; off when the pool has workers.
+    /// Whether this node's writers compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
     pub agent: AgentOptions,
 }

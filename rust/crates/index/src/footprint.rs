@@ -119,7 +119,7 @@ impl Locator for ArtefactLocator {
 
 /// A search run held on a file but built over blocks other than the file's own: the file's summary bounds none of
 /// those blocks' rows, so any subject of the run's table may be among them, and the run is reached whole.
-/// A run over only its holder's own block is the [`ArtefactLocator`]'s.
+/// A run over only its writer's own block is the [`ArtefactLocator`]'s.
 pub struct SearchRunLocator;
 
 impl Locator for SearchRunLocator {
@@ -223,10 +223,10 @@ mod tests {
     }
 
     #[test]
-    fn a_search_run_over_blocks_beyond_its_holders_own_reaches_the_holder_whole() {
+    fn a_search_run_over_blocks_beyond_its_writers_own_reaches_the_writer_whole() {
         let table = TableRef::new("public", "docs");
         let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [Iid([7; 16])].into())].into() };
-        let holder = |through: i64, blocks: Vec<i64>| {
+        let db_writer = |through: i64, blocks: Vec<i64>| {
             let run = rtdb_format::log::proto::SearchRun {
                 definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks,
                 digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
@@ -238,11 +238,11 @@ mod tests {
                 ..Default::default()
             }
         };
-        assert_eq!(SearchRunLocator.reach(&table, &holder(4, vec![4]), &erased).unwrap(), Reach::Untouched,
-            "a run over its holder's own block is bounded by the holder's summary");
-        assert_eq!(SearchRunLocator.reach(&table, &holder(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Whole);
+        assert_eq!(SearchRunLocator.reach(&table, &db_writer(4, vec![4]), &erased).unwrap(), Reach::Untouched,
+            "a run over its writer's own block is bounded by the writer's summary");
+        assert_eq!(SearchRunLocator.reach(&table, &db_writer(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Whole);
         let other = TableRef::new("public", "other");
-        assert_eq!(SearchRunLocator.reach(&other, &holder(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Untouched,
+        assert_eq!(SearchRunLocator.reach(&other, &db_writer(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Untouched,
             "a table the erase names no subject of is untouched");
     }
 }

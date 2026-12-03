@@ -17,7 +17,7 @@ pub struct Taint {
 }
 
 /// The erase ledger entry an erase at `at` owes: its admission time and the subjects it removed from each table, which
-/// its holder writes before the erase is acknowledged, so that a rewrite witnessing the erase can mask it and the erase
+/// its writer writes before the erase is acknowledged, so that a rewrite witnessing the erase can mask it and the erase
 /// job can find what it reached in every descendant.
 #[must_use = "a table tainted by an erase can only be rewritten once its ledger entry is written"]
 #[derive(Clone, Debug, PartialEq)]

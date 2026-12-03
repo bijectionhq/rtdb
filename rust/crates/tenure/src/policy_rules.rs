@@ -10,21 +10,21 @@ pub(crate) enum Decision {
     Gone,
     Serving,
     RedirectReleased,
-    RedirectHolder,
+    RedirectWriter,
     Wake,
     Failover,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// 0 Gone, 1 Serving, 2 RedirectReleased, 3 RedirectHolder, 4 Wake, 5 Failover.
+    /// 0 Gone, 1 Serving, 2 RedirectReleased, 3 RedirectWriter, 4 Wake, 5 Failover.
     pub open spec fn classify_spec(ended: bool, mine: bool, released: bool,
-        released_elsewhere: bool, writer: bool, holder_elsewhere_reachable: bool) -> u8 {
+        released_elsewhere: bool, writer: bool, writer_elsewhere_reachable: bool) -> u8 {
         if ended { 0 }
         else if mine { 1 }
         else if released { if released_elsewhere { 2 } else { 4 } }
         else if !writer { 5 }
-        else if holder_elsewhere_reachable { 3 }
+        else if writer_elsewhere_reachable { 3 }
         else { 5 }
     }
 
@@ -33,7 +33,7 @@ verus! {
             Decision::Gone => 0,
             Decision::Serving => 1,
             Decision::RedirectReleased => 2,
-            Decision::RedirectHolder => 3,
+            Decision::RedirectWriter => 3,
             Decision::Wake => 4,
             Decision::Failover => 5,
         }
@@ -44,7 +44,7 @@ verus! {
 /// claimed is reported as released (its first claim is granted at once).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures encode(out) == classify_spec(ended, mine, released, released_elsewhere, writer,
-        holder_elsewhere_reachable),
+        writer_elsewhere_reachable),
 ))]
 pub(crate) fn classify(
     ended: bool,
@@ -52,7 +52,7 @@ pub(crate) fn classify(
     released: bool,
     released_elsewhere: bool,
     writer: bool,
-    holder_elsewhere_reachable: bool,
+    writer_elsewhere_reachable: bool,
 ) -> Decision {
     if ended {
         Decision::Gone
@@ -66,8 +66,8 @@ pub(crate) fn classify(
         }
     } else if !writer {
         Decision::Failover
-    } else if holder_elsewhere_reachable {
-        Decision::RedirectHolder
+    } else if writer_elsewhere_reachable {
+        Decision::RedirectWriter
     } else {
         Decision::Failover
     }

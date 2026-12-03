@@ -18,8 +18,8 @@
 -- Each cycle first retires the tables of owned relations whose retention has passed (rule RetireDueTables).
 -- Their tries then become garbage like any superseded trie, and the deletion rules below collect them unchanged.
 -- Durable logical search staging requires a recoverable writer registration before uploading.
--- A directory-managed holder records its writer epoch and provider region before uploading.
--- A replacement holder can order abandonment once the writer epoch has advanced and the originating region has drained and left the directory record.
+-- A directory-managed writer records its writer epoch and provider region before uploading.
+-- A replacement writer can order abandonment once the writer epoch has advanced and the originating region has drained and left the directory record.
 -- A coordinated Classic local writer records a durable filesystem witness before uploading.
 -- The collector requires the witness to exist and its exclusive lock to be available before taking over an abandoned upload.
 -- Classic remote storage declines logical search staging until it can supply recoverable writer drain evidence.
@@ -71,8 +71,8 @@ value RootRef {
 }
 
 entity RootRegistration {
-    -- One per holder incarnation, stored under `roots/<incarnation>`: the roots that holder retains, the one among them not yet published, and the tenure epoch that wrote them.
-    -- Replaced whole by compare-and-swap, so a collector sees one holder's roots as one value.
+    -- One per writer incarnation, stored under `roots/<incarnation>`: the roots that writer retains, the one among them not yet published, and the tenure epoch that wrote them.
+    -- Replaced whole by compare-and-swap, so a collector sees one writer's roots as one value.
     incarnation: Bytes
     epoch: Integer
     roots: Set<RootRef>
@@ -81,7 +81,7 @@ entity RootRegistration {
 entity ForkPin {
     -- A fork child's pin on its parent's root at the fork cut, held in the parent's fold state from its `Fork` record.
     -- The parent registers the pinned root with its other roots, so collection counts it among the parent's current roots like any registered root.
-    -- A `ForkReleased` record drops the pin once the child has a registered root of its own or has been disposed; the parent's holder appends it from its reclaim pass, and collection never drops a pin.
+    -- A `ForkReleased` record drops the pin once the child has a registered root of its own or has been disposed; the parent's writer appends it from its reclaim pass, and collection never drops a pin.
     child: Bytes
     root: RootRef
 }
@@ -144,10 +144,10 @@ entity BirthRecord {
 }
 
 entity RetirementRecord {
-    -- Written by the holder that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `RootPublish`.
+    -- Written by the writer that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `RootPublish`.
     -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
-    -- It is computed from the holder's committed catalog, so it is true whether or not the `RootPublish` lands.
+    -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them.
     -- See: db/src/domain/collection/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
@@ -158,7 +158,7 @@ entity RetirementRecord {
 }
 
 entity UnrootedPublication {
-    -- Objects a `Publish` names, recorded with the position the record takes before the holder appends it.
+    -- Objects a `Publish` names, recorded with the position the record takes before the writer appends it.
     -- Collection keeps them until a root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
     -- A database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
     -- See: db/src/domain/unrooted.rs, db/src/multi/flush.rs (publish_derived)
@@ -179,11 +179,11 @@ entity TenureTag {
     keyring: PublicationKeyring
 }
 
-rule HolderRegistersRoots {
-    -- A holder registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
-    -- A registration from an earlier tenure epoch than the one stored is dropped, so a superseded holder can never shrink its successor's roots.
+rule WriterRegistersRoots {
+    -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
+    -- A registration from an earlier tenure epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
     -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (publish_root)
-    when: HolderRegistersRoots(incarnation, epoch, roots)
+    when: WriterRegistersRoots(incarnation, epoch, roots)
 
     let registration = RootRegistration{incarnation}
 
@@ -193,11 +193,11 @@ rule HolderRegistersRoots {
             registration.roots = roots
 }
 
-rule HolderRecordsRetirement {
+rule WriterRecordsRetirement {
     -- The order a root cut writes in: the retirement record, then the registration naming the root as pending, then the tagged root object, then the `RootPublish`.
     -- A root cut that retired anything arms its database's `collect` timer.
     -- See: db/src/multi/flush.rs (publish_root), db/src/multi/park.rs (cut_root)
-    when: HolderCutsRoot(database, previous, root)
+    when: WriterCutsRoot(database, previous, root)
 
     ensures:
         RetirementRecord.created(database: database, at: root.through, root: root.digest,

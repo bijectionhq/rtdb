@@ -8,7 +8,7 @@ use rtdb_index::{
 use rtdb_index::fold_meta::group_counts_table;
 use rtdb_types::{EntityId, Result, TableRef, Timestamp, Value};
 
-use super::super::holder::{Version, visible};
+use super::super::db_writer::{Version, visible};
 use super::super::state::Rows;
 use super::*;
 

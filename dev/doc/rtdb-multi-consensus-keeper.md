@@ -122,14 +122,14 @@ A Multi runtime can bind a stable name and its exact database incarnation to a s
 A serving grant requires a fresh quorum-confirmed head of the name's control stream and the validated binding at that position.
 Renewal uses a reader identity and leaves the activation journal unchanged.
 A residence can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
-The holder measures its grant from before reading the head, so a delayed reply cannot prolong its authority.
+The writer measures its grant from before reading the head, so a delayed reply cannot prolong its authority.
 A successor publication compares the original activation revision and requires closed grant issuance and a completed grant drain for the exact recovery operation.
 The activation authority waits a full conservative grant window after reading the committed freeze, then records completion in signed control history.
 A restarted operator reuses a committed drain for that operation.
 An operator that observes closure without matching drain evidence waits the full window.
 Publication rejects a retired incarnation as a successor.
 The protocol allows at most five seconds in real time per grant and assumes that its suspend-aware monotonic clocks stay within 1,000 parts per million of real time.
-Holders expire early and publication waits late under that rate allowance.
+Writers expire early and publication waits late under that rate allowance.
 Linux uses `CLOCK_BOOTTIME` and macOS uses `CLOCK_MONOTONIC_RAW`.
 Earlier binaries reject pending activation records that carry the drain field, so complete the activation reader and operator upgrade before starting recoveries with the new protocol.
 

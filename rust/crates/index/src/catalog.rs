@@ -117,7 +117,7 @@ impl TableMeta {
 /// The table registry and per-table statistics, restored from the catalog's schema and stats pages.
 ///
 /// The registry is the database's one oid allocator. A table takes its oid when the first transaction that writes it
-/// is staged, holder and follower alike, so oids follow transaction order; the catalog adopts them before it folds
+/// is staged, writer and follower alike, so oids follow transaction order; the catalog adopts them before it folds
 /// the table's first `Publish`, and install restores them unchanged.
 /// `next_oid` only rises, so an oid is never given to a second table: not after a drop, whose redeclared table takes
 /// a fresh one, and not after a restore, which keeps the registry.
@@ -207,7 +207,7 @@ impl TableCatalog {
 
     fn hold_definition(&mut self, key: DefinitionKey, held: HeldDefinition) -> Result<()> {
         let ordinal = held.ordinal;
-        if self.by_ordinal.get(&ordinal).is_some_and(|holder| *holder != key) {
+        if self.by_ordinal.get(&ordinal).is_some_and(|db_writer| *db_writer != key) {
             return Err(invalid("Two definitions would share an ordinal"));
         }
         if let Some(previous) = self.definitions.insert(key.clone(), held) && previous.ordinal != ordinal {

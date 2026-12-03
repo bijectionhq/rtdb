@@ -3,7 +3,7 @@
 use super::candidate::Candidate;
 use rtdb_format::data::StoredEvent;
 
-use super::holder::{Cut, Effect, FoldMetaEffect};
+use super::db_writer::{Cut, Effect, FoldMetaEffect};
 use super::state::{Input, Rows, View};
 use super::*;
 
@@ -230,7 +230,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     };
     let (outcome, effects) = match result {
         Ok(decision) => decision,
-        Err(error) if error.code == holder::NEED_READS => return Err(error),
+        Err(error) if error.code == db_writer::NEED_READS => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),
         Err(error) => return Err(error),
     };
@@ -461,7 +461,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
         return Ok(false);
     }
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;
-    let changed = |history: &[holder::Version]| history.iter().any(|version| {
+    let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
         version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
     });
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
@@ -498,7 +498,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
         for (_, history) in rows.entities(table)? {
             if let Some((column, lower, upper)) = &range
                 && !history.iter().filter_map(|version| version.cells.as_ref())
-                    .filter_map(|cells| cells.get(column).and_then(holder::index_key))
+                    .filter_map(|cells| cells.get(column).and_then(db_writer::index_key))
                     .any(|key| lower.as_deref().is_none_or(|lower| key >= lower) && upper.as_deref().is_none_or(|upper| key < upper))
             {
                 continue;

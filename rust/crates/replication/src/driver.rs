@@ -94,7 +94,7 @@ pub struct ReplicationConfig {
     pub pending_block_bytes: usize,
     pub election_seed: u64,
     /// Whether an idle leader appends a no-op every `assertion_interval` so that followers can tell a quiet log from a leaderless one.
-    /// A placed holder needs none: only it may claim, and its liveness is its member lease.
+    /// A placed writer needs none: only it may claim, and its liveness is its member lease.
     pub idle_heartbeat: bool,
     /// How long a node that may lead waits on an empty replica read before claiming, in place of the randomized election wait.
     pub claim_wait: Option<Duration>,

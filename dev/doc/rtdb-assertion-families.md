@@ -297,14 +297,14 @@ Successor release admission requires authenticated restore enrollment, an ordere
 
 The `owned.retired-original-family` feature operates on the still-hosted Original RTDB order for one held replay of an exact Root landing.
 The current multi image attests the feature with `owned.hosted` under `rtdb.v1`.
-An authenticated read session can discover the retired-family feature in `rtdb.v1.Capabilities` on a configured Original holder.
+An authenticated read session can discover the retired-family feature in `rtdb.v1.Capabilities` on a configured Original writer.
 An approval worker authenticates the assigned target replay receipt and uses the existing Original recovery TLS client binding to request the endorsement.
 The `protected_root_custody_identity` recovery action returns the Original placed history and logical family custody for the selected capture and manifest.
 The `endorse_protected_root_custody` recovery action takes the exact lowercase-hex `RFC1` body and the same manifest, then returns its SHA-256 and the endorsement.
 The reaper checks the recovery credential, organization, Original installation, accepted capture, incarnation, capture time and key namespace.
 Original custody orders the grant and its replay authorization together under `fenced-family-custody/<grant SHA-256>` and `fenced-family-replay/<replay binding SHA-256>` in the Original restore control table.
 The grant binds the deployment incarnation, placed history, family vault, Original and target installations, archive fence and frontier, exact target replay receipt and Root activation.
-The holder checks both exact signed rows at a fresh Original barrier after the retired frontier.
+The writer checks both exact signed rows at a fresh Original barrier after the retired frontier.
 The reader and Original controller have distinct Ed25519 keys.
 The successor uses an authenticated Flight session with read access to the current Original attachment and signs its request with the enrolled reader key.
 Operation 0 checks the exact live activation and returns byte 1.
@@ -320,7 +320,7 @@ The custody decision admits the Original Root fence and its bounded erasure and 
 The `owned.retired-original-family-recovery` feature gives the Original controller terminal acknowledgement for a disposition on the same Root landing whose registration predates the archive fence.
 Operation 5 takes the exact pre-fence transaction as signed big-endian i64 ID and i64 system microseconds, followed by the 324-byte Original registration.
 Its caller authenticates as the current Original hosted-control owner and signs with the enrolled Original controller key.
-The holder verifies the exact address and historical creator at that transaction, then confirms the same address and creator in a positively disposed current Original registry row.
+The writer verifies the exact address and historical creator at that transaction, then confirms the same address and creator in a positively disposed current Original registry row.
 An acknowledgement retry uses the same registration and returns byte 1.
 
 ### Ranked response contributor inventory

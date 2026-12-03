@@ -1,10 +1,10 @@
-//! The resolver's one seam onto the bounded holder (`dev/doc/bounded-holder-cutover.md` §2.5–2.7).
+//! The resolver's one seam onto the bounded writer (`dev/doc/bounded-writer-cutover.md` §2.5–2.7).
 //!
-//! A decision reads only a prefetched [`ReadSet`] and the holder's bounded [`FoldMeta`], and
+//! A decision reads only a prefetched [`ReadSet`] and the writer's bounded [`FoldMeta`], and
 //! writes only a [`TransactionBuffer`]. Everything here is synchronous and deterministic: a
 //! read the set does not hold is recorded as a miss, the decision fails with
 //! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
-//! [`super::Resolved::NeedReads`] for the holder to prefetch and re-run.
+//! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 

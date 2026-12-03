@@ -8,7 +8,7 @@ use rtdb_query::{ReadKey, ReadSet, prefetch, projected_basis};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{Basis, LabelScope}};
 
-/// A serving read is not an admitted batch, so it does not draw on the holder's `U`.
+/// A serving read is not an admitted batch, so it does not draw on the writer's `U`.
 /// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.
 pub(super) fn admission(bytes: u64) -> Result<Admission> {
     UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)

@@ -10,7 +10,7 @@ use rtdb_types::kernel::{Cut as KernelCut, Pos};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
-use super::holder::{Cut, Effect, ReadKey, Version, point, visible};
+use super::db_writer::{Cut, Effect, ReadKey, Version, point, visible};
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{
@@ -192,7 +192,7 @@ fn table_changes(
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.incarnation(), since.0)) {
         Ok(cut) => cut.system_time,
-        Err(error) if error.code == holder::NEED_READS => return Err(error),
+        Err(error) if error.code == db_writer::NEED_READS => return Err(error),
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);

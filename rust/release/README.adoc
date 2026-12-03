@@ -95,7 +95,7 @@ A node holds a database only while the keepers admit its `Writer` claim on the d
 The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
 Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, the cell's issuance function; the image builds the `aws` feature that it needs.
 The certificate names `{node, cell, pool, role}` and never a database; `ingress` and `reconcile` certificates are cell-wide and carry the reserved pool `*`.
-Renewal installs a new chain over the same key, so holders never release because of it.
+Renewal installs a new chain over the same key, so writers never release because of it.
 `--table` selects the cell's table (names, route hints, members, workers and due items), `dynamodb:NAME` in the image.
 A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from ingress, other nodes and the reconciler, role-checked over mutual TLS, and the zone peer cache port (`--peer-cache-port`, 3003 by default).
 `--history-window SECONDS` (7 days by default, at most 35) is the history window a create or fork uses when its request names none, and `--fork-depth N` (`D_fork`, 8 by default) bounds a fork's lineage depth.

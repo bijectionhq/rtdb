@@ -9,13 +9,13 @@ The Bijection Kernel owns live funding through its `sys.slots` ledger.
 
 An existing deployment identifies its dedicated client ID sub-prefix using `authn.assignment.fundedAppointmentClientIdPrefix` in the `!ManagedWorkloadOidc` profile.
 The assigned issuer uses its enrolled HTTPS origin, private issuer CA, audience and configured Original authority point.
-It must authorize acquisition for the authenticated holder and derive the scope from the acknowledged installed catalog placement, the exact positive native `ClaimWriter` evidence and the durable funds approval.
+It must authorize acquisition for the authenticated writer and derive the scope from the acknowledged installed catalog placement, the exact positive native `ClaimWriter` evidence and the durable funds approval.
 The issuer supplies those facts through its authenticated `rtdb_workload_grant` UserInfo claim with `version = 2`.
 Its `authority` object has `role = "funded-appointment"` and these fields.
 
 | Field | Commissioned value |
 | --- | --- |
-| `fence` | Current ordered `Fence` with exact placement epoch, assignment ID, holder and namespaced placement receipt |
+| `fence` | Current ordered `Fence` with exact placement epoch, assignment ID, writer and namespaced placement receipt |
 | `writer` | Exact `Applied` `ClaimWriter` receipt with namespace, key, Basis bytes and system time |
 | `key` | Stable nonzero 32-byte native appointment key |
 | `receipt` | Typed `Point` with `table`, `id` and explicit `valid_at` in microseconds |

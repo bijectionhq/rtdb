@@ -725,9 +725,9 @@ impl TxResolver {
         let ss8_carried = primary.iter().find_map(|operation| match operation {
             Operation::Public(TxOp::OwnedFootprintGrant(crate::OwnedFootprintGrantOp::CarryGrant {
                 work_key,
-                holder_attempt,
+                writer_attempt,
                 ..
-            })) => Some((work_key.as_str(), *holder_attempt)),
+            })) => Some((work_key.as_str(), *writer_attempt)),
             _ => None,
         });
         if outcome.is_ok() {
@@ -6236,14 +6236,14 @@ mod tests {
         let fact = |id: &EntityId| StructFields::from([
             ("_id".into(), id.as_value()), ("key".into(), Value::Binary(b"shared".to_vec())),
         ]);
-        let parent_holder = EntityId::String("parent".into());
+        let parent_occupant = EntityId::String("parent".into());
         let other = EntityId::String("other".into());
         let local = EntityId::String("local".into());
         let cut = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
         let mut root = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
         root.declare_owned_relation(&relation, &schema).await?;
         root.declare_owned_unique_path(&relation, &OwnedRelation::new("by-key")?, "key").await?;
-        root.write_owned(&relation, &crate::Documents::new(vec![fact(&parent_holder)], &memory)?, Some(Timestamp(10)), Some(Timestamp(30)), false).await?;
+        root.write_owned(&relation, &crate::Documents::new(vec![fact(&parent_occupant)], &memory)?, Some(Timestamp(10)), Some(Timestamp(30)), false).await?;
         root.finish_owned_unique().await?;
         let parent = root.snapshot()?;
         drop(root);
@@ -6269,8 +6269,8 @@ mod tests {
             for (start, shadow, another_start, accepted) in [
                 (20, None, None, false),
                 (20, Some((&other, 20)), None, false),
-                (20, Some((&parent_holder, 21)), None, false),
-                (20, Some((&parent_holder, 20)), Some(40), true),
+                (20, Some((&parent_occupant, 21)), None, false),
+                (20, Some((&parent_occupant, 20)), Some(40), true),
                 (30, None, Some(39), false),
                 (30, None, Some(40), true),
             ] {
@@ -6528,7 +6528,7 @@ mod tests {
             ).await?;
             match expected {
                 Some(id) => {
-                    let hit = hit.expect("expected a unique holder");
+                    let hit = hit.expect("expected a unique occupant");
                     assert_eq!(rtdb_query::owned_row_revision(hit.row.batch(), 0, id, &memory)?, hit.revision);
                 },
                 None => assert!(hit.is_none()),

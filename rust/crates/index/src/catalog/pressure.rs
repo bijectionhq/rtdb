@@ -5,7 +5,7 @@ use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
 
 pub use rtdb_types::OverloadCause;
 
-/// Configured bounds on a database's holder memory.
+/// Configured bounds on a database's writer memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub unpublished_bytes: u64,
@@ -25,7 +25,7 @@ pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std
 }
 
 /// A database's `U` budget: the live index's retained bytes plus the bytes of admitted batches not yet absorbed into it.
-/// Admitted bytes are held as reservations in a budget limited to `U`; live bytes are reported by the holder after each
+/// Admitted bytes are held as reservations in a budget limited to `U`; live bytes are reported by the writer after each
 /// apply and absorb.
 #[derive(Debug)]
 pub struct UnpublishedBudget {
@@ -99,7 +99,7 @@ enum Scope {
 }
 
 impl Admission {
-    /// An admission for a serving or holder read, reserving its prefetched rows from `scope`, such as the node budget.
+    /// An admission for a serving or writer read, reserving its prefetched rows from `scope`, such as the node budget.
     pub fn read(scope: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = Arc::try_unwrap(scope.reserve(0)?)
             .map_err(|_| Anomaly::fault("rtdb.index/admission", "A fresh reservation is shared"))?;

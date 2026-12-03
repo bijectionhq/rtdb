@@ -108,7 +108,7 @@ impl Catalogs {
     }
 }
 
-/// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
+/// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the journal above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub(crate) struct Committed {
     pub(crate) transactions: TransactState,
@@ -208,7 +208,7 @@ impl Committed {
 
     /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
     /// under. It reads the fold metadata and image alone, which a root carries, so every residence opened from a root
-    /// computes the value its holder planned under. It never falls: the floor only rises, a new hold records a floor no
+    /// computes the value its writer planned under. It never falls: the floor only rises, a new hold records a floor no
     /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
@@ -536,7 +536,7 @@ impl Committed {
         };
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(root) = &state.root {
-            // The opened root's own `RootPublish` is rooted, so it is folded here, as the holder folded it on applying it.
+            // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
             let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
@@ -990,7 +990,7 @@ impl Committed {
                     .unwrap_or(Timestamp::MIN);
                 self.transactions.arm_erasure(pending, deadline)?;
             }
-            // Pins name objects for the store's reachability; the holder folds nothing from them.
+            // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
             Record::Hold(hold) => {
                 self.holds.hold(*hold, lsn.0)?;

@@ -447,7 +447,7 @@ pub(super) fn invalid_grant() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::transact::workload::{Applied, Fence, Holder, Placement};
+    use rtdb_tx::transact::workload::{Applied, Fence, Writer, Placement};
     use rtdb_types::rtdb_v1::Basis;
     use serde_json::json;
 
@@ -468,7 +468,7 @@ mod tests {
         };
         let scope = FundedAppointmentScope {
             fence: Fence { applied: applied([2; 32], 1), placement: Placement { epoch: 1,
-                assignment: Some(Holder { assignment_id: [3; 16], holder: "holder".into() }),
+                assignment: Some(Writer { assignment_id: [3; 16], db_writer: "writer".into() }),
             } },
             writer: applied([4; 32], 2), key: [5; 32],
             receipt: Point::new("public.receipts", "receipt".into(), Timestamp(0)).unwrap(),

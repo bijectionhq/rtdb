@@ -208,7 +208,7 @@ const BOUNDED_MEMORY: usize = 4 << 20;
 const BOUNDED_PAGES: usize = 256 << 10;
 const BOUNDED_CACHE: usize = 256 << 10;
 
-/// The holder's tracked bytes, the catalog page cache among them, are within its budget.
+/// The writer's tracked bytes, the catalog page cache among them, are within its budget.
 fn within_budget(harness: &Harness) {
     let used = harness.memory.used_bytes();
     assert!(harness.pages.retained_bytes() <= BOUNDED_PAGES, "the page cache stays within its share");

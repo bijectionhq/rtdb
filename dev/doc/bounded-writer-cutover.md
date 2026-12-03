@@ -1,4 +1,4 @@
-# Bounded holder cutover (EG-W3): the implementation contract
+# Bounded writer cutover (EG-W3): the implementation contract
 
 Status: adopted by the owner on 2026-12-03 as a hard cutover.
 There is no backward compatibility: no production data exists, so on-disk formats, journal records and public Rust APIs change freely.
@@ -10,9 +10,9 @@ Compilation and tests run once, at the end of the cutover; until then, write cod
 
 ## 1. The invariant
 
-Holder memory is bounded by configuration, never by data size or history length.
+Writer memory is bounded by configuration, never by data size or history length.
 
-| Holder state | Bound |
+| Writer state | Bound |
 | --- | --- |
 | Live index (unflushed rows) and replay tail | `U` = `Limits::unpublished_bytes` |
 | Rows prefetched for one decision (`ReadSet`) | reserved from `U` at admission, released at apply |
@@ -27,7 +27,7 @@ Nothing may hold every row, every version, every receipt or every batch time of 
 ## 2. One engine
 
 Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `RootPublish`.
-Default mode (`rtdb-replication` driver) and the Multi holder (`rtdb-db`) share the flush, the catalog, admission and open.
+Default mode (`rtdb-replication` driver) and the Multi writer (`rtdb-db`) share the flush, the catalog, admission and open.
 
 ### 2.1 Admission (`rust/crates/index/src/catalog/pressure.rs`)
 
@@ -132,7 +132,7 @@ impl BoundedCatalog {
 
 ### 2.5 Reads during resolve (`rust/crates/query/src/read_set.rs`)
 
-Resolve is synchronous and deterministic over a prefetched read set, as in Calvin: the holder first computes what a request reads, fetches it asynchronously within its reservation, then decides.
+Resolve is synchronous and deterministic over a prefetched read set, as in Calvin: the writer first computes what a request reads, fetches it asynchronously within its reservation, then decides.
 
 ```rust
 pub enum ReadKey {
@@ -150,7 +150,7 @@ pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admis
 
 * Point reads go live index → the L0 files whose iid prefixes admit the iid → one Current file per level, all through the scan's own pruning.
 * A read set that would exceed its reservation refuses `Overloaded{UnpublishedBytes}` before any effect; a request's read set is a stated per-transaction limit.
-* Requests whose reads depend on earlier reads (derives, address-close folds) resolve in rounds: resolve reports `NeedReads(keys)`, the holder prefetches and re-runs; each round is charged to the same admission.
+* Requests whose reads depend on earlier reads (derives, address-close folds) resolve in rounds: resolve reports `NeedReads(keys)`, the writer prefetches and re-runs; each round is charged to the same admission.
 * Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
 
 ```rust
@@ -158,7 +158,7 @@ pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admis
 pub struct HeadState { pub snapshot: Snapshot, pub catalog: Arc<BoundedCatalog>, pub meta: Arc<FoldMeta> }
 ```
 
-`FoldMeta` holds the bounded holder metadata that today lives in `BranchIndex`'s non-row maps: table definitions, custody groups and placements, store-writer fence and handoff, scoped holds, lineage.
+`FoldMeta` holds the bounded writer metadata that today lives in `BranchIndex`'s non-row maps: table definitions, custody groups and placements, store-writer fence and handoff, scoped holds, lineage.
 Each map has a typed budget (G20) and refuses `Busy` when full; anything that grows with rows moves to a system table.
 
 ### 2.6 System tables
@@ -241,7 +241,7 @@ pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K];
 | reads | `query` | §2.5 `ReadSet`/`prefetch`, scan-time π_L filter; deletes `branch_snapshot.rs` |
 | tx | `tx` | §2.7 |
 | engine | `replication`, `maintenance` | §2.3 `flush.rs`, default-mode driver on flush cuts and `admit_bytes`, open per §2.9, compaction and GC as `Publish`/`Removed` |
-| holder | `db` | the Multi switch: `db/src/multi/flush.rs`, admission, open per §2.9; deletes X2–X4, X15 |
+| writer | `db` | the Multi switch: `db/src/multi/flush.rs`, admission, open per §2.9; deletes X2–X4, X15 |
 | serving | `node`, `flight-sql`, `server`, `multi`, `search` | §2.8 |
 
 The ST-15 absence gate holds at the end: `git grep -n 'BranchIndex\|hydrate_cold_sql\|RunPack::build\|JOURNAL_CHECKPOINT_RECORDS\|branch_snapshot' -- rust/crates` is empty.
@@ -332,7 +332,7 @@ A batch reserves when its resolution starts, so its staged rows carry `tx_id = p
 The appender writes reservations strictly in `pos` order through a reorder buffer: a completed reservation waits until every lower position is completed or abandoned.
 An abandoned reservation (a refused, failed or cancelled resolution) is completed as a NoOp at its position, so the log never has a gap and never reorders.
 Admission (`admit_bytes`) runs before `reserve`, so a refusal consumes no position.
-In the Multi holder the journal `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
+In the Multi writer the journal `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
 `FoldImage.intake_hw` is the external-source cursor only; the root's transaction id is `through`.
 
 ## 9. Fork and restore at any point in the history window (EG-W4, notes for SPEC r3)
@@ -363,18 +363,18 @@ The scan, primary point reads, entity-history reads, transaction reads (`ReadSet
 Buffer-pool pages stay keyed by file and shared with the parent: the filter runs in resolution, never on a cached page.
 Page and file statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so a capped file's summaries carry no recency and selection prunes nothing by time while one is current.
 Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
-`ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
+`ForkMaterialized { at }` (wire tag 32) is background cleanup: the writer appends it after a job or a reclaim pass leaves no inherited file.
 
 A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { inc, name }> }` calls.
-It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+It fences itself: it runs under the writer's own tenure with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
 `keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
 A retry of a restore that landed reads the kept fork from `last_restored`.
-The holder refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
+The writer refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
 It needs the writer, so the agent seals the tenure after it.
 A restore cannot be undone; the kept fork can be read.
 Folding it applies `FoldMeta::restored`: definitions as set by the cap, custody groups created after the cap dropped unless revoked or released, every revocation, transfer, release and grant kept, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
-Folding it also advances the catalog to the record's position, so the root published after it plans from there, and the holder refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
-`restore_to` appends the record only from a `FlushedPoint`, the head `flushed_point` leaves flushed into its published root with the database held, so replay's `rtdb/restore-unflushed` refusal never meets a record the holder wrote.
+Folding it also advances the catalog to the record's position, so the root published after it plans from there, and the writer refuses only a compaction publish planned at a catalog position below the record, whose job read the files uncapped.
+`restore_to` appends the record only from a `FlushedPoint`, the head `flushed_point` leaves flushed into its published root with the database held, so replay's `rtdb/restore-unflushed` refusal never meets a record the writer wrote.
 The feeds mark the first batch above a restore with it (`ChangedBatch.restored`, `AppliedBatch.restored`, `ChangeGroup.restored`), and refuse `rtdb/feed-restored`, carrying the cap, to a consumer resuming inside what it undid.
 Over Flight, a metadata-only frame whose `app_metadata` is `ChangesFrame { restored: ChangesRestored { position, cap_micros, at } }` precedes that group's rows, and is sent for a progress-only request too.
 The lifecycle's `RestoreAt` and `Restore` requests are the control plane's, over `Holding::restore_to`.
@@ -512,6 +512,7 @@ The register of formats:
 | 40 | lineage manifests whose `born_of` names the parent and how the database was born of it (`Fork` or `DeclaredLoss`), in place of a bare `parent`; with the parent's `children`, that record is the only loss link, so a declared-loss successor's birth `ForkRoot` retires like any other birth root; refused. |
 | 41 | the IDEAL §12 vocabulary on the wire and in error codes: a root's publication is `RootPublish` (`Record::RootPublish`, `ChainedBody::RootPublish`, proto `CheckpointPublish`), its errors `rtdb/publish-*` and its admission limit `unpublished_bytes` (`rtdb/overloaded-unpublished-bytes`, `OVERLOAD_DIMENSION_UNPUBLISHED_BYTES`); refused. |
 | 42 | written: erase-job uploads tagged `tags/<issuer>/erase-pending/...` until the job's keyring swap names them, then `tags/<issuer>/erase-named/...`; a format 41 collector would read neither as a tag. |
+| 43 | the IDEAL §12 vocabulary on disk: the single appender is the writer (`rtdb/*writer*` error codes, the adapter's `NotWriter` refusal, the SS8 grant's `writer_attempt` control column), and a unique key's holding entity its occupant (the owned-unique `occupant` column); refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -519,7 +520,7 @@ The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pin
 
 A fork records the root it reads on its edge by a second compare-and-swap, and collection walks every root an edge records, so the edge pins it until the fork settles.
 A pending edge is safe without a walk of its own: its fork reads a registered root of the parent, or flushes and registers a new one, and the pass walks both.
-Before it appends a `Publish`, a holder records the publication's objects with the record's position in `unrooted/<db>`.
+Before it appends a `Publish`, a writer records the publication's objects with the record's position in `unrooted/<db>`.
 Collection keeps them until a walked root of the database reaches that position, so a database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
 The grace still applies on top, and so does its window between the last catch-up and a deletion; worker uploads not yet published have only the grace, until objects carry tenure tags (SPEC r4 §6.3).
 
@@ -528,12 +529,12 @@ The grace still applies on top, and so does its window between the last catch-up
 A fork edge records the parent's newest root by name when it opens, and collection walks it while the edge is open, so a pending edge needs no argument about the registry.
 The 15-minute basis hold is gone: a parked parent appends nothing, its edge keeps the root it names, and `close_fork_edge` releases any hold an earlier fork of an awake parent appended as it closes the edge.
 The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
-An edge whose bind or abort could not reach the parent's holder stays open, with its hold, until a later close.
+An edge whose bind or abort could not reach the parent's writer stays open, with its hold, until a later close.
 
 ### 11.7 Tenure tags, and no deletion grace (SPEC r4 §6.3, Q12)
 
 `UnitStore::sealing(generation, tag)` takes an `UploadTag`, and every published object and catalog page it writes is tagged first, as `tags/<db>/<epoch>/<key>`.
-The holder's store tags with its tenure; a worker's with the tenure in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
+The writer's store tags with its tenure; a worker's with the tenure in its job's `JobRoot.epoch`, so worker outputs not yet published are tagged too.
 A pass removes the tag of an object a root reaches, and deletes an unreachable object only once every tenure its tags name has ended: the database is disposed, or a later tenure registered roots.
 The candidate ledger and its grace are gone, and an untagged unreachable object goes in the pass that finds it.
 `collection_grace` remained for tombstone walks, disposal pacing and notice cadence until readers restarted on a missing file (§11.10).
@@ -585,10 +586,10 @@ The segment's orphan timers stay on the expired segment, not on its successor; t
 
 Collection no longer marks the domain: `DomainStorage::collect()` is gone, and `DomainStorage::collect_db(db)` collects one database on the events that retire its files.
 
-A holder records, before each `RootPublish`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
+A writer records, before each `RootPublish`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
 `BoundedCatalog::changes_to` computes both from the two images, loading only the tables whose table page changed.
 `retired` holds the catalog pages, published objects and unit keys the predecessor reaches and the root does not, and the predecessor's top page; `added` holds the pages, published objects, top page and root object the root brings.
-A record is computed from the holder's committed catalog, so it is true whether or not its `RootPublish` lands.
+A record is computed from the writer's committed catalog, so it is true whether or not its `RootPublish` lands.
 
 The lineage manifest `lineage/<db>` records the database's `parent` and `children` beside its fork edges, written by `put_birth_root` before a child's birth root.
 A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) or `MAX_FORK_FANOUT` (256) children of one database rather than read an unbounded family.
@@ -633,5 +634,5 @@ What remains domain-wide:
 * `DomainStorage::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
   It also names the strays: every object under `~objects/` and `catalog/` that no tenure tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
 * `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
-* `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's holders, which erasure reads over every registry; the keyring lane replaces them.
+* `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's writers, which erasure reads over every registry; the keyring lane replaces them.
 

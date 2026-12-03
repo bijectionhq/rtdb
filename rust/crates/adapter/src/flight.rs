@@ -480,7 +480,7 @@ fn submit_frames(
                     | Reason::JournalRegressed(_)
                     | Reason::HistoryTruncated(_)
                     | Reason::Gone(_)
-                    | Reason::NotHolder(_)
+                    | Reason::NotWriter(_)
                     | Reason::Redirect(_)), ..
             }));
             yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;

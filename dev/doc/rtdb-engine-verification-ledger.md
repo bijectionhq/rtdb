@@ -200,7 +200,7 @@ A proof of a candidate is conditional on the explicitly stated contract and work
 | CELL05 · Watch consistency | Open | — |
 | CELL06 · Fault detection independence | Open | — |
 | CELL07 · Isolation and engine selection | Open | — |
-| CELL08 · Planned handoff | Partial | [Protected permit replay through a real holder move](rtdb-engine-proof-evidence.md#replay-permit-and-protected-marker) |
+| CELL08 · Planned handoff | Partial | [Protected permit replay through a real writer move](rtdb-engine-proof-evidence.md#replay-permit-and-protected-marker) |
 | CELL09 · Cold activation | Partial | [Integrated Multi worker-loss and bitemporal replay regression](rtdb-engine-proof-evidence.md#main-evidence) |
 | CELL10 · Cross-cell cutover | Partial | [Bounded cross-cell transfer and fair activation model](rtdb-engine-proof-evidence.md#multi-evidence) |
 | CELL11 · Move retries | Open | — |

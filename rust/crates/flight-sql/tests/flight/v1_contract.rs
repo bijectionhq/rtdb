@@ -433,8 +433,8 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
             Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
         }
-        fn verify_exact_holder(&self, proof: &str, _: &rtdb_node::Database) -> Result<Option<std::net::IpAddr>> {
-            Ok((proof == "exact-holder").then_some(std::net::Ipv4Addr::LOCALHOST.into()))
+        fn verify_exact_writer(&self, proof: &str, _: &rtdb_node::Database) -> Result<Option<std::net::IpAddr>> {
+            Ok((proof == "exact-writer").then_some(std::net::Ipv4Addr::LOCALHOST.into()))
         }
     }
 
@@ -581,24 +581,24 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         tonic::Code::Unavailable,
     );
 
-    let mut holder = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("exact-holder"),
+    let mut db_writer = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("exact-writer"),
     ).await;
-    let holder_capabilities = v1::CapabilitiesResponse::decode(
-        holder.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
+    let writer_capabilities = v1::CapabilitiesResponse::decode(
+        db_writer.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
     ).unwrap();
-    assert_eq!(holder_capabilities.features, vec!["query", "query.page"]);
+    assert_eq!(writer_capabilities.features, vec!["query", "query.page"]);
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
-        &mut holder,
+        &mut db_writer,
         at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next })),
     ).await.unwrap();
     assert_eq!(ints(&batches), vec![2]);
     assert_eq!(resumed.basis.as_ref().unwrap().value, second.value);
     assert!(resumed.next.is_none());
-    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut holder, exact_request(first.clone())).await.unwrap();
+    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut db_writer, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
-    assert_eq!(holder.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(db_writer.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     let linearizable = v1::QueryRequest {
         source: Some(v1::Source {
             branch: "main".into(),
@@ -608,7 +608,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         sql: "SELECT 1".into(),
         ..Default::default()
     };
-    assert_eq!(get::<_, v1::QueryTrailer>(&mut holder, linearizable).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut db_writer, linearizable).await.unwrap_err().code(), tonic::Code::Unimplemented);
     running.stop().await;
 }
 
@@ -1252,7 +1252,7 @@ fn dst_write(fixture: &rtdb_flight_sql::dst::Fixture, id: u8) -> rtdb_flight_sql
     }
 }
 
-/// The append's stamp if it committed; `None` if the holder refused it, by status or by outcome.
+/// The append's stamp if it committed; `None` if the writer refused it, by status or by outcome.
 #[cfg(feature = "dst")]
 async fn dst_append(client: &mut Client, request: &rtdb_flight_sql::rtdb::store::v1::AppendRequest) -> Option<(u64, i64)> {
     use rtdb_flight_sql::rtdb::store::v1 as store;
@@ -1274,7 +1274,7 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
         let epoch = fixture.writer_epoch();
         let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         let original = dst_write(&fixture, 1);
-        let stamp = dst_append(&mut client, &original).await.expect("the holder commits the original");
+        let stamp = dst_append(&mut client, &original).await.expect("the writer commits the original");
         let head = fixture.journal_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
         drop(client);
@@ -1297,7 +1297,7 @@ fn shared_scheduler_successor_whose_seal_faults_does_not_serve_and_a_retry_repla
 
 #[cfg(feature = "dst")]
 #[test]
-fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_above_its_head() {
+fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_above_its_head() {
     use rtdb_flight_sql::dst::Fixture;
     use rtdb_journal_logkeeper::log::{LogError, memory::LogCall};
 
@@ -1305,7 +1305,7 @@ fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_ab
         let mut fixture = Fixture::start(43, io).await.unwrap();
         let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
         let write = dst_write(&fixture, 1);
-        let committed = dst_append(&mut client, &write).await.expect("the holder commits before the fault");
+        let committed = dst_append(&mut client, &write).await.expect("the writer commits before the fault");
         let head = fixture.journal_head().await.unwrap();
         let witness = fixture.witness(head).await.unwrap();
 
@@ -1328,7 +1328,7 @@ fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_ab
 
 #[cfg(feature = "dst")]
 #[test]
-fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_holder() {
+fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
     use rtdb_flight_sql::{
         DeploymentAdminAction, DeploymentAdminAuthority, dst::Fixture,
         rtdb::admin::v1::{ReclaimKeysRequest, ReclaimedKeys},

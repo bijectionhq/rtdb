@@ -497,7 +497,7 @@ pub(in crate::transact) const APPOINTMENT_ADDRESS_NAMESPACE: [u8; 32] = *b"rtdb/
 
 /// The marker row a prepared appointment writes for its receipt point.
 pub(in crate::transact) fn address_marker(address: [u8; 32], key: &[u8]) -> Effect {
-    let row = holder::ReceiptRow { namespace: Some(APPOINTMENT_ADDRESS_NAMESPACE), key: address.to_vec(), encoded: key.to_vec() };
+    let row = db_writer::ReceiptRow { namespace: Some(APPOINTMENT_ADDRESS_NAMESPACE), key: address.to_vec(), encoded: key.to_vec() };
     Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
 }
 
@@ -506,7 +506,7 @@ pub(in crate::transact) fn address_read_key(request: &Transact) -> Option<ReadKe
     if !request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) { return None; }
     let [guard] = request.requires.as_slice() else { return None; };
     let address = ReceiptPoint::decode(guard)?.address().ok()?;
-    Some(holder::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address))
+    Some(db_writer::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address))
 }
 
 pub(in crate::transact) fn resolve_appointment(

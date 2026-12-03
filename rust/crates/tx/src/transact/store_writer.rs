@@ -40,7 +40,7 @@ impl Transact {
 
 impl TransactState {
     /// Confirm the exact retained receipt while its handoff still governs the writer.
-    pub fn store_writer_handoff_receipt(&self, set: &holder::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
+    pub fn store_writer_handoff_receipt(&self, set: &db_writer::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
         let request = Transact::handoff_store_writer(self.cut().basis.incarnation(), handoff);
         let meta = &self.head().meta;
         let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;
@@ -104,7 +104,7 @@ impl WriterCommand {
     }
 }
 
-pub(super) fn close_outcome(meta: &holder::FoldMeta, head: Cut, epoch: u64) -> Outcome {
+pub(super) fn close_outcome(meta: &db_writer::FoldMeta, head: Cut, epoch: u64) -> Outcome {
     let previous = meta.store_writer_claim_at(head.basis.position());
     Outcome::StoreWriterClosed { epoch, final_cut: head, previous }
 }

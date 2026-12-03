@@ -57,13 +57,13 @@ pub(crate) struct StreamHead {
     pub(crate) ended: bool,
     pub(crate) released: bool,
     /// The writer epoch this residence holds the log under, if it holds it.
-    holder: Option<Epoch>,
+    db_writer: Option<Epoch>,
 }
 
 impl StreamHead {
     /// This residence writes the unfenced segment of a live log at `epoch`.
     pub(crate) fn holds(&self, epoch: Epoch) -> bool {
-        !self.ended && !self.released && self.holder == Some(epoch)
+        !self.ended && !self.released && self.db_writer == Some(epoch)
     }
 }
 
@@ -182,7 +182,7 @@ impl Stream {
             last_masking: query.last_masking.min(query.commit),
             ended: false,
             released: query.fenced,
-            holder: (!query.fenced).then_some(seat.epoch),
+            db_writer: (!query.fenced).then_some(seat.epoch),
         })
     }
 

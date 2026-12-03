@@ -84,7 +84,7 @@ Sources include the [Rust scan and replay design](xtdb-rust-rewrite.md#4-query-a
 - **SCAN05 · Residual filters.** Pruned and accelerated scans apply the complete predicate to the resolved rows with the specified SQL truth semantics.
 - **SCAN06 · Scan metadata agreement.** Page bounds, bloom or equivalent summaries, null counts, and recency summaries conservatively describe the data that readers actually decode.
 - **SCAN07 · Catalog agreement.** A scan uses the catalog, storage generation, and in-memory state associated with its captured snapshot.
-- **SCAN08 · Read tier equivalence.** Holder, log-fed replica, and checkpoint-only reads at a mutually supported basis return the same authorized logical result.
+- **SCAN08 · Read tier equivalence.** Writer, log-fed replica, and checkpoint-only reads at a mutually supported basis return the same authorized logical result.
 - **SCAN09 · Fragment equivalence.** A distributed scan and its local fallback cover the same requested partitions exactly once at one basis, with the required projection and residual checks.
 - **SCAN10 · Read guarantees.** Each advertised read mode enforces its own basis, freshness, and fencing requirements or returns its documented error or fallback.
 - **SCAN11 · Per-partition bases.** A multi-partition query applies each partition's own captured or requested cut and interprets absent bounds according to the snapshot-token contract.
@@ -227,7 +227,7 @@ Sources include the [node membership specification](../../allium/database-lifecy
 - **CELL12 · Fork isolation.** A fork exposes the allowed parent history at its fork basis, and subsequent writes to parent and child are independently resolved.
 - **CELL13 · Lineage reachability.** Objects retained through shared lineage remain available to entitled readers across a concurrent fork, transfer, or deletion under the stated assumptions.
 - **CELL14 · Directory format equivalence.** Supported directory record formats preserve placement identity, membership, epoch, and lookup results during mixed-version reads and controlled upgrade.
-- **CELL15 · Static stability.** Under the documented durable-dependency and capacity assumptions, existing holders retain their allowed read and commit behavior during a directory outage, and directory-dependent changes wait.
+- **CELL15 · Static stability.** Under the documented durable-dependency and capacity assumptions, existing writers retain their allowed read and commit behavior during a directory outage, and directory-dependent changes wait.
 
 ## 13. Object storage, caches, and hosted recovery
 
@@ -301,7 +301,7 @@ Sources include the [query resource notes](../../rust/crates/query/README.adoc),
 - **RES09 · Cancellation work bound (Candidate).** Each supported cooperative execution path has an explicit bound on the work it can perform between cancellation checks.
 - **RES10 · Foreground progress (Candidate).** Under defined fairness, demand, and capacity assumptions, background warming, maintenance, and cold opens leave progress for admitted foreground work.
 - **RES11 · Idle work.** An idle deployment incurs only the storage, bookkeeping, and protocol work allowed in its residency state, and the log performs no periodic per-deployment writes solely for idleness.
-- **RES12 · Placement work.** A holder-index placement pass visits the documented candidate set and verifies a candidate's current state before it affects placement.
+- **RES12 · Placement work.** A writer-index placement pass visits the documented candidate set and verifies a candidate's current state before it affects placement.
 
 ## 17. Bitemporal full-text search
 

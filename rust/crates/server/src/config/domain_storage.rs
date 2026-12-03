@@ -15,7 +15,7 @@ pub struct DomainStorageSettings {
     /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
     /// collection loop.
     pub collection_interval: Duration,
-    /// How often a holder plans and dispatches its jobs (`MultiServing::run_jobs`).
+    /// How often a writer plans and dispatches its jobs (`MultiServing::run_jobs`).
     pub job_interval: Duration,
     pub key_service: KeyServiceSettings,
     pub plaintext_cache: Option<PlaintextCacheSettings>,

@@ -178,19 +178,19 @@ pub async fn lookup_owned_unique(
     let id = owned_unique_path_key(path, key);
     let valid = Interval::at(valid)?;
     let cursor = open_owned_unique_point(
-        context.clone(), owner, relation, &id, Some(valid), &["holder"],
+        context.clone(), owner, relation, &id, Some(valid), &["occupant"],
     ).await?;
     let Some(row) = single(cursor).await? else {
         return Ok(None);
     };
     owned_row_revision(row.batch(), 0, &id, &context.memory)?;
-    let holder = cell(&row, "holder", &context)?
+    let occupant = cell(&row, "occupant", &context)?
         .owned_entity_id()
         .map_err(|_| uncovered())?;
     let cursor =
-        open_owned_point(context.clone(), owner, relation, &holder, Some(valid), None).await?;
+        open_owned_point(context.clone(), owner, relation, &occupant, Some(valid), None).await?;
     let row = single(cursor).await?.ok_or_else(uncovered)?;
-    let revision = owned_row_revision(row.batch(), 0, &holder, &context.memory)?;
+    let revision = owned_row_revision(row.batch(), 0, &occupant, &context.memory)?;
     match cell(&row, column, &context)? {
         Value::Binary(actual) if actual.as_slice() == key => {
             Ok(Some(OwnedUniqueHit { row, revision }))

@@ -193,7 +193,7 @@ impl FoldImage {
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
     /// This is the only place the floor is read, and [`FoldImage::fold_publish`] the only place it moves.
     /// It is a function of `RootPublish` and `HistoryWindow` records alone, never of a clock or a replica's retained
-    /// journal, so holder, followers and roots agree on it. Compaction's drop test is to read it too.
+    /// journal, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
     pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
@@ -322,7 +322,7 @@ impl std::fmt::Debug for PageStore {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("PageStore") }
 }
 
-/// The catalog root a holder installs, folds and publishes. Scalars stay in memory for every table; leaves are resident
+/// The catalog root a writer installs, folds and publishes. Scalars stay in memory for every table; leaves are resident
 /// only for tables changed since install or loaded through [`BoundedCatalog::tries`], and are otherwise read through the
 /// [`PageCache`].
 #[derive(Clone, Debug)]
@@ -1392,7 +1392,7 @@ impl ReachWalk {
 
 /// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
 /// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
-/// Each cached page holds a reservation on the cache's share of the holder's memory budget; when the budget has no
+/// Each cached page holds a reservation on the cache's share of the writer's memory budget; when the budget has no
 /// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
 #[derive(Debug)]
 pub struct PageCache {
@@ -1428,11 +1428,11 @@ impl CacheInner {
 }
 
 impl PageCache {
-    /// `share` is the cache's scope of the holder's budget; its limit is the cache's size.
+    /// `share` is the cache's scope of the writer's budget; its limit is the cache's size.
     /// Its transient reads are funded from `share` too.
     pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Self::funding_reads_from(Arc::clone(&share), share) }
 
-    /// A cache whose transient reads are funded from `reads`, the holder's budget, so that a cache sized at nothing
+    /// A cache whose transient reads are funded from `reads`, the writer's budget, so that a cache sized at nothing
     /// still folds an event that reads one.
     pub fn funding_reads_from(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>) -> Arc<Self> {
         Self::fetching_sketches(share, reads, std::num::NonZeroUsize::new(DEFAULT_SKETCH_FETCHES).expect("the default is not zero"))

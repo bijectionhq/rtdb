@@ -400,7 +400,7 @@ impl MultiServing {
         (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
-    /// The holder this serves; the control plane drives its tenure through it.
+    /// The writer this serves; the control plane drives its tenure through it.
     pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { &self.database }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
@@ -689,7 +689,7 @@ impl MultiServing {
         self.writes.park().await
     }
 
-    /// Plans and dispatches this holder's jobs every `every` until the writer shuts down or parks.
+    /// Plans and dispatches this writer's jobs every `every` until the writer shuts down or parks.
     /// A later call replaces the running loop.
     pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()> {
         if !self.is_writer().await {
@@ -2380,46 +2380,46 @@ mod tests {
         QuerySource::new(At::Linearizable, Reads::Unknown)
     }
 
-    /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed holder and its successor.
-    async fn deposed_holder(cell: &TestCell, id: Uuid) -> (MultiServing, MultiServing, Basis) {
+    /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
+    async fn deposed_writer(cell: &TestCell, id: Uuid) -> (MultiServing, MultiServing, Basis) {
         let serving = |database| MultiServing::new(database, Arc::clone(&cell.memory));
         cell.create(id).await;
         let cancellation = CancellationToken::new();
-        let holder = serving(cell.writer(id, 1).await);
-        let first = holder.transact(note(1, 1, "one"), &cancellation).await.unwrap().basis;
-        let view = holder.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, first, "a linearizable read is served while the holder holds");
+        let db_writer = serving(cell.writer(id, 1).await);
+        let first = db_writer.transact(note(1, 1, "one"), &cancellation).await.unwrap().basis;
+        let view = db_writer.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, first, "a linearizable read is served while the writer holds");
         let successor = serving(cell.writer(id, 2).await);
         let second = successor.transact(note(2, 2, "two"), &cancellation).await.unwrap().basis;
-        (holder, successor, second)
+        (db_writer, successor, second)
     }
 
     #[tokio::test]
-    async fn a_deposed_holder_refuses_a_linearizable_read_instead_of_serving_it_stale() {
+    async fn a_deposed_writer_refuses_a_linearizable_read_instead_of_serving_it_stale() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let cancellation = CancellationToken::new();
-        let (holder, successor, second) = deposed_holder(&cell, Uuid::from_u128(7)).await;
-        let refusal = holder.query(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
-        assert_eq!(refusal.code, crate::NOT_HELD, "the deposed holder does not answer from its stale state");
+        let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
+        let refusal = db_writer.query(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
+        assert_eq!(refusal.code, crate::NOT_HELD, "the deposed writer does not answer from its stale state");
         let store = StoreRead {
             range: KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_index::store::Projection::Keys, filter: None, reverse: false,
         };
-        assert_eq!(holder.read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
+        assert_eq!(db_writer.read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
             crate::NOT_HELD, "the byte store is fenced the same way");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, second, "the new holder serves its own commit");
+        assert_eq!(view.cut.basis, second, "the new writer serves its own commit");
     }
 
     #[tokio::test]
-    async fn a_deposed_holder_cannot_commit_once_another_member_takes_over() {
+    async fn a_deposed_writer_cannot_commit_once_another_member_takes_over() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let cancellation = CancellationToken::new();
-        let (holder, successor, second) = deposed_holder(&cell, Uuid::from_u128(7)).await;
-        let refused = holder.transact(note(99, 99, "deposed"), &cancellation).await;
-        assert!(refused.is_err(), "a deposed holder's write does not commit: {refused:?}");
+        let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
+        let refused = db_writer.transact(note(99, 99, "deposed"), &cancellation).await;
+        assert!(refused.is_err(), "a deposed writer's write does not commit: {refused:?}");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
-        assert_eq!(view.cut.basis, second, "the deposed holder's writes are visible nowhere");
+        assert_eq!(view.cut.basis, second, "the deposed writer's writes are visible nowhere");
     }
 
     #[tokio::test]

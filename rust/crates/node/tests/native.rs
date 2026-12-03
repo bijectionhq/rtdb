@@ -690,7 +690,7 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
 }
 
 #[tokio::test]
-async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_holders() {
+async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_occupants() {
     use rtdb_types::{Interval, OwnedRelation, OwnedSchema};
 
     let mut settings = options();
@@ -713,7 +713,7 @@ async fn held_unique_window_projects_plain_binary_keys_and_complete_typed_holder
     ).await.unwrap();
     assert!(unique.committed(), "{:?}", unique.error());
 
-    let id = EntityId::String("holder-α".into());
+    let id = EntityId::String("occupant-α".into());
     let key = b"unique";
     let documents = Documents::new(vec![StructFields::from([
         ("_id".into(), id.as_value()),
@@ -812,7 +812,7 @@ async fn ordered_owned_unique_groups_swaps_and_refuses_conflicts() {
     let transfer = session.state_mut().execute_tx(vec![insert(3, 1), release], AutonomousTxOptions::default()).await.unwrap();
     assert!(transfer.committed(), "{:?}", transfer.error());
     let private = relation.unique_table("xtdb");
-    let query = format!("SELECT holder FROM {}.\"{}\"", private.schema, private.table);
+    let query = format!("SELECT occupant FROM {}.\"{}\"", private.schema, private.table);
     assert!(session.query_sql(&query, vec![]).await.is_err());
 
     drop(session);
@@ -1368,7 +1368,7 @@ async fn source_barrier_refuses_a_node_without_an_indexer() {
 }
 
 #[tokio::test]
-async fn hosted_source_barrier_requires_an_authoritative_multi_holder() {
+async fn hosted_source_barrier_requires_an_authoritative_multi_writer() {
     let (node, driver) = running(options(), services()).await;
     let mut reader = node.session("xtdb", Arc::new(Authority)).unwrap();
     let token = reader.state().cancellation().child_token();

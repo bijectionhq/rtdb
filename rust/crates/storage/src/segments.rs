@@ -355,7 +355,7 @@ fn same_member(left: (&Path, &PackEntry), right: (&Path, &PackEntry)) -> Result<
 }
 
 /// Registers the latest decodable generation of each segment in `directory`.
-/// Earlier generations are removed. A key a segment shares with one registered before it keeps that first holder,
+/// Earlier generations are removed. A key a segment shares with one registered before it keeps that first segment,
 /// and the later segment is rewritten without it, or removed when nothing else remains in it; bytes that differ are refused.
 fn load(map: &mut SegmentMap, directory: &Path, scratch: &Path) -> Result<()> {
     let entries = match fs::read_dir(directory) {

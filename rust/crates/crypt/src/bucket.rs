@@ -10,7 +10,7 @@
 //!
 //! - `create` (P5 `generate`) returns after both buckets hold the generation.
 //! - `unwrap` needs KMS and the primary bucket, and caches the master key for
-//!   the life of the service, so a holder keeps working through an outage.
+//!   the life of the service, so a writer keeps working through an outage.
 //! - `destroy` replaces the generation's object with a tombstone in both
 //!   buckets and returns after both. The buckets are unversioned, with no
 //!   replication, no backup plan and no Object Lock, so a replaced object

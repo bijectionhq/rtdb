@@ -700,8 +700,8 @@ impl DomainStorage {
                         let runs_only = reaches.iter().all(|(kind, touched)| !*touched || *kind == PageKind::SearchRun);
                         let Some((key, _)) = data_object(descriptor)? else { continue };
                         if !reached || !seen.insert(key.clone()) { continue; }
-                        // A run over blocks beyond its holder's is one object, so it is kept or replaced whole: the
-                        // holder is rewritten only where a run it carries holds a subject version, or is left for a
+                        // A run over blocks beyond its writer's is one object, so it is kept or replaced whole: the
+                        // writer is rewritten only where a run it carries holds a subject version, or is left for a
                         // later pass where the budget leaves a run unread.
                         if runs_only && let Some(slug) = &slug
                             && content.holding_runs(table, slug, descriptor).await?.is_empty()

@@ -10,7 +10,7 @@ Paths starting `bijection/` are in the Bijection repository.
 
 A Bijection deployment becomes an RTDB deployment, and three things collapse into one:
 
-- **The Conductor becomes the RTDB holder.**
+- **The Conductor becomes the RTDB writer.**
   It embeds an RTDB node and holds the deployment it serves.
 - **Bijection's cell catalog becomes the RTDB directory.**
 - **The commit path moves.**
@@ -24,12 +24,12 @@ The storage engine, the ordering authority and most of the placement machinery b
 | Bijection today | With RTDB multi | Fate |
 | --- | --- | --- |
 | **Usher**: terminates HTTP and sync connections, finds the serving Conductor | The same role, routing by the RTDB directory and affinity, and also terminating pgwire and Flight SQL for Python and ADBC | **Merged**: Usher is the RTDB gateway, with Bijection's protocols added |
-| **Conductor**: claims deployments under a catalog `Placement{epoch, holder}`, hosts the application, owns the transaction, submits writes | Embeds an RTDB node; claiming a deployment is the RTDB claim (directory CAS, seal, recover), and the placement epoch is the RTDB epoch | **Kept**, now the holder; one placement authority instead of two |
-| **Publication Appliers ×2 and the MSK Kafka cell history**: one ordered history per cell, guarded changes, receipts, recovery roots, the catalog | Ordering is per deployment, in the holder's resolver, made durable by a quorum append to the log servers; the catalog moves to the directory; recovery roots become RTDB checkpoints and manifests | **Retired** |
+| **Conductor**: claims deployments under a catalog `Placement{epoch, writer}`, hosts the application, owns the transaction, submits writes | Embeds an RTDB node; claiming a deployment is the RTDB claim (directory CAS, seal, recover), and the placement epoch is the RTDB epoch | **Kept**, now the writer; one placement authority instead of two |
+| **Publication Appliers ×2 and the MSK Kafka cell history**: one ordered history per cell, guarded changes, receipts, recovery roots, the catalog | Ordering is per deployment, in the writer's resolver, made durable by a quorum append to the log servers; the catalog moves to the directory; recovery roots become RTDB checkpoints and manifests | **Retired** |
 | **Cell catalog** (`Place`, `Claim`, `AdmitMember`, `RetireMember`, `SetCellRouting` in `bijection/crates/native_commit/src/catalog.rs`) | Directory records for deployments and members, plus the cell's routing data | **Becomes the directory** (decision 2) |
 | **Tiered store, tenant LSM, `tenant_lsm_s3`, recovery archive, physical forks** | RTDB blocks, tries, packs, manifests, the reaper, lineage forks | **Retired** |
-| **Flush pool** | Holders flush their own small packs; large flushes and search-segment builds may remain a pool | **Mostly retired** |
-| **Compactor pool** (table runs and search) | Compaction jobs on the RTDB worker pool, adopted by the holder through `TriesAdded`; search merges stay | **Becomes the RTDB worker pool** |
+| **Flush pool** | Writers flush their own small packs; large flushes and search-segment builds may remain a pool | **Mostly retired** |
+| **Compactor pool** (table runs and search) | Compaction jobs on the RTDB worker pool, adopted by the writer through `TriesAdded`; search merges stay | **Becomes the RTDB worker pool** |
 | **Search pool** (2 GiB cache, affinity by storage namespace) | Unchanged role; builds from the deployment's change feed and reads RTDB objects; its affinity key is RTDB's storage identity | **Kept** |
 | **Funrun** | Unchanged; its scoped reader reads through the Conductor at an exact RTDB basis | **Kept** |
 | **`object_cache`** (range cache on the Conductor's NVMe) | RTDB's node-wide fair cache, keyed by immutable object and range | **Replaced** |
@@ -41,14 +41,14 @@ The storage engine, the ordering authority and most of the placement machinery b
 
 ### Mutation
 
-1. Usher routes the request to the deployment's holder, the Conductor at rank 1.
+1. Usher routes the request to the deployment's writer, the Conductor at rank 1.
 2. Funrun runs the TypeScript in the Conductor's workspace; interactive transactions stay in Bijection, as in Architecture A of the RTDB architecture proposal.
 3. The Conductor's admission produces a finished batch, with `ASSERT`s for read-set validation.
-4. The embedded holder resolves it, appends it with one quorum append (about 2–4 ms), and applies it.
+4. The embedded writer resolves it, appends it with one quorum append (about 2–4 ms), and applies it.
 5. The Conductor returns the outcome and the basis.
 
 The Kafka append, the Appliers' decision, the pgwire hop to a separate XTDB process and a second fence all leave the commit path.
-The lease key in every read set that the `WorldStore` contract uses for "single writer per world" is no longer needed: the holder's epoch already fences the only writer.
+The lease key in every read set that the `WorldStore` contract uses for "single writer per world" is no longer needed: the writer's epoch already fences the only writer.
 
 The `CommitHostedStaged.v6` Flight action carries the exclusive journal cutoff and
 SHA-256 of the exact verified receiver clock certificate envelope. A guarded
@@ -120,7 +120,7 @@ The proof takes journal identity and sample provenance, the retained chain's bin
 The directory assigns the preferred node for a hosted application.
 Logkeeper's sealed stream epoch and the RTDB lease determine which node can commit.
 A successor replays through the sealed head before taking writes.
-Use `rtdb-multi observe-holder` and `rtdb-multi move-observed-holder` when an operator needs to bind a move to an exact holder observation.
+Use `rtdb-multi observe-writer` and `rtdb-multi move-observed-writer` when an operator needs to bind a move to an exact writer observation.
 
 #### Journal provenance evidence
 
@@ -169,14 +169,14 @@ Native execution of those cases remains unverified.
 
 ### Query from the application
 
-Funrun reads through the Conductor at the transaction's basis, served from the holder's tail and cache.
+Funrun reads through the Conductor at the transaction's basis, served from the writer's tail and cache.
 
 ### Python, ADBC and Flight SQL
 
 Usher terminates Flight SQL and routes by basis:
 
 - a pinned or historical basis goes to the snapshot tier, on any node with a warm cache and no live index;
-- a fresh basis goes to the holder, or to a log-fed subscriber if the deployment is hot.
+- a fresh basis goes to the writer, or to a log-fed subscriber if the deployment is hot.
 
 This replaces Bijection's separate Flight SQL gateway.
 
@@ -195,7 +195,7 @@ An interrupted upload releases its request buffers, and a lost reply to a comple
 ### Subscriptions, watches and exports
 
 These read the deployment's log through `subscribe`, the RTDB counterpart of the `WorldStore` `changes` feed.
-Convex-style reactivity stays on the holder, which already has the tail.
+Convex-style reactivity stays on the writer, which already has the tail.
 
 ### Branch review and landing
 
@@ -231,9 +231,9 @@ The contract is `bijection/crates/storage_contracts/src/world.rs`, described in 
 
 | Kernel operation | RTDB multi | Status |
 | --- | --- | --- |
-| `read(world, at, range)` | A query at a basis: the snapshot tier at or below the checkpoint, the holder or a subscriber above it | Covered |
+| `read(world, at, range)` | A query at a basis: the snapshot tier at or below the checkpoint, the writer or a subscriber above it | Covered |
 | `commit` with label-filtered read-set validation and a deadline | A routed transaction with `ASSERT NOT EXISTS` per read range, as `XtdbWorldStore` does today; later a native validation hook in the resolver (Architecture B) | Covered; the native hook is an optimisation |
-| `Op::Merge` (`AddI64`, `MaxU64`) evaluated at the commit position | The holder resolves serially, so `UPDATE … SET n = n + k` runs at the commit position | Covered, and simpler than the XTDB adapter's merge at read time |
+| `Op::Merge` (`AddI64`, `MaxU64`) evaluated at the commit position | The writer resolves serially, so `UPDATE … SET n = n + k` runs at the commit position | Covered, and simpler than the XTDB adapter's merge at read time |
 | `fork(world, rev)` | Lineage fork, constant time | Covered |
 | `pin(world, at, until)` | Not yet in the spec: the reaper protects only snapshots shorter than `max_snapshot_lifetime` | Gap 1 |
 | `erase(unit)` | `ERASE` removes visible versions | Protected custody and physical erasure remain open |
@@ -253,7 +253,7 @@ These are recorded as open questions in `rtdb-multi.allium`, to be folded into i
    A subscriber that falls behind the trim point resumes from blocks, as a scan ordered by system time between two bases, then switches to the log, so exports and watches never see the gap.
 3. **Embedding as a supported form.**
    The spec treats a node as a process.
-   Bijection needs a node-library contract: a Conductor embeds the holder role, the gateway-to-node RPC becomes an in-process call, and the Conductor's memory budget and NVMe cache are the node's.
+   Bijection needs a node-library contract: a Conductor embeds the writer role, the gateway-to-node RPC becomes an in-process call, and the Conductor's memory budget and NVMe cache are the node's.
 4. **Many forks per deployment.**
    Each fork is a directory record of about 300 bytes, with its own log only while active.
    The directory's sizing must count branches, not just deployments.
@@ -301,7 +301,7 @@ See [Hosted Multi](rtdb-multi-writer-driven.md#412-hosted-multi) for runtime con
 ## Decisions
 
 1. **Embedded or separate.**
-   Embedding the holder in the Conductor gives the largest simplification and the lowest latency: shared placement, no hop.
+   Embedding the writer in the Conductor gives the largest simplification and the lowest latency: shared placement, no hop.
    It couples Conductor and RTDB release cycles.
    The recommendation is embedded, which phase B1 assumes.
 2. **Who owns the directory.**
@@ -316,7 +316,7 @@ See [Hosted Multi](rtdb-multi-writer-driven.md#412-hosted-multi) for runtime con
 ## One order, sharded resolution, and `Bound`
 
 An installation's appends share one version line.
-Today one holder bounds ordering, resolution and its resident set (object storage is elastic); Bijection's `kernel.md` states this ceiling honestly.
+Today one writer bounds ordering, resolution and its resident set (object storage is elastic); Bijection's `kernel.md` states this ceiling honestly.
 RTDB's endgame splits an ordering tier from place-sharded resolvers and storage, with epoch-fenced place handoff and no change to commit order (modeled in [`verification/tla/ShardedOrder.tla`](../../verification/tla/ShardedOrder.tla)).
 
 `rtdb.store.v1.Append` accepts `Bound { key, delta, min, max }` operations over 64-bit signed big-endian integers (absent key = `0`).

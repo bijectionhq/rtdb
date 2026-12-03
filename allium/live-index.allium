@@ -8,7 +8,7 @@
 -- Concurrency model:
 --   One writer at a time. Every transaction operation below runs serially, whichever role owns the live index.
 --   Many concurrent readers. A snapshot can be held and read while writes continue.
---   Writes never block reads: a snapshot is frozen at creation, and stays valid until its last holder releases it.
+--   Writes never block reads: a snapshot is frozen at creation, and stays valid until its last writer releases it.
 --
 --   A live table is a VALUE, and a transaction writes it through a TRANSIENT derived from that value.
 --   The transient appends only, and what it appends the value it came from cannot see; committing it yields the table's next value, and applying a transaction installs those values.
@@ -22,7 +22,7 @@
 --   Applied live index values share their ordered table inventory structurally across transactions.
 --   A discarded append or forked branch leaves no orphaned slots in any earlier value's relation and releases its unretained batch funding immediately.
 --   An incremental transaction snapshot appends the pending Arrow runs written since its last read as one batch.
---   A holder of an earlier snapshot retains its prefix batches and their funding.
+--   A writer of an earlier snapshot retains its prefix batches and their funding.
 --   Pending-run assembly and live batch packing preserve nested interval values at any buffer alignment valid for their Arrow type.
 --   The row lineage starts a new generation at its revision limit.
 --   The derived index builds coverage anew for that generation.
@@ -402,7 +402,7 @@ entity LiveTableTx {
 -- Sharing:
 --   External snapshots share their segments — the partition's value holds the latest built, and each external reader holds them until it closes its snapshot.
 --   Each reader's snapshot takes the catalogs as they stand when it opens.
---   A snapshot's segments survive exactly as long as their last holder.
+--   A snapshot's segments survive exactly as long as their last writer.
 --   Transaction snapshots are per-transaction and are not shared.
 ------------------------------------------------------------
 

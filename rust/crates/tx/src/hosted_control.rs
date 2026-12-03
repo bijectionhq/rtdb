@@ -1302,7 +1302,7 @@ mod retained_release_tests {
         let relation = OwnedRelation::new("bj_owner")?;
         let control = |id: &str| StructFields::from([("_id".into(), Value::Utf8(id.into()))]);
         let check = HostedControlWrite::check(relation.clone(), scope, Some(Timestamp(1)), control("installed"))?;
-        let replacement = |expected| HostedControlWrite::new(relation.clone(), scope, expected, control("holder"));
+        let replacement = |expected| HostedControlWrite::new(relation.clone(), scope, expected, control("writer"));
         let drop = |world| TxOp::OwnedPublishWorld {
             world, parent_pin: world,
             attempt: "0000000000000000000000".into(),
@@ -2256,7 +2256,7 @@ fn landing_control_id(id: &str, prefix: &str) -> bool {
     })
 }
 
-/// Last-holder closure replaces the exact census, owner, and quota, and writes a receipt.
+/// Last-writer closure replaces the exact census, owner, and quota, and writes a receipt.
 pub fn proposal_close_controls<'a>(controls: impl IntoIterator<Item = &'a HostedControlWrite>) -> bool {
     let mut checks = 0;
     let mut replacements = 0;

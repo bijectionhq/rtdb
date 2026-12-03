@@ -40,7 +40,7 @@ impl PartitionValue {
     pub fn live_batch_bytes(&self) -> u64 { self.live.live_batch_bytes() }
     pub fn snapshot(&self) -> Snapshot { self.snapshot_with_live(&self.live) }
 
-    /// The head a holder decides against; refused until a catalog root is installed.
+    /// The head a writer decides against; refused until a catalog root is installed.
     pub fn head(&self) -> Result<HeadState> {
         let (catalog, meta) = self.head.as_ref()
             .ok_or_else(|| invalid("No catalog root is installed on this partition"))?;
@@ -336,7 +336,7 @@ impl PartitionState {
         next.trie_catalog = Arc::new(trie_catalog);
         *value = Arc::new(next);
     }
-    /// Installs the catalog root and fold metadata a holder decides against, with the scan views derived from them.
+    /// Installs the catalog root and fold metadata a writer decides against, with the scan views derived from them.
     pub fn install_head(&self, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>, trie_catalog: Arc<TrieCatalog>) {
         let mut value = self.value.write();
         let mut next = value.as_ref().clone();

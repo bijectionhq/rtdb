@@ -2,10 +2,10 @@
 //!
 //! The gateway reads pgwire frames in both directions.
 //! It learns the session's transaction status from every ReadyForQuery, and remembers the startup message and every named prepared statement.
-//! Whenever the session is idle and its backend is gone or no longer the deployment's holder, it reconnects to the current holder, replays the startup and the prepared statements, swallows their replies, and carries on.
+//! Whenever the session is idle and its backend is gone or no longer the deployment's writer, it reconnects to the current writer, replays the startup and the prepared statements, swallows their replies, and carries on.
 //! A backend lost in the middle of a command is replayed only if the command was keyed and none of its replies reached the client; otherwise it may have committed, so the client is told and the session ends.
-//! A reconnection carries no password: once the first holder has authenticated the client, ingress vouches for that principal in the
-//! reconnection's preamble. The new holder believes it because the preamble arrives over a channel whose peer certificate names an
+//! A reconnection carries no password: once the first writer has authenticated the client, ingress vouches for that principal in the
+//! reconnection's preamble. The new writer believes it because the preamble arrives over a channel whose peer certificate names an
 //! ingress of the cell (P6), never because of a token ingress minted.
 
 use std::collections::BTreeMap;
@@ -134,7 +134,7 @@ fn pump(mut reader: impl AsyncRead + Unpin + Send + 'static, memory: Arc<MemoryB
 /// A spliced backend: the bytes after the node answered the preamble `Accept`.
 pub type BackendStream = Box<dyn crate::peer::Transport>;
 
-/// The newest placement a router has seen for the session's database: the holder's tenure epoch, and whether the name is gone.
+/// The newest placement a router has seen for the session's database: the writer's tenure epoch, and whether the name is gone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement { pub epoch: u64, pub gone: bool }
 
@@ -294,7 +294,7 @@ impl Session {
         self
     }
 
-    /// Reconnects to the current holder, retrying through a failover: until the keepers admit a claim (a release, or `q_W` of quiet), no other node holds.
+    /// Reconnects to the current writer, retrying through a failover: until the keepers admit a claim (a release, or `q_W` of quiet), no other node holds.
     async fn connect(&mut self, supersede: Option<u64>, restore_key: RestoreKey) -> Result<Backend> {
         let result = tokio::time::timeout(RECONNECT_WITHIN, async {
             loop {
@@ -312,7 +312,7 @@ impl Session {
                     Err(_) => wait_for_placement(&mut self.placement, previous, RECONNECT_RETRY_DELAY).await,
                 }
             }
-        }).await.unwrap_or_else(|_| Err(lost("timed out reconnecting to the holder")));
+        }).await.unwrap_or_else(|_| Err(lost("timed out reconnecting to the writer")));
         result.map_err(|error| {
             if self.lost_unanswered || (matches!(restore_key, RestoreKey::Replay) && self.key.is_some()) {
                 lost(&format!("{}; the command's outcome is unknown", error.message.as_deref().unwrap_or(&error.code)))
@@ -326,20 +326,20 @@ impl Session {
         let vouched = self.vouched();
         let (mut stream, epoch) = self.router.route(vouched.as_ref()).await?;
         if supersede.is_some_and(|previous| epoch <= previous) {
-            return Err(lost("routing still points to the holder that closed storage"));
+            return Err(lost("routing still points to the writer that closed storage"));
         }
         stream.write_all(&self.reconnection_startup()).await.map_err(io)?;
         let mut backend = Backend::new(stream, epoch, Arc::clone(&self.frame_memory));
         let features = replay_ready(&mut backend.frames).await?;
         if !features.replay_permit { return Err(replay_handshake_required()); }
         if self.expected_installation.is_some_and(|expected| features.installation != Some(expected)) {
-            return Err(Anomaly::incorrect("rtdb.multi/install-identity", "The replacement holder did not verify the requested installation"));
+            return Err(Anomaly::incorrect("rtdb.multi/install-identity", "The replacement writer did not verify the requested installation"));
         }
         if self.await_token.is_some() && !features.await_token {
-            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-basis", "The new holder cannot restore the session's await token"));
+            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-basis", "The new writer cannot restore the session's await token"));
         }
         if self.settings.is_some() && !features.settings {
-            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-settings", "The new holder cannot restore the session's settings"));
+            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-settings", "The new writer cannot restore the session's settings"));
         }
         let mut definitions: Vec<_> = self.prepared.values().collect();
         if definitions.iter().any(|definition| definition.frame.tag == GATEWAY_SESSION_STATE_TAG && match definition.frame.body.first().copied() {
@@ -347,7 +347,7 @@ impl Session {
             Some(GATEWAY_NAMED_PARSE_KIND) => !features.named_parse,
             _ => false,
         }) {
-            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-prepared", "The new holder cannot restore the session's prepared definitions"));
+            return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-prepared", "The new writer cannot restore the session's prepared definitions"));
         }
         definitions.sort_unstable_by_key(|definition| definition.order);
         if self.settings.is_some() || self.await_token.is_some() || !definitions.is_empty() {
@@ -362,13 +362,13 @@ impl Session {
         Ok(backend)
     }
 
-    /// The principal a reconnection's preamble vouches for, once the first holder authenticated one that may be vouched for.
+    /// The principal a reconnection's preamble vouches for, once the first writer authenticated one that may be vouched for.
     fn vouched(&self) -> Option<Vouched> {
         let vouching = self.vouching.as_ref()?;
         Some(Vouched { principal: self.authenticated.clone()?, read_only: vouching.read_only })
     }
 
-    /// The startup a reconnection sends: the client's, naming the principal the first holder authenticated, whatever user the client claimed.
+    /// The startup a reconnection sends: the client's, naming the principal the first writer authenticated, whatever user the client claimed.
     fn reconnection_startup(&self) -> Bytes {
         let (Some(vouching), Some(user)) = (&self.vouching, &self.authenticated) else { return self.startup.clone() };
         let mut parameters = vouching.parameters.clone();
@@ -492,7 +492,7 @@ impl Session {
                                     Some(GATEWAY_SETTINGS_KIND) if frame.body.len() > 1 => self.settings = Some(frame),
                                     Some(GATEWAY_SQL_PREPARE_KIND | GATEWAY_NAMED_PARSE_KIND) if frame.body.len() > 1 => {
                                         let name = frame.body[1..].split(|byte| *byte == 0).next().and_then(|name| std::str::from_utf8(name).ok())
-                                            .filter(|name| !name.is_empty()).ok_or_else(|| lost("the holder sent an invalid prepared name"))?.to_owned();
+                                            .filter(|name| !name.is_empty()).ok_or_else(|| lost("the writer sent an invalid prepared name"))?.to_owned();
                                         self.remember_statement(name, frame);
                                     }
                                     _ => {}
@@ -509,7 +509,7 @@ impl Session {
                                 if matches!(name, GATEWAY_SETTINGS_PARAMETER | rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER) { continue; }
                             }
                             if frame.tag == b'Z' && self.expected_installation.is_some_and(|expected| self.greeting.installation != Some(expected)) {
-                                client_write.write_all(&error_frame("3D000", "The holder did not verify the requested installation").encode()).await.map_err(io)?;
+                                client_write.write_all(&error_frame("3D000", "The writer did not verify the requested installation").encode()).await.map_err(io)?;
                                 client_write.flush().await.map_err(io)?;
                                 break Ok(());
                             }
@@ -538,7 +538,7 @@ impl Session {
                         if !self.pending.is_empty() && refusal.is_none() {
                             if matches!(code, Some("xtdb/ingestion-stopped" | "rtdb.storage/closed")) {
                                 if self.answered || !self.replayable() {
-                                    break Err(lost("the holder stopped during the command, whose outcome is unknown"));
+                                    break Err(lost("the writer stopped during the command, whose outcome is unknown"));
                                 }
                                 self.lost_unanswered = true;
                                 let deadline = self.start_replay(&mut replay_deadline);
@@ -584,7 +584,7 @@ impl Session {
                             }
                         }
                         if self.lost_unanswered && frame.tag == b'E' {
-                            break Err(lost("the command's outcome is unknown because its holder stopped and its successor could not confirm it"));
+                            break Err(lost("the command's outcome is unknown because its writer stopped and its successor could not confirm it"));
                         }
                         self.answered = true;
                         replay_deadline = None;
@@ -615,13 +615,13 @@ impl Session {
                     }
                     Event::Reply(Some(Err(error))) if error.kind() == std::io::ErrorKind::OutOfMemory => {
                         if self.status != Status::Idle && self.greeting.done {
-                            break Err(lost("the holder's answer exceeded the gateway's frame memory budget and the command's outcome is unknown"));
+                            break Err(lost("the writer's answer exceeded the gateway's frame memory budget and the command's outcome is unknown"));
                         }
                         break Err(io(error));
                     }
                     Event::Reply(Some(Err(_)) | None) => {
                         if answers.next.is_some() { return Err(answer_expired()); }
-                        if !self.greeting.done { break Err(lost("the holder closed during session startup")); }
+                        if !self.greeting.done { break Err(lost("the writer closed during session startup")); }
                         let protected = self.replayable();
                         drop(backend.take());
                         // A refusal whose ReadyForQuery never came is over with its backend: the resent command's replies are the client's.
@@ -630,7 +630,7 @@ impl Session {
                         }
                         if self.status != Status::Idle {
                             if !protected || self.answered {
-                                break Err(lost("the holder went away during a command, whose outcome is unknown"));
+                                break Err(lost("the writer went away during a command, whose outcome is unknown"));
                             }
                             self.lost_unanswered = true;
                             let deadline = self.start_replay(&mut replay_deadline);
@@ -722,8 +722,8 @@ async fn replay_ready(frames: &mut mpsc::Receiver<std::io::Result<Frame>>) -> Re
     loop {
         let frame = frames.recv().await.ok_or_else(|| lost("the new backend closed while restoring the session"))?.map_err(io)?;
         match frame.tag {
-            b'E' => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/reconnect-refused", "The new holder refused the session's replay")),
-            b'R' if frame.body.len() >= 4 && frame.body[..4] != [0, 0, 0, 0] => return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-auth", "The new holder asks for a password the gateway does not hold")),
+            b'E' => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/reconnect-refused", "The new writer refused the session's replay")),
+            b'R' if frame.body.len() >= 4 && frame.body[..4] != [0, 0, 0, 0] => return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-auth", "The new writer asks for a password the gateway does not hold")),
             GATEWAY_SESSION_STATE_TAG => match frame.body.first().copied() {
                 Some(0 | 1) => features.await_token = true,
                 Some(GATEWAY_SETTINGS_KIND) => features.settings = true,
@@ -747,11 +747,11 @@ async fn install_key(backend: &mut Backend, key: &CommandKey, restore: RestoreKe
     let frame = key.replay_frame(restore.mode())
         .unwrap_or_else(|| key_frame(GATEWAY_KEY_CONFIRM_KIND, &key.nonce.simple().to_string()));
     if !backend.dispatch(&frame).await {
-        return Err(lost("the holder closed while installing the idempotency key"));
+        return Err(lost("the writer closed while installing the idempotency key"));
     }
     replay_ready(&mut backend.frames).await.map_err(|error| {
         if error.code == "rtdb.multi/reconnect-refused" {
-            Anomaly::incorrect("rtdb.multi/key-refused", "the holder refused to install the idempotency key")
+            Anomaly::incorrect("rtdb.multi/key-refused", "the writer refused to install the idempotency key")
         } else {
             error
         }
@@ -760,7 +760,7 @@ async fn install_key(backend: &mut Backend, key: &CommandKey, restore: RestoreKe
 }
 
 fn replay_handshake_required() -> Anomaly {
-    Anomaly::unsupported("rtdb.multi/replay-handshake", "The holder did not advertise the required gateway replay protocol")
+    Anomaly::unsupported("rtdb.multi/replay-handshake", "The writer did not advertise the required gateway replay protocol")
 }
 
 fn parameter_status(frame: &Frame) -> Option<(&str, &str)> {
@@ -832,7 +832,7 @@ pub fn error_frame(sqlstate: &str, message: &str) -> Frame {
     Frame { tag: b'E', body: body.freeze() }
 }
 
-fn lost(message: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/holder-lost", message) }
+fn lost(message: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-lost", message) }
 fn answer_expired() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, ANSWER_EXPIRED, "The PostgreSQL answer did not reach its socket within its delivery grant")
 }
@@ -846,7 +846,7 @@ async fn wait_until(deadline: Option<tokio::time::Instant>) {
     }
 }
 
-fn startup_timeout() -> Anomaly { Anomaly::new(AnomalyCategory::Busy, STARTUP_TIMEOUT, "The holder did not finish session startup before the deadline") }
+fn startup_timeout() -> Anomaly { Anomaly::new(AnomalyCategory::Busy, STARTUP_TIMEOUT, "The writer did not finish session startup before the deadline") }
 fn io(error: std::io::Error) -> Anomaly {
     if error.kind() == std::io::ErrorKind::OutOfMemory {
         return Anomaly::new(AnomalyCategory::Busy, FRAME_MEMORY, "The gateway's frame memory budget is exhausted");
@@ -952,12 +952,12 @@ mod tests {
 
     #[tokio::test]
     async fn only_an_implicit_read_retries_after_a_fresh_read_refusal() {
-        struct HolderRoute(tokio::sync::Mutex<Option<TcpStream>>);
+        struct WriterRoute(tokio::sync::Mutex<Option<TcpStream>>);
 
         #[async_trait::async_trait]
-        impl Router for HolderRoute {
+        impl Router for WriterRoute {
             async fn route(&self, _: Option<&Vouched>) -> Result<(BackendStream, u64)> {
-                Ok((Box::new(self.0.lock().await.take().expect("a holder retry")), 0))
+                Ok((Box::new(self.0.lock().await.take().expect("a writer retry")), 0))
             }
         }
 
@@ -966,8 +966,8 @@ mod tests {
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let (mut client, gateway) = pair(&listener).await;
                 let (first, mut replica) = pair(&listener).await;
-                let (retry, mut holder) = pair(&listener).await;
-                let router = Arc::new(HolderRoute(tokio::sync::Mutex::new((!explicit).then_some(retry))));
+                let (retry, mut db_writer) = pair(&listener).await;
+                let router = Arc::new(WriterRoute(tokio::sync::Mutex::new((!explicit).then_some(retry))));
                 let startup = crate::ingress::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
                 let running = tokio::spawn(Session::new(Bytes::from(startup), router, None, false)
                     .run(gateway, Box::new(first), 0));
@@ -992,10 +992,10 @@ mod tests {
                     assert_eq!(receive(&mut client).await, (b'E', refused.into_bytes()));
                     assert_eq!(receive(&mut client).await, (b'Z', b"E".to_vec()));
                 } else {
-                    greet(&mut holder).await;
-                    assert_eq!(query(&mut holder).await, "SELECT 1");
-                    send(&mut holder, b'C', b"SELECT 1\0").await;
-                    send(&mut holder, b'Z', b"I").await;
+                    greet(&mut db_writer).await;
+                    assert_eq!(query(&mut db_writer).await, "SELECT 1");
+                    send(&mut db_writer, b'C', b"SELECT 1\0").await;
+                    send(&mut db_writer, b'Z', b"I").await;
                     assert_eq!(receive(&mut client).await, (b'C', b"SELECT 1\0".to_vec()));
                     assert_eq!(receive(&mut client).await, (b'Z', b"I".to_vec()));
                 }
@@ -1388,7 +1388,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_holder_with_the_retired_protocol_is_refused_at_startup() {
+    async fn a_writer_with_the_retired_protocol_is_refused_at_startup() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut legacy) = pair(&listener).await;

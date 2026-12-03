@@ -196,9 +196,9 @@ Hosted installed search runs with exact publication evidence use the same bounde
 A hosted checkpoint subscription renews the exact catalog scope through a fresh storage-ledger admission. Prior readers retain independent claims through provider and delivery drain.
 Owned relations past their declared retention can enter installed retirement once no selectable older world names them. Expired worlds close new admission. Already admitted scopes retain their dependencies through drain.
 Live FactStore compaction waits for the installed predecessor. The receiver exhausts the selected primary routes and checks that each original transaction and operation position still has the same effect, entity, valid interval and historical route in the successor. The census covers original winners, masks and every event that an open predicate can name. Exact duplicate occurrences can collapse. Distinct logical events stay in custody without exact exclusion evidence. Replaced files enter the installed retirement path under the same grant rules.
-Directory-managed search staging binds the holder's upload to its writer epoch and storage region.
+Directory-managed search staging binds the writer's upload to its writer epoch and storage region.
 A successor waits for writer turnover and removal of the drained region from the directory before ordering abandonment.
-Hosted compactor attachments build primary compaction outputs and leave logical posting builds to the holder.
+Hosted compactor attachments build primary compaction outputs and leave logical posting builds to the writer.
 Coordinated Classic local search staging binds the upload to a durable filesystem writer witness.
 The collector requires the witness to exist and its exclusive lock to be available before ordering abandonment.
 Classic S3, GCS and Azure decline logical search staging because their writer attachments lack provider drain evidence.
@@ -413,7 +413,7 @@ If its probe or a supplied proof establishes quorum installation, capture may pr
 Otherwise the reader writes back the same certificate to a quorum, accepting an attested extension while keeping the selected cut fixed.
 Uncertified staged bytes above the selection add no read dependency.
 
-Holder and subscriber use the same freshness contract.
+Writer and subscriber use the same freshness contract.
 An enrolled cold reader of an ordered placement acquires and renews a serving lease against its exact retained replay hold, independently of the writer grant.
 Ordinary Flight release checks durable range evidence and point and control equalities on a protected applied cut, under the original history and deadline.
 The serving attachment acquires protection for the original checkpoint and suffix, waits for same-history application and captures catalog and data at the selected cut.

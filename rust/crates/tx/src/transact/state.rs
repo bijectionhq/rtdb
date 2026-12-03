@@ -1,10 +1,10 @@
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
-//! (`dev/doc/bounded-holder-cutover.md` §2.7).
+//! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
 use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Taint}, store::StoreView, StagedWrite};
 
-use super::holder::{
+use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, store_point, visible, whole_table,
 };
@@ -63,7 +63,7 @@ pub(super) struct PendingErasure {
     pub(super) receipt: StoredReceipt,
 }
 
-/// What [`TransactState::apply_staged`] hands the holder: the reply, and the rows to absorb.
+/// What [`TransactState::apply_staged`] hands the writer: the reply, and the rows to absorb.
 pub struct Applied {
     pub receipt: Option<Receipt>,
     pub effects: Vec<Effect>,
@@ -77,7 +77,7 @@ pub struct TransactState {
     memory: Arc<MemoryBudget>,
     pub(super) pending: Option<Pending>,
     pub(super) pending_erasure: Option<PendingErasure>,
-    /// The notice the latest erase folded here owes, which its holder writes before it rotates.
+    /// The notice the latest erase folded here owes, which its writer writes before it rotates.
     owed_notice: Option<OwedNotice>,
     /// How long an adapter receipt answers a retry, before the readable history window caps it.
     adapter_receipt_retention: std::time::Duration,
@@ -183,7 +183,7 @@ impl Rows for View<'_> {
     }
 
     fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
-        self.reads.count(holder::count_key(range, index, at))
+        self.reads.count(db_writer::count_key(range, index, at))
     }
 }
 
@@ -222,7 +222,7 @@ impl TransactState {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    /// Adopts the holder's head once it has absorbed or flushed what this state applied. The
+    /// Adopts the writer's head once it has absorbed or flushed what this state applied. The
     /// head must be at exactly the applied cut: only its representation may change.
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
         if head_cut(&head) != self.cut() { return Err(invalid_record()); }
@@ -286,7 +286,7 @@ impl TransactState {
     }
 
     /// Folds one committed record. A published record's staged write is applied to this state's
-    /// head and returned for the holder's live index.
+    /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let none = || Applied { receipt: None, effects: Vec::new(), staged: None };
         match record {
@@ -641,7 +641,7 @@ pub(super) fn read_keys(
             Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }
             Guard::CountAtMost { range, .. } => {
                 if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
-                    keys.insert(holder::count_key(range, index, at));
+                    keys.insert(db_writer::count_key(range, index, at));
                 }
             }
             Guard::Unwritten { range, .. } => {
@@ -699,7 +699,7 @@ fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) 
     let Some(definition) = meta.table(table) else { return; };
     for range in definition.constraints.values() {
         if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
-            keys.insert(holder::count_key(range, index, at));
+            keys.insert(db_writer::count_key(range, index, at));
         }
     }
 }

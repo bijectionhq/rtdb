@@ -243,7 +243,7 @@ mod tests {
     #[tokio::test]
     async fn placement_error_codes_are_independent_of_the_detail_format() {
         for code in [rtdb_node::NOT_HELD, rtdb_node::REPLICA_BEHIND, "xtdb/ingestion-stopped", "rtdb.storage/closed"] {
-            let error = Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, code, "holder stopped");
+            let error = Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, code, "writer stopped");
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
                 writer.error(&error, fallback, false).await.unwrap();

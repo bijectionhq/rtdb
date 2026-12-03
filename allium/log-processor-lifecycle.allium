@@ -116,7 +116,7 @@ contract DurableTotalOrder {
         -- Renewal starts at the same authenticated cut, and delivery matches the prepared head and the hold's checkpoint and terminal cut.
         -- Every admitted replica position is tracked in strictly increasing replica order and applied once before promotion, writer activation, or installed-prefix publication.
         -- An admitted unrecognized replica record marks its position applied while withholding promotion and installed-prefix publication.
-        -- A grant holder requires a complete applied, recognized prefix before an empty read can trigger promotion.
+        -- A grant writer requires a complete applied, recognized prefix before an empty read can trigger promotion.
         -- A replacement term may finish an inherited checkpoint while following.
         -- Public leadership and source intake begin after confirmation is read back and the applied, recognized prefix is installed through the received position.
 
@@ -186,7 +186,7 @@ contract Election {
         --   - With traffic: met by the writes it is making anyway.
         --   - Idle: a no-op stamped with its own term.
         --   Otherwise a quiet database and a leaderless one are the same log to a reader.
-        -- A holder placed by rtdb-multi.allium's directory is exempt: no other node may claim its database, its liveness is its member lease, and an idle deployment's log stays silent.
+        -- A writer placed by rtdb-multi.allium's directory is exempt: no other node may claim its database, its liveness is its member lease, and an idle deployment's log stays silent.
         -- A native Classic writer with paired local journals holds both exclusive writer locks through idle periods.
         -- It orders its term claim on the replica log and retains that term across idle periods by file ownership.
 
@@ -299,7 +299,7 @@ entity LogProcessor {
 
 rule ClaimOnEmptyRead {
     -- A read of this node's own returned nothing, so the log is at its tip and whoever last led it has stopped writing.
-    -- A placed holder reads with a short claim wait in place of the randomized election wait, so it claims as soon as it reaches the tip.
+    -- A placed writer reads with a short claim wait in place of the randomized election wait, so it claims as soon as it reaches the tip.
     when: ReadReturnedEmpty(processor)
 
     requires: processor.state = following

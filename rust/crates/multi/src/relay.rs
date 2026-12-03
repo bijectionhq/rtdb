@@ -64,7 +64,7 @@ impl Handler for NodeHandler {
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
             Request::Connect { inc, splice } => {
-                // A3: only a holder accepts a connect; anything else sends ingress on to activation.
+                // A3: only a writer accepts a connect; anything else sends ingress on to activation.
                 match self.agent.use_holding(inc) {
                     Some((in_use, epoch)) => return self.splice(stream, inc, splice, epoch, in_use).await,
                     None => Answer::Verdict(Verdict::Redirect { to: None }),

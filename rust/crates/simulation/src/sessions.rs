@@ -158,7 +158,7 @@ struct Backend {
     key: Option<(String, u64)>,
     transaction: Option<Vec<u64>>,
     failed: bool,
-    holder: bool,
+    db_writer: bool,
     initial: bool,
 }
 
@@ -312,16 +312,16 @@ impl Backend {
             // A rollback ends the session's transaction on the node, whether it still holds the deployment or not.
             let fault = match self.draw(statements.len()) {
                 Fault::Refuse { .. } | Fault::None { .. } if statements[0] == "ROLLBACK" => Fault::None { idle_death: false },
-                _ if !self.holder && statements[0] != "ROLLBACK" => Fault::Refuse { at: 0, dies: false },
+                _ if !self.db_writer && statements[0] != "ROLLBACK" => Fault::Refuse { at: 0, dies: false },
                 drawn => drawn,
             };
             let mut event = 0;
             let mut refused = false;
             for (position, statement) in statements.iter().enumerate() {
                 if let Fault::Refuse { at, dies } = fault && at == position {
-                    self.holder = false;
+                    self.db_writer = false;
                     if self.transaction.is_some() { self.failed = true; }
-                    self.note(format!("refuses {statement:?} as no longer the holder"));
+                    self.note(format!("refuses {statement:?} as no longer the writer"));
                     self.world.lock().expect("unpoisoned").faults += 1;
                     if !Self::send(&mut stream, &[not_held()]).await { return; }
                     if dies { return self.die(&mut stream, "having refused, before its ReadyForQuery").await; }
@@ -358,7 +358,7 @@ fn spawn_backend(world: &World, stream: TcpStream, reconnected: &Arc<Notify>, in
         shared.connections += 1;
         (shared.connections - 1, shared.seed)
     };
-    let backend = Backend { index, world: Arc::clone(world), rng: Rng::new(mix(seed, index)), key: None, transaction: None, failed: false, holder: true, initial };
+    let backend = Backend { index, world: Arc::clone(world), rng: Rng::new(mix(seed, index)), key: None, transaction: None, failed: false, db_writer: true, initial };
     tokio::spawn(backend.run(stream, Arc::clone(reconnected)))
 }
 
@@ -489,15 +489,15 @@ impl Client {
         }
         let dying = self.world.lock().expect("unpoisoned").idle_death.take();
         match dying {
-            // The holder went away mid-transaction: the gateway ends the session, and says so.
+            // The writer went away mid-transaction: the gateway ends the session, and says so.
             Some((true, _)) => {
                 let (stream, _) = self.session.as_mut().expect("a session is open");
                 match read_frame(stream).await {
                     Some(reply) if reply.tag == b'E' && contains(&reply, "outcome is unknown") => Ok(Some(Outcome::Unknown)),
-                    other => Err(format!("c{id}: after its holder died mid-transaction the client got {:?}", other.as_ref().map(show))),
+                    other => Err(format!("c{id}: after its writer died mid-transaction the client got {:?}", other.as_ref().map(show))),
                 }
             }
-            // The holder went away while the session was idle: the gateway reconnects before reading the next command.
+            // The writer went away while the session was idle: the gateway reconnects before reading the next command.
             Some((false, greeted)) => {
                 while self.world.lock().expect("unpoisoned").greeted <= greeted { self.backends.reconnected.notified().await; }
                 Ok(None)

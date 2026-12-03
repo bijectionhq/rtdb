@@ -1955,7 +1955,7 @@ mod mapping_tests {
     }
 
     #[tokio::test]
-    async fn a_restart_keeps_one_holder_for_each_key_and_drops_superseded_segments() {
+    async fn a_restart_keeps_one_writer_for_each_key_and_drops_superseded_segments() {
         let location = tempfile::tempdir().unwrap();
         let root = location.path();
         write_segment(root, "aaaa-0000000000000000.seg", &[("blocks/b01.binpb", b"root"), ("blocks/b02.binpb", b"two")]);

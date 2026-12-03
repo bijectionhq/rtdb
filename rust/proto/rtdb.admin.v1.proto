@@ -8,7 +8,7 @@ service Admin {
   rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment);
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
   rpc ExportCheckpoint(ExportCheckpointRequest) returns (CheckpointExport);
-  // Runs one key reclamation pass on the deployment's Multi holder. Every flush already runs one.
+  // Runs one key reclamation pass on the deployment's Multi writer. Every flush already runs one.
   rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
 }
 message CreateDeploymentRequest {

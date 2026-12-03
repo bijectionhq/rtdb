@@ -1,6 +1,6 @@
 //! AES-256-GCM under a deployment's key, shared by its objects and its log.
 //! Each sealed value is a nonce, the ciphertext and the tag, bound to an associated name so a value cannot be passed off as another's.
-//! A log payload's nonce is random; an object's is derived from its name and contents, so the same object sealed twice is the same bytes, and put-if-absent takes a second upload of it, by a deposed holder and its successor say, as the first.
+//! A log payload's nonce is random; an object's is derived from its name and contents, so the same object sealed twice is the same bytes, and put-if-absent takes a second upload of it, by a deposed writer and its successor say, as the first.
 
 #[path = "object.rs"]
 pub mod object;

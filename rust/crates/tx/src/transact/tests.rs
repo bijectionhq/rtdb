@@ -1,6 +1,6 @@
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
-use super::holder::{ReceiptRow, Version, visible};
+use super::db_writer::{ReceiptRow, Version, visible};
 use super::*;
 
 fn receipt(key: &[u8]) -> Receipt {

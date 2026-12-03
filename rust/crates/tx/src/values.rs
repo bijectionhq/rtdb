@@ -1766,11 +1766,11 @@ pub enum OwnedFootprintGrantOp {
     CarryGrant {
         work_key: String,
         work_age: u64,
-        holder_attempt: u64,
+        writer_attempt: u64,
     },
     Release {
         work_key: String,
-        holder_attempt: u64,
+        writer_attempt: u64,
     },
 }
 

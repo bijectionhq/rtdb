@@ -22,10 +22,10 @@ pub struct WaiterEntry {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub struct GrantHolder {
+pub struct GrantWriter {
     pub work_key_id: u64,
     pub work_age: u64,
-    pub holder_attempt: u64,
+    pub writer_attempt: u64,
     pub reopened_cut: i64,
     pub progress_step: u64,
     pub footprint_len: u64,
@@ -35,7 +35,7 @@ pub struct GrantHolder {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum TransferVerdict {
-    Transferred(GrantHolder),
+    Transferred(GrantWriter),
     RejectNotActive,
     RejectWrongWorkKey,
     RejectNonAdvancingAttempt,
@@ -87,25 +87,25 @@ pub fn needs_durable_grant(remaining: u8) -> bool {
 /// label-dominance non-interference.
 /// While a durable grant is active on an overlapping footprint, only writers
 /// whose commit label dominates the held commit label are fenced (other than
-/// the matching active holder attempt). Writers below or beside the held
+/// the matching active writer attempt). Writers below or beside the held
 /// commit label are never held so higher work cannot induce a covert wait on
 /// lower or incomparable outcomes.
 #[cfg_attr(verus_keep_ghost, verus_spec(allowed => ensures
-    allowed == (!overlapping || !writer_dominates_grant || !grant_active || matches_active_holder),
+    allowed == (!overlapping || !writer_dominates_grant || !grant_active || matches_active_writer),
 ))]
 pub fn writer_may_apply(
     writer: WriterKind,
     overlapping: bool,
     writer_dominates_grant: bool,
     grant_active: bool,
-    matches_active_holder: bool,
+    matches_active_writer: bool,
 ) -> bool {
     match writer {
         WriterKind::Flight => {
-            !overlapping || !writer_dominates_grant || !grant_active || matches_active_holder
+            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer
         }
         WriterKind::Sql => {
-            !overlapping || !writer_dominates_grant || !grant_active || matches_active_holder
+            !overlapping || !writer_dominates_grant || !grant_active || matches_active_writer
         }
     }
 }
@@ -127,7 +127,7 @@ pub fn select_older_waiter(first: WaiterEntry, second: WaiterEntry) -> WaiterEnt
     }
 }
 
-/// Choose the next durable grant holder from eligible waiters strictly by
+/// Choose the next durable grant writer from eligible waiters strictly by
 /// work-key age.
 #[cfg_attr(verus_keep_ghost, verus_spec(selected => ensures
     waiters@.len() == 0 ==> selected is None,
@@ -135,7 +135,7 @@ pub fn select_older_waiter(first: WaiterEntry, second: WaiterEntry) -> WaiterEnt
         && (exists|k: int| 0 <= k < waiters@.len() && #[trigger] waiters@[k] == winner)
         && (forall|i: int| 0 <= i < waiters@.len() ==> age_leq(winner, #[trigger] waiters@[i]))),
 ))]
-pub fn select_next_holder(waiters: &[WaiterEntry]) -> Option<WaiterEntry> {
+pub fn select_next_writer(waiters: &[WaiterEntry]) -> Option<WaiterEntry> {
     if waiters.is_empty() {
         return None;
     }
@@ -173,22 +173,22 @@ pub fn select_next_holder(waiters: &[WaiterEntry]) -> Option<WaiterEntry> {
 }
 
 /// Durable grant lease-loss transfer: a held grant never lapses on turnover.
-/// On holder lease loss, the durable grant transfers with its recorded
+/// On writer lease loss, the durable grant transfers with its recorded
 /// progress, original work age, reopened cut, and unioned footprint to the
-/// replacement attempt for the same work key while advancing `holder_attempt`
+/// replacement attempt for the same work key while advancing `writer_attempt`
 /// so delayed proposals from the prior attempt are fenced.
 #[cfg_attr(verus_keep_ghost, verus_spec(verdict => ensures
     match verdict {
         TransferVerdict::Transferred(next) => {
             &&& grant.active
             &&& grant.work_key_id == work_key_id
-            &&& replacement_attempt > grant.holder_attempt
+            &&& replacement_attempt > grant.writer_attempt
             &&& progress_step >= grant.progress_step
             &&& expanded_footprint_len >= grant.footprint_len
             &&& next.active
             &&& next.work_key_id == grant.work_key_id
             &&& next.work_age == grant.work_age
-            &&& next.holder_attempt == replacement_attempt
+            &&& next.writer_attempt == replacement_attempt
             &&& next.reopened_cut == grant.reopened_cut
             &&& next.progress_step == progress_step
             &&& next.footprint_len == expanded_footprint_len
@@ -196,14 +196,14 @@ pub fn select_next_holder(waiters: &[WaiterEntry]) -> Option<WaiterEntry> {
         TransferVerdict::RejectNotActive => !grant.active,
         TransferVerdict::RejectWrongWorkKey => grant.active && grant.work_key_id != work_key_id,
         TransferVerdict::RejectNonAdvancingAttempt =>
-            grant.active && grant.work_key_id == work_key_id && replacement_attempt <= grant.holder_attempt,
+            grant.active && grant.work_key_id == work_key_id && replacement_attempt <= grant.writer_attempt,
         TransferVerdict::RejectRegressingProgress =>
-            grant.active && grant.work_key_id == work_key_id && replacement_attempt > grant.holder_attempt
+            grant.active && grant.work_key_id == work_key_id && replacement_attempt > grant.writer_attempt
                 && (progress_step < grant.progress_step || expanded_footprint_len < grant.footprint_len),
     },
 ))]
 pub fn transfer_on_lease_loss(
-    grant: GrantHolder,
+    grant: GrantWriter,
     work_key_id: u64,
     replacement_attempt: u64,
     progress_step: u64,
@@ -215,16 +215,16 @@ pub fn transfer_on_lease_loss(
     if grant.work_key_id != work_key_id {
         return TransferVerdict::RejectWrongWorkKey;
     }
-    if replacement_attempt <= grant.holder_attempt {
+    if replacement_attempt <= grant.writer_attempt {
         return TransferVerdict::RejectNonAdvancingAttempt;
     }
     if progress_step < grant.progress_step || expanded_footprint_len < grant.footprint_len {
         return TransferVerdict::RejectRegressingProgress;
     }
-    TransferVerdict::Transferred(GrantHolder {
+    TransferVerdict::Transferred(GrantWriter {
         work_key_id: grant.work_key_id,
         work_age: grant.work_age,
-        holder_attempt: replacement_attempt,
+        writer_attempt: replacement_attempt,
         reopened_cut: grant.reopened_cut,
         progress_step,
         footprint_len: expanded_footprint_len,
@@ -232,22 +232,22 @@ pub fn transfer_on_lease_loss(
     })
 }
 
-/// Admit a proposal carrying a durable grant identity. Only the active holder's
-/// current `holder_attempt` is admitted; stale attempts fenced by a lease-loss
+/// Admit a proposal carrying a durable grant identity. Only the active writer's
+/// current `writer_attempt` is admitted; stale attempts fenced by a lease-loss
 /// transfer are rejected.
 #[cfg_attr(verus_keep_ghost, verus_spec(verdict => ensures
     verdict == if !grant.active {
         GrantProposalVerdict::FenceInactiveGrant
     } else if grant.work_key_id != work_key_id {
         GrantProposalVerdict::FenceWrongWorkKey
-    } else if grant.holder_attempt != carried_attempt {
+    } else if grant.writer_attempt != carried_attempt {
         GrantProposalVerdict::FenceStaleAttempt
     } else {
         GrantProposalVerdict::AdmitAndRelease
     },
 ))]
 pub fn admit_grant_proposal(
-    grant: GrantHolder,
+    grant: GrantWriter,
     work_key_id: u64,
     carried_attempt: u64,
 ) -> GrantProposalVerdict {
@@ -255,7 +255,7 @@ pub fn admit_grant_proposal(
         GrantProposalVerdict::FenceInactiveGrant
     } else if grant.work_key_id != work_key_id {
         GrantProposalVerdict::FenceWrongWorkKey
-    } else if grant.holder_attempt != carried_attempt {
+    } else if grant.writer_attempt != carried_attempt {
         GrantProposalVerdict::FenceStaleAttempt
     } else {
         GrantProposalVerdict::AdmitAndRelease

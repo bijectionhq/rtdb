@@ -464,7 +464,7 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica, exact_holder, exact_replica, resumed_principal) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment, fresh_replica, exact_writer, exact_replica, resumed_principal) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
@@ -496,7 +496,7 @@ impl Service {
                     (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)), None)
                 } else {
                     let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                    if let Some((peer, principal)) = verifier.verify_exact_holder_resume(proof, &attachment).map_err(auth::auth_error)? {
+                    if let Some((peer, principal)) = verifier.verify_exact_writer_resume(proof, &attachment).map_err(auth::auth_error)? {
                         if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
                             return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
                         }
@@ -504,7 +504,7 @@ impl Service {
                             return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
                         }
                         (Some(peer.to_string()), Some(attachment), false, true, None, Some(principal))
-                    } else if let Some(peer) = verifier.verify_exact_holder(proof, &attachment).map_err(auth::auth_error)? {
+                    } else if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(auth::auth_error)? {
                         if !is_handshake {
                             return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                         }
@@ -527,12 +527,12 @@ impl Service {
                 Some(principal) => self.0.auth.authenticate_resumed(principal.as_deref(), peer.as_deref())?,
                 None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
-            if (exact_replica.is_some() || exact_holder)
+            if (exact_replica.is_some() || exact_writer)
                 && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
             {
                 return Err(Status::permission_denied("The exact-read route requires an unscoped principal"));
             }
-            let exact_resume_principal = if exact_replica.is_some() || exact_holder {
+            let exact_resume_principal = if exact_replica.is_some() || exact_writer {
                 match &resumed_principal {
                     Some(principal) => Some(principal.clone().unwrap_or_default()),
                     None if matches!(credentials, Credentials::None | Credentials::Basic { .. }) => {
@@ -582,7 +582,7 @@ impl Service {
                     caller.principal.authorize_database(name, DatabaseAccess::Read).map_err(status)?;
                 }
                 let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
-                Some(SessionPlacement::catalog(&attachment, exact_holder))
+                Some(SessionPlacement::catalog(&attachment, exact_writer))
             } else { None };
             #[cfg(feature = "multi")]
             let (placement, timed_store_session) = match timed_store {

@@ -88,8 +88,8 @@ A stream keeps its original genesis through keeper repair and writer turnover. [
 
 **One journal, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
 - Each tenant deployment is one stream on the cell's keepers.
-- The cell keeps only its directory, routing, residency, holder moves and reaper on top.
-- The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's holder.
+- The cell keeps only its directory, routing, residency, writer moves and reaper on top.
+- The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's writer.
 - `ordered` groups, `InstallGroup`, routes, `--installed-*` and the cell's duplicated engine duties are deleted.
 - RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. Deploy the external Logkeeper keeper and repairer images for journal service.
 - **No owned surface.** The `rtdb.owned.*` wire, its worlds, world clocks, Proposal settlement and assertion families have no consumer and are deleted, not ported. RTDB adds no new `rtdb.v1` operation for them.
@@ -98,7 +98,7 @@ Local development of Multi uses three loopback writer-driven keepers. Everything
 
 Local fleet scaling uses `rtdb-multi status --directory ADDR --placements-only`
 for live aggregate placements. The general-pool count excludes resident-idle
-holders from writer demand. A gateway started with `--load-listen LOOPBACK:PORT`
+writers from writer demand. A gateway started with `--load-listen LOOPBACK:PORT`
 writes one newline-terminated JSON status per connection. It reports occupied
 PostgreSQL session and Flight call admission permits as `pgwire_sessions` and
 `flight_calls`. Before the configured pools start, it reports JSON null.
@@ -271,9 +271,9 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Signed exclusion lets the cell return an exact vacancy receipt and reject a delayed reservation for the superseded wake.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
-  An exact predecessor with fenced enrollment, an empty residence census, and no holder releases its serving slot at that point.
+  An exact predecessor with fenced enrollment, an empty residence census, and no writer releases its serving slot at that point.
   The directory keeps custody work indexed through physical disposal and signed receipt publication.
-  The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
+  The original custodian waits for writer drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
   Offline source quorum leaves the request pending until the custodian can verify the terminal cut.
   `inspect_predecessor` can read that same signed outcome from another cell using its own disposal token and the same authority and organization.
   `predecessor_settled` echoes the exact source cell and handoff, with a lowercase hexadecimal SHA-256 `receipt_id`, `permanently_fenced` and `duties_settled_or_transferred`.
@@ -295,8 +295,8 @@ Recovery publishes a new active incarnation under the same retained original ins
 The hosted recovery attestation binds the successor's journal anchor, object namespace and generation vault namespace.
 Once published, that incarnation can park and wake within its own commissioned durability domain.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
-The Pgwire gateway routes reads and writes to an eligible holder in its own directory, and the node checks the selected binding and serving grant.
-The holder renews grants for the exact activation revision, serving epoch and cell it originally opened.
+The Pgwire gateway routes reads and writes to an eligible writer in its own directory, and the node checks the selected binding and serving grant.
+The writer renews grants for the exact activation revision, serving epoch and cell it originally opened.
 The Pgwire gateway requests the current bounded replay protocol on its first and replacement connections.
 The backend rejects other gateway protocol versions, and the gateway waits for the protocol marker before forwarding commands.
 
@@ -618,7 +618,7 @@ A certified archive derives the same base from the first retained checkpoint cov
 **Native SQL reads.**
 An eligible writer publishes a compact authenticated catalog, a sealed pack of primary runs, and a separate writer recovery object.
 The manifest binds all three to the retained checkpoint and key generation.
-A cold holder can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
+A cold writer can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
 An ordinary hosted SQL read captures the verified acknowledged head and evaluates SQL at the later of the sampled receiver clock and the cut's system time.
@@ -631,7 +631,7 @@ For a hosted native query with an `AtLeast` basis from a predecessor, activation
 The query preserves the minimum logical position in the current incarnation when each certified source cut includes it.
 A position beyond a retained cut returns `rtdb/basis-unavailable`.
 Timed journal operations continue to use the receiver's own clock observation.
-The cold holder can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
+The cold writer can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
 It selects the cut and includes suffix effects through that cut, so subsequent writes cannot enter a pinned snapshot.
 A selector earlier than the checkpoint uses the full history path.
 The catalog authenticates the extent and frame header of each run, so a point read can open selected frames without fetching their header separately.
@@ -734,7 +734,7 @@ This keeps hold state out of checkpoint manifests.
 | Use | `id` | `from` | `until` | Written by | Released by |
 | --- | --- | --- | --- | --- | --- |
 | Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, in the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
-| Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the holder's request | the holder's `Unhold` request, or expiry |
+| Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the writer's request | the writer's `Unhold` request, or expiry |
 
 **Recovery custody, end to end** (this replaces `journal_custody.rs`):
 1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation.
@@ -937,7 +937,7 @@ It keeps no signed history, so it proves nothing.
 **Failures.**
 - Two operators race: one append wins, and the other's `Conflict` or `Fenced` sends it back to re-read.
 - Crash between seal and append: the next change seals higher.
-- Control quorum loss: grants cannot renew, so serving stops after `HOLDER_WINDOW` (fail closed). Recovering a control stream is out of scope for databases. It is restored by the authority operator from its own backup, as for any stream.
+- Control quorum loss: grants cannot renew, so serving stops after `WRITER_WINDOW` (fail closed). Recovering a control stream is out of scope for databases. It is restored by the authority operator from its own backup, as for any stream.
 
 ### 4.7 Immutable history
 
@@ -1260,11 +1260,11 @@ The hosted cell uses the same `MultiDatabase` and `MultiServing` engine as serve
 The directory chooses the preferred compute member, the gateway routes clients, and independent activation selects the stream for the installation.
 The selected process claims the journal epoch before serving as writer.
 Logkeeper repairs journal placement separately from directory-managed compute placement.
-The directory's holder epoch fences routes and attachments within the cell.
+The directory's writer epoch fences routes and attachments within the cell.
 
-Holder moves reserve the intended member in the directory.
+Writer moves reserve the intended member in the directory.
 The incumbent releases the signed writer and parks that residence.
-The target reopens the selected stream, claims the next journal epoch, and returns the exact holder epoch for directory readback.
+The target reopens the selected stream, claims the next journal epoch, and returns the exact writer epoch for directory readback.
 The default RTDB engine continues to serve standalone default deployments.
 
 **Unused owned writer fence.**
@@ -1282,7 +1282,7 @@ The commissioned authority must also verify successor coverage and retain its de
 
 **Occupied owned writer handoff.**
 `rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE` moves one observed placement between exact commissioned writer members.
-The request binds the operation, original holder observation, and target.
+The request binds the operation, original writer observation, and target.
 The source's shutdown turn drains its pipeline and commits one signed holding release that closes its writer lease and retains the exact move.
 The source closes its application residence before releasing the directory assignment.
 The exact target reopens the signed application stream and acquires its next writer epoch.
@@ -1299,12 +1299,12 @@ A per-holding proof covers that placement and does not authorize removal of a wr
 
 **Occupied writer admission fence.**
 After the authority orders a Closing marker on the exact member, `rtdb-multi quiesce-owned-writer --directory DIR --request FILE --cell-secret FILE` contacts the actual recipient.
-The recipient closes one gate shared by client and ordinary placement work, waits for admitted operations, and reads all exact Directory holders after quiescence.
+The recipient closes one gate shared by client and ordinary placement work, waits for admitted operations, and reads all exact Directory writers after quiescence.
 The same operation receives the original census on retries, even after an individual holding moves.
 The authority retains the census before it orders scoped handoffs.
 Internal lease turns and certified releases for that operation can finish while fresh client work and autonomous departures remain closed.
 The closing recipient may reopen its exact already charged holding as an unattached control residence if it is idle or a previous release attempt detached it.
-It checks the same holder epoch and reserved successor before acquiring the signed lease, and admits only the certified release.
+It checks the same writer epoch and reserved successor before acquiring the signed lease, and admits only the certified release.
 The private residence drains its provider I/O before parking the already charged placement.
 A retry reads the same signed release before it parks, and the original charge stays in place if the proof remains uncertain.
 A lost original recipient or a holding without a certifiable continuation keeps retirement unresolved.
@@ -1347,7 +1347,7 @@ The private timed Store listener uses the node's direct HTTPS Flight address wit
 The timed listener accepts a direct writer handshake and is distinct from the gateway's ordinary HTTP forwarding endpoint.
 
 Run `rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE` with the cell control credential.
-An assigned holder checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed
+An assigned writer checkpoints through its normal ordered pipeline. A parked deployment is claimed for maintenance, checkpointed
 through the same pipeline and released before it is parked again. The result carries the checkpoint manifest identity when one
 was published.
 
@@ -1419,7 +1419,7 @@ The operator declares loss before freezing the recovery.
 Use the gateway's authenticated `schedule_disposal` and `inspect_disposal` operations with its disposal token for the exact native installation and provider namespaces.
 Disposal requires the original activation binding without recovery custody.
 The activation authority durably closes serving grants and rejects recovery of the fenced installation.
-The directory retains the recorded holder until it closes its I/O region and parks.
+The directory retains the recorded writer until it closes its I/O region and parks.
 The reaper seals the application journal at its authenticated retirement cut.
 It verifies that writer leases and dependent holds have drained, then retains the exact terminal and key generation in activation control.
 It checks the original vault's generation custody and clears both serving object prefixes before withdrawing any keys.
@@ -1464,10 +1464,10 @@ The role stream orders its whole authenticated census before moving any
 holding. Each move retains a signed source release and a pin on the exact
 successor placement. The authority rechecks those pins and the successor's
 live application grants before authorizing removal. After provider completion,
-the live holder verifies signed inclusion of its move and the exact terminal
+the live writer verifies signed inclusion of its move and the exact terminal
 receipt before releasing the journal hold and the placement pin.
 After loss of the original successor, its signed same-slot replacement takes
-the current application placement. A live interim holder hands off through
+the current application placement. A live interim writer hands off through
 the ordinary exact move path. The replacement replays and proves the
 original retained release before replacing the pin. The role stream
 commits that renewed continuation before the next delivery.
@@ -1524,7 +1524,7 @@ Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies th
 `multi::tests::dst::snapshot_tail::seeded_snapshot_tail` checks actual Store checkpoints and certified retained intervals against an independent ordered map.
 It commits one append between checkpoint capture and publication, retains a historical cut, and adds a receipt-only append before the final old-writer cut.
 It reconstructs that cut from a survivor's verified archive and retained bytes and compares it with uninterrupted reads and exact receipt lookup.
-An ordinary successor then makes a new append with the former holder isolated, preserves the held floor and trims to the exact selected cut after release.
+An ordinary successor then makes a new append with the former writer isolated, preserves the held floor and trims to the exact selected cut after release.
 The default 16-seed corpus requires each tail disposition to reach its expected result with all keepers running and with one keeper still stopped.
 The refusal corpus changes one retained premise at a time, including positional gaps, duplicates, reordering, a foreign signed stream, an early end, an omitted receipt-only record and a changed checkpoint payload.
 Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::snapshot_tail::seeded_snapshot_tail -- --exact --nocapture`.
@@ -1562,7 +1562,7 @@ Every retained entry contains its replayable schedule and the observed transitio
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
 `signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.
-It publishes a checkpoint, writes beyond its cut, stops a seeded keeper and kills the holder.
+It publishes a checkpoint, writes beyond its cut, stops a seeded keeper and kills the writer.
 The two nodes, both gateways and the reaper share a placement clock.
 The test advances that clock to the source lease expiry and waits for the surviving node to renew before reaping the source.
 A cold successor must return both rows and their exact original Flight receipts while the keeper is still down.
@@ -1622,7 +1622,7 @@ A Custody tenure permits the immediate claim in the takeover scenario above.
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | G1 acknowledged writes survive | seal covers acks | trim only behind durable manifest | held never trimmed | — | no trim | I2, I3 | single-zone loss is lossless; beyond that, declared | ack after quorum | move copies history | leaves survive |
-| G2 one writer | journal epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-holder policy | — |
+| G2 one writer | journal epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-writer policy | — |
 | G3 exact reads | ordered apply | first-match base | replayed holds | immutable + head | head record | one record per position | exact cut | re-proved | — | root |
 | G4 retry returns original | identical append retry | — | duplicate-id refused | — | idempotent operator calls | — | per operation | retained proof | — | — |
 | G5 funded call at most once | refuse after takeover | dedup in checkpoint | — | — | ranked closure | — | settlement at cut | fixed `c + 1`, `Refuse` | — | settlement proof |

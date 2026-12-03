@@ -1,4 +1,4 @@
-//! The objects a database's log may name beyond its newest root (SPEC r4 Q12): a holder records a publication's
+//! The objects a database's log may name beyond its newest root (SPEC r4 Q12): a writer records a publication's
 //! objects here, with the position its `Publish` lands at, before it appends the record.
 //!
 //! A tenure fenced right after the append leaves the objects named only by the log until a successor folds the record

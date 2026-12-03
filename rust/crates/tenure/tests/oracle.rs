@@ -139,7 +139,7 @@ fn retry(seed: u64) -> u64 {
 fn policy(seed: u64) -> u64 {
     const ME: u64 = 1;
     const ADDRESSEE: u64 = 2;
-    const HOLDER: u64 = 3;
+    const WRITER: u64 = 3;
 
     let tenure = match part(seed, 1, 3) {
         0 => None,
@@ -148,10 +148,10 @@ fn policy(seed: u64) -> u64 {
     };
     let release = part(seed, 3, 4);
     let ended = part(seed, 12, 2) == 1;
-    let holder_node = match part(seed, 24, 3) {
+    let writer_node = match part(seed, 24, 3) {
         0 => None,
         1 => Some(ME),
-        _ => Some(HOLDER),
+        _ => Some(WRITER),
     };
     let released = tenure.is_some() && release != 0;
     let released_to = match (released, release) {
@@ -167,18 +167,18 @@ fn policy(seed: u64) -> u64 {
             mine: !ended
                 && tenure == Some(TenureKind::Writer)
                 && !released
-                && holder_node == Some(ME),
+                && writer_node == Some(ME),
             ended,
         },
-        holder_node,
+        writer_node,
         released,
         released_to,
     };
-    match plan(&view, &ME, |node| *node == HOLDER && part(seed, 72, 2) == 1) {
+    match plan(&view, &ME, |node| *node == WRITER && part(seed, 72, 2) == 1) {
         Classification::Gone => 0,
         Classification::Serving => 1,
         Classification::Redirect { to: ADDRESSEE } => 2,
-        Classification::Redirect { to: HOLDER } => 3,
+        Classification::Redirect { to: WRITER } => 3,
         Classification::Wake => 4,
         Classification::Failover => 5,
         unexpected => panic!("unexpected activation verdict: {unexpected:?}"),

@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) enum ConstraintMember<'a> {
     Removed,
-    Occupancy { valid: Interval, holder: Option<&'a EntityId> },
+    Occupancy { valid: Interval, occupant: Option<&'a EntityId> },
     Count(i64),
 }
 
@@ -33,19 +33,19 @@ impl ConstraintMembers {
         frame(&mut event, id.as_bytes());
         match member {
             ConstraintMember::Removed => event.update([0]),
-            ConstraintMember::Occupancy { valid, holder } => {
+            ConstraintMember::Occupancy { valid, occupant } => {
                 event.update([3]);
                 event.update(valid.lower().0.to_be_bytes());
                 event.update(valid.upper().0.to_be_bytes());
-                match holder {
+                match occupant {
                     None => event.update([0]),
-                    Some(EntityId::String(holder)) => {
+                    Some(EntityId::String(occupant)) => {
                         event.update([1]);
-                        frame(&mut event, holder.as_bytes());
+                        frame(&mut event, occupant.as_bytes());
                     },
-                    Some(EntityId::Binary(holder)) => {
+                    Some(EntityId::Binary(occupant)) => {
                         event.update([2]);
-                        frame(&mut event, holder);
+                        frame(&mut event, occupant);
                     },
                     Some(_) => return Err(invalid()),
                 }

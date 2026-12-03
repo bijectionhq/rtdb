@@ -276,8 +276,8 @@ message FundedAppointment {
   bytes certificate_sha256 = 6;
 }
 
-message WorkloadHolder { bytes assignment_id = 1; string holder = 2; }
-message WorkloadPlacement { uint64 epoch = 1; WorkloadHolder assignment = 2; }
+message WorkloadWriter { bytes assignment_id = 1; string db_writer = 2; }
+message WorkloadPlacement { uint64 epoch = 1; WorkloadWriter assignment = 2; }
 message WorkloadApplied {
   bytes namespace = 1;
   bytes key = 2;

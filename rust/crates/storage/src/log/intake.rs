@@ -7,7 +7,7 @@ use rtdb_types::Timestamp;
 use super::{AppendReceipt, LocalLogAttachment, Log, LogOffset, LogRange, LogRecord, LogTail, MemoryLog};
 use crate::Result;
 
-/// The holder's in-process source log keeps pending bytes until their replica outcomes are installed.
+/// The writer's in-process source log keeps pending bytes until their replica outcomes are installed.
 pub struct IntakeLog {
     log: MemoryLog,
     consumed: AtomicI64,

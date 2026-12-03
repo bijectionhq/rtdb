@@ -39,7 +39,7 @@ pub async fn residences(
     Ok(Arc::new(DomainResidences { storage }))
 }
 
-/// A worker's job service: compaction jobs from the pool's holders, over the
+/// A worker's job service: compaction jobs from the pool's writers, over the
 /// worker's verified listener. Only `node` certificates of the cell may send
 /// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
 /// domain's nodes do (`agent::collect`). With `cache`, the worker's own disk cache, jobs read their inputs through it
@@ -137,7 +137,7 @@ impl rtdb_db::WorkerDirectory for MemberWorkers {
     }
 }
 
-/// The holder's TLS client for job dispatch: presents the node certificate and
+/// The writer's TLS client for job dispatch: presents the node certificate and
 /// admits only `worker` certificates of the node's own cell, the mirror of the
 /// worker's `admit_roles(cell, [Node])`.
 pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<tokio_rustls::rustls::ClientConfig>> {

@@ -1,6 +1,6 @@
 //! The roots this database's fork children pin: each `Fork` pins the parent root a child starts from, and the pin
 //! stays in the folded state of every root that follows, so that a trim of the `Fork` record does not lose it. The
-//! holder registers each pinned root with the domain's collector, and a `ForkReleased` drops the pin once the child
+//! writer registers each pinned root with the domain's collector, and a `ForkReleased` drops the pin once the child
 //! has a registered root of its own or has been disposed.
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

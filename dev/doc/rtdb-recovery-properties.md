@@ -11,22 +11,22 @@ These are proposed properties and experiments.
 ## Failure model and durable dependencies
 
 The unit of safety is one deployment, including its storage generation and Logkeeper stream.
-A worker crash clears the holder's in-memory intake, speculative state, and live index.
+A worker crash clears the writer's in-memory intake, speculative state, and live index.
 Recovery must work with empty replacement caches.
 Any number of compute workers may disappear together, including the whole fleet.
 A separate Logkeeper process crash preserves its journal if the disk survives, while permanent disk loss destroys that copy.
 Messages and replies may be delayed, dropped, duplicated, or delivered after a lease expires.
-An expired lease may trigger replacement, and fencing must remain safe if the previous holder is still running.
+An expired lease may trigger replacement, and fencing must remain safe if the previous writer is still running.
 
 The normal recovery claim assumes surviving S3 objects, a consistent authoritative directory, the original decryption keys, and access to an intact quorum of the currently authoritative Logkeeper ensemble.
 A three-member ensemble requires a quorum of two.
 Durable Logkeeper replies assume successful journal sync, and quorum votes must come from distinct, correctly bound journals admitted to the ensemble.
 A process restarted with its old journal and an empty process listening on the old address are separate model transitions.
-In multi mode, the durable log contains resolved transactions on Logkeepers and the holder's intake is in memory.
+In multi mode, the durable log contains resolved transactions on Logkeepers and the writer's intake is in memory.
 Kafka inputs alone cannot reconstruct that log. [Log wiring](../../rust/crates/multi/src/logs.rs#L83-L119) · [Quorum and address resolution](../../rust/crates/multi/src/deployment.rs#L192-L217) · [Process startup](../../rust/crates/multi/src/process.rs#L151-L159)
 
 Model the `COMMIT ASYNC` receipt, durable quorum commit, and synchronous success observed by a client as distinct events.
-An async receipt can precede durable commit and its pending write may disappear with the holder.
+An async receipt can precede durable commit and its pending write may disappear with the writer.
 A quorum-committed command whose reply was lost must survive, even though the client can be uncertain of its outcome.
 An unacknowledged, uncommitted write may be kept or discarded by recovery under the protocol rules. [Commit modes](../../rust/crates/node/src/session.rs#L420-L450) · [Quorum receipts](../../rust/crates/logkeeper/src/client/writer.rs#L299-L339) · [Multi Allium spec](../../allium/rtdb-multi.allium)
 
@@ -48,7 +48,7 @@ A fork checkpoint from the parent's stream grants no permission to trim the chil
 
 Its recovery inventory holds current primary payload files so stable event origins still resolve after compaction removes the source tries.
 Replay archives verify the complete captured search inventory and retain the L0 pairs required by reset and relocation.
-The holder verifies this inventory before authorizing trim.
+The writer verifies this inventory before authorizing trim.
 Existing reader and archive suffix holds still constrain the first retained replica position.
 
 Search repair reads the published checkpoint and authenticates the committed suffix through the pinned block boundary.
@@ -83,7 +83,7 @@ Relevant implementation paths include [writer recovery](../../rust/crates/logkee
 
 ### Failure cases that should be reachable
 
-- A holder issues an async receipt and crashes before quorum append, and the pending write is absent after recovery.
+- A writer issues an async receipt and crashes before quorum append, and the pending write is absent after recovery.
 - Two of three journals are unreachable, and a writer cannot reopen while that quorum remains unavailable.
 - A write reaches only two journals before any checkpoint covers it, both copies are permanently destroyed, and the write is absent from the surviving S3 checkpoint and journal.
 - Losing the directory or the encryption keys can make an otherwise intact S3 checkpoint unusable by the normal recovery path.
@@ -95,7 +95,7 @@ In particular, survival with only Kafka and S3 is outside the current multi-mode
 
 For one affected deployment, assume that dependencies recover and remain available, an eligible worker remains alive, and a client keeps retrying with an admitted demand for that deployment.
 Assume eventual delivery of retried requests and fair scheduling of continuously enabled recovery work.
-Under those conditions, model the property that the deployment eventually has a confirmed writable holder and can serve a read at the required basis and commit a new request.
+Under those conditions, model the property that the deployment eventually has a confirmed writable writer and can serve a read at the required basis and commit a new request.
 Exercise the same property after one worker goes down, after several do, and after every worker goes down and replacements register with empty caches.
 A lost gateway connection can be re-established by the client under these assumptions.
 A follow-up model can verify that concurrent cold opens stay within a configured budget and that background warming leaves capacity for admitted foreground work.
@@ -105,12 +105,12 @@ Treat recovery time as a separate staging measurement.
 Time the first correct read at a defined basis, the first successful synchronous write, and the return to warm latency under a concurrent workload.
 Record the costs of lease expiry, placement and queueing, journal reopen, checkpoint request count, replay bytes, and hot-cache refill.
 Use remote S3 and a production-like directory with a client ledger of acknowledged operations independent of the failed workers.
-The existing local benchmark verifies one killed holder with surviving nodes and batches of reconnecting clients. [Load harness](../../rust/crates/multi/tests/load.rs#L141-L225) · [Reported results](rtdb-multi-plan.md#L530-L560)
+The existing local benchmark verifies one killed writer with surviving nodes and batches of reconnecting clients. [Load harness](../../rust/crates/multi/tests/load.rs#L141-L225) · [Reported results](rtdb-multi-plan.md#L530-L560)
 
 ## Verification plan
 
 1. **Model the protocol in TLA+.**
-   Start with one deployment, three Logkeepers, two successive holders, one checkpoint, and a handful of writes with distinct payloads.
+   Start with one deployment, three Logkeepers, two successive writers, one checkpoint, and a handful of writes with distinct payloads.
    Model pending messages and volatile state separately from synced journal state, published metadata, and durable objects.
    Use actions for append, sync, acknowledge, seal, partial repair, checkpoint upload, directory publication, trim, loss, restart, and reopen.
    Add a commit to the reference history when it first gains durable quorum coverage, including a minority record that recovery subsequently commits and a commit whose client reply is lost.
@@ -143,10 +143,10 @@ For RTDB, keep Logkeeper quorum commits and use those ideas to guide bounded war
 ## First executable model
 
 [RTDBRecovery.tla](../../verification/multi/tla/RTDBRecovery.tla) models a single deployment on a fixed three-Logkeeper ensemble.
-The journal, checkpoint, and volatile holder state are passive values, and `Next` exposes the actions that update them to TLC's scheduler.
+The journal, checkpoint, and volatile writer state are passive values, and `Next` exposes the actions that update them to TLC's scheduler.
 Append delivery represents a durable journal write in one action.
 The model tracks quorum commitment independently of the reply observed by the client.
-It preserves pending messages across holder crashes so that a delayed append can race a successor's seal.
+It preserves pending messages across writer crashes so that a delayed append can race a successor's seal.
 Checkpoint trim operates on transaction positions, with the production stream's extra boundary record folded into the checkpoint abstraction.
 The progress check assumes fair recovery steps, the available journal majority, and a replacement within the model's epoch bound.
 

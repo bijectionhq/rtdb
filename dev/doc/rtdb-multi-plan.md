@@ -39,14 +39,14 @@ Update this section as work lands.
 | 0 | `tests/footprint.rs`: in a debug build, an open idle (empty) deployment costs about 94 KiB resident and 9 tasks, and activates in about 8 ms; the disk cache is keyed by the store; a placed node's query opens only its own database ; `StorageRoot` builds every database's storage root and puts it under a provider's prefix | multi derives each deployment's prefix from its record, above the `StorageRoot`, rather than giving `StorageRoot` an epoch-named multi layout |
 | 1 | a session on a placed node sees only its own database, including its transaction inspection commands and await positions; one pool's idle cache entries no longer starve another's; a node bounds its holdings' unflushed rows together (`--max-tail-rows`); a deployment's store refuses any other deployment ; in classic mode, a user list's `grants` limit users to the databases granted them | |
 | 2 | the directory with in-memory, TCP and DynamoDB backends (DynamoDB tested against DynamoDB Local); members, leases, pools; `Membership::Placed`; claims without elections; idle terms append nothing. The local authority can persist its directory on a private volume. Each local holding reconciles against the shared watch from its claim version onward. | watches follow the backend's change feed (DynamoDB Streams on DynamoDB, a subscription over TCP), with a poll every ten intervals as a safety net; each process follows the cell feed once, and receivers with the same deployment and interval share one watch and safety-net poller; DynamoDB stream startup refreshes watched keys after its iterators open and scans the table only for whole-feed consumers; a separate cell-wide watch service remains open |
-| 3 | one quorum append per transaction: the only durable stream is the replica stream, and the source log is the holder's in-process intake, started past every position the replica stream may hold; a transaction carrying an idempotency key in its metadata commits at most once, and a retry is answered with the original's outcome ; the gateway keys each command of a writable session and can replay an unanswered single autocommit write using a private permit acknowledged by both writer versions. A duplicate's outcome comes from durable metadata in its own deployment and at the retry's system time. | a command partly answered, or one that ends an explicit transaction begun on a former holder, is still reported as of unknown outcome; keying adds an assertion and a put to each transaction. A replay waits for acknowledgement of the protected key |
+| 3 | one quorum append per transaction: the only durable stream is the replica stream, and the source log is the writer's in-process intake, started past every position the replica stream may hold; a transaction carrying an idempotency key in its metadata commits at most once, and a retry is answered with the original's outcome ; the gateway keys each command of a writable session and can replay an unanswered single autocommit write using a private permit acknowledged by both writer versions. A duplicate's outcome comes from durable metadata in its own deployment and at the retry's system time. | a command partly answered, or one that ends an explicit transaction begun on a former writer, is still reported as of unknown outcome; keying adds an assertion and a put to each transaction. A replay waits for acknowledgement of the protected key |
 | 4 | the logkeeper: append-time epoch promises, seal, recovery by synced epoch, background repair, seal publications and `confirm_leadership`, moving a stream to a new ensemble, segment files shared by every stream on a server, from which retained entries are read on demand: a server holds each stream's index of entry locations and a bounded cache of recently written or read payloads (`--cache-bytes`, 64 MiB by default). A journal opens before its member is advertised and retains its identity when the process restarts. | segments are per server rather than per writer member; segments are retired by compaction, which copies every retained entry into a new base segment, rather than one by one as their entries are trimmed |
-| 5 | the store is fenced by the holder's epoch, cannot delete (a delete is a garbage record), and the reaper erases released objects and packs after a grace period. Managed S3 writes record their multipart identity before sending payload bytes and complete conditionally with a deployment-scoped grant. | Writer epochs in object paths and independently issued credentials remain open. The holder, conditional publication and checkpoint recovery checks protect the current storage layout. |
+| 5 | the store is fenced by the writer's epoch, cannot delete (a delete is a garbage record), and the reaper erases released objects and packs after a grace period. Managed S3 writes record their multipart identity before sending payload bytes and complete conditionally with a deployment-scoped grant. | Writer epochs in object paths and independently issued credentials remain open. The writer, conditional publication and checkpoint recovery checks protect the current storage layout. |
 | 6 | a block flush writes one object, its block's pack, which holds the catalog and is the boot object; placed nodes flush within 15 minutes and on park; the directory's checkpoint names the last published block, and a cold start finds its latest block by probing forward from it, and reads that block's pack, which names every other, listing nothing. Explicit flushes publish the adopted checkpoint before replying. | the boot object inlines the catalog and per-table block files but not the top trie levels, which are read from their own level-0 pack entries |
-| 7 | compaction workers compact the deployments that rank them first and relay the result to the holder, which publishes it; holders on such a cell run no compactor | |
-| 8 | parking after idleness, under `--max-active`, on drain, and waking on the next connection; operation locks are released with their last users and trim watermarks with their holdings. Ordinary parking drains admitted writes and publishes the adopted checkpoint when releasing the holder. A stopping node withdraws from placement and parks its holdings concurrently within a drain budget before retiring its lease. | Opt-in resident-idle retains the placement and checkpoint, closes local execution resources, and wakes through a new epoch. A local in-memory directory run measured 100,000 resident placements with zero additional node execution bytes or tasks. |
-| 9 | the gateway reads pgwire frames, survives a planned move or a holder's death while the session is idle, replays the startup and prepared statements, and replays eligible unanswered commands after losing or receiving a refusal from a former holder; once the first holder has authenticated the client, each reconnection carries a capability the gateway signs with the cell's secret, which a node accepts in place of the password for that deployment alone. The pgwire gateway can terminate TLS and bind a connection to a specific installation. A stopping pgwire gateway admits no new connection and lets established sessions finish within `--shutdown-grace`. | The first connection's authentication runs on its node. The Flight SQL gateway supports one cell and binds server-local sessions to the current writer. Transparent Flight SQL recovery and cross-cell routing remain open. |
-| 10 | read replicas fed by the log for read-only sessions within a deployment's read width; opt-in linearizable reads confirmed with the logkeepers before each query ; a snapshot session (`rtdb.read=snapshot`) reads the deployment as of its checkpoint on any node, the holder last, opened from object storage with frozen logs and no logkeeper, and closed before the reaper's grace runs out, serving any basis at or below the checkpoint ; a deployment whose persisted tries outgrow a node's disk cache (by default; `AgentOptions::fragments` sets the threshold and depth, and no command-line flag does yet) splits each whole-table scan into 16 trie-prefix fragments, each read at the coordinator's basis by the node that ranks first for `{storage identity}/{table}/{prefix}` among the nodes that may take placements, which opens a log-fed replica for it if it has none, and answered over the control protocol as Arrow IPC; a fragment whose reader fails or is not at the basis is read by the coordinator itself. Pgwire read-only sessions spread across the available replicas within the configured width. | scan fragments are split by the scan on the coordinating node, not by a cell-wide planner, and the size test is the deployment's persisted trie bytes against the node's disk-cache size rather than `PerMemberCacheShare`; a fragment carries the projection, the evaluated temporal bounds and the predicates any node evaluates alike, but not those on parameters, outer rows, the clock or chance, which the coordinator alone applies, and comes back whole in one response rather than streamed, a slice too large for one response being read by the coordinator instead; a reader at or past the coordinator's basis serves a fragment as of the basis, except that what was erased since is gone; `_id` lookups and multi-partition databases are never split |
+| 7 | compaction workers compact the deployments that rank them first and relay the result to the writer, which publishes it; writers on such a cell run no compactor | |
+| 8 | parking after idleness, under `--max-active`, on drain, and waking on the next connection; operation locks are released with their last users and trim watermarks with their holdings. Ordinary parking drains admitted writes and publishes the adopted checkpoint when releasing the writer. A stopping node withdraws from placement and parks its holdings concurrently within a drain budget before retiring its lease. | Opt-in resident-idle retains the placement and checkpoint, closes local execution resources, and wakes through a new epoch. A local in-memory directory run measured 100,000 resident placements with zero additional node execution bytes or tasks. |
+| 9 | the gateway reads pgwire frames, survives a planned move or a writer's death while the session is idle, replays the startup and prepared statements, and replays eligible unanswered commands after losing or receiving a refusal from a former writer; once the first writer has authenticated the client, each reconnection carries a capability the gateway signs with the cell's secret, which a node accepts in place of the password for that deployment alone. The pgwire gateway can terminate TLS and bind a connection to a specific installation. A stopping pgwire gateway admits no new connection and lets established sessions finish within `--shutdown-grace`. | The first connection's authentication runs on its node. The Flight SQL gateway supports one cell and binds server-local sessions to the current writer. Transparent Flight SQL recovery and cross-cell routing remain open. |
+| 10 | read replicas fed by the log for read-only sessions within a deployment's read width; opt-in linearizable reads confirmed with the logkeepers before each query ; a snapshot session (`rtdb.read=snapshot`) reads the deployment as of its checkpoint on any node, the writer last, opened from object storage with frozen logs and no logkeeper, and closed before the reaper's grace runs out, serving any basis at or below the checkpoint ; a deployment whose persisted tries outgrow a node's disk cache (by default; `AgentOptions::fragments` sets the threshold and depth, and no command-line flag does yet) splits each whole-table scan into 16 trie-prefix fragments, each read at the coordinator's basis by the node that ranks first for `{storage identity}/{table}/{prefix}` among the nodes that may take placements, which opens a log-fed replica for it if it has none, and answered over the control protocol as Arrow IPC; a fragment whose reader fails or is not at the basis is read by the coordinator itself. Pgwire read-only sessions spread across the available replicas within the configured width. | scan fragments are split by the scan on the coordinating node, not by a cell-wide planner, and the size test is the deployment's persisted trie bytes against the node's disk-cache size rather than `PerMemberCacheShare`; a fragment carries the projection, the evaluated temporal bounds and the predicates any node evaluates alike, but not those on parameters, outer rows, the clock or chance, which the coordinator alone applies, and comes back whole in one response rather than streamed, a slice too large for one response being read by the coordinator instead; a reader at or past the coordinator's basis serves a fragment as of the basis, except that what was erased since is gone; `_id` lookups and multi-partition databases are never split |
 | 11 | the controller reaps expired members, confirms silent nodes dead by probing, and rebalances; planned moves; quarantine to the isolation pool; `status` as the autoscaling signal. Member probes have bounded concurrency, drains move one holding at a time, and `status --placements-only` reads indexed demand by pool. | Autoscaling acts on the reported signal outside RTDB. The controller can rebalance using write rate, query CPU, live batch and cache byte watermarks. The controller can also adjust Pgwire read width from live session demand. |
 | 12 | per-deployment AES-256-GCM keys for objects (above the disk cache) and log payloads; forks by reference into the parent's lineage on fresh logs: a fork's `~base` manifest names where each object it shares physically lives, and whatever erases a shared object (the reaper, the parent's deletion) copies it into the forks still referencing it first; a cell move materializes every reference; deletion durably drops the stream from addressed replicas, empties the inventory including S3 versions, destroys the local key and stores a signed receipt bound to the deployment’s namespaces; a fork can also be taken at a past block younger than the reaper's grace, referencing only what existed when that block was written. Local fork, reaper, move and disposal operations serialize their inventory mutations. Hosted disposal waits for storage admissions and retires every recorded replica journal. Cross-organisation forks copy the checkpoint and selected log tail with their own key. | a fork is of the current state, of a past block, or of a time at or after the checkpoint, whose tail up to it is copied into the fork's stream, rather than of any basis with its tail in a pack; a time before the checkpoint must be forked as a past block, and a tail holding an oversized transaction is refused; a forked tail's transactions take new ids in the fork's log epoch; a referenced object is copied out before its owner erases it rather than kept in place, and the reaper and forks use a grace interval, and enforcing concurrent reference publication requires the spec's lineage fence |
 | 13 | persistent cell placement with DynamoDB and a local in-memory cell map, gateway forwarding, bounded occupancy-based creation, restartable cell moves that carry the unflushed tail across; the old cell's reaper erases what a move left there once the grace has passed since the move. The destination has a durable object copy and sealed replica tail before cutover. Each residence retains independent storage and key custody. | Local moves into a new residence pre-stage owned checkpoint packs while the source serves. Provider-backed movement and cleanup still require staging qualification. The source reaper needs its key authority. |
@@ -58,15 +58,15 @@ The node and cross-cell connections still use the cell's private network transpo
 
 Hosting installs a deployment authority through the private TLS installation listener.
 The listener reserves the deployment name and UUID in the directory and commissions its signed application stream.
-An identical retry returns the same installation and the holder serves linearizable reads.
+An identical retry returns the same installation and the writer serves linearizable reads.
 A PostgreSQL startup database of `NAME@UUID`, with the UUID in lowercase 32-digit hexadecimal, requires that installation before connecting.
 The gateway confirms the matched UUID in the startup parameter `rtdb_installation_id` after the backend checks its attached database.
 A replacement backend must verify the same installation before the gateway replays session state.
 Deploy nodes with the cell secret and this protocol support before routing gateways that require installation verification.
-`SHOW rtdb_hosted_source_barrier` returns the deployment ID, applied transaction ID and ordered system time after the holder confirms the current directory assignment, confirms its epoch with the logkeeper quorum, and applies the sampled source cut.
+`SHOW rtdb_hosted_source_barrier` returns the deployment ID, applied transaction ID and ordered system time after the writer confirms the current directory assignment, confirms its epoch with the logkeeper quorum, and applies the sampled source cut.
 The transaction ID and time are both null before any transaction is applied.
 Hosted protocol 17 includes this barrier, the source owner read and both held-world valid window sources.
-The holder must recover the checkpoint published in the directory or an authenticated successor before answering.
+The writer must recover the checkpoint published in the directory or an authenticated successor before answering.
 A gateway reconnect keeps the original deployment ID.
 Restoring an older node or object copy requires a recoverable checkpoint and tail from the live directory and logkeeper ensemble.
 The directory and acknowledged quorum stream must survive this restore, and the production logkeepers must acknowledge durable writes.
@@ -98,7 +98,7 @@ directory and durably records each change before exposing it. Keep its state
 and the logkeeper journals outside any restored payload image. The directory
 listener belongs on the trusted cell network.
 
-The source directory records the fence epoch and destination before copying a cell transfer. Once the destination has its serving objects and key, it records the arrival and waits for routing to move and for the source to become a tombstone. Its first holder copies the sealed tail onto its logkeepers before accepting writes. Retrying a lost routing response continues that same transfer.
+The source directory records the fence epoch and destination before copying a cell transfer. Once the destination has its serving objects and key, it records the arrival and waits for routing to move and for the source to become a tombstone. Its first writer copies the sealed tail onto its logkeepers before accepting writes. Retrying a lost routing response continues that same transfer.
 
 A funded lossless move to another custody cell can finish its final copy while outstanding source grants expire.
 The source journal certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
@@ -111,13 +111,13 @@ Publication observes a signed empty census or the end of the conservative grant 
 If the source cannot certify the drain, publication relies on grant expiry.
 A coordinator can verify expiry after losing its local observation when signed activation retains an exact deadline derived from the activation quorum's clock after closure.
 Without that deadline or a signed drain, a replacement coordinator observes closure and waits the full window.
-After publication, a predecessor with fenced enrollment, an empty residence census, and no holder releases its serving capacity while its separate custody work remains queued.
+After publication, a predecessor with fenced enrollment, an empty residence census, and no writer releases its serving capacity while its separate custody work remains queued.
 The source directory retains that work through signed receipt publication, including after the provider deletion has committed.
 
 `rtdb-multi schedule-disposal --id UUID` fences an installation once in the
 directory. A reaper configured with the cell's key service completes that
 accepted request after the caller exits. `rtdb-multi delete --id UUID` can
-also settle it synchronously. A holder records
+also settle it synchronously. A writer records
 its journal endpoints before it can copy or append a replica record.
 Disposal retires the stream on each recorded journal and waits for its
 obsolete segments to be replaced and removed. An unavailable journal keeps
@@ -138,7 +138,7 @@ versions, delete markers and unfinished uploads inside the deployment prefix
 before reporting that inventory as empty.
 
 Nodes register a serving storage region in the deployment record before
-opening objects. Holders and compactors consult the current directory record
+opening objects. Writers and compactors consult the current directory record
 at the provider boundary before issuing a mutation. After an attachment
 closes, its directory admission is removed only after its region's provider
 work has drained, including work whose caller was cancelled. Disposal,
@@ -189,7 +189,7 @@ The cell's S3 root is `cell` under the configured prefix. The archive
 namespace, S3 access and disposal inventory all derive from that root.
 A remote capture registers the ECS task that owns its provider I/O.
 Before a new hosted capture, the recovery owner asks the same residence's
-holder to flush through its observed source position. It admits capture
+writer to flush through its observed source position. It admits capture
 after the directory publishes that block or a later cut in the same
 residence. An interrupted capture retains its original directory cut.
 `verify_checkpoint_capture` opens a fresh archive admission, reads the
@@ -201,7 +201,7 @@ On a parked installation, `capture_checkpoint` uses the already published cut.
 The recovery listener accepts `retain_serving_replay` with the capture ID and `manifest_sha256` of that cut.
 Upgrade the serving and recovery processes that share the directory before selecting a serving replay archive.
 It verifies the original archive in independent custody and publishes its physical inventory receipt together with the selected capture.
-The next holder and later capture operations can read the selected archive while replaying the original installation's ordered tail.
+The next writer and later capture operations can read the selected archive while replaying the original installation's ordered tail.
 A parked installation can repeat the operation at a newer captured checkpoint.
 Regions that already use an older source retain that archive until their provider work drains.
 Direct forks of an installation with an attached archive require a separate materialization path.
@@ -322,9 +322,9 @@ A recovery request supplies that digest and capture ID, and repeats the completi
 
 - A newly activated fork could publish its parent's boundary and trim its own log before its first flush completed.
 - A failed object-store write leaves the release visible and retryable, and a failed pack read defers the erasure pass for that store.
-- A failed startup tells the client that authentication ended, and the reconnect window covers the replacement holder's greeting and replay.
-- The gateway restores the named statements acknowledged by the holder when idle failover follows an extended-protocol exchange.
-- The gateway recovers a keyed command when its holder's TCP connection resets part way through dispatch.
+- A failed startup tells the client that authentication ended, and the reconnect window covers the replacement writer's greeting and replay.
+- The gateway restores the named statements acknowledged by the writer when idle failover follows an extended-protocol exchange.
+- The gateway recovers a keyed command when its writer's TCP connection resets part way through dispatch.
 - Publishing a fork checks the parent's lifecycle, writer epoch and storage identity, so deletion or a move can fence publication atomically.
 - After a definitive fork rejection, the administrator attempts to remove the staged key, objects and tail independently.
   If cleanup fails, the orphaned artifacts still need removal.
@@ -336,7 +336,7 @@ A recovery request supplies that digest and capture ID, and repeats the completi
 - A recovery that died part-way through copying its history onto a server left that server unsynced, so the next recovery could prefer a staler server and lose committed entries (`StreamState::overwrite`, found by the simulation).
 - An overwrite delivered after the writer's newer requests could truncate entries those had committed (`StreamState::overwrite`, found by the simulation).
 - A live table written a row per transaction with long string ids failed at its 256th row with `rtdb/undersized-reservation` and stopped its database (`LiveTable::merge_small_chunks`); it affected classic mode too.
-- Found reviewing the branch: a reconnection's capability named the user the client claimed rather than the principal its holder authenticated, and the control port served a deployment's rows, and published compactions, for anyone who could reach it.
+- Found reviewing the branch: a reconnection's capability named the user the client claimed rather than the principal its writer authenticated, and the control port served a deployment's rows, and published compactions, for anyone who could reach it.
 - Found reviewing the branch: the control protocol authenticated nothing; in a cell with a secret every control request is now signed with it.
 
 Use [the native standalone launcher](../../rust/crates/server/README.adoc#installed-local-startup) to install and serve a Default Local authority.
@@ -370,8 +370,8 @@ What RTDB already provides, and what the endgame keeps from it:
 | Runtime attach/detach through the primary database's source log | `node/src/node.rs` (`attach_database`, `detach_database`), `node/src/catalog.rs` (`CatalogEffects::apply_db_op`) | Replaced in multi mode by directory-driven placement; kept in classic mode |
 | Two `Membership` kinds, `Durable` and `Fixed` | `node/src/catalog.rs` (`Membership`) | A third kind, `Placed`, follows the directory |
 | Per-database leader election by term claims in the replica log, fence on read-back | `replication/src/driver.rs` (`Role`, `start_claim`, `promote`, `demote`, `consume_record`), `replication/src/admission.rs` (`TermFence`), `replication/src/appender.rs` (idle no-op heartbeat) | Replaced in multi mode by directory epochs and loglet seals; `TermFence` stays in classic mode |
-| Resolution, staging, apply | `tx/src/resolver.rs` (`TxResolver`), `index/src/snapshot.rs` (`Snapshot::with_staged`), `index/src/partition.rs` (`PartitionState`) | Kept unchanged: the holder resolves and applies exactly as a leader does today |
-| Follower replay of resolved transactions, block adoption at `BlockUploaded` | `replication/src/driver.rs` (follower path), `replication/src/state.rs` | Kept as the `Subscription` apply path and the holder's tail replay |
+| Resolution, staging, apply | `tx/src/resolver.rs` (`TxResolver`), `index/src/snapshot.rs` (`Snapshot::with_staged`), `index/src/partition.rs` (`PartitionState`) | Kept unchanged: the writer resolves and applies exactly as a leader does today |
+| Follower replay of resolved transactions, block adoption at `BlockUploaded` | `replication/src/driver.rs` (follower path), `replication/src/state.rs` | Kept as the `Subscription` apply path and the writer's tail replay |
 | The `Log` trait: enqueue, latest, tail, range | `storage/src/log/mod.rs` | Extended by a `Loglet` trait with conditional append and seal; `Log` stays for classic mode |
 | Storage root `v06[_eNN]`, keys under `blocks/`, `tables/` | `format/src/keys.rs` (`storage_root`) | Classic layout kept; multi layout adds the `StorageRoot` prefix and `e{epoch}` segment |
 | Recovery by listing `blocks/` | `replication/src/blocks.rs` (`BlockStore::recover`) | Replaced in multi mode by the directory checkpoint and the manifest |
@@ -402,7 +402,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | `StorageCredential` | static credentials in S3/GCS/Azure configs | Credential service minting per-(deployment, epoch) put-if-absent credentials |
 | `Checkpoint`, manifest, boot object | block catalog files under `blocks/` | Manifest object listing every live object; checkpoint pointer in the directory |
 | Packs | per-table data/meta files | New pack format in `format`, range-readable by the trie readers |
-| `CompactionJob`, adoption by `TriesAdded` | `maintenance/src/driver.rs`, `maintenance/src/job.rs`, `maintenance/src/publication.rs` | Jobs dispatched to workers by affinity; outputs adopted by the holder |
+| `CompactionJob`, adoption by `TriesAdded` | `maintenance/src/driver.rs`, `maintenance/src/job.rs`, `maintenance/src/publication.rs` | Jobs dispatched to workers by affinity; outputs adopted by the writer |
 | Reaper, `GarbageCandidate` | `maintenance/src/gc.rs`, block GC | Nodes stop deleting; GC emits `TriesReleased`; the reaper deletes |
 | `Residency` | none; an open database is fully resident | New resident-idle and parked states |
 | `Subscription` | follower path of `ReplicationDriver` | Reused for log-fed read replicas created on demand |
@@ -499,14 +499,14 @@ This stage introduces it while keeping the existing logs and election, so placem
    - a fork, which writes the child and bumps the lineage version together, is one `TransactWriteItems`;
      The DynamoDB fork principal needs `dynamodb:ConditionCheckItem` on the deployments table for the parent version check.
      [DynamoDB transaction permissions](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html)
-   - a secondary index on `holder` answers "every deployment held by member X" for the drainer; it is eventually consistent, so the drainer re-reads each record strongly before it claims;
+   - a secondary index on `writer` answers "every deployment held by member X" for the drainer; it is eventually consistent, so the drainer re-reads each record strongly before it claims;
    - watches are DynamoDB Streams (new images), fanned out to gateways and nodes by a small watch service; a stream is ordered per item, consumers drop any image whose epoch is below the one they hold, and a late image costs a redirect, never a wrong answer;
    - member leases are conditional `UpdateItem`s every `member_heartbeat`, about 1,000 writes a second for a 500-member cell;
    - the contract suite runs against the in-memory backend and against DynamoDB Local.
 2. **Members.**
    Each process registers a `MemberRecord` with a fresh `MemberId`, renews a lease every `member_heartbeat`, and is marked dead on expiry (spec rules `RenewLease`, `ExpireLease`).
 3. **`Membership::Placed`.**
-   A third variant in `node/src/catalog.rs` whose set is the deployments the directory names this member as holder or subscriber of.
+   A third variant in `node/src/catalog.rs` whose set is the deployments the directory names this member as writer or subscriber of.
    The node opens and closes databases through the existing `DatabaseFactory::open` and detach path (`node/src/node.rs`, `NodeDriver::attach`), driven by the directory watch rather than by `CatalogEffects::apply_db_op`.
    In multi mode the primary database carries no catalog of other databases.
 4. **Placement-driven leadership on today's logs.**
@@ -542,21 +542,21 @@ This stage changes the log's shape; stage 4 changes where it lives.
    `HoldingDriver` implements the spec's `Holding` state machine: claim, seal, recover (greatest by epoch then lsn, chain verified), open (`EpochStart`), serve, depose.
    It reuses `TxResolver` (`tx/src/resolver.rs`) and the apply and block-adoption code from `ReplicationDriver` unchanged; the shared parts are first extracted from `replication/src/driver.rs` and `replication/src/state.rs` by `refactor(replication)` commits that leave classic behaviour identical.
 3. **Routed submission.**
-   `Node::submit` (`node/src/node.rs`) in multi mode sends a transaction to the holder (in process when the holder is local, by RPC otherwise) instead of appending to a source log.
-   The resolved-transaction proto gains the idempotency key, and the holder keeps the `recent_keys` window (spec rules `AnswerRetryFromWindow`, `ResolveAndAppend`, `ApplyOnCommit`).
-   When the duplicate guard aborts a submission, the holder reads its key from that deployment's durable transaction metadata and finds the committed result as of the submission's system time.
+   `Node::submit` (`node/src/node.rs`) in multi mode sends a transaction to the writer (in process when the writer is local, by RPC otherwise) instead of appending to a source log.
+   The resolved-transaction proto gains the idempotency key, and the writer keeps the `recent_keys` window (spec rules `AnswerRetryFromWindow`, `ResolveAndAppend`, `ApplyOnCommit`).
+   When the duplicate guard aborts a submission, the writer reads its key from that deployment's durable transaction metadata and finds the committed result as of the submission's system time.
    Repeated outcome lookups return the original result after its key expires and is reused.
 4. **System time across epochs.**
-   The holder assigns `max(now, last_system_time + 1µs)`, seeded from the checkpoint and tail, and refuses to open on excessive skew (spec rule `RefuseToLeadWithSkewedClock`).
+   The writer assigns `max(now, last_system_time + 1µs)`, seeded from the checkpoint and tail, and refuses to open on excessive skew (spec rule `RefuseToLeadWithSkewedClock`).
 5. **No idle heartbeat.**
    The appender's no-op timer (`replication/src/appender.rs`) is not started in multi mode; liveness is the member lease.
 6. **Optional intake.**
-   An intake loglet per deployment for producers that do not wait, consumed by the holder (spec rules `AppendToIntake`, `ConsumeIntake`).
-   External sources (`pg-source`, Kafka Connect) feed the holder directly.
+   An intake loglet per deployment for producers that do not wait, consumed by the writer (spec rules `AppendToIntake`, `ConsumeIntake`).
+   External sources (`pg-source`, Kafka Connect) feed the writer directly.
 
 **Tests.**
 Loglet contract tests run against every loglet kind: refused stale-epoch appends, seal quorum intersection, recovery keeps every committed record.
-Holding tests with a zombie holder that ignores every fence.
+Holding tests with a zombie writer that ignores every fence.
 Idempotency tests: a retry across a failover returns the first outcome.
 Property tests (`./gradlew property-test`) for the classic path, since the extraction touches indexing.
 
@@ -591,15 +591,15 @@ A cell needs a quorum log shared by every deployment, with group commit across d
 3. **Ensemble assignment.**
    The directory records each loglet's ensemble; the controller balances writers across logkeepers.
    Assignment spreads an ensemble across distinct declared zones where possible.
-   A replacement holder opens the installed journals and must reach their original quorum.
+   A replacement writer opens the installed journals and must reach their original quorum.
    A separate durability placement operation changes which journals hold the deployment.
    The Classic placement operation recorded its decision in the directory, parked a held deployment and activated it again.
-   The claiming holder copies the retained history onto the destination under a handoff certificate, and records the new ensemble and clears the placement in one directory change.
+   The claiming writer copies the retained history onto the destination under a handoff certificate, and records the new ensemble and clears the placement in one directory change.
    A placement whose destination is not live waits for a later claim.
    Installed ordered journals do not read the directory placement.
    The Classic controller balanced placements off draining and oversubscribed logkeepers.
    Hosted application journals change keeper placement through Logkeeper repair.
-   The balancer never parks a holder, so a placement applies at the deployment's next park, move or failover.
+   The balancer never parks a writer, so a placement applies at the deployment's next park, move or failover.
    A drained logkeeper keeps its lease and its draining state across restarts.
    It reads every deployment record on each pass; an indexed or paged scan remains open.
    Each controller pass certifies a draining logkeeper once no deployment record names its journal identity, until the record's disposal receipt is recorded, and withdraws the certificate if a later pass finds a reference.
@@ -679,7 +679,7 @@ The bucket policy and provider roles must be qualified independently of the comm
 See [the recovery-root design](../../verification/redesign/R5-recovery-roots.md#never-versioned-serving-buckets) for the retirement and disposal requirements.
 
 **Why.**
-A deposed holder must be unable to damage storage, and recovery must not depend on listing (spec contract `ObjectStorage`).
+A deposed writer must be unable to damage storage, and recovery must not depend on listing (spec contract `ObjectStorage`).
 
 **Changes.**
 
@@ -705,9 +705,9 @@ A deposed holder must be unable to damage storage, and recovery must not depend 
    The session policy denies deletes and out-of-prefix writes, and requires conditional PUTs by default. [Enforce S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
    For providers such as MinIO that reject the S3 condition key, `--s3-compat-write-policy` keeps the prefix and delete restrictions, and the client sends the conditional header.
    Use `--sts-endpoint URL` when the STS service is at a custom endpoint.
-   Storage paths that carry a holder epoch, a separate credential issuer and production AWS validation remain open.
+   Storage paths that carry a writer epoch, a separate credential issuer and production AWS validation remain open.
    Multi checks the deployment's current lifecycle and prefix before an attach claims the store root.
-   Readers verify an existing root marker and only a holder can create it.
+   Readers verify an existing root marker and only a writer can create it.
    A writer confirms its epoch from the directory while its watch has no observation at or beyond that epoch.
    A compaction worker checks the current live deployment and prefix before writing each output.
 4. **No deletes from nodes.**
@@ -716,7 +716,7 @@ A deposed holder must be unable to damage storage, and recovery must not depend 
    The reachability sweep per lineage (spec rule `ReapUnreachable`), conditional on the lineage version, and the scrubber (`ScrubOrphans`).
 
 **Tests.**
-A zombie holder that keeps writing after deposition produces only orphans the scrubber finds; a node credential cannot delete; recovery from a manifest with object listing disabled at the store; the reaper never deletes an object a live manifest references, including across a concurrent fork.
+A zombie writer that keeps writing after deposition produces only orphans the scrubber finds; a node credential cannot delete; recovery from a manifest with object listing disabled at the store; the reaper never deletes an object a live manifest references, including across a concurrent fork.
 
 **Specs.**
 `gc.allium` (block collection retired with `block-gc.allium`): classic-only for deletion; multi deletion is the reaper's.
@@ -736,7 +736,7 @@ Small deployments must cost one PUT per flush and one GET per cold start (spec r
    A fork with inherited objects still reads its base manifest.
 3. **Flush triggers** in `HoldingDriver`: tail bytes, estimated replay, oldest-record age, idle, ensemble degradation, retention, rows (spec rules `FlushOn*`), replacing `flush_timeout` and `rows_per_block` for multi mode.
    A placed node honors shorter configured flush intervals and caps the interval at 15 minutes.
-   After 60 seconds without use it flushes unflushed rows while keeping the holder and epoch.
+   After 60 seconds without use it flushes unflushed rows while keeping the writer and epoch.
    Each pass starts at most two idle flushes.
 4. **Checkpoint publication**: a CAS conditional on the epoch, batched per node, then log trim.
 
@@ -755,9 +755,9 @@ Compaction on every node holding a database duplicates work and costs even when 
 
 **Changes.**
 
-1. The holder computes jobs at flush with the existing deterministic planner (`maintenance/src/job.rs`) and enqueues them.
-2. A worker role runs jobs from the queue, selected by affinity on `(deployment, job key)`, writes outputs with put-if-absent under deterministic names, and offers them to the holder.
-3. The holder adopts outputs with `TriesAdded` and releases inputs with `TriesReleased` (`maintenance/src/publication.rs` becomes the adoption path).
+1. The writer computes jobs at flush with the existing deterministic planner (`maintenance/src/job.rs`) and enqueues them.
+2. A worker role runs jobs from the queue, selected by affinity on `(deployment, job key)`, writes outputs with put-if-absent under deterministic names, and offers them to the writer.
+3. The writer adopts outputs with `TriesAdded` and releases inputs with `TriesReleased` (`maintenance/src/publication.rs` becomes the adoption path).
 4. A parked deployment with compaction debt gets a maintenance claim.
 5. `MaintenanceSupervisor` (`node/src/database.rs`) starts no compactor in multi mode.
    A placed node that runs compaction shares its configured thread count as an execution limit across every deployment.
@@ -789,10 +789,10 @@ A parked deployment must cost nothing but its record and objects (`CostFollowsAc
    An open Flight SQL call counts as activity through response streaming or cancellation.
    The status command counts these placements separately as `resident_idle` and excludes them from the recommended active-node count.
    Upgrade placement writers before enabling this option.
-   Ordinary parking releases the holder in the checkpoint publication CAS.
+   Ordinary parking releases the writer in the checkpoint publication CAS.
    Ordinary parking waits for admitted user transactions and pauses new submissions before flushing.
-   It publishes the resulting checkpoint in the directory update that releases the holder.
-   An explicit flush publishes its adopted checkpoint before it returns, while retaining the holder.
+   It publishes the resulting checkpoint in the directory update that releases the writer.
+   An explicit flush publishes its adopted checkpoint before it returns, while retaining the writer.
 2. LRU parking under memory pressure after `min_residency` (`ParkUnderPressure`).
    The placed node starts parking its least recently touched holdings at 80 percent of the execution-memory limit and targets 75 percent.
    A new activation rechecks headroom after reclamation before claiming.
@@ -851,7 +851,7 @@ Moves are invisible to clients only if the gateway owns connections and session 
    The gateway forwards authentication to the writer with proof of the client's peer address bound to the writer's deployment ID and epoch.
    It wraps the backend's session metadata in an encrypted routing token and checks the writer assignment before forwarding another call.
    Request and response bodies stream through with HTTP/2 flow control, and the gateway holds its admission slots until the response ends.
-   After a holder change, a client opens a new authenticated Flight SQL session to reach the new holder.
+   After a writer change, a client opens a new authenticated Flight SQL session to reach the new writer.
    The native `rtdb standalone` launcher exposes Store and supported administration actions on its TLS loopback Flight listener.
    The protocol 3 readiness record includes `store_flight_port` only when that listener is enabled.
 3. **Crate `affinity`**, ported from Bijection's `crates/affinity` with its score vectors, and routing by it (`RouteRead`), with per-key in-flight bounds and pressure.
@@ -865,11 +865,11 @@ Moves are invisible to clients only if the gateway owns connections and session 
    Set the budget with `--max-buffered-bytes`.
    The receiver reserves memory using the declared frame size before reading the body.
    With this default, one frame and its encoded copy must fit within 1 GiB of available gateway memory.
-4. **Redirects**: `NotHolder`, `Moved`, `Behind`, followed by the gateway without the client noticing.
+4. **Redirects**: `NotWriter`, `Moved`, `Behind`, followed by the gateway without the client noticing.
    The gateway renews a deployment's idle protection at the backend connected to the session, including after a move.
    Sessions on one gateway share a heartbeat for each deployment and backend address until the last connection to that backend closes.
-   Local pgwire startup, including routing and the holder's greeting, has a 35-second deadline.
-   If a holder accepts a socket but stalls before `ReadyForQuery`, the gateway closes startup with SQLSTATE `57P03` so the client can retry.
+   Local pgwire startup, including routing and the writer's greeting, has a 35-second deadline.
+   If a writer accepts a socket but stalls before `ReadyForQuery`, the gateway closes startup with SQLSTATE `57P03` so the client can retry.
    A retry waits for a placement change or the 100 ms fallback timer, whichever arrives first.
    A writer with gateway key support installs the key before executing the following command.
    SQL session changes and `DISCARD ALL` preserve the installed gateway key.
@@ -897,11 +897,11 @@ Moves are invisible to clients only if the gateway owns connections and session 
    A gateway routing directly to a known writer reads that member by ID before considering other candidates.
    A redirect is followed through the replacement node’s control endpoint so pgwire connects after the replacement confirms its endpoint and epoch.
    On directory-backed pgwire routes, the gateway and each replica agent reuse their member roster for one second.
-   A gateway starts with the current holder or the highest-ranked eligible fallback and allows up to four fallback attempts to overlap.
+   A gateway starts with the current writer or the highest-ranked eligible fallback and allows up to four fallback attempts to overlap.
    During fallback, a pending reply gives the next rank a turn after 100 milliseconds for writer candidates or one second for readers.
    Each directory-backed writer activation call waits at most two seconds for a control reply.
-   Snapshot routing tries the holder only after the other snapshot candidates have failed.
-   The holder and a reserved move target come from keyed directory reads.
+   Snapshot routing tries the writer only after the other snapshot candidates have failed.
+   The writer and a reserved move target come from keyed directory reads.
    The gateway rechecks a writer’s identity, epoch and eligibility against the directory after opening its socket.
    The writer checks its own membership by ID when it reuses a running placement.
    If a placed database detaches or changes while a query checks authority, the node refuses before planning so the gateway can retry.
@@ -950,15 +950,15 @@ Reads must scale with read load without standing followers (spec rules `ServeOnW
 **Changes.**
 
 1. `Subscription`: the follower apply path from `ReplicationDriver`, fed by `Loglet::subscribe` from the checkpoint, created when a deployment's read width admits a member and torn down when demand stops.
-   Each gateway tries the replica with the fewest connected sessions within the deployment's affinity ranks and uses the holder if those replicas refuse.
+   Each gateway tries the replica with the fewest connected sessions within the deployment's affinity ranks and uses the writer if those replicas refuse.
    New sessions rotate the starting rank to spread simultaneous connection attempts.
 2. The snapshot tier: any member serves reads at a basis at or below the checkpoint from object storage and cache, with no log.
-3. Linearizable reads on the holder wait for the next round's seal publications; on a subscriber they fetch a read index from the holder.
+3. Linearizable reads on the writer wait for the next round's seal publications; on a subscriber they fetch a read index from the writer.
 4. Read width widened and narrowed by the controller from per-key overflow.
 5. Scan fragments for large deployments routed by `(storage identity, table, trie prefix)`.
 
 **Tests.**
-Read-your-writes across tiers; a zombie holder cannot serve a linearizable read; subscriber bounce-to-writer on lag; snapshot reads with the log unavailable.
+Read-your-writes across tiers; a zombie writer cannot serve a linearizable read; subscriber bounce-to-writer on lag; snapshot reads with the log unavailable.
 
 **Specs.**
 `rtdb-multi.allium` read rules, corrected by implementation.
@@ -1018,8 +1018,8 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    The controller samples up to 16 eligible endpoints concurrently and chooses moves from the strongest configured pressure.
    The live tail sample counts the current block's retained event batches and their headers.
    The cache sample counts bytes charged to the deployment's in-memory pool, including decoded views and outstanding read leases.
-   The write rate uses encoded source bytes accepted by the holder between two observations of the same epoch.
-   The query CPU rate records thread CPU spent opening native queries and producing result batches on the holder.
+   The write rate uses encoded source bytes accepted by the writer between two observations of the same epoch.
+   The query CPU rate records thread CPU spent opening native queries and producing result batches on the writer.
    Linux and macOS nodes start measuring that counter on the first controller probe that requests it for a holding.
    With a rate watermark configured, a node with an unsampled holding waits for another observation before participating in moves.
    The next eligible member in the deployment's affinity order must fit the sampled load under every configured limit.
@@ -1028,7 +1028,7 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    A recently used deployment keeps serving on a draining node while its pool has no eligible successor.
 2. Planned handoff (`IntendMove`, `HandOff`): subscription warm-up, hot-range prefetch from the source, admission pause, `Handoff` record, claim by move intent.
    The gateway, claim rule, and rebalancer use the same eligibility check for the general and isolation pools.
-   Clearing quarantine fences the isolation holder so the next claim returns the deployment to the general pool.
+   Clearing quarantine fences the isolation writer so the next claim returns the deployment to the general pool.
    A planned move reserves a target for a bounded interval and releases the reservation if activation fails.
    The target can retry temporary memory pressure or directory write contention under the same reservation.
    The source park verifies the holding epoch and reservation, and a delayed target activation requires the reservation at its claim.
@@ -1041,14 +1041,14 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    A node reuses encrypted disk-cache data for the same physical deployment across writer epochs, subscribers and snapshots.
    A new storage generation has a different cache identity.
    Once a write quorum acknowledges the recovered commit position, the successor can leave a delayed replica to background repair.
-   The logkeeper integration test holds the third replica’s recovery overwrite and then confirms it catches up after the new holder writes.
+   The logkeeper integration test holds the third replica’s recovery overwrite and then confirms it catches up after the new writer writes.
    Recovery also finishes when a third replica drops the separate commit request that publishes the recovered tip.
    Larger tails use the source's flush path, and the source stops serving before it resumes admission.
    A placed writer waits 2 ms at the committed log tip before its claim.
    Control requests observe the replication driver's leadership and block-adoption updates directly.
    Start nodes with `--engine-version VERSION` when the package version does not identify their image.
    `pin-engine --name NAME --version VERSION` restricts claims, planned moves and compaction to the named engine version.
-   With an active holder or placement reservation, a new pin must match that engine version.
+   With an active writer or placement reservation, a new pin must match that engine version.
    Forks inherit the pin, and DynamoDB keeps it when writing a packed parked record.
    After adding eligible nodes of the desired version, `roll-engine --version VERSION` starts drains where every current holding has a compatible destination in its pool.
    It reads the deployment inventory and preserves an eligible member for a pool with a parked deployment or an already-draining holding pinned to the old version.
@@ -1059,7 +1059,7 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    Upgrade all placement and directory writers before using pins or starting a version-targeted drain.
    Lazy format conversion and mixed engine storage-format validation remain open.
 3. Autoscaling signals per pool, published as metrics through `metrics` and `server/src/metric_export`: nodes by the binding `LoadVector` dimension, logkeepers by ingest, workers by queue depth, gateways by connections.
-   `rtdb-multi status --placements-only` reports eligible and draining nodes, indexed holdings, and the holder-count target for each placement pool.
+   `rtdb-multi status --placements-only` reports eligible and draining nodes, indexed holdings, and the writer-count target for each placement pool.
    This mode reads member holdings without scanning the parked deployment inventory.
    The load-aware rebalancer reads a bounded pressure summary per member and requests candidates only from overloaded sources.
    The shared provider lane admits up to eight in-flight operations per deployment across foreground, replay and maintenance work on a worker.
@@ -1075,7 +1075,7 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    The target transfers that reservation to activation and frees unused reservations on cancellation or expiry.
    Upgrade the move controller and both workers to a protocol with destination reservations before moving placements.
    Roll out nodes before enabling the new controller; nodes with an older control protocol supply no placement pressure sample.
-   DynamoDB verifies each returned indexed holding against its current record, and a newly placed deployment appears once the holder index has caught up.
+   DynamoDB verifies each returned indexed holding against its current record, and a newly placed deployment appears once the writer index has caught up.
 
 **Guarded local cell placement**
 
@@ -1117,10 +1117,10 @@ Under memory pressure, the worker can discard warm replicas before parking a wri
 A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
 
 A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis and causal (`AtLeast`) queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
-The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `holder` when no warm replica is ready and it falls back to the current holder).
+The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `writer` when no warm replica is ready and it falls back to the current writer).
 The forwarded peer proof binds the deployment UUID and exact enrolled warm residence instance so the worker resolves the warm replica directly outside its writer catalog.
 An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed journal on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
-Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the holder at the pinned snapshot basis.
+Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the writer at the pinned snapshot basis.
 
 Memory admission uses a per-residence limit nested under the worker's execution budget.
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
@@ -1136,7 +1136,7 @@ Simulation: scale-out moves only the keys that prefer the new member; scale-in r
 
 **Local handoff and failover check**
 
-The release workload placed 1,000 deployments on three nodes, moved each to a second node, and then killed the holder with the most current placements.
+The release workload placed 1,000 deployments on three nodes, moved each to a second node, and then killed the writer with the most current placements.
 The three logkeepers used fsync and a two-member quorum.
 Every deployment returned the result of exactly three counter writes, and each of the 285 deployments held by the failed node advanced to a later directory epoch.
 The surviving nodes peaked at 443,264,941 and 442,159,543 execution bytes against a 512 MiB limit each.
@@ -1152,7 +1152,7 @@ Two release runs without a build running concurrently used the same 1,000-deploy
 The short-tail run measured the move alone at 33.5 ms p50 and 39.7 ms p99.
 It verified all 1,000 counters and checked the later epochs of the 346 deployments held by the node that was killed.
 With the 2 ms wait and status notifications, three spaced runs measured move-to-first-write p50 of 15.4–15.7 ms and p99 of 17.3–18.3 ms.
-All counters matched after failover in the three runs, including the 341–351 deployments that changed epochs after their holder was killed.
+All counters matched after failover in the three runs, including the 341–351 deployments that changed epochs after their writer was killed.
 A third back-to-back run hit a local `EADDRNOTAVAIL` on connection setup, and the spaced repeat completed.
 With a connection issuing writes continuously, three release runs moved its deployment 48 times each.
 The final counter matched all 316–398 acknowledged updates per run.
@@ -1285,13 +1285,13 @@ Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcros
    The earlier single-observation receipt remains verifiable with upgraded tools.
    A new deployment or fork uses an organisation identifier that fits one storage path component.
    Prefix erasure rejects overlap with another recorded deployment's prefix, including legacy records with older organisation identifiers.
-   A holder binds its deployment to the node's configured namespaces in its first claim, and forks and cell moves carry the binding into their destination records.
+   A writer binds its deployment to the node's configured namespaces in its first claim, and forks and cell moves carry the binding into their destination records.
    Deletion checks that binding before fencing, and a pristine root may take its first binding in the deletion CAS.
    Ensemble transfer records the old and intended logkeeper addresses before it starts copying records.
    Deletion waits for terminal drops from the current ensemble and every address recorded by an earlier transfer attempt.
    A deployment's retained copy addresses remain in its JSON directory record.
    Upgrade directory writers before relying on recorded copy history for new ensemble changes.
-   An existing deployment without a binding acquires one from a configured holder before forking or moving.
+   An existing deployment without a binding acquires one from a configured writer before forking or moving.
    An older deletion already in progress can adopt the binding when all live nodes publish the same configuration.
    The full proof also requires a separately trusted, epoch-scoped storage credential issuer, provider KMS erasure and exclusion of concurrent administrative writers such as earlier reaper or lineage-transfer passes.
    A deployment moving between cells keeps ownership of its source tail until cutover.
@@ -1374,7 +1374,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    A prepared attempt is never replaced; a destination that fails verification after preparation keeps the source fenced for an operator.
    The destination prefix must be disjoint from all deployment prefixes recorded in the destination directory.
    Once prepared, the source records the chosen prefix, the destination staged record waits for the placement switch, and retry finishes the same switch or source tombstone.
-   The destination's holder imports the old log ensemble before log-fed replicas can serve it.
+   The destination's writer imports the old log ensemble before log-fed replicas can serve it.
    The source reaper verifies the recorded object namespace and any supplied key namespace before erasing the old copy.
    Legacy tombstones without a recorded source binding require recovery of those historical namespace IDs before automatic cleanup.
    With S3 it empties the source's multipart and version inventories before destroying the source key copy.
@@ -1390,10 +1390,10 @@ Unbounded means adding cells (spec contract `CellMap`).
 Running alongside every stage from stage 2 onwards, and concluding the branch:
 
 1. The `simulation` crate drives a whole cell deterministically, with simulated network, clocks, object store and disk faults.
-2. A zombie harness freezes a holder mid-upload, mid-append and mid-flush and resumes it after its successor has taken over.
+2. A zombie harness freezes a writer mid-upload, mid-append and mid-flush and resumes it after its successor has taken over.
    The MinIO test holds the old node's conditional multipart completion for a pack until the successor writes and flushes.
    It verifies that the old flush waiter exits when deposed, the late upload reaches storage and receives HTTP 412, and the successor's stored pack and recovered rows remain intact.
-   A separate MinIO test discards a successful multipart completion reply and verifies the adopted checkpoint after moving to another holder.
+   A separate MinIO test discards a successful multipart completion reply and verifies the adopted checkpoint after moving to another writer.
    A TCP proxy test holds complete append frames from the old writer before forwarding them to at least two of three fsync-enabled logkeepers.
    The successor seals those same servers, recovers the committed entry, and the servers refuse the delayed append before the successor writes at that position.
    This test drives the logkeepers directly.
@@ -1412,7 +1412,7 @@ Running alongside every stage from stage 2 onwards, and concluding the branch:
    The saved report must name the same stream and end immediately before the retained interval being verified.
    Compare the result with an independently known full-chain digest using `--expect DIGEST`.
    The supplied report serves as evidence for the discarded prefix.
-   Before trimming a published block’s replica prefix, the holder asks a durable write quorum for matching SHA-256 digests and records the agreed interval in the directory.
+   Before trimming a published block’s replica prefix, the writer asks a durable write quorum for matching SHA-256 digests and records the agreed interval in the directory.
    The logkeepers hash bounded pages locally after the selected commit is durable, returning only the page digest and end position.
    The next trim extends that saved prefix, and a cell move carries it with the deployment.
    An installation whose prefix was trimmed before this feature can certify history only from its first available quorum-retained record.
@@ -1454,7 +1454,7 @@ RTDB_PARKED_BENCH_DEPLOYMENTS=1000000 \
 **Local cell under Zipf load**
 
 A release run on `94f351686` kept ten million unrelated deployments in memory while 16 writers drove 32 other deployments through real pgwire sessions and three fsync-enabled logkeepers.
-All 32 active deployments started cold and acquired holders.
+All 32 active deployments started cold and acquired writers.
 The workload verified every final counter across 32,768 writes, seven scale-out moves and a scale-in drain of 12 holdings.
 The process peaked at 8.61 GiB of sampled RSS.
 It sustained 3,766 writes/s with overall p99 of 18.9 ms and p99 of 16.4 ms outside scale transitions.
@@ -1523,16 +1523,16 @@ The DynamoDB directory writes eligible unheld deployments in packed format v5, w
 Held deployments and parked records with state outside the packed layout, such as ordered-index fences, use JSON.
 Both layouts use the same lookup keys and version conditions.
 The directory and its Streams follower enforce the record layout.
-The DynamoDB Local test covers a deployment moving between the packed parked layout and the held layout, including holder lookup, conditional updates and Streams delivery.
+The DynamoDB Local test covers a deployment moving between the packed parked layout and the held layout, including writer lookup, conditional updates and Streams delivery.
 Rebalancing and compaction placement query live members' holdings with bounded concurrency.
-The DynamoDB holder index omits unheld rows and verifies each hit by a strongly consistent read.
-An existing compaction assignment also checks the deployment record when its holder index entry is missing during a handoff.
-The in-memory directory updates its holder index in the same critical section as each deployment record.
+The DynamoDB writer index omits unheld rows and verifies each hit by a strongly consistent read.
+An existing compaction assignment also checks the deployment record when its writer index entry is missing during a handoff.
+The in-memory directory updates its writer index in the same critical section as each deployment record.
 The production staging run still needs ten million records and an active Zipf workload.
 
 **Local durable pgwire measurement**
 
-Three release-build trials per worker count ran on an Apple M4 Max with one loopback gateway, three holders, and three fsync-enabled logkeepers on the same SSD.
+Three release-build trials per worker count ran on an Apple M4 Max with one loopback gateway, three writers, and three fsync-enabled logkeepers on the same SSD.
 Each worker chose from 32 warm deployments using a fixed, seeded Zipf distribution with exponent 1 and issued 256 updates.
 One command could be in flight per deployment, so measured latency includes client queueing behind earlier updates to the same deployment.
 After each run the benchmark read every counter and matched its value to the number of commands sent to that deployment.
@@ -1548,7 +1548,7 @@ RTDB_CELL_BENCH_DEPLOYMENTS=32 RTDB_CELL_BENCH_WORKERS=16 RTDB_CELL_BENCH_COMMAN
   durable_pgwire_updates_under_zipf_activity -- --ignored --nocapture
 ```
 
-Three release trials extended the workload to 32,768 durable updates apiece and ran through two-node to three-node scale-out, then drained and removed the holder of the hottest deployment.
+Three release trials extended the workload to 32,768 durable updates apiece and ran through two-node to three-node scale-out, then drained and removed the writer of the hottest deployment.
 Each scale-out moved 10 deployments over 55–56 ms while 196–218 writes completed.
 Each scale-in drained 10–11 deployments over 275–385 ms while 751–1,328 writes completed.
 Every counter matched, with 1,488–2,965 updates/s and p99 of 27.7–97.7 ms across the trials.
@@ -1573,7 +1573,7 @@ All counters matched the 32,768 writes, with 1,013 updates/s and 155.2 ms p99 in
 Send-to-reply p99 was 31.9 ms during scale-out, 27.6 ms during scale-in, and 16.0 ms outside these intervals.
 The staging acceptance run needs a production directory, ten million parked deployments, and repeatable p99 across live scale transitions.
 
-Two paired release trials per connection setting used 16 workers, 16,384 writes, and a 256-connection limit on each holder.
+Two paired release trials per connection setting used 16 workers, 16,384 writes, and a 256-connection limit on each writer.
 All counters matched in every trial.
 The four-connection workload used up to 128 pgwire sessions on the cell.
 
@@ -1608,7 +1608,7 @@ RTDB_TEST_PGWIRE_CONNECTIONS=256 RTDB_CELL_BENCH_CONNECTIONS=4 RTDB_CELL_BENCH_S
 
 **Guarded gateway keys**
 
-A release run moved all 1,000 deployments and then killed a holder responsible for 350 of them.
+A release run moved all 1,000 deployments and then killed a writer responsible for 350 of them.
 The surviving cell preserved the exact counter in every deployment.
 Three release trials with 32 warm deployments, 16 workers and four connections per deployment each verified all 32,768 Zipf updates.
 Those trials ran alongside JVM verification jobs and measured 100.9–276.2 ms p99 during scale-out and 101.5–163.5 ms during scale-in.
@@ -1681,12 +1681,12 @@ Indicative, in order; each line is one or a few commits.
 - `refactor(replication): extract apply and block adoption from the replication driver`
 - `refactor(multi): loglets with conditional append and seal`
 - `refactor(multi): the holding driver claims, seals, recovers and serves`
-- `refactor(multi): route submissions to the holder with idempotency keys`
+- `refactor(multi): route submissions to the writer with idempotency keys`
 - `refactor(multi): the logkeeper`
 - `refactor(multi): epoch-named objects, manifests and per-epoch credentials`
 - `refactor(multi): the reaper is the only deleter`
 - `refactor(multi): packs, boot objects and the multi flush policy`
-- `refactor(multi): compaction runs as a job pool adopted by the holder`
+- `refactor(multi): compaction runs as a job pool adopted by the writer`
 - `refactor(multi): residency and activation on demand`
 - `refactor(node): session state is a value a node receives per request`
 - `feat(multi): the gateway`
@@ -1717,7 +1717,7 @@ Deployment-scoped S3 credentials address the same cell-relative publication keys
 
 Enable `--replica-payload-reclamation` on the cell's writers after upgrading every serving and recovery reader to the same release.
 A new versioned S3 payload carries its exact provider version and an envelope format that requires the replay admission protocol.
-The holder certifies bounded ranges and installs exact candidates with the directory admission frontier.
+The writer certifies bounded ranges and installs exact candidates with the directory admission frontier.
 Every known journal must acknowledge the trim using the fsync-backed protocol before S3 retirement.
 The reaper compares its release with the directory candidate and retains each intent through exact settlement.
 An unavailable journal defers physical settlement.

@@ -269,7 +269,7 @@ Default mode serves the same wire operations on local or shared logs.
 The route advertises `query.linearizable` when it can establish a fresh barrier.
 Branch selectors, timed writes and administrative actions require their corresponding feature implementations.
 
-`rtdb.admin.v1.ReclaimKeys` runs one key reclamation pass on the named deployment's Multi holder, and replies with the revoked custody groups whose keys it destroyed in the key home.
+`rtdb.admin.v1.ReclaimKeys` runs one key reclamation pass on the named deployment's Multi writer, and replies with the revoked custody groups whose keys it destroyed in the key home.
 It needs the same verified, unscoped credential and deployment administration grant as the other `rtdb.admin.v1` actions.
 Every flush cut already runs a pass, so the action only brings one forward; a key something still needs is left for a later pass.
 A Default deployment holds no key ledgers and refuses it with `rtdb/key-reclamation`.

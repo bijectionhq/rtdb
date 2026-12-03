@@ -15,7 +15,7 @@ pub struct Obligation {
 
 /// What a database owes, folded at the head whose journal position is `through`.
 ///
-/// Positions grow across epochs, so a successor holder's folds order after its predecessor's, and the newest fold is
+/// Positions grow across epochs, so a successor writer's folds order after its predecessor's, and the newest fold is
 /// the one with the highest `through`, so a conditional put that admits `through` at or above the stored one is correct.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ObligationSet {
@@ -29,9 +29,9 @@ pub enum ObligationReason {
     /// what the erase reached in it and in every descendant, and punctures by `erase_by - L_KEY`.
     Erase,
     /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
-    /// own by the holder that cut the root, never folded: the pending retirement records are what the pass reads.
+    /// own by the writer that cut the root, never folded: the pending retirement records are what the pass reads.
     Collect,
-    /// A revoked custody group's key was not destroyed when its revocation committed. Armed on its own by the holder
+    /// A revoked custody group's key was not destroyed when its revocation committed. Armed on its own by the writer
     /// whose destroy failed, never folded: the due item reaches the database's writer, whose start destroys it.
     Revoke,
 }

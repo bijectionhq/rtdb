@@ -144,7 +144,7 @@ impl FreshProbe {
     }
 }
 
-/// A [`FreshProbe`] that its holders have not kept alive once [`WeakFreshProbe::upgrade`] answers `None`.
+/// A [`FreshProbe`] that its writers have not kept alive once [`WeakFreshProbe::upgrade`] answers `None`.
 #[derive(Clone)]
 pub struct WeakFreshProbe(std::sync::Weak<Inner>);
 

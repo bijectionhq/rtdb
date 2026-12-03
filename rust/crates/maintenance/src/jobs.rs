@@ -1,12 +1,12 @@
-//! The job protocol between a database's holder and a domain's workers.
+//! The job protocol between a database's writer and a domain's workers.
 //!
-//! The holder plans a job against a root it published and sends it to a worker. The worker builds the job against
-//! that root, read-only, writes its outputs under fresh object names, and answers with the job's `Publish`. The holder
+//! The writer plans a job against a root it published and sends it to a worker. The worker builds the job against
+//! that root, read-only, writes its outputs under fresh object names, and answers with the job's `Publish`. The writer
 //! decides that record and appends it through its own write pipeline; a worker never writes a log.
 //!
 //! - A job names its database incarnation, the root it was planned at and its identity at that root, never its inputs:
 //!   the worker plans the job again from the root, so a request cannot make it read what the root does not name.
-//! - Building is idempotent. A job the root no longer offers is `NotOffered`, and the holder's decision on a stale
+//! - Building is idempotent. A job the root no longer offers is `NotOffered`, and the writer's decision on a stale
 //!   result (`AlreadyApplied`, `InputNotLive`) is an outcome, not an error.
 //! - A worker lost mid-job leaves outputs that no root reaches, and collection removes them.
 //!
@@ -30,9 +30,9 @@ pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 pub struct JobRoot {
     pub through: u64,
     pub digest: [u8; 32],
-    /// The holder's compaction horizon when it planned the job, which the job drops superseded versions under.
+    /// The writer's compaction horizon when it planned the job, which the job drops superseded versions under.
     pub horizon: Timestamp,
-    /// The holder's tenure, which tags every object the job uploads.
+    /// The writer's tenure, which tags every object the job uploads.
     pub epoch: u64,
 }
 
@@ -58,8 +58,8 @@ pub struct JobRequest {
     pub incarnation: [u8; 16],
     pub root: JobRoot,
     pub job: JobKind,
-    /// The erase ledgers of the database's lineage chain as the holder read them when it planned the job: the worker
-    /// drops every version their erases name, and the holder refuses the result once any of them holds a newer entry.
+    /// The erase ledgers of the database's lineage chain as the writer read them when it planned the job: the worker
+    /// drops every version their erases name, and the writer refuses the result once any of them holds a newer entry.
     pub ledger: LedgerMark,
 }
 
@@ -128,9 +128,9 @@ impl JobKind {
 /// A worker's answer to one request.
 #[derive(Debug)]
 pub enum JobReply {
-    /// The job's `Publish`, its outputs already stored, for the holder to decide.
+    /// The job's `Publish`, its outputs already stored, for the writer to decide.
     Built(PublishRecord),
-    /// The root no longer offers the job, or no longer exists: the holder plans again at its current root.
+    /// The root no longer offers the job, or no longer exists: the writer plans again at its current root.
     NotOffered,
 }
 
@@ -251,17 +251,17 @@ mod tests {
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::incorrect("rtdb/test", "refused"))]),
             Mutex::default(),
         );
-        let (mut holder, mut worker) = tokio::io::duplex(1 << 16);
+        let (mut db_writer, mut worker) = tokio::io::duplex(1 << 16);
         let cancellation = CancellationToken::new();
         let served = async {
             serve_connection(&mut worker, &builder, &cancellation).await.unwrap();
         };
         let asked = async {
-            let JobReply::Built(built) = request_job(&mut holder, &request("a")).await.unwrap() else { panic!("built") };
+            let JobReply::Built(built) = request_job(&mut db_writer, &request("a")).await.unwrap() else { panic!("built") };
             assert_eq!(built, record);
-            assert!(matches!(request_job(&mut holder, &request("b")).await.unwrap(), JobReply::NotOffered));
-            assert_eq!(request_job(&mut holder, &request("c")).await.unwrap_err().code, "rtdb/test");
-            drop(holder);
+            assert!(matches!(request_job(&mut db_writer, &request("b")).await.unwrap(), JobReply::NotOffered));
+            assert_eq!(request_job(&mut db_writer, &request("c")).await.unwrap_err().code, "rtdb/test");
+            drop(db_writer);
         };
         tokio::join!(served, asked);
         let seen = builder.1.lock().unwrap().iter().map(|request| request.job.clone()).collect::<Vec<_>>();
@@ -270,8 +270,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_oversized_frame_is_refused_before_it_is_read() {
-        let (mut holder, mut worker) = tokio::io::duplex(64);
-        holder.write_all(&(MAX_FRAME_BYTES + 1).to_be_bytes()).await.unwrap();
+        let (mut db_writer, mut worker) = tokio::io::duplex(64);
+        db_writer.write_all(&(MAX_FRAME_BYTES + 1).to_be_bytes()).await.unwrap();
         let builder = Scripted(Mutex::default(), Mutex::default());
         let refused = serve_connection(&mut worker, &builder, &CancellationToken::new()).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.jobs/malformed");

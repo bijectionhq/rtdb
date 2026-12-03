@@ -1,7 +1,7 @@
 //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
 //! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion.
 //!
-//! - Each holder registers its retained roots under `roots/<inc>`, before it publishes a new one, and records what
+//! - Each writer registers its retained roots under `roots/<inc>`, before it publishes a new one, and records what
 //!   each root retires under `collection/retired/<inc>` ([`retirements`]) before its `RootPublish`.
 //! - A pass over database `D` reads `D`'s retirement records and tenure tags, and deletes a retired or orphaned
 //!   object only once no current root of `D`'s lineage reaches it: `D`'s ancestors and every descendant, ended ones
@@ -90,7 +90,7 @@ pub(crate) type RegisteredRoot = (u64, [u8; 32]);
 
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
-/// A root of this incarnation that the fork child `child` starts from, registered by the parent's holder while its fold
+/// A root of this incarnation that the fork child `child` starts from, registered by the parent's writer while its fold
 /// pins it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RegisteredPin {
@@ -117,7 +117,7 @@ fn registry(inc: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", inc.simple()))
 }
 
-/// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first: `roots` are published, and
+/// Replaces `inc`'s registered roots, unless a writer under a later tenure registered first: `roots` are published, and
 /// `pending` is about to be.
 pub(crate) async fn register_roots(
     store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
@@ -606,10 +606,10 @@ impl DomainStorage {
         let tags = super::tags::of(store, db).await?;
         let disposed = family.disposed.contains(&db);
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
-        let collectable = |tag: &super::tags::Tag| disposed || match tag.holder {
-            super::tags::TagHolder::Tenure(epoch) => epoch < registered,
-            super::tags::TagHolder::EraseNamed => true,
-            super::tags::TagHolder::ErasePending => false,
+        let collectable = |tag: &super::tags::Tag| disposed || match tag.db_writer {
+            super::tags::TagWriter::Tenure(epoch) => epoch < registered,
+            super::tags::TagWriter::EraseNamed => true,
+            super::tags::TagWriter::ErasePending => false,
         };
         let ended: Vec<(&ObjectKey, &Vec<super::tags::Tag>)> = tags.iter()
             .filter(|(_, tags)| tags.iter().all(collectable)).collect();

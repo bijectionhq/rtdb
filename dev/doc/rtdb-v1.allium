@@ -70,7 +70,7 @@ surface StatelessDatabase {
     @guarantee ManagedWorkloadAssignment
         -- A bounded issuer grant authorizes one exact operation on the Original incarnation.
         -- The deployment owner configures the original main-branch authority point.
-        -- Placement compares the applied predecessor version and requires positive original writer and close evidence for a retired holder.
+        -- Placement compares the applied predecessor version and requires positive original writer and close evidence for a retired writer.
         -- Claim compares the accepted fence version and orders its writer image and receipt together.
         -- Empty assignment closure races Claim on that same fence and publishes a positive vacant fence at the accepted higher epoch when it wins.
         -- The vacant fence preserves the last actual writer retirement and is usable as an exact successor predecessor.

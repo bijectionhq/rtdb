@@ -13,7 +13,7 @@ use rtdb_types::{
 use sha2::{Digest, Sha256};
 
 use super::footprint_grant::{
-    self, GrantHolder, GrantProposalVerdict, TransferVerdict,
+    self, GrantWriter, GrantProposalVerdict, TransferVerdict,
     WaiterEntry, WriterKind,
 };
 use super::{OpenTransaction, interval, overflow, positioned_control::{ControlCell, control_record}};
@@ -86,7 +86,7 @@ fn initial_occ_credits(limit: u8, options: FootprintGrantOptions) -> u8 {
 pub(crate) struct DurableGrantRow {
     pub work_key: String,
     pub work_age: u64,
-    pub holder_attempt: u64,
+    pub writer_attempt: u64,
     pub reopened_cut: i64,
     pub progress_step: u64,
     pub footprint: BTreeSet<String>,
@@ -95,11 +95,11 @@ pub(crate) struct DurableGrantRow {
 }
 
 impl DurableGrantRow {
-    fn as_holder(&self) -> GrantHolder {
-        GrantHolder {
+    fn as_writer(&self) -> GrantWriter {
+        GrantWriter {
             work_key_id: work_key_id(&self.work_key),
             work_age: self.work_age,
-            holder_attempt: self.holder_attempt,
+            writer_attempt: self.writer_attempt,
             reopened_cut: self.reopened_cut,
             progress_step: self.progress_step,
             footprint_len: self.footprint.len() as u64,
@@ -131,7 +131,7 @@ impl DurableGrantRow {
         control_record(memory, &[
             ("_id", ControlCell::Value(Value::Utf8(self.work_key.clone()))),
             ("work_age", ControlCell::Value(Value::I64(self.work_age as i64))),
-            ("holder_attempt", ControlCell::Value(Value::I64(self.holder_attempt as i64))),
+            ("writer_attempt", ControlCell::Value(Value::I64(self.writer_attempt as i64))),
             ("reopened_cut", ControlCell::Value(Value::I64(self.reopened_cut))),
             ("progress_step", ControlCell::Value(Value::I64(self.progress_step as i64))),
             ("footprint", ControlCell::Funded(&footprint)),
@@ -153,7 +153,7 @@ impl DurableGrantRow {
         StructFields::from([
             ("_id".into(), Value::Utf8(self.work_key.clone())),
             ("work_age".into(), Value::I64(self.work_age as i64)),
-            ("holder_attempt".into(), Value::I64(self.holder_attempt as i64)),
+            ("writer_attempt".into(), Value::I64(self.writer_attempt as i64)),
             ("reopened_cut".into(), Value::I64(self.reopened_cut)),
             ("progress_step".into(), Value::I64(self.progress_step as i64)),
             ("footprint".into(), Value::list(footprint_list)),
@@ -298,7 +298,7 @@ impl OpenTransaction<'_> {
         }
         let mut query = self
             .open_query(
-                "SELECT _id, work_age, holder_attempt, reopened_cut, progress_step, footprint, status FROM xt.ss8_footprint_grants FOR ALL VALID_TIME",
+                "SELECT _id, work_age, writer_attempt, reopened_cut, progress_step, footprint, status FROM xt.ss8_footprint_grants FOR ALL VALID_TIME",
                 Vec::new(),
             )
             .await?;
@@ -332,18 +332,18 @@ impl OpenTransaction<'_> {
                         None => cell(5).map(StoredFootprint::Decoded),
                     }
                 };
-                let (work_age, holder_attempt, reopened_cut, progress_step, stored_footprint, status) = (
+                let (work_age, writer_attempt, reopened_cut, progress_step, stored_footprint, status) = (
                     cell(1)?, cell(2)?, cell(3)?, cell(4)?, footprint_cell()?, cell(6)?,
                 );
                 let (
                     Value::Utf8(work_key),
                     Value::I64(work_age),
-                    Value::I64(holder_attempt),
+                    Value::I64(writer_attempt),
                     Value::I64(reopened_cut),
                     Value::I64(progress_step),
                     stored_footprint,
                     Value::Utf8(status),
-                ) = (work_key_cell, work_age, holder_attempt, reopened_cut, progress_step, stored_footprint, status)
+                ) = (work_key_cell, work_age, writer_attempt, reopened_cut, progress_step, stored_footprint, status)
                 else {
                     return Err(Anomaly::fault(
                         "rtdb.tx/ss8-grant-row",
@@ -361,7 +361,7 @@ impl OpenTransaction<'_> {
                 rows.push(DurableGrantRow {
                     work_key,
                     work_age: work_age as u64,
-                    holder_attempt: holder_attempt as u64,
+                    writer_attempt: writer_attempt as u64,
                     reopened_cut,
                     progress_step: progress_step as u64,
                     footprint,
@@ -447,9 +447,9 @@ impl OpenTransaction<'_> {
                 continue;
             }
             let overlapping = grant.overlaps(written_tables);
-            let matches_holder = carried_grant.is_some_and(|(wk, attempt)| {
+            let matches_writer = carried_grant.is_some_and(|(wk, attempt)| {
                 matches!(
-                    footprint_grant::admit_grant_proposal(grant.as_holder(), work_key_id(wk), attempt),
+                    footprint_grant::admit_grant_proposal(grant.as_writer(), work_key_id(wk), attempt),
                     GrantProposalVerdict::AdmitAndRelease
                 ) && grant.work_key == wk
             });
@@ -463,7 +463,7 @@ impl OpenTransaction<'_> {
                 overlapping,
                 writer_dominates_grant,
                 grant.active,
-                matches_holder,
+                matches_writer,
             ) {
                 return Err(footprint_grant_fenced());
             }
@@ -505,7 +505,7 @@ impl OpenTransaction<'_> {
             OwnedFootprintGrantOp::DebitOnConflict { .. } => Ok(()),
             OwnedFootprintGrantOp::CarryGrant {
                 work_key,
-                holder_attempt,
+                writer_attempt,
                 ..
             } => {
                 let grants = self.load_ss8_grants(None).await?;
@@ -517,9 +517,9 @@ impl OpenTransaction<'_> {
                     ));
                 };
                 match footprint_grant::admit_grant_proposal(
-                    grant.as_holder(),
+                    grant.as_writer(),
                     work_key_id(work_key),
-                    *holder_attempt,
+                    *writer_attempt,
                 ) {
                     GrantProposalVerdict::AdmitAndRelease => Ok(()),
                     GrantProposalVerdict::FenceStaleAttempt => Err(Anomaly::new(
@@ -531,7 +531,7 @@ impl OpenTransaction<'_> {
                     | GrantProposalVerdict::FenceWrongWorkKey => Err(Anomaly::new(
                         AnomalyCategory::Conflict,
                         "rtdb.owned/footprint-grant-inactive",
-                        "Carried SS8 grant does not match an active holder",
+                        "Carried SS8 grant does not match an active writer",
                     )),
                 }
             }
@@ -551,8 +551,8 @@ impl OpenTransaction<'_> {
                         prior.footprint.extend(requested);
                         if prior.active {
                             // Already holds the durable grant; keep active without lapsing.
-                            if *attempt > prior.holder_attempt {
-                                prior.holder_attempt = *attempt;
+                            if *attempt > prior.writer_attempt {
+                                prior.writer_attempt = *attempt;
                             }
                             self.write_ss8_grant_row(prior)?;
                             return Ok(());
@@ -562,7 +562,7 @@ impl OpenTransaction<'_> {
                     None => DurableGrantRow {
                         work_key: work_key.clone(),
                         work_age: *work_age,
-                        holder_attempt: *attempt,
+                        writer_attempt: *attempt,
                         reopened_cut: self.tx_key().tx_id.0,
                         progress_step: 0,
                         footprint: requested,
@@ -580,7 +580,7 @@ impl OpenTransaction<'_> {
                         .map(DurableGrantRow::as_waiter)
                         .collect();
                     overlapping_waiters.push(entry.as_waiter());
-                    if let Some(winner) = footprint_grant::select_next_holder(&overlapping_waiters)
+                    if let Some(winner) = footprint_grant::select_next_writer(&overlapping_waiters)
                         && winner == entry.as_waiter()
                     {
                         entry.active = true;
@@ -606,7 +606,7 @@ impl OpenTransaction<'_> {
                 let mut next_footprint = grant.footprint.clone();
                 next_footprint.extend(additional_footprint.iter().cloned());
                 let verdict = footprint_grant::transfer_on_lease_loss(
-                    grant.as_holder(),
+                    grant.as_writer(),
                     work_key_id(work_key),
                     *replacement_attempt,
                     *progress_step,
@@ -614,7 +614,7 @@ impl OpenTransaction<'_> {
                 );
                 match verdict {
                     TransferVerdict::Transferred(transferred) => {
-                        grant.holder_attempt = transferred.holder_attempt;
+                        grant.writer_attempt = transferred.writer_attempt;
                         grant.progress_step = transferred.progress_step;
                         grant.footprint = next_footprint;
                         grant.active = transferred.active;
@@ -632,9 +632,9 @@ impl OpenTransaction<'_> {
             }
             OwnedFootprintGrantOp::Release {
                 work_key,
-                holder_attempt,
+                writer_attempt,
             } => {
-                self.release_and_rotate_ss8_grant(work_key, Some(*holder_attempt))
+                self.release_and_rotate_ss8_grant(work_key, Some(*writer_attempt))
                     .await
             }
         }
@@ -645,12 +645,12 @@ impl OpenTransaction<'_> {
     pub(super) async fn retire_ss8_work_on_commit(
         &mut self,
         work_key: &str,
-        holder_attempt: Option<u64>,
+        writer_attempt: Option<u64>,
     ) -> Result<()> {
         if self.load_ss8_debit(work_key).await?.is_some() {
             self.delete_ss8_debit_row(work_key)?;
         }
-        self.release_and_rotate_ss8_grant(work_key, holder_attempt)
+        self.release_and_rotate_ss8_grant(work_key, writer_attempt)
             .await
     }
 
@@ -668,7 +668,7 @@ impl OpenTransaction<'_> {
             && released.active
             && !matches!(
                 footprint_grant::admit_grant_proposal(
-                    released.as_holder(),
+                    released.as_writer(),
                     work_key_id(work_key),
                     attempt,
                 ),
@@ -694,7 +694,7 @@ impl OpenTransaction<'_> {
             .map(DurableGrantRow::as_waiter)
             .collect();
         let mut candidates = grants.into_iter();
-        let promoted = footprint_grant::select_next_holder(&eligible)
+        let promoted = footprint_grant::select_next_writer(&eligible)
             .and_then(|winner| candidates.find(|grant| !grant.active && grant.as_waiter() == winner));
         drop(candidates);
         self.stage_ss8_rotation(work_key, promoted)
@@ -729,7 +729,7 @@ mod tests {
     fn a_grant_reuses_prior_members_of_a_normalized_footprint() -> Result<()> {
         let memory = MemoryBudget::new(1 << 20);
         let mut grant = DurableGrantRow {
-            work_key: "work".into(), work_age: 1, holder_attempt: 2, reopened_cut: 3, progress_step: 0,
+            work_key: "work".into(), work_age: 1, writer_attempt: 2, reopened_cut: 3, progress_step: 0,
             footprint: ["public.a".into(), "public.b".into()].into(), active: false, positioned_footprint: None,
         };
         let prior = Value::Struct(grant.to_document());
@@ -740,7 +740,7 @@ mod tests {
         grant.positioned_footprint = copy_footprint(&batch, 0, &memory);
         assert!(grant.positioned_footprint.is_some());
         grant.active = true;
-        grant.holder_attempt = 4;
+        grant.writer_attempt = 4;
         grant.progress_step = 3;
         let source = grant.positioned_footprint.as_ref().unwrap();
         let positioned = grant.positioned_document(source, &memory)?.expect("same canonical footprint");
@@ -786,7 +786,7 @@ mod tests {
         let table = ss8_footprint_grants_table();
         let valid = interval(Timestamp(0), Timestamp::MAX)?;
         let mut waiter = DurableGrantRow {
-            work_key: "waiter".into(), work_age: 2, holder_attempt: 1, reopened_cut: prior.tx_id.0, progress_step: 0,
+            work_key: "waiter".into(), work_age: 2, writer_attempt: 1, reopened_cut: prior.tx_id.0, progress_step: 0,
             footprint: ["public.a".into(), "public.b".into()].into(), active: false, positioned_footprint: None,
         };
         let mut released = waiter.clone();
@@ -804,7 +804,7 @@ mod tests {
         assert_eq!(selected, ["waiter"]);
         drop(selected);
         drop(rows);
-        transaction.release_and_rotate_ss8_grant("released", Some(released.holder_attempt)).await?;
+        transaction.release_and_rotate_ss8_grant("released", Some(released.writer_attempt)).await?;
 
         let mut baseline = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         baseline.delete(table.clone(), &EntityId::String(released.work_key), valid)?;
@@ -831,7 +831,7 @@ mod tests {
         let options = crate::SubmitOptions::default();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut waiter = DurableGrantRow {
-            work_key: "waiter".into(), work_age: 2, holder_attempt: 1, reopened_cut: key.tx_id.0, progress_step: 0,
+            work_key: "waiter".into(), work_age: 2, writer_attempt: 1, reopened_cut: key.tx_id.0, progress_step: 0,
             footprint: ["public.a".into(), "public.b".into()].into(), active: true, positioned_footprint: None,
         };
         let delete_bytes = 4096 + table.schema.len() + table.table.len();

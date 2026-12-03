@@ -10,15 +10,15 @@
 //! recover with `TxStatus` by key. Nothing acknowledged depends on a withdrawn decision, because
 //! decisions are made, acknowledged and withdrawn in position order.
 //!
-//! A decision reads only what the holder prefetched for it. When it needs more, the pipeline
-//! answers [`Decision::NeedReads`] and stages nothing; the holder prefetches those keys at
+//! A decision reads only what the writer prefetched for it. When it needs more, the pipeline
+//! answers [`Decision::NeedReads`] and stages nothing; the writer prefetches those keys at
 //! [`TransactPipeline::read_head`] into the same admission and decides again with the same clock
 //! sample.
 //!
 //! # Timed writes
 //!
 //! Every position is a reservation the caller took from its database's sequencer before deciding
-//! (bounded-holder-cutover §7.1): the pipeline keeps no counter, and only checks that each
+//! (bounded-writer-cutover §7.1): the pipeline keeps no counter, and only checks that each
 //! decision's position follows every position it has already decided.
 //!
 //! A timed write (`window.before`) at position `p` publishes at its terminal record at `p + 1`:
@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use rtdb_index::StagedWrite;
 
-use super::holder::{Cut, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, Staged, stage};
+use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, Staged, stage};
 use super::state::{Input, Resolved, refused_terminal};
 use super::*;
 
@@ -222,7 +222,7 @@ impl TransactPipeline {
 
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
         let head = self.speculative()?;
-        let reads = holder::Reads::new(reads, &head);
+        let reads = db_writer::Reads::new(reads, &head);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
         let result = address_close::scan::next_route(&view, after);
         let misses = reads.misses();
@@ -242,7 +242,7 @@ impl TransactPipeline {
         self.require_after_decided(position)?;
         let head = self.durable.head().clone();
         let set = reads;
-        let reads = holder::Reads::new(set, &head);
+        let reads = db_writer::Reads::new(set, &head);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
@@ -388,7 +388,7 @@ impl TransactPipeline {
         let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
         let effect_reads = state::read_keys(&durable.meta, durable.snapshot.lineage_keys(), effect, None);
         if written.effects.iter().filter_map(Effect::row_key)
-            .any(|(table, id)| effect_reads.contains(&holder::point(durable.snapshot.lineage_keys(), table, &id))
+            .any(|(table, id)| effect_reads.contains(&db_writer::point(durable.snapshot.lineage_keys(), table, &id))
                 || effect.guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range, .. }
                     if *table == store_table() && matches!(&id, EntityId::Binary(key) if range.contains(key)))))
         {
@@ -785,7 +785,7 @@ mod reclaim_tests {
             };
             let write = rtdb_index::TransactionBuffer::new(
                 head.snapshot.clone(),
-                holder::tx_key(cut)?,
+                db_writer::tx_key(cut)?,
                 Arc::clone(&budget),
             )?
             .stage()?;
@@ -807,7 +807,7 @@ mod reclaim_tests {
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20));
         let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
         let prefetched = rtdb_query::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
-        let reads = holder::Reads::new(&prefetched, &head);
+        let reads = db_writer::Reads::new(&prefetched, &head);
 
         assert_eq!(
             state::exact(&reads, cut, basis(0))?.system_time,

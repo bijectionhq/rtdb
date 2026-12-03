@@ -29,7 +29,7 @@
 //! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
 //! request with the same planned database, so it finishes its own attempt rather than make another. The same key with
 //! another request is refused [`RETRY_KEY_REUSED`] (`KeyConflict` on the wire). The timer deletes the record after
-//! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotHolder`) are
+//! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
 //! not recorded, so a retry drives the request again.
 //!
 //! **Outcomes.** `Created` is `Created`; `Redirect{writer}` is `Redirect` to the writer's member; `Elsewhere{pool}` is
@@ -719,7 +719,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
 
 /// Whether a reply decides the request, so its retry record keeps it.
 fn decided(reply: &Reply<Done>) -> bool {
-    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotHolder(_)))
+    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_)))
 }
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }

@@ -39,7 +39,7 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 Step 1b, done in part 4b, unverified:
 
 - Custody group keys live in the key home at `lineage/<lineage>/custody/<origin>/<group>`, sealed under the fork family's lineage key, so every fork reads an inherited group under one key.
-  The origin's holder revokes a group by writing a tombstone in both buckets once its revocation commits, retried at the next writer start or reclaim pass; a child cannot revoke a group it inherited.
+  The origin's writer revokes a group by writing a tombstone in both buckets once its revocation commits, retried at the next writer start or reclaim pass; a child cannot revoke a group it inherited.
 - Journal records are sealed under the keepers' daily epoch key of the appending pool (`KeyHomeEpochKeys`), narrowed to the database by HKDF, and name the pool and day they are sealed under (`db/src/journal/epoch_keys.rs`).
 - Token keys still use `crypt::KeyService`, at generation 1 and never rotated; nothing else does in Multi.
 

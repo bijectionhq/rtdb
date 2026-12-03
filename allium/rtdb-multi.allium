@@ -63,7 +63,7 @@ config {
     -- How long a control plane waits before another pass over a disposal still in progress.
     disposalPace: Duration
 
-    -- Per database, set by its holder in the log: how far back in system time compaction keeps versions in the database's current files, from zero to 35 days.
+    -- Per database, set by its writer in the log: how far back in system time compaction keeps versions in the database's current files, from zero to 35 days.
     -- A larger window is refused.
     historyWindow: Duration
 }
@@ -72,13 +72,13 @@ contract DomainCollection {
     -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforePublished
-        -- Each holder registers its retained roots under its incarnation before it publishes a new one.
+        -- Each writer registers its retained roots under its incarnation before it publishes a new one.
 
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
-        -- the roots the fold names, that is each holder's head, the K=2 roots kept for recovery, the roots held by scoped holds, and each fork's pinned parent root;
+        -- the roots the fold names, that is each writer's head, the K=2 roots kept for recovery, the roots held by scoped holds, and each fork's pinned parent root;
         -- each database's newest root object, every open fork edge's pinned roots and every unrooted publication's objects;
-        -- a tenure tag whose tenure has not ended, for every object a holder or worker uploaded.
+        -- a tenure tag whose tenure has not ended, for every object a writer or worker uploaded.
         -- Nothing else protects an object, and no clock or grace delays a deletion.
 
     @invariant ReadsRestartRatherThanWait
@@ -98,7 +98,7 @@ contract DomainCollection {
 
     @invariant HistoryWindowIsNotCollection
         -- historyWindow is a compaction rule about which versions the current files keep.
-        -- The holder sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root published after it carries the window and every follower reads the same one.
+        -- The writer sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root published after it carries the window and every follower reads the same one.
         -- A window past 35 days is refused before its record is appended.
         -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
@@ -109,7 +109,7 @@ contract DomainCollection {
 
     @invariant ForkBasisInTheGenesis
         -- A fork child's log genesis commits to its basis, the parent's root and position, and a log whose genesis names a basis is a fork child.
-        -- The child's first holder appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first publish.
+        -- The child's first writer appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first publish.
 
     @invariant ForkAnywhereInTheWindow
         -- A database can be forked or restored at any system time in its restorable range, through its head system time, from the later of its history floor and the time of its first batch at or above its Store history floor; reading that range takes no flush and no hold, and a restore at its start never refuses its own point.
@@ -154,7 +154,7 @@ contract DomainCollection {
         -- What a database, or one job, holds of its chain's ledgers is bounded by `erase_ledger_bytes` (64 MiB unless a deployment names one), at 64 bytes an erased iid; a refresh past it refuses `Overloaded{erase}` and keeps what it last held.
         -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
         -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
-        -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the holder refuses the result once any ledger holds a newer entry.
+        -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the writer refuses the result once any ledger holds a newer entry.
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is published.
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
@@ -173,13 +173,13 @@ contract DomainCollection {
 
     @invariant RestoreInPlace
         -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
-        -- The holder runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
+        -- The writer runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
-        -- The holder refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
+        -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
         -- Every state that removes access carries through as well: custody revocations, transfers out, and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
-        -- The holder appends `Restored` only from a head it has flushed into the root it published, with the database held, so folding the record never meets live rows.
+        -- The writer appends `Restored` only from a head it has flushed into the root it published, with the database held, so folding the record never meets live rows.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
         -- The catalog advances to the record's position, so a root published after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.
@@ -188,7 +188,7 @@ contract DomainCollection {
 
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent publishes after it.
-        -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
+        -- The parent's writer appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
         -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent publishes again.
         -- Disposing a parent deregisters its registered roots but keeps each pin whose child is neither disposed nor registered, and collection deregisters a kept pin once its child is either.
 
@@ -206,7 +206,7 @@ contract DomainCollection {
 
     @invariant CustodyKeysInTheKeyHome
         -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
-        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the holder writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
+        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the writer writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
         -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
         -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
@@ -268,8 +268,8 @@ contract HostedMulti {
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
         -- The obligation is an immediate erase job while an erase is open, and a collection pass after a root cut that retired files.
-        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without any write, so a holder that never parked leaves nothing owed unarmed.
-        -- A serving holder also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, and the `EraseRecorded` record that arms it.
+        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without any write, so a writer that never parked leaves nothing owed unarmed.
+        -- A serving writer also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, and the `EraseRecorded` record that arms it.
         -- Each arm carries the database's full obligation set, and the control plane keeps each item at the earliest time any arm named for it.
         -- An arm that fails does not withhold the acknowledgement of a commit that is already durable: it raises an incident, and the next reclaim pass or the control plane's tend arms the items again.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
@@ -338,7 +338,7 @@ contract HostedMulti {
 
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.
-        -- The hosted gateway routes reads and writes to the current holder.
+        -- The hosted gateway routes reads and writes to the current writer.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
         -- The controller checks member liveness independently of planned placement moves.
         -- A confirmed member loss wakes the placement pass, which also refreshes on its own cadence.
@@ -347,7 +347,7 @@ contract HostedMulti {
         -- A compute member reports aggregate pressure for its current holdings.
         -- Rate measurements compare observations of the same deployment at the same placement epoch.
         -- A candidate request is fulfilled only for the current complete pressure sample and returns a bounded set of holdings.
-        -- The controller verifies the holder and placement epoch again when initiating a move.
+        -- The controller verifies the writer and placement epoch again when initiating a move.
 
     @invariant ReportedZoneHeadroomUsesSurvivingCapacity
         -- Resource headroom compares measured demand with eligible shared workers outside the zone with the most such workers.
@@ -384,17 +384,17 @@ contract HostedMulti {
         -- A regional source release closes the exact registered warm residence before issuing its proof.
 
     @invariant ExactReplicaReads
-        -- A Flight SQL handshake carrying the exact-read route header routes to an enrolled, non-draining warm replica when one is available, and otherwise falls back to the current holder.
+        -- A Flight SQL handshake carrying the exact-read route header routes to an enrolled, non-draining warm replica when one is available, and otherwise falls back to the current writer.
         -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm residence instance.
-        -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer holder or epoch to remain unchanged.
+        -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer writer or epoch to remain unchanged.
         -- An exact-read session serves only Capabilities and Selection::Exactly or Selection::AtLeast v1 queries on merged main (including paginated continuations), refusing writes and other read modes.
         -- Each exact-read query verifies the signed journal prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment before delivering each page.
-        -- Sealed pagination tokens pin the snapshot basis of page one and resume seamlessly after reconnect to another warm replica or the holder.
+        -- Sealed pagination tokens pin the snapshot basis of page one and resume seamlessly after reconnect to another warm replica or the writer.
         -- Promoting, evicting, or closing a warm replica invalidates its exact-read sessions with Unavailable so callers reconnect cleanly.
-        -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or holder across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
+        -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or writer across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
         -- When multiple live enrolled warm replicas exist for a deployment, the gateway distributes exact-read sessions across them in round-robin order.
         -- Protected placement may also assign additional eligible workers as read-only warm replicas beyond a deployment's failover backup so exact-read traffic scales horizontally across multiple replicas.
-        -- A failover-enabled exact-read session that fell back to the holder periodically probes for a newly enrolled warm replica and transparently rebalances back onto it once available.
+        -- A failover-enabled exact-read session that fell back to the writer periodically probes for a newly enrolled warm replica and transparently rebalances back onto it once available.
 
     @invariant OrderedApplicationWriterGrants
         -- A managed journal stream persists a recovery ballot separately from the logical writer generation.
@@ -447,7 +447,7 @@ contract HostedMulti {
     @invariant GatewayReplayHandshake
         -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
         -- Recovery decisions from backend errors use the private structured anomaly code.
-        -- After an ambiguous holder failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
+        -- After an ambiguous writer failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
         -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
 
     @invariant PrivateControlMessages
@@ -468,7 +468,7 @@ contract HostedMulti {
         -- A pinned native successor must prove its retained source cut and current grant before delivery.
         -- Replacing the designated slot after independent loss requires the replacement to replay the original cut and hold the exact new placement.
         -- The new pin preserves the original held cut and source before the journal records the renewed continuation.
-        -- A holder releases custody only from a signed role cut carrying the latest continuation and the exact terminal receipt.
+        -- A writer releases custody only from a signed role cut carrying the latest continuation and the exact terminal receipt.
 
     @invariant OwnedWriterQuiescence
         -- The exact closing recipient stops admitting client and ordinary placement work and waits for work already admitted.
@@ -611,13 +611,13 @@ contract HostedMulti {
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint publishes a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
-        -- A holder can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
+        -- A writer can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
         -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
         -- A freshly admitted default SQL read obtains one writer-head confirmation for its exact cut.
         -- Planning and execution of a simple SQL query use its admitted view.
         -- A read-only transaction retains the captured journal cut and evaluation clock and checks the attachment again at delivery.
         -- An explicit clock or snapshot selection supplies the requested temporal read basis.
-        -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
+        -- For a covered time ceiling the writer selects the last cut at or before that time and applies effects only through the selected cut.
         -- A hosted query's minimum basis may name a predecessor when each signed recovery publication retained that position in its successor.
         -- A minimum basis beyond any certified recovery cut is unavailable.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
@@ -643,7 +643,7 @@ contract HostedMulti {
         -- The reader authenticates the ranges covering those values in the same run used for full recovery.
         -- Point reads and recovery can restore the full event pages from the scan run and the complementary ranges.
         -- Publication can include the authenticated point directory in the manifest within a checkpoint-wide byte budget.
-        -- A holder can route a point read from that directory while the run pack is cold.
+        -- A writer can route a point read from that directory while the run pack is cold.
         -- A point read can fetch independently authenticated ranges together when their allocations fit the same read budget.
         -- Provider queue refusal of one range preserves the admitted result for the other range.
         -- Scans can coalesce adjacent pages of that run.
@@ -657,17 +657,17 @@ contract HostedMulti {
     @invariant RecoveryPublishesApplicationHistory
         -- Recovery can begin after any selected same-domain wake for the source placement has finished.
         -- A regional destination reserves capacity for the exact recovery operation and original installation after activation pins its mounted durability.
-        -- The directory charges one slot atomically with the holderless standby and identifies it by the certified destination selection.
+        -- The directory charges one slot atomically with the writerless standby and identifies it by the certified destination selection.
         -- Closing open regional grants for lossless recovery requires the destination's standby acknowledgement in signed activation.
         -- Only signed cancellation before freeze or signed supersession permits releasing a standby.
         -- The released slot retains its selection order so delayed requests cannot reserve it again or affect a newer selection.
         -- Opening the standby verifies its mounted journal anchor, object namespace and generation vault against the published successor.
-        -- Its directory standby has no holder until a verified signed publication selects this destination.
+        -- Its directory standby has no writer until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
-        -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
+        -- Its custodian retires the exact departed stream only after its committed handoff, writer drain and certified terminal history.
         -- A commissioned disposal plan requires a terminal readback with no live journal or Store reader hold.
         -- Physical settlement observes the identical signed terminal cut or the already deleted journal.
-        -- A predecessor with fenced enrollment, an empty residence census, and no holder releases its serving slot when activation accepts retirement for the exact handoff.
+        -- A predecessor with fenced enrollment, an empty residence census, and no writer releases its serving slot when activation accepts retirement for the exact handoff.
         -- A predecessor without that local drain evidence retains its serving charge through provider disposal.
         -- Provider disposal and publication of its signed receipt remain queued independently of the serving charge.
         -- A terminal directory record carries pending receipt publication across reaper restart.
@@ -860,7 +860,7 @@ rule OpenExistingApplication {
         LoadVerifiedCheckpointAndReplaySuffix(installation.stream)
 }
 
-rule MoveHolder {
+rule MoveWriter {
     when: MoveRequested(installation, successor)
 
     requires: EligibleTarget(installation, successor)
@@ -870,13 +870,13 @@ rule MoveHolder {
         ReserveDestinationOpen(installation, successor)
         ReleaseCurrentWriterAndPark(installation)
         ActivateReservedTarget(installation, successor)
-        ConfirmExactReturnedHolderEpoch(installation, successor)
+        ConfirmExactReturnedWriterEpoch(installation, successor)
 }
 
 rule Park {
     when: IdleOrUnderPressure(installation)
 
-    requires: AssignedHolderOwnsCurrentResidence(installation)
+    requires: AssignedWriterOwnsCurrentResidence(installation)
 
     ensures:
         ReleaseCurrentWriter(installation)
@@ -887,7 +887,7 @@ rule Park {
 rule MaintainParkedApplication {
     when: ApplicationReaperObservesDueCheckpoint(installation)
 
-    requires: ParkedApplicationHasNoHolder(installation)
+    requires: ParkedApplicationHasNoWriter(installation)
 
     ensures:
         ClaimExactParkedMaintenance(installation)
@@ -945,7 +945,7 @@ rule DisposeNativeApplication {
 ------------------------------------------------------------
 
 -- `head/<pool>/<db>` is the only authority over who writes: `Hot{segment, writer}`, `Cold{root, through}` or `End`.
--- The tenure rules above (TakeWriter, MoveHolder, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
+-- The tenure rules above (TakeWriter, MoveWriter, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
 -- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterTrimsOncePerEpoch.
 
 -- A node reaches heads and segments through one log tier, LogkeeperLogs, opened at startup from its certificate, its registers store, the cell's keepers and the cell's limits.

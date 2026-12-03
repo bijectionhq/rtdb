@@ -1,4 +1,4 @@
-//! The holder's glue around `HeadState` (bounded-holder-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a journal catalog record.
+//! The writer's glue around `HeadState` (bounded-writer-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a journal catalog record.
 
 use std::{collections::BTreeSet, sync::Arc};
 

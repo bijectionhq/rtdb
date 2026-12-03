@@ -294,26 +294,26 @@ impl OpenTransaction<'_> {
                 return Err(unique_uncovered());
             }
             let windows = change.releases.iter().chain(&change.claims).map(|part| part.valid).collect();
-            let mut holders = Vec::new();
+            let mut occupants = Vec::new();
             for valid in merge_windows(windows)? {
                 let context = self.context.query_context(
                     base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
                 )?;
                 let cursor = rtdb_query::open_owned_unique_timeline(context, owner, relation, &locator, valid).await?;
-                for part in self.read_unique_segments(cursor, &locator, valid, "holder", &mut allocations).await? {
-                    holders.push(Segment { valid: part.valid, value: part.value.owned_entity_id().map_err(|_| unique_uncovered())? });
+                for part in self.read_unique_segments(cursor, &locator, valid, "occupant", &mut allocations).await? {
+                    occupants.push(Segment { valid: part.valid, value: part.value.owned_entity_id().map_err(|_| unique_uncovered())? });
                 }
             }
-            for Segment { valid, value: holder } in final_holders(change, holders)? {
+            for Segment { valid, value: occupant } in final_occupants(change, occupants)? {
                 if let Some(proof) = proof.as_deref_mut() {
-                    proof.insert(&locator, ConstraintMember::Occupancy { valid, holder: holder.as_ref() }, &self.context.memory)?;
+                    proof.insert(&locator, ConstraintMember::Occupancy { valid, occupant: occupant.as_ref() }, &self.context.memory)?;
                 }
-                if let Some(holder) = holder {
+                if let Some(occupant) = occupant {
                     self.buffer.put(
                         storage.clone(),
                         StructFields::from([
                             ("_id".into(), locator.as_value()),
-                            ("holder".into(), holder.as_value()),
+                            ("occupant".into(), occupant.as_value()),
                         ]),
                         valid,
                     )?;
@@ -478,7 +478,7 @@ pub(super) fn merge_windows(mut windows: Vec<Interval>) -> Result<Vec<Interval>>
     Ok(merged)
 }
 
-fn final_holders(
+fn final_occupants(
     mut change: KeyChange,
     mut existing: Vec<Segment<EntityId>>,
 ) -> Result<Vec<Segment<Option<EntityId>>>> {
@@ -490,16 +490,16 @@ fn final_holders(
     let mut updates: Vec<Segment<Option<EntityId>>> = Vec::new();
     let (mut old, mut releases, mut claims) = (existing.as_slice(), change.releases.as_slice(), change.claims.as_slice());
     for (lower, upper) in edges.iter().copied().zip(edges.iter().copied().skip(1)) {
-        let holder = holder_at(&mut old, lower);
-        let release = holder_at(&mut releases, lower);
-        let claim = holder_at(&mut claims, lower);
-        if release.is_some() && release != holder {
+        let occupant = occupant_at(&mut old, lower);
+        let release = occupant_at(&mut releases, lower);
+        let claim = occupant_at(&mut claims, lower);
+        if release.is_some() && release != occupant {
             return Err(unique_uncovered());
         }
-        if claim.is_some() && release.is_none() && holder.is_some() {
+        if claim.is_some() && release.is_none() && occupant.is_some() {
             return Err(unique_taken());
         }
-        if (release.is_none() && claim.is_none()) || holder == claim {
+        if (release.is_none() && claim.is_none()) || occupant == claim {
             continue;
         }
         if let Some(last) = updates.last_mut().filter(|last| {
@@ -521,7 +521,7 @@ pub(super) fn ordered_segments(segments: &mut [Segment<EntityId>], overlap: fn()
     Ok(())
 }
 
-fn holder_at<'a>(parts: &mut &'a [Segment<EntityId>], at: Timestamp) -> Option<&'a EntityId> {
+fn occupant_at<'a>(parts: &mut &'a [Segment<EntityId>], at: Timestamp) -> Option<&'a EntityId> {
     while let Some((head, tail)) = (*parts).split_first() {
         if head.valid.upper() > at {
             return head.valid.contains(at).then_some(&head.value);
@@ -583,7 +583,7 @@ mod positioned_policy_tests {
         let positioned = unique_frontier_document(&memory, &id, paths, policy.through_events)?;
         let occupancy = StructFields::from([
             ("_id".into(), Value::Utf8("k01".into())),
-            ("holder".into(), Value::Binary(vec![5])),
+            ("occupant".into(), Value::Binary(vec![5])),
         ]);
         super::super::positioned_control::assert_control_bytes(
             &memory, &OwnedRelation::new("facts")?.unique_table("owner"), policy.document(), positioned,

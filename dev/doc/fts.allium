@@ -164,7 +164,7 @@ config {
     -- The configured format determines which files new jobs write.
     -- Format 16 gives each public history-enabled definition a manifest of logical posting runs.
     -- Durable logical runs build where the writer can register a staging owner with a recoverable drain witness.
-    -- Hosted compactor attachments build primary compaction outputs and leave logical posting builds to the directory holder.
+    -- Hosted compactor attachments build primary compaction outputs and leave logical posting builds to the directory writer.
     -- Queries cover missing logical runs through the existing search gap paths.
     write_format: Integer = 13
     -- Off stops the lane and the accelerator together; MATCH is then answered by scanning.
@@ -282,8 +282,8 @@ rule SearchJobRuns {
     -- The lane removes postings whose contributing events all precede an erase and retains postings with surviving later events.
     -- A replacement an erase job writes names no derived file, and ranked search verification drops a resolved version its lineage chain's erase ledgers hide, so a search answer holds no erased row.
     -- A file holding a run over blocks beyond its own is reached whole by the erase job, so its replacement drops the run and the run's object is punctured with the file's: no reachable run holds an erased token.
-    -- The erase job reads such a run's documents before it rewrites the holder, and leaves a holder none of whose runs holds a version of an erased iid at or below t_e.
-    -- It cannot narrow further, to the blocks of a run that hold one: a run is one object over every block it lists, punctured or kept whole, so a run that holds one is dropped with its holder and every block's tokens in it go until the search lane builds a run again.
+    -- The erase job reads such a run's documents before it rewrites the writer, and leaves a writer none of whose runs holds a version of an erased iid at or below t_e.
+    -- It cannot narrow further, to the blocks of a run that hold one: a run is one object over every block it lists, punctured or kept whole, so a run that holds one is dropped with its writer and every block's tokens in it go until the search lane builds a run again.
     -- A scan uses logical negative evidence within the source extents covered by admitted runs at its pinned basis.
     -- A missing or corrupt run leaves its extent eligible for exact nomination from primary history.
     -- A scan whose bounded gap read cannot establish a complete candidate union executes the ordinary scan.

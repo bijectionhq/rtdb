@@ -6,14 +6,14 @@ use uuid::Uuid;
 
 use super::{MultiDatabase, ObligationSet};
 
-/// Arms the control plane's due items for a database. A holder calls it after each durable commit that changes what
+/// Arms the control plane's due items for a database. A writer calls it after each durable commit that changes what
 /// the database owes (an erase, or the `EraseRecorded` that arms it) and before that commit is acknowledged to its caller.
 pub trait ObligationSink: Send + Sync {
     /// `set` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner sets each
     /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
     /// would skip an earlier one.
     /// The exceptions: a set holding only `ObligationReason::Collect`, which a root cut arms by itself, since no fold
-    /// carries it, so no full set ever would; a set holding only `ObligationReason::Revoke`, which a holder whose
+    /// carries it, so no full set ever would; a set holding only `ObligationReason::Revoke`, which a writer whose
     /// destroy of a revoked custody key failed arms for the same reason; and a set holding only `ObligationReason::Erase`, at `through` 0, which a
     /// descendant's writer arms for an ancestor whose erase job failed for the descendant's new root.
     fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;

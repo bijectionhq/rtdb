@@ -983,7 +983,7 @@ A nonempty catch-up window requires a recovery hold before the provider cursor o
 The serving log registers each hold by a fresh identity on the same versioned deployment record that owns the certified prefix.
 The CAS serializes registering the first required offset and authorizing a conflicting trim.
 The hold is admitted only for the record's residence and log epoch, so a writer handoff leaves protection in place and a transferred record clears source custody.
-The holder caps its certified trim at both the published checkpoint and the earliest required replica record.
+The writer caps its certified trim at both the published checkpoint and the earliest required replica record.
 The storage-region inventory makes retirement wait for outstanding holds.
 
 For an ambiguous registration, the closing operation needs a successful CAS even when the hold is absent in the latest observation.

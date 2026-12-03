@@ -442,7 +442,7 @@ It proves that the last close after retirement triggers release and that a relea
 The JVM mapping uses the partition's snapshot lock to cover both choosing the cached snapshot and retaining it.
 Refresh and block adoption replace or clear the published snapshot before dropping its reference under the same lock.
 Each reader's close has a one-shot guard and the shared counter performs the final release on the transition to zero.
-This mapping assumes the admitted holder count fits the JVM counter, snapshots are used within their held lifetime, and the Arrow slices retain valid buffers until closed.
+This mapping assumes the admitted writer count fits the JVM counter, snapshots are used within their held lifetime, and the Arrow slices retain valid buffers until closed.
 The JVM race test holds an older snapshot while a concurrent block adoption and a demand for a fresher basis replace the cached snapshot.
 It reads the captured row ordinal and IID through the held trie after the adoption finishes.
 Lean 4.35.0 audited seven theorems and rejected controls that leave the publisher installed after retirement, release with a reader outstanding, or admit acquisition after retirement.
@@ -549,7 +549,7 @@ The gateway rechecks the final pending frames before resending them.
 The Verus sources cover the production gateway's finite cutoff arithmetic and setup frame classification.
 The gateway requires the current protocol at startup and reconnect, and checks the permit cutoff before replay.
 The Rust wire fixture checks the exact nonce and cutoff encoding, while the Pgwire regression checks refusal before executing any replayed batch.
-The live-cell test withholds a committed reply, completes a holder move, and checks that the same client gets a reply and observes one mutation.
+The live-cell test withholds a committed reply, completes a writer move, and checks that the same client gets a reply and observes one mutation.
 The proof assumes the acknowledged journal prefix, single ordered resolver, and authentic writer capabilities. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayPermit.tla) · [Verus checks](../../verification/verus/replay_admission/area.json) · [Cell tests](../../rust/crates/multi/tests/cell.rs)
 
 ### Replay at the ordered resolver

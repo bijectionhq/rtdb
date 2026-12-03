@@ -49,14 +49,14 @@ pub struct Head {
     pub ended: bool,
 }
 
-/// `head_lin`: the fenced head plus the keepers' hints about the holder.
-/// `holder_node`, `released` and `released_to` decide nothing; they let an
+/// `head_lin`: the fenced head plus the keepers' hints about the writer.
+/// `writer_node`, `released` and `released_to` decide nothing; they let an
 /// activator redirect instead of claiming (SPEC §5.1 A6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadView<N> {
     pub head: Head,
     /// The node named by the certificate that sealed the current tenure.
-    pub holder_node: Option<N>,
+    pub writer_node: Option<N>,
     /// The current tenure committed a release.
     pub released: bool,
     /// The addressee of that release, if any.

@@ -180,7 +180,7 @@ pub(super) fn verify(
     let mut common_fingerprint: Option<&[u8]> = None;
     let mut hosted = HostedEffects::CheckOnly;
     let mut root_retained_fork = false;
-    let mut root_holder_replace = false;
+    let mut root_writer_replace = false;
     for effect in effects {
         let Value::Struct(fields) = effect else { return Err(mismatch()); };
         let (Some(Value::Uuid(world)), Some(Value::Utf8(kind)), Some(Value::Utf8(attempt)), Some(Value::Binary(fingerprint)), Some(Value::List(relations))) =
@@ -209,11 +209,11 @@ pub(super) fn verify(
             hosted = HostedEffects::OptionalReplacements;
         } else if matches!(kind, Kind::RootRetainedAdvance | Kind::RootRetainedRenewal | Kind::RootRetainedSibling) {
             root_retained_fork = true;
-            root_holder_replace = true;
+            root_writer_replace = true;
             hosted = HostedEffects::RetainedWrite;
         } else if matches!(kind, Kind::ProposalRootHold | Kind::ProposalRootShorten) {
             root_retained_fork = true;
-            root_holder_replace = kind == Kind::ProposalRootHold;
+            root_writer_replace = kind == Kind::ProposalRootHold;
             hosted = HostedEffects::ProposalHold;
         } else if matches!(kind, Kind::RootHeldFork | Kind::ProposalRootFork) {
             root_retained_fork = true;
@@ -441,7 +441,7 @@ pub(super) fn verify(
             if delete_root && allows_delete && (batch.len() != 1 || batch.header(0)?.op != EventOp::Delete) {
                 return Err(mismatch());
             }
-            if root_holder_replace && allows_delete && (batch.len() != 1 || batch.header(0)?.op != EventOp::Put) {
+            if root_writer_replace && allows_delete && (batch.len() != 1 || batch.header(0)?.op != EventOp::Put) {
                 return Err(mismatch());
             }
             if landed && allows_delete {
@@ -461,7 +461,7 @@ pub(super) fn verify(
                     if !allows_erase || batch.header(index)?.op != EventOp::Erase { return Err(mismatch()); }
                 }
             }
-            if event_headers(batch, key, allows_delete && !root_holder_replace && !landed, allows_erase)? {
+            if event_headers(batch, key, allows_delete && !root_writer_replace && !landed, allows_erase)? {
                 root_erases.insert(relation);
             }
         }

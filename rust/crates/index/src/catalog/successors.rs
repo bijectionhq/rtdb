@@ -18,7 +18,7 @@ pub trait Successors: Send + Sync + fmt::Debug {
     fn none_apply(&self) -> bool { false }
 }
 
-/// No successor applies: what a catalog follows before its holder names the reading database.
+/// No successor applies: what a catalog follows before its writer names the reading database.
 #[derive(Debug)]
 pub struct NoSuccessors;
 

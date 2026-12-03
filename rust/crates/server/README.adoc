@@ -152,7 +152,7 @@ Only case-insensitive `true` enables it, without whitespace trimming; an absent 
 Each property argument is limited to 4096 UTF-8 bytes, and unknown property names are rejected.
 The resolved `ObjectSort` value belongs to the unopened node configuration and its query contexts; execution performs no process-property lookup.
 The CLI does not interpret `JAVA_TOOL_OPTIONS` or `JDK_JAVA_OPTIONS`; migrate this property into the explicit native argument.
-The JVM reference captures the property when its `Arrays.LegacyMergeSort` holder initializes, so cutover inputs must retain the value used at that initialization rather than assuming a later property lookup recovers it.
+The JVM reference captures the property when its `Arrays.LegacyMergeSort` writer initializes, so cutover inputs must retain the value used at that initialization rather than assuming a later property lookup recovers it.
 This property transport does not expose disabled vector null checks; the physical reader and direct-getter migration remains required before that configuration can be accepted.
 Transport and cryptographic libraries have allocations outside those explicit regions, and whole-process peak allocation qualification is pending.
 

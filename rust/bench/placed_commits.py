@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure owned Flight commits on one holder with three fsyncing Logkeepers.
+"""Measure owned Flight commits on one writer with three fsyncing Logkeepers.
 
 Requires PyArrow and psycopg 3. Run with a release rtdb-multi binary and an
 output directory on the filesystem to measure. Use --shared-session to drive
@@ -172,7 +172,7 @@ flightSql:
         for index, port in enumerate(journals):
             start(f"journal-{index}", port, "logkeeper", *remote, "--listen", address(port),
                   "--data", data / f"journal-{index}", "--zone", f"zone-{index}")
-        holder = start("holder", node_flight, "node", *remote, "--config", config, "--zone", "holder",
+        writer = start("writer", node_flight, "node", *remote, "--config", config, "--zone", "writer",
                        "--storage-root", data / "objects", "--keys", data / "keys",
                        "--cache", data / "cache", "--cell-secret", secret)
         start("gateway", flight_port, "gateway", *remote, "--listen", address(pg),
@@ -180,7 +180,7 @@ flightSql:
         with (logs / "install.json").open("w") as output:
             subprocess.run([binary, "install", *remote, "--id", str(INSTALLATION), "--name", NAME,
                             "--org", "benchmark", "--replicas", "3"], stdout=output, check=True, timeout=30)
-        yield pg, flight_port, health, holder
+        yield pg, flight_port, health, writer
 
 
 def prepare(pg, port, workload):
@@ -243,7 +243,7 @@ def verify_hosted_receipts(port, results):
         raise AssertionError(f"{len(expected)} hosted receipts are missing")
 
 
-def measure(args, count, logs, pg, port, health, holder):
+def measure(args, count, logs, pg, port, health, writer):
     name, commit = prepare(pg, port, args.workload)
     shared, authorization = None, None
     if args.shared_session:
@@ -289,22 +289,22 @@ def measure(args, count, logs, pg, port, health, holder):
             gate.abort()
             raise
 
-    print(f"{name}, {count} clients, holder pid {holder}", flush=True, file=sys.stderr)
+    print(f"{name}, {count} clients, writer pid {writer}", flush=True, file=sys.stderr)
     with contextlib.ExitStack() as stack:
         if shared is not None:
             stack.callback(shared.close)
         if args.sample_seconds:
-            process = subprocess.Popen(["sample", str(holder), str(args.sample_seconds), "1",
-                                        "-file", str(logs / "holder.sample.txt")], stdout=sys.stderr)
+            process = subprocess.Popen(["sample", str(writer), str(args.sample_seconds), "1",
+                                        "-file", str(logs / "writer.sample.txt")], stdout=sys.stderr)
             stack.callback(stop, process)
         pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=count))
         futures = [pool.submit(worker, index) for index in range(count)]
         results = [pending.result() for pending in futures]
         if args.sample_seconds and process.wait() != 0:
-            raise RuntimeError("Sampling the holder failed")
+            raise RuntimeError("Sampling the writer failed")
 
     with urllib.request.urlopen(f"http://127.0.0.1:{health}/metrics", timeout=10) as metrics:
-        (logs / "holder.prom").write_bytes(metrics.read())
+        (logs / "writer.prom").write_bytes(metrics.read())
     keys = [key for batch, _, _ in results for key in batch]
     receipts = sorted(receipt for _, batch, _ in results for receipt in batch)
     if any(a[0] >= b[0] or a[1] >= b[1] for a, b in zip(receipts, receipts[1:])):

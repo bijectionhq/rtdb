@@ -12,7 +12,7 @@
 
 use super::candidate::Candidate;
 use super::decide::Decision;
-use super::holder::Cut;
+use super::db_writer::Cut;
 use super::state::View;
 use super::*;
 

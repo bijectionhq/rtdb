@@ -32,7 +32,7 @@ It's a useful lens for placing a new class, and for spotting one that's ended up
 Storage - the I/O layer::
 `BufferPool` (`xtdb.storage`, with `RemoteBufferPool`/`LocalStorage`/`MemoryStorage` behind it), `ObjectStore` (`xtdb.api.storage`), `Log<M>` (`xtdb.api.log`), and `PageMetadata` (`xtdb.metadata`) - a read-through cache over the buffer pool.
 
-State - in-memory state holders::
+State - in-memory state writers::
 `PartitionValue` (`xtdb.database`) - what one partition knows, as one value: its trie catalog, its table catalog and its live index's state, each a persistent value knowing nothing of the others; `TableCatalog` (`xtdb.catalog`) and `TrieCatalog` (`xtdb.trie`, its value implemented in `xtdb.trie-catalog`), read-only views of their parts; and `LiveIndex` (`xtdb.indexer`), the live tables' resources.
 
 Services - orchestration::
@@ -129,7 +129,7 @@ For a takeover, keepers fence the preceding segment under its authenticated writ
 The cell's member records provide routing hints.
 The winning writer opens the authenticated root and applies the fenced tail before it appends or serves as writer.
 An acknowledgement follows read-back of its admitted batch.
-To park, the holder closes admission, recovers the fenced tail and installs a `Cold` root at that exact end.
+To park, the writer closes admission, recovers the fenced tail and installs a `Cold` root at that exact end.
 The node builds its Logkeeper transport from the configured keepers, and the checked-root pin has landed journal-adapter evidence.
 Release qualification exercises that transport from a configured node through head comparison, takeover and the first acknowledged write. link:control-plane-cutover.md[Control-plane cutover] · link:../../rust/crates/journal-logkeeper/evidence/root-basis-adapter.md[Checked-root adapter tests]
 
@@ -168,7 +168,7 @@ This keeps the replica log the single source of truth for what's committed: by t
 
 === Watchers and poisoning
 
-Each database has a `Watchers` (`xtdb.api.log.Watchers`) — a small state holder that tracks the latest processed source-msg-id, tx-id, and external-source token.
+Each database has a `Watchers` (`xtdb.api.log.Watchers`) — a small state writer that tracks the latest processed source-msg-id, tx-id, and external-source token.
 Clients' `awaitTx` / `awaitSource` calls suspend on it.
 
 `Watchers` has two states: active, and failed (poisoned).

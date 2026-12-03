@@ -29,7 +29,7 @@ impl From<OverloadCause> for OverloadDimension {
 }
 
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
-/// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotHolder` for a node without the writer
+/// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotWriter` for a node without the writer
 /// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
 /// `Fenced` for a superseded writer binding, and the erase and pin refusals by their codes, a pin conflict as `HoldConflict`. Any other anomaly is not one of these refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
@@ -42,7 +42,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         return Some(crate::gone(GoneCause::Unspecified));
     }
     if error.is(AnomalyKind::NoWriter) {
-        return Some(Reason::NotHolder(Empty {}));
+        return Some(Reason::NotWriter(Empty {}));
     }
     if error.category == AnomalyCategory::Unsupported {
         let feature = error
@@ -78,7 +78,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adapter_refusals_name_the_overload_dimension_gone_and_not_holder() {
+    fn adapter_refusals_name_the_overload_dimension_gone_and_not_writer() {
         for cause in OverloadCause::ALL {
             let dimension = OverloadDimension::from(cause);
             assert_ne!(dimension, OverloadDimension::Unspecified);
@@ -130,7 +130,7 @@ mod tests {
             .with_kind(AnomalyKind::NoWriter);
         assert_eq!(
             anomaly_refusal(&no_writer),
-            Some(Reason::NotHolder(Empty {}))
+            Some(Reason::NotWriter(Empty {}))
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::new(

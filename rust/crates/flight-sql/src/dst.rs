@@ -71,15 +71,15 @@ pub struct Fixture {
     database: Uuid,
     clock: Arc<VirtualClock>,
     cell: TestCell,
-    /// The last node to mount, 1 or 2, which stays the holder while a successor fails to mount.
-    holder: Holder,
+    /// The last node to mount, 1 or 2, which stays the writer while a successor fails to mount.
+    db_writer: Writer,
     residence: Option<Residence>,
     connections: Arc<AtomicU64>,
     deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
 }
 
 #[derive(Clone, Copy)]
-struct Holder {
+struct Writer {
     placement: u64,
     /// The head version its seal installed.
     epoch: u64,
@@ -120,33 +120,33 @@ impl Fixture {
             database,
             clock,
             cell,
-            holder: Holder { placement: 1, epoch: 0 },
+            db_writer: Writer { placement: 1, epoch: 0 },
             residence: None,
             connections: Arc::new(AtomicU64::new(0)),
             deployment_admin,
         };
-        let (residence, holder) = fixture.open(1, &[]).await?;
+        let (residence, db_writer) = fixture.open(1, &[]).await?;
         fixture.residence = Some(residence);
-        fixture.holder = holder;
+        fixture.db_writer = db_writer;
         Ok(fixture)
     }
 
     /// The writer residence of node `placement`, which seals the head through a log that first faults `faults`.
-    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Residence, Holder)> {
+    async fn open(&self, placement: u64, faults: &[(LogCall, LogError)]) -> Result<(Residence, Writer)> {
         let node = u8::try_from(placement)?;
         let log = Arc::new(FaultLog::new(Arc::new(self.cell.logs().handle(node))));
         for (call, error) in faults {
             log.inject(*call, error.clone());
         }
         let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
-        let holder = Holder { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
+        let db_writer = Writer { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
             MultiServing::new(multi, Arc::clone(&self.cell.memory))
                 .with_residence_gate(),
         );
-        let residence = Residence::start(self.database, holder, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
+        let residence = Residence::start(self.database, db_writer, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
             .await?;
-        Ok((residence, holder))
+        Ok((residence, db_writer))
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
@@ -158,7 +158,7 @@ impl Fixture {
         let incoming = residence.incoming.clone();
         let io = self.io.clone();
         let connections = self.connections.clone();
-        let placement = self.holder.placement;
+        let placement = self.db_writer.placement;
         let connector = tower::service_fn(move |_| {
             let incoming = incoming.clone();
             let io = io.clone();
@@ -184,10 +184,10 @@ impl Fixture {
     }
 
     pub fn writer_epoch(&self) -> u64 {
-        self.holder.epoch
+        self.db_writer.epoch
     }
 
-    /// Faults the holder's next `call` to the log with `error`.
+    /// Faults the writer's next `call` to the log with `error`.
     pub fn inject(&self, call: LogCall, error: LogError) -> Result<()> {
         self.residence
             .as_ref()
@@ -202,13 +202,13 @@ impl Fixture {
         Ok(self.cell.logs().committed(self.database).await?.0)
     }
 
-    /// Crashes the holder and mounts a successor on the other node, whose seal deposes the holder.
+    /// Crashes the writer and mounts a successor on the other node, whose seal deposes the writer.
     pub async fn takeover(&mut self) -> Result<()> {
         self.crash().await?;
         self.mount_successor(&[]).await
     }
 
-    /// Crashes the holder, leaving the database without a residence until a successor mounts.
+    /// Crashes the writer, leaving the database without a residence until a successor mounts.
     pub async fn crash(&mut self) -> Result<()> {
         self.io
             .complete(Effect::new(Owner::Rtdb, "multi", "residence.crash"))
@@ -223,10 +223,10 @@ impl Fixture {
     /// Mounts a successor on the other node, whose seal goes through a log that first faults `faults`. A successor
     /// that fails to seal leaves the head as it was, so a retry seals over the same version.
     pub async fn mount_successor(&mut self, faults: &[(LogCall, LogError)]) -> Result<()> {
-        ensure!(self.residence.is_none(), "the holder is still mounted");
-        let (residence, successor) = self.open(3 - self.holder.placement, faults).await?;
+        ensure!(self.residence.is_none(), "the writer is still mounted");
+        let (residence, successor) = self.open(3 - self.db_writer.placement, faults).await?;
         self.residence = Some(residence);
-        self.holder = successor;
+        self.db_writer = successor;
         Ok(())
     }
 
@@ -262,7 +262,7 @@ struct Residence {
 impl Residence {
     async fn start(
         database: Uuid,
-        holder: Holder,
+        db_writer: Writer,
         log: Arc<FaultLog>,
         multi: Arc<MultiServing>,
         deployment_admin: Option<Arc<dyn DeploymentAdminAuthority>>,
@@ -322,7 +322,7 @@ impl Residence {
             flight,
             incoming,
             node_task: tokio::spawn(driver.run()),
-            flight_task: tokio::spawn(server.run_dst(connections, io, holder.placement)),
+            flight_task: tokio::spawn(server.run_dst(connections, io, db_writer.placement)),
         };
         residence
             .node
@@ -331,7 +331,7 @@ impl Residence {
                 residence.multi.clone(),
                 ApplicationPlacement {
                     installation: database,
-                    directory_epoch: holder.placement,
+                    directory_epoch: db_writer.placement,
                 },
                 permit,
             )

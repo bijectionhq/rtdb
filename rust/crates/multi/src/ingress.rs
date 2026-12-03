@@ -169,7 +169,7 @@ impl Drop for DatabaseConnection {
     }
 }
 
-/// The session's way back to a holder after a move, a failover or a park: the same walk, vouching for its principal.
+/// The session's way back to a writer after a move, a failover or a park: the same walk, vouching for its principal.
 struct IngressRouter {
     ingress: Arc<Ingress>,
     name: String,
@@ -211,7 +211,7 @@ pub async fn serve_pgwire(listener: TcpListener, ingress: Arc<Ingress>, tls: Arc
     }).await
 }
 
-/// Serves Flight SQL clients until cancelled: TLS with ALPN `h2`, then a byte splice to the holder.
+/// Serves Flight SQL clients until cancelled: TLS with ALPN `h2`, then a byte splice to the writer.
 pub async fn serve_flight(listener: TcpListener, ingress: Arc<Ingress>, tls: Arc<rustls::ServerConfig>, cancellation: CancellationToken) -> Result<()> {
     let mut tls = (*tls).clone();
     tls.alpn_protocols = vec![b"h2".to_vec()];
@@ -293,7 +293,7 @@ async fn pgwire_connection(
     let first = tokio::time::timeout_at(startup_deadline, router.route(None)).await;
     let (backend, epoch) = match first {
         Ok(Ok(route)) => route,
-        Err(_) => return refuse(&mut client, "57P03", "Timed out routing startup to the database's holder").await,
+        Err(_) => return refuse(&mut client, "57P03", "Timed out routing startup to the database's writer").await,
         Ok(Err(error)) => return refuse(&mut client, sqlstate(&error), error.message.as_deref().unwrap_or(&error.code)).await,
     };
     let vouching = Vouching { parameters: startup.parameters.clone(), read_only };

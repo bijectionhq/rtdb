@@ -1,9 +1,9 @@
-# Bounded holder: the design in one picture
+# Bounded writer: the design in one picture
 
 The endgame storage engine for RTDB Multi and default mode, as built by the EG-W3 cutover.
-The contract with exact signatures is [bounded-holder-cutover.md](bounded-holder-cutover.md).
+The contract with exact signatures is [bounded-writer-cutover.md](bounded-writer-cutover.md).
 
-The holder does only serial work: admit, assign time, resolve, append.
+The writer does only serial work: admit, assign time, resolve, append.
 Flush cuts turn the log tail into immutable files and a paged Merkle catalog.
 Opening a database reads one catalog root plus a log tail of at most `U` bytes, so neither memory nor wake time grows with database size.
 
@@ -17,8 +17,8 @@ flowchart LR
   R -->|writes| ADM
   R -->|reads at a cut| RD
 
-  %% ---------- holder: serial work only ----------
-  subgraph H["Holder: one writer per database (tenure fenced by the log epoch)"]
+  %% ---------- writer: serial work only ----------
+  subgraph H["Writer: one writer per database (tenure fenced by the log epoch)"]
     direction LR
     ADM{"admit_bytes<br/>unpublished + batch ≤ U<br/>max_l0 &lt; l0_files_per_table"}
     ADM -->|"refuse Overloaded<br/>no effect"| X([Busy: UnpublishedBytes /<br/>CompactionBacklog])
@@ -126,9 +126,9 @@ flowchart LR
   class B1,PUB,ANN,REM log
 ```
 
-## What bounds holder memory
+## What bounds writer memory
 
-| Holder state | Bound |
+| Writer state | Bound |
 | --- | --- |
 | Live index and replay tail | `U` unpublished bytes |
 | Prefetched read set | reserved from `U` at admission |

@@ -321,7 +321,7 @@ impl Drop for ReadRoot {
     }
 }
 
-/// An admitted operation that keeps its local root protected until the last permit holder drops.
+/// An admitted operation that keeps its local root protected until the last permit drops.
 pub struct RootIo {
     session: Arc<SessionRoots>,
     permit: Option<IoPermit>,

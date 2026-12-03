@@ -560,15 +560,15 @@
 -- Capacity compares the complete effective populations on either side of the local write.
 -- A growth beyond the current maximum aborts the world writes and accompanying effects.
 -- A Root unique claim covers the fact's exact valid interval.
--- The ordered resolver checks the final holders of each affected key over every changed interval.
+-- The ordered resolver checks the final occupants of each affected key over every changed interval.
 -- Adjacent claims may use the same key, and an overlapping claim aborts the transaction.
--- A unique point resolves the holder at the same valid instant as the returned fact.
--- Held replay certifies the locator, interval and holder of every derived unique occupancy change.
+-- A unique point resolves the occupant at the same valid instant as the returned fact.
+-- Held replay certifies the locator, interval and occupant of every derived unique occupancy change.
 -- A world unique claim checks final local occupancy and the exact archived occupant for its path and key.
 -- A final local shadow can withdraw an inherited occupant and transfer the unique key in the same ordered write.
 -- A finite Proposal or Held world validates each affected unique key over its final winning local intervals and the exact admitted archived parent.
 -- Newer shadows mask an inherited claim only for the same entity and the intersection with their winning valid intervals.
--- For each ancestor or Root holder, the receiver checks whether the union of newer masks covers its overlap with a local claim.
+-- For each ancestor or Root occupant, the receiver checks whether the union of newer masks covers its overlap with a local claim.
 -- Two adjacent half-open claims may share the key, and any remaining intersection aborts the world write.
 -- Acceptance-valid writes in a Held world start at the logical clock that the world publishes with them and have an open end.
 -- A Flight world commit preserves the complete typed identity, submitted row order and nullable signed microsecond bounds of its Arrow writes.
@@ -641,16 +641,16 @@
 -- An owned unique declaration starts before any relation data and admits one Binary key per row.
 -- Every ordered unique mutation commits the covered relation frontier together with its occupancy changes.
 -- A held current-valid unique lookup requires the declaration frontier to cover the captured relation.
--- A hit proves both the full occupancy identity and the winning fact holder's complete Binary key.
+-- A hit proves both the full occupancy identity and the winning fact occupant's complete Binary key.
 -- A covered miss or verified hit can yield one original held relation witness.
--- An admitted finite unique window projects complete Binary keys and winning fact holders with clipped valid intervals.
+-- An admitted finite unique window projects complete Binary keys and winning fact occupants with clipped valid intervals.
 -- Compatible held window identities borrow their Arrow cells through revision and live purge-floor checks.
--- Its Flight reply retains each holder as a complete typed identity in the standard dense Arrow identity union.
--- Compatible holder columns compact the selected Arrow positions into that reply layout.
+-- Its Flight reply retains each occupant as a complete typed identity in the standard dense Arrow identity union.
+-- Compatible occupant columns compact the selected Arrow positions into that reply layout.
 -- A held decision mask applies to fact assertions before key selection, and a masked or historical window issues no commit witness.
 -- An unmasked present window may issue a relation-frontier witness after admitting the complete bounded result.
--- The ordered resolver validates the final staged key set with typed holders and commits occupancy and rows together.
--- Key conflicts expose neither the occupied key nor its holder.
+-- The ordered resolver validates the final staged key set with typed occupants and commits occupancy and rows together.
+-- Key conflicts expose neither the occupied key nor its occupant.
 -- A held range requires an exact published covering generation for the captured frontier and serves one page directly from that path.
 -- DML evaluates CURRENT_TIMESTAMP at the recorded receiver decision reading when resolving the ordered transaction.
 -- An ordinary SQL transaction can assert that this time precedes an exclusive bound.
@@ -721,7 +721,7 @@
 -- A subsequent read on that connection observes at least that applied cut, including submissions from other sessions.
 -- Databases with external transaction sources and nodes without indexing cannot serve this barrier.
 -- SHOW rtdb_hosted_source_barrier is the hosted variant and returns the confirmed deployment identity.
--- It requires a current holder with linearizable reads, a recovered directory checkpoint, and a fresh quorum confirmation.
+-- It requires a current writer with linearizable reads, a recovered directory checkpoint, and a fresh quorum confirmation.
 -- The ordinary hosted Flight source confirmation uses the same barrier before checking the original positions at one admitted catalog cut.
 -- The exact source position and system revision identify one transaction row in that catalog.
 -- A returned decision clock comes from the committed row with both of those coordinates.
@@ -1719,7 +1719,7 @@ rule CommitWriting {
 }
 
 -- In a placed deployment, COMMIT ASYNC sets the connection's await token to an opaque attempt receipt.
--- The holder's bounded memory intake contains provisional offers.
+-- The writer's bounded memory intake contains provisional offers.
 -- A placed submit acknowledges only after observing the exact ordered reservation or its terminal witness.
 -- Covered effectful admission reserves the original slot and funds its terminal witness under the exact request binding.
 -- Exact retry redeems the original slot, and a retired issuance namespace excludes recreation.

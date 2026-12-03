@@ -1,5 +1,5 @@
 //! The writer's side of the erase ledger (`domain::erase_ledger`): the entry each erase owes is written before the
-//! erase is acknowledged, and a holder that stopped between the two writes it on its next pass.
+//! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_types::{Anomaly, Result};
@@ -7,7 +7,7 @@ use rtdb_types::{Anomaly, Result};
 use super::MultiDatabase;
 
 impl MultiDatabase {
-    /// Writes the ledger entry of the pending erase when the holder that committed it stopped before writing it.
+    /// Writes the ledger entry of the pending erase when the writer that committed it stopped before writing it.
     /// Nothing is published between an erase's commit and its entry, so the fold that replayed its record owes it;
     /// without the entry the erasure rewrite would witness an erase it cannot mask.
     pub(super) async fn ensure_pending_ledger_entry(&self) -> Result<()> {
@@ -23,7 +23,7 @@ impl MultiDatabase {
         self.write_owed_ledger_entry(basis.position().saturating_sub(1)).await
     }
 
-    /// Writes the ledger entry the erase this holder committed at `position` owes, sealed as a publication of its own in
+    /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
     /// the database's fork family; nothing where it erased no row. A retry rewrites the same entry.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {

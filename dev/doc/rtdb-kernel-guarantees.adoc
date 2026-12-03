@@ -187,14 +187,14 @@ Once a declared-loss successor is published, the predecessor stops issuing ackno
 Publication waits for the predecessor's serving lease to have drained.
 
 G17 Location transparency::
-Lossless holder moves, keeper changes and reconfiguration preserve the acknowledged history, the retry outcomes and the meaning of logical read tokens.
+Lossless writer moves, keeper changes and reconfiguration preserve the acknowledged history, the retry outcomes and the meaning of logical read tokens.
 Placement changes can affect latency and cause retryable refusals.
 The journal epoch fences writers, and exact recovery restores the admitted prefix.
 The takeover bound follows G14.2.
 
 G18 Verifiable Multi history::
 Given the configured journal trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
-This evidence survives trims, holder and keeper changes, recovery and quorum loss.
+This evidence survives trims, writer and keeper changes, recovery and quorum loss.
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
@@ -267,5 +267,5 @@ See link:../../verification/kernel/DECISIONS.md[the joint decisions].
 === Adapter refusals
 
 `Overloaded{dimension}` names the exhausted resource, refuses before effects or charge, and leaves the Submit session available for retry.
-`Gone` asks the client to resolve the database again, and `NotHolder` reports a route without the writer tenure.
+`Gone` asks the client to resolve the database again, and `NotWriter` reports a route without the writer tenure.
 Either refusal ends the active Submit session. link:../../verification/kernel/DECISIONS.md#adapter-refusal-vocabulary-owner-2026-12-03[OD-AR1], link:../../rust/proto/rtdb.adapter.v1.proto[Adapter protocol].

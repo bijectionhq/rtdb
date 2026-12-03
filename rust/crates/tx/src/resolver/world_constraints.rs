@@ -116,7 +116,7 @@ impl WindowBudget {
         Ok(())
     }
 
-    async fn holders(
+    async fn occupants(
         &mut self,
         context: &QueryContext,
         cursor: Option<QueryCursor>,
@@ -126,7 +126,7 @@ impl WindowBudget {
     ) -> Result<Vec<Segment<EntityId>>> {
         let Some(mut cursor) = cursor else { return Ok(Vec::new()); };
         let mut limit = self.fetch() - 1;
-        let mut holders = Vec::new();
+        let mut occupants = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
             let rows = batch.batch();
             for row in 0..rows.num_rows() {
@@ -139,10 +139,10 @@ impl WindowBudget {
                 }
                 let valid = unique_segment_interval(rows, row, window)?;
                 self.reservations.push(context.memory.reserve(id.as_value().retained_bytes()?.saturating_add(256))?);
-                holders.push(Segment { valid, value: id });
+                occupants.push(Segment { valid, value: id });
             }
         }
-        Ok(holders)
+        Ok(occupants)
     }
 
     async fn shadow_windows(
@@ -203,9 +203,9 @@ impl FiniteUniqueClaims<'_> {
                         let cursor = rtdb_query::open_archived_world_unique_window(
                             Arc::clone(context), owner, shadow, path.column, &key, window, self.budget.fetch(),
                         ).await?;
-                        let holders = self.budget.holders(context, cursor, path.column, &key, window).await?;
-                        self.budget.require_masked_holders(
-                            owner, &self.local, self.overlay, &frozen[..depth], &local, holders,
+                        let occupants = self.budget.occupants(context, cursor, path.column, &key, window).await?;
+                        self.budget.require_masked_occupants(
+                            owner, &self.local, self.overlay, &frozen[..depth], &local, occupants,
                         ).await?;
                     }
                     if let Some(column) = root_column {
@@ -213,9 +213,9 @@ impl FiniteUniqueClaims<'_> {
                             Arc::clone(parent), owner, relation, column, Some(&key), window, basis,
                             None, self.budget.fetch(),
                         ).await?;
-                        let holders = self.budget.holders(parent, cursor, column, &key, window).await?;
-                        self.budget.require_masked_holders(
-                            owner, &self.local, self.overlay, frozen, &local, holders,
+                        let occupants = self.budget.occupants(parent, cursor, column, &key, window).await?;
+                        self.budget.require_masked_occupants(
+                            owner, &self.local, self.overlay, frozen, &local, occupants,
                         ).await?;
                     }
                 }
@@ -226,25 +226,25 @@ impl FiniteUniqueClaims<'_> {
 }
 
 impl WindowBudget {
-    async fn require_masked_holders(
+    async fn require_masked_occupants(
         &mut self,
         owner: &str,
         local: &Arc<QueryContext>,
         overlay: &OwnedRelation,
         newer: &[FrozenLayer],
         claims: &[Segment<EntityId>],
-        mut holders: Vec<Segment<EntityId>>,
+        mut occupants: Vec<Segment<EntityId>>,
     ) -> Result<()> {
-        ordered_segments(&mut holders, unique_uncovered)?;
-        for holder in holders {
-            let start = claims.partition_point(|part| part.valid.upper() <= holder.valid.lower());
-            for claim in claims[start..].iter().take_while(|claim| claim.valid.lower() < holder.valid.upper()) {
-                let overlap = claim.valid.intersection(holder.valid).ok_or_else(unique_uncovered)?;
+        ordered_segments(&mut occupants, unique_uncovered)?;
+        for occupant in occupants {
+            let start = claims.partition_point(|part| part.valid.upper() <= occupant.valid.lower());
+            for claim in claims[start..].iter().take_while(|claim| claim.valid.lower() < occupant.valid.upper()) {
+                let overlap = claim.valid.intersection(occupant.valid).ok_or_else(unique_uncovered)?;
                 let mut windows = Vec::new();
-                self.shadow_windows(local, owner, overlay, &holder.value, overlap, &mut windows).await?;
+                self.shadow_windows(local, owner, overlay, &occupant.value, overlap, &mut windows).await?;
                 if windows_cover(&mut windows, overlap) { continue; }
                 for (context, shadow) in newer {
-                    self.shadow_windows(context, owner, shadow, &holder.value, overlap, &mut windows).await?;
+                    self.shadow_windows(context, owner, shadow, &occupant.value, overlap, &mut windows).await?;
                 }
                 if !windows_cover(&mut windows, overlap) { return Err(unique_taken()); }
             }
@@ -448,9 +448,9 @@ impl ArchivedWorldConstraints<'_> {
                 if let Some(hit) = rtdb_query::lookup_owned_unique(
                     Arc::clone(parent), self.owner, self.relation, claim.path, claim.column, key, self.valid,
                 ).await? {
-                    let holder = occupancy_value_at(&parent.memory, hit.row.batch(), 0, "_id", unique_uncovered)?
+                    let occupant = occupancy_value_at(&parent.memory, hit.row.batch(), 0, "_id", unique_uncovered)?
                         .owned_entity_id()?;
-                    if !self.after.contains(&holder) && !frozen_masks.contains(&holder) {
+                    if !self.after.contains(&occupant) && !frozen_masks.contains(&occupant) {
                         return Err(unique_taken());
                     }
                 }
@@ -502,16 +502,16 @@ async fn prepare_finite_unique_claims<'a>(
         }
         let mut claims = BTreeMap::new();
         for (key, windows) in affected {
-            let mut holders = Vec::new();
+            let mut occupants = Vec::new();
             for window in merge_windows(windows)? {
                 let cursor = rtdb_query::open_staged_unique_window(
                     Arc::clone(&local), owner, overlay, column, &key, window, budget.fetch(),
                 ).await?;
-                holders.extend(budget.holders(&local, cursor, column, &key, window).await?);
+                occupants.extend(budget.occupants(&local, cursor, column, &key, window).await?);
             }
-            ordered_segments(&mut holders, unique_taken)?;
-            if !holders.is_empty() {
-                claims.insert(key, holders);
+            ordered_segments(&mut occupants, unique_taken)?;
+            if !occupants.is_empty() {
+                claims.insert(key, occupants);
             }
         }
         if !claims.is_empty() {

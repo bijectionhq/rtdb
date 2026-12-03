@@ -1,4 +1,4 @@
-//! The holder's flush cut (bounded-holder-cutover §2.3).
+//! The writer's flush cut (bounded-writer-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and trims the journal through the previous `RootPublish`.

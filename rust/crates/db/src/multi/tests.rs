@@ -273,7 +273,7 @@ async fn jobs_and_leases_name_the_newest_published_root_not_the_one_the_residenc
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "first")).await.unwrap();
     let first = writer.flush().await.unwrap().expect("live rows are due");
-    let job = writer.job_root().expect("a flushed holder plans jobs at its published root");
+    let job = writer.job_root().expect("a flushed writer plans jobs at its published root");
     writer.transact(&put(2, 2, "second")).await.unwrap();
     let second = writer.flush().await.unwrap().expect("live rows are due");
     assert_ne!(first, second);
@@ -744,8 +744,8 @@ async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
     writer.flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.sealing().put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
-    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].holder,
-        crate::domain::tags::TagHolder::Tenure(writer.authority().unwrap().epoch.0),
+    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
+        crate::domain::tags::TagWriter::Tenure(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
 
     collect_all(&cell).await;
@@ -1403,7 +1403,7 @@ async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
     }
 }
 
-/// A durable stub of the control plane's due items: the last set armed for each database, which outlives any holder.
+/// A durable stub of the control plane's due items: the last set armed for each database, which outlives any writer.
 #[derive(Default)]
 struct DueItems {
     armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, crate::ObligationSet>>,
@@ -1497,7 +1497,7 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
     drop(writer);
 
     let folded = cell.reader(DATABASE).await.obligations().await.unwrap();
-    assert!(folded.through >= armed.through, "storage folds at the head the holder left");
+    assert!(folded.through >= armed.through, "storage folds at the head the writer left");
     let mut successor = cell.writer(DATABASE, 2).await;
     successor.options.obligation_sink = Some(due.clone());
     let taken = successor.obligations().await.unwrap();
@@ -1820,7 +1820,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
 }
 
 #[tokio::test]
-async fn a_follower_opened_from_a_root_folds_the_store_holds_before_it_and_plans_under_the_holders_horizon_once_promoted() {
+async fn a_follower_opened_from_a_root_folds_the_store_holds_before_it_and_plans_under_the_writers_horizon_once_promoted() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1857,11 +1857,11 @@ async fn a_follower_opened_from_a_root_folds_the_store_holds_before_it_and_plans
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().expect("the root offers the job");
     assert!(built.publication().horizon.is_none_or(|planned| planned <= horizon),
-        "the promoted holder's compaction keeps every version a read at the held basis sees");
+        "the promoted writer's compaction keeps every version a read at the held basis sees");
 }
 
 #[tokio::test]
-async fn holder_and_worker_publish_a_compaction_under_the_horizon_the_holder_planned() {
+async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_planned() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1887,11 +1887,11 @@ async fn holder_and_worker_publish_a_compaction_under_the_horizon_the_holder_pla
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
     assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
-        "a follower folds the same horizon its holder checked the publication against");
+        "a follower folds the same horizon its writer checked the publication against");
 }
 
 #[tokio::test]
-async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_collected() {
+async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_collected() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1986,7 +1986,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "first")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
-    let root = writer.job_root().expect("a flushed holder has a published root");
+    let root = writer.job_root().expect("a flushed writer has a published root");
     assert!(cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!cell.storage.root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
     crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
@@ -2065,7 +2065,7 @@ async fn a_deregistered_root_leaves_nothing_behind_in_the_registry() {
 }
 
 #[tokio::test]
-async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_holder_and_follower() {
+async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_writer_and_follower() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2143,7 +2143,7 @@ async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
         first.flush().await.unwrap().unwrap();
     }
     assert!(first.retained_floor().is_some_and(|floor| floor > set_at), "the window's record is trimmed");
-    assert_eq!(cell.reader(DATABASE).await.history_window(), window, "a follower reads the holder's window");
+    assert_eq!(cell.reader(DATABASE).await.history_window(), window, "a follower reads the writer's window");
 
     let mut second = cell.writer(DATABASE, 2).await;
     assert_eq!(second.history_window(), window, "the root carries the window across the failover");
@@ -2527,7 +2527,7 @@ fn ttl(key: u8, micros: u64) -> Transact {
 }
 
 #[tokio::test]
-async fn holder_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
+async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
     let limits = rtdb_index::fold_meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
@@ -2612,17 +2612,17 @@ impl crate::WorkerDirectory for Workers {
 }
 
 #[tokio::test]
-async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused() {
+async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused() {
     use rtdb_identity::{Role, admit_any, admit_roles};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot};
     let cell = Cell::new();
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
-    let (worker, holder, stranger) = (tls_identity(&authority, "cell").await, tls_identity(&authority, "cell").await,
+    let (worker, db_writer, stranger) = (tls_identity(&authority, "cell").await, tls_identity(&authority, "cell").await,
         tls_identity(&authority, "other").await);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let workers = || Arc::new(Workers(vec![(worker.node(), listener.local_addr().unwrap())]));
-    let (holder_jobs, stranger_jobs) = (
-        crate::JobDispatcher::new(cell.storage.clone(), workers(), holder.client_config(admit_roles("cell", &[Role::Node])).unwrap()),
+    let (writer_jobs, stranger_jobs) = (
+        crate::JobDispatcher::new(cell.storage.clone(), workers(), db_writer.client_config(admit_roles("cell", &[Role::Node])).unwrap()),
         crate::JobDispatcher::new(cell.storage.clone(), workers(), stranger.client_config(admit_any()).unwrap()),
     );
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -2635,15 +2635,15 @@ async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
         ledger: rtdb_maintenance::jobs::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
-    assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
-        "the worker answers a holder of its cell");
+    assert!(matches!(writer_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
+        "the worker answers a writer of its cell");
     assert!(stranger_jobs.dispatch(request).await.unwrap().is_none(), "the worker refuses a peer of another cell");
     cancellation.cancel();
     served.await.unwrap().unwrap();
 }
 
 #[tokio::test]
-async fn a_worker_builds_a_derived_artefact_at_the_holders_root_and_the_holder_records_it_once() {
+async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_records_it_once() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;

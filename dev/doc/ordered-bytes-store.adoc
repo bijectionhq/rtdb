@@ -288,7 +288,7 @@ The writer can then collect superseded manifests outside the retained checkpoint
 == Ordering ceiling and sharded resolution
 
 An installation's appends share one version line.
-Today one holder bounds ordering, resolution and its resident set (object storage is elastic).
+Today one writer bounds ordering, resolution and its resident set (object storage is elastic).
 The sharded-resolution study explores an ordering tier separate from place-sharded resolvers and storage, with epoch-fenced place handoff.
 Its model and configurations live in link:../../verification/future/[future verification studies].
 The kernel rollout specifies one order per database.

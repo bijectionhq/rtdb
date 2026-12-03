@@ -57,7 +57,7 @@ Public pgwire accepts the existing text, keyword, signed integer and UUID entity
 * Source replay stores Arrow Binary facts and typed Binary operation operands, with the existing validity, presence and operation positions.
   Archive effects and residues keep their original origin and exact event coordinates.
   Replay validates the Binary put cell against its stored complete typed handle.
-  Replay constraint member receipts keep the Utf8 member key and use holder marker `02` followed by the existing big-endian u64 length and raw bytes for a Binary holder.
+  Replay constraint member receipts keep the Utf8 member key and use writer marker `02` followed by the existing big-endian u64 length and raw bytes for a Binary writer.
   Where a prepared Sample membership exclusion names a Binary identity, send SHA-256 of byte `ff` followed by the raw identity payload in the existing sorted digest list.
 
 == Applied confirmation

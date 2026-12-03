@@ -8,7 +8,7 @@ use rtdb_types::{
     EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis,
 };
 
-use super::holder::{Cut, FoldMeta, FoldMetaEffect};
+use super::db_writer::{Cut, FoldMeta, FoldMetaEffect};
 use super::{BranchTable, CountRange, CustodyGroupId, GroupedCount, RankedIndexKind};
 
 pub fn ordered_indexes() -> TableRef { TableRef::new("xt", "ordered_indexes") }

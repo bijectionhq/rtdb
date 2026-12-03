@@ -1918,7 +1918,7 @@ mod equality_allocation_tests {
         Value::Timestamp { value, unit, timezone: timezone.map(str::to_owned) }
     }
 
-    fn holder(value: Value) -> Value {
+    fn wrapped(value: Value) -> Value {
         Value::Struct(rtdb_types::StructFields::from([("at".to_owned(), Value::list(vec![value])), ("n".to_owned(), Value::I64(1))]))
     }
 
@@ -1926,11 +1926,11 @@ mod equality_allocation_tests {
     fn nested_date_times_equal_under_the_session_zone_share_a_hash() {
         use rtdb_types::TimeUnit::{Microsecond, Millisecond};
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
-        let micros = [holder(timestamp(86_400_000_000, Microsecond, None))];
+        let micros = [wrapped(timestamp(86_400_000_000, Microsecond, None))];
         let equal = [
-            [holder(timestamp(86_400_000, Millisecond, None))],
-            [holder(timestamp(86_400_000_000, Microsecond, Some("UTC")))],
-            [holder(Value::DateDay(1))],
+            [wrapped(timestamp(86_400_000, Millisecond, None))],
+            [wrapped(timestamp(86_400_000_000, Microsecond, Some("UTC")))],
+            [wrapped(Value::DateDay(1))],
         ];
         assert!(rows_equal(&micros, &equal[0], "UTC", &memory).unwrap());
         for other in &equal {
@@ -1938,7 +1938,7 @@ mod equality_allocation_tests {
                 assert_eq!(equality_hash(&micros, "UTC"), equality_hash(other, "UTC"), "{other:?}");
             }
         }
-        let later = [holder(timestamp(86_400_000_001, Microsecond, None))];
+        let later = [wrapped(timestamp(86_400_000_001, Microsecond, None))];
         assert!(!rows_equal(&micros, &later, "UTC", &memory).unwrap());
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1970,7 +1970,7 @@ mod equality_allocation_tests {
     #[test]
     fn distinct_nested_date_times_spread_across_hashes() {
         let hashes: std::collections::HashSet<u32> = (0..1_000i64)
-            .map(|second| equality_hash(&[holder(timestamp(second * 1_000_000, rtdb_types::TimeUnit::Microsecond, None))], "UTC"))
+            .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_types::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
     }

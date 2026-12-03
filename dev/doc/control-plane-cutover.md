@@ -53,7 +53,7 @@ The integration pass made these changes:
 
 ### The storage adoption pass
 
-This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf4fe4..cb96929919`):
+This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf4fe4..cb96929919`):
 
 - **Fork pins.** `Holding::fork` and `Held::fork` return the pin `(at, root)` that `MultiDatabase::fork` returns.
   `NameState::Creating` carries an optional `rtdb_directory::Basis {parent, at, root}`.
@@ -77,14 +77,14 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
 - **Fork children are writable.** They open through `residence` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
-  A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-holder-cutover.md` §11.13).
+  A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-writer-cutover.md` §11.13).
   `Agent::run` drives only `DomainStorage::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
   Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
   The node reaches its domain through `Residences::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
   Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
   This is a P4 key class: a member item in the domain's partition (`Table::{query_workers, advertise_worker, withdraw_worker}`).
-  Holders dispatch jobs over it (`RosterWorkers`); nothing collects from it.
+  Writers dispatch jobs over it (`RosterWorkers`); nothing collects from it.
   `candidates::members` returns node members only, so worker members are never activation, ingress, disposal or lifecycle candidates.
   The reconciler's former `rtdb.multi/no-collector` alarm is gone: the reconciler cannot map a domain to its pools, so it cannot tell that a domain has no node.
 - **Park and jobs.** `Agent::park` calls `MultiServing::park() -> Result<Parked>`, which stops the holding's job loop and then parks between ordered writes.
@@ -120,13 +120,13 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
   - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new incarnation.
     To apply it, the drive activates the incarnation and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
-    A redirect sends the request to the new incarnation's holder. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
+    A redirect sends the request to the new incarnation's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
     So a `Live` name always has its window in its log, and the install path does no per-name work.
   - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` means the node's default) applies only to a `Live` name.
-    It CASes `Live(inc) → Live(inc)`, the one transition that changes the window, and then applies the window through the holder. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
+    It CASes `Live(inc) → Live(inc)`, the one transition that changes the window, and then applies the window through the writer. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
   - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. `RestorePoints` reports it as the readable floor.
 - **Restore points (SPEC §5.9, limit 12; EG-W4).** A fork or restore can land on any system time in the restorable range, as a fork of the current root capped at that time (storage `0ca17b9e60`…`8a15a2bc6e`). The readable floor and the restorable range are reported apart.
-  - **Query.** `Request::RestorePoints{name}` (role `Reconcile`, read only) resolves like any name request and is answered by the holder through `Holding::restore_points`. Activating wakes a parked database, which is acceptable for a query.
+  - **Query.** `Request::RestorePoints{name}` (role `Reconcile`, read only) resolves like any name request and is answered by the writer through `Holding::restore_points`. Activating wakes a parked database, which is acceptable for a query.
   - **Answer.** `port::RestorePoints { readable_floor: {system_time_micros, history_window_secs}, restorable: {from_micros, through_micros} }`, from `history_floor()`, `history_window()` and `MultiDatabase::restorable_range()` (read only, no flush or hold).
   - **Restore refusal.** A `rtdb/basis-retired` refusal of `Restore{cut}` keeps its code, category and context, and its message names the restorable range and the readable floor.
 - **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
@@ -138,13 +138,13 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   - **Collection of incarnations no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed incarnation whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
   - **`Destroy` items have their own request.** Until now the reconciler sent a `destroy` item as `Dispose{inc}`, which would tombstone the roots of an incarnation that might still be live, and nothing ever cleared the item. Nothing in the tree arms a `destroy` item today.
     Storage owns key destruction:
-    - a live incarnation's holder destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
+    - a live incarnation's writer destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
     - a disposed incarnation's unit keys go in the sweep that `collect_disposed` answers `Gone` for.
 
     So `Obligation::Destroy` now maps to `Act::Destroy` and `peer::Request::Destroy{inc}` (role `Reconcile`). `Agent::destroy` only calls `collect_disposed`, never `dispose`:
     - `Gone` clears the item;
     - `Remaining{until}` re-arms it at `until`;
-    - `rtdb/not-disposed` also clears it, because the holder's grace then owns the keys, and if the incarnation is disposed later its `dispose` item's `Gone` covers them.
+    - `rtdb/not-disposed` also clears it, because the writer's grace then owns the keys, and if the incarnation is disposed later its `dispose` item's `Gone` covers them.
 
 ### The Logkeeper fork-basis and renewal pass
 
@@ -160,7 +160,7 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 - **Renewal in place (SPEC P6).** `rtdb_journal_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
   `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
   A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
-  `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Holders therefore never release because of a renewal. `Standing::Release` before expiry stays only as the fallback when renewal, or its install, has failed until `release_lead` before the presented chain expires.
+  `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Writers therefore never release because of a renewal. `Standing::Release` before expiry stays only as the fallback when renewal, or its install, has failed until `release_lead` before the presented chain expires.
 - **Archive roots.** Since `7d907fd`, keepers write a log's archive root on `Create`. RTDB's create path calls `Keepers::create` and needs no archive bucket access for it.
 
 ### The in-place restore pass
@@ -170,12 +170,12 @@ That design broke erasure: an erase in the successor never reached the ended pre
 A restore now happens in place, on the same incarnation, journal, keys and name (SPEC §5.9).
 
 - **Requests.** `Request::RestoreAt{name, as_of, keep_undone}` and `Request::Restore{name, cut, keep_undone}` (`keep_undone` is serde default `false` and omitted when false).
-  Both resolve the name item, which must be `Live(inc)`, activate `inc`'s holder, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
+  Both resolve the name item, which must be `Live(inc)`, activate `inc`'s writer, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
   `Restore{cut}` first maps the cut to the system time of the newest retained root at or below it (`Holding::cut_time`: `retained_root(Some(cut))`, then `MultiDatabase::basis_time`).
   The answer is `Outcome::Restored{name, inc, restored: {cap, at, root, kept}}`.
 - **No intent, no transition.** The name item is only read as `Live(inc)` and stays `Live(inc)`; there is no CAS, no lifecycle item and nothing for `reconcile.rs` to resume.
-  A concurrent drop or move is decided by the log: the holder's tenure is fenced or the log is ended, and the restore's append is refused.
-- **Holder side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the holder:
+  A concurrent drop or move is decided by the log: the writer's tenure is fenced or the log is ended, and the restore's append is refused.
+- **Writer side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the writer:
   1. answers the head's last `Restored` when it is already at `as_of`, and changes nothing (idempotent repeat);
   2. seals its tenure: the view closes and the writer stops (`take`), so no write lands between the seal and `Restored`;
   3. calls storage's `MultiDatabase::restore_to`, which appends `Restored{cap, at, root}` on the same journal;
@@ -257,14 +257,14 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 
 ### Placement gaps
 
-1. **The writer outside the reader set.** After a move, drain or overload, the holder can sit outside `rank(inc)[..read_fanout]`.
-   **Choice:** the holder stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(inc, route, members, now, read_fanout)` returns the holder first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
+1. **The writer outside the reader set.** After a move, drain or overload, the writer can sit outside `rank(inc)[..read_fanout]`.
+   **Choice:** the writer stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(inc, route, members, now, read_fanout)` returns the writer first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
    Reasons:
-   - The holder is the one reader that never catches up.
-   - A rebind costs a tenure handoff. It would also fight the drain or overload that moved the holder: `rank[0]` may be the node that shed it.
+   - The writer is the one reader that never catches up.
+   - A rebind costs a tenure handoff. It would also fight the drain or overload that moved the writer: `rank[0]` may be the node that shed it.
    - A quiet database already returns to `rank[0]` without a new mechanism. It parks after `park_after`, and its next activation walks `rank`.
 
-   The holder takes the last rank slot, so the set never exceeds `read_fanout`, and the keepers' bound on reader sessions, tail reads and `Observe` rounds is unchanged. `rank[0]`, the failover candidate, stays in the set whenever `read_fanout` ≥ 2.
+   The writer takes the last rank slot, so the set never exceeds `read_fanout`, and the keepers' bound on reader sessions, tail reads and `Observe` rounds is unchanged. `rank[0]`, the failover candidate, stays in the set whenever `read_fanout` ≥ 2.
    Ingress does not route reads to readers yet (stateless readers, boundary 4 L14). The function is the one place that routing will call.
 2. **Rolling deploys reset cache warmth.** A process's node id is its ECS task id. The issuance function sets it from the caller's session name, the certificate's CN and URI SAN carry it, and the caller can never choose it.
    So the id cannot outlive the task, and the certificate subject cannot follow a persisted id without giving up that property.
@@ -273,13 +273,13 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
    - Members advertise it as `cache`. `candidates::rank_key` orders members by `MemberItem::rank_id`, which is `cache`, else the node id.
    - What `rank` returns still names each member by its certificate's node id, so `successor`, `release(to)`, route hints and every authority check are unchanged.
 
-   A restart that keeps its NVMe cache therefore keeps its place in holder placement, collection, and the peer cache.
+   A restart that keeps its NVMe cache therefore keeps its place in writer placement, collection, and the peer cache.
    On the current Fargate services, task storage does not survive a task replacement, so every lifetime is new there. The persisted id pays off on hosts that keep the cache directory.
    Not done: `RosterWorkers` (job dispatch, `application/residence.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
-3. **`read_fanout` and demand-driven `k_d`.** SPEC P1 puts `read_fanout` in genesis `config`, changed by a holder-committed `Config` record. Boundary 4 §2.7 wants `k_d` to grow with measured read demand.
-   **Proposed owner: the holder.** It is the only process that may commit `Config`, and it is always in the reader set (gap 1).
-   Ingress spreads reads over the `k` readers least-loaded first, so the holder sees about `1/k` of the demand. Its own read rate times the current `read_fanout` estimates the total without any reader reporting to it.
-   The holder raises `read_fanout` when that estimate stays above a per-reader target, lowers it after a sustained quiet period (with hysteresis), and caps it by configuration.
+3. **`read_fanout` and demand-driven `k_d`.** SPEC P1 puts `read_fanout` in genesis `config`, changed by a writer-committed `Config` record. Boundary 4 §2.7 wants `k_d` to grow with measured read demand.
+   **Proposed owner: the writer.** It is the only process that may commit `Config`, and it is always in the reader set (gap 1).
+   Ingress spreads reads over the `k` readers least-loaded first, so the writer sees about `1/k` of the demand. Its own read rate times the current `read_fanout` estimates the total without any reader reporting to it.
+   The writer raises `read_fanout` when that estimate stays above a per-reader target, lowers it after a sustained quiet period (with hysteresis), and caps it by configuration.
    Not implemented, because it is not small:
    - The adapter has no `Config` record append, and no fold of it.
    - Genesis writes `StreamConfig::default()` (`application/lifecycle.rs`).
@@ -292,13 +292,13 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 
 - **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<inc>#<reason>`.
   - `through` is the journal position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
-  - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, tenure end, pool move); a serving holder's arms and clears (`tend`, commit-time) are not exact.
+  - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, tenure end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
   - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
   - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so an incarnation holds at most one item per reason. Storage reports at most one obligation per reason.
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
-  - The holder owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
-  - The items are timeliness only (EA15). An item that fires early or twice wakes a database that owes nothing, and that holder clears it.
+  - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
+  - The items are timeliness only (EA15). An item that fires early or twice wakes a database that owes nothing, and that writer clears it.
   - The code is in `multi/src/agent/owed.rs`.
 - **Every route to idle arms them first.**
   - *Orderly park* (`Agent::park`): after `MultiServing::park()` returns `Parked`, the agent arms one item per `Parked.obligations` at its exact time, then routes `Parked` and releases.
@@ -308,28 +308,28 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     2. The agent folds the obligations from the closed database (`MultiDatabase::obligations`). If that fails, it uses `DomainStorage::obligations(inc, log)`.
     3. It arms them at their exact times, then releases.
 
-    If an arm fails, no release is sent. The tenure then fails over after `q_W`, and the items the holder armed while it served stand.
+    If an arm fails, no release is sent. The tenure then fails over after `q_W`, and the items the writer armed while it served stand.
   - *Pool move* (`Agent::extend_log`): the same, with `Activate` aimed at the new pool once `extend` succeeds, and at this pool otherwise.
   - *End* (`Agent::end_log`): arms nothing. An ended log is disposed of, and its keys go with its files.
-  - *Fenced holding*: arms nothing. The new tenure's holder owns the items.
-  - *Crash*: there is no RTDB route. The holder's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle incarnation, so it never sees one to arm for.
-    So a holder keeps its items armed while it serves:
+  - *Fenced holding*: arms nothing. The new tenure's writer owns the items.
+  - *Crash*: there is no RTDB route. The writer's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle incarnation, so it never sees one to arm for.
+    So a writer keeps its items armed while it serves:
     - `Agent::run_owed` runs every `TEND_EVERY` (60 seconds) and calls `Agent::tend` for each holding.
-    - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving holder does that work itself, so the item only covers its crash.
-    - A crash leaves the items armed. They fire `Activate`, the activation fails the tenure over, and the new holder settles them.
+    - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving writer does that work itself, so the item only covers its crash.
+    - A crash leaves the items armed. They fire `Activate`, the activation fails the tenure over, and the new writer settles them.
     - A crash delays an obligation by at most `COVER` plus `q_W`. δ_e is measured in days.
-  - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a holder's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `application::residences`). Scratch residences and worker jobs get none.
+  - *Commit-time arm* (`agent::OwedSink`, storage's `ObligationSink` from `e74949f6cb`): a writer's `DomainStorage` carries the sink (`with_obligation_sink`, next to `with_waker` in `application::residences`). Scratch residences and worker jobs get none.
     - Storage calls it with the database's full obligations once a commit that changes them is durable and before its reply: an erase, a rotation's start, a `KeyRetirement`, the end of `reclaim_keys`, and a custody revocation.
-    - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the tenure's holder owns its items.
+    - `Agent::arm_at_commit` arms them as `tend` does (`awake`, the holding's pool). A database this agent does not hold is left alone: the tenure's writer owns its items.
     - The residences are built before the agent, so `start_node` binds the sink to the agent once it exists. Until then every arm fails.
-    - It cannot serialize with `tend` under the holding's turn: it runs inside the commit, and the turn's holders wait on commits (`park`, `owes_notices`, `tend`'s reclaim pass). It needs no serialization: every arm (commit-time, `tend`, park, tenure end, pool move) writes each reason from its full set under the set's `through`, so whatever order racing writes land in, the table holds the newest fold. There is no cache of what was armed, no ticket and no retry.
-    - Exact beats cover at an equal position. Two sets at one `through` differ only in `WakeLaggards` times and in exact versus covering times. A `tend` re-arming a cover at the same position moves the cover on, as intended (equal rank). A commit-time cover or awake clear landing after a park's exact times at the same position cannot displace them (lower rank), so a parked database's deadline never fires late. Exact times are never later than covers, so the ordering can only make an item fire sooner: a park whose arm failed partway keeps serving with some exact items, which may fire at the holder (an `Accept`) until its next commit raises `through`.
-    - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the holder clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
+    - It cannot serialize with `tend` under the holding's turn: it runs inside the commit, and the turn's writers wait on commits (`park`, `owes_notices`, `tend`'s reclaim pass). It needs no serialization: every arm (commit-time, `tend`, park, tenure end, pool move) writes each reason from its full set under the set's `through`, so whatever order racing writes land in, the table holds the newest fold. There is no cache of what was armed, no ticket and no retry.
+    - Exact beats cover at an equal position. Two sets at one `through` differ only in `WakeLaggards` times and in exact versus covering times. A `tend` re-arming a cover at the same position moves the cover on, as intended (equal rank). A commit-time cover or awake clear landing after a park's exact times at the same position cannot displace them (lower rank), so a parked database's deadline never fires late. Exact times are never later than covers, so the ordering can only make an item fire sooner: a park whose arm failed partway keeps serving with some exact items, which may fire at the writer (an `Accept`) until its next commit raises `through`.
+    - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the writer clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
     - If the arm fails, the reply still goes out, storage logs `rtdb_obligation_arm_failed`, and the next `tend` (or `reclaim_keys`) arms the items.
   - *Install failure after a claim* (`activate_verdict`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
 - **On wake.** `open_writer` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
   So applying ancestors' notices, waking laggards, and destroying a generation at its deadline need `reclaim_keys`.
-  After each install, `Agent::install` spawns `tend(inc, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving holder does.
+  After each install, `Agent::install` spawns `tend(inc, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving writer does.
   The periodic tend runs `reclaim_keys` again whenever an obligation is due.
 - **No park while notices are owed.** After `serving.park()`, and before arming or releasing, `Agent::park` checks `DomainStorage::owes_notices(inc)`.
   While it is true, or when the check fails, the agent runs `reclaim_keys` to apply the notices, restarts the job loop, and keeps serving.
@@ -338,7 +338,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
   It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `activate_verdict` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
   `wake` is synchronous, so it spawns the request and logs a failure. The parent's reclaim pass asks again once per collection grace, and the parent's `WakeLaggards` item keeps it waking.
   `application::residences` passes the waker through `DomainStorage::with_waker`, which copies it into every residence's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
-- **Erasure observer.** `process::start_node` now builds the holders' residences after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
+- **Erasure observer.** `process::start_node` now builds the writers' residences after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
   So forced erasures reach the counter that `Node::metrics_provider` publishes.
   `NodeSettings.residences` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
   Scratch residences (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
@@ -578,7 +578,7 @@ stores the create-only `retry/<cell>/<hh>/<principal digest>/<key>` (timer befor
 verb and request (retry key aside), the planned database, and, once decided, the encoded reply. The same key and
 request answers the recorded reply, or re-drives an unfinished one with its planned database. Another request under
 the key is refused `rtdb.multi/retry-key-reused`, `KeyConflict` on the wire. Undecided replies (`Unavailable`,
-`Overloaded`, `Redirect`, `NotHolder`) are not recorded. The control process lists the 256 retry prefixes every
+`Overloaded`, `Redirect`, `NotWriter`) are not recorded. The control process lists the 256 retry prefixes every
 5 minutes and deletes records whose timer is due, 24 hours after the request (`lifecycle_api::RETRY_FOR`): record
 first, then timer.
 
@@ -592,8 +592,8 @@ repeated drop that finds its database dropped answers `Dropped`. Anomalies map t
 `Refusal.name_taken = 38` once the proto has it: `TODO(name_taken)`), incorrect ones (a window
 past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavailable`.
 
-**`Verdict::HolderActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
-database's id, so ingress's holder backoff (`IngressOptions::{holder_retries, backoff}`) went with it.
+**`Verdict::WriterActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
+database's id, so ingress's writer backoff (`IngressOptions::{writer_retries, backoff}`) went with it.
 
 **IAM delta for the control role** (registers bucket; the Terraform is separate):
 - `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `retry/<cell>/*` and `due/<cell>/retry/*`;
@@ -634,11 +634,11 @@ Those marked *new* do not exist yet.
 
 ```rust
 // rtdb_db::MultiDatabase
-pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-holder-cutover.md §6
+pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
 pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
-pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: holder only; rtdb.multi/history-window past 35 d
+pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: writer only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
 pub async fn basis_time(&self, basis: rtdb_types::rtdb_v1::Basis) -> Result<Timestamp>;   // landed: Restore{cut} maps its root's through to a time
@@ -711,7 +711,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 ## Known compile risks
 
 1. **Logkeeper pin.** `journal-contract`, `journal-history` and `logkeeper` are pinned to `branch = "main"`. Logkeeper `origin/main` does not yet carry `CONTRACT.md` revision 2:
-   - `NodeId`, `View.{holder_node, released, released_to, writer_scope}`;
+   - `NodeId`, `View.{writer_node, released, released_to, writer_scope}`;
    - `Placement`/`extend`, `end(dispose)`, `release(to)` and `JournalError::Unauthorized`;
    - `GenesisSpec` scopes.
 
@@ -735,7 +735,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
 - **In-place restore waits for storage round 32.** `MultiDatabase::restore_to` and `last_restored` are not on `main`; `agent.rs` is written against the expected shape behind one `TODO(storage round 32)`.
 - **`keep_undone` forks have no name.** The kept incarnation is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
-- **A restore drops the holding.** The holder releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
+- **A restore drops the holding.** The writer releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
 - **Items written as `restoring`.** A name item left in the old `Restoring` state no longer deserializes. None should exist before the cutover runs.
 - **History-window and restore-point requests: closed.** They are admin requests again (`78fc1c7b65`), bounded by the
   route's tier (see "The tier (O7), on the route").

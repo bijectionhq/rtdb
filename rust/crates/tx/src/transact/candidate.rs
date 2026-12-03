@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use super::holder::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
+use super::db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use super::*;
 
@@ -691,7 +691,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 }
 
 fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
-    if !matches!(cell, Value::Null | Value::Undefined) && holder::index_key(cell).is_none() {
+    if !matches!(cell, Value::Null | Value::Undefined) && db_writer::index_key(cell).is_none() {
         return Err(Anomaly::incorrect("rtdb/index-key", format!("Index column {name} requires a binary or text value")));
     }
     Ok(())

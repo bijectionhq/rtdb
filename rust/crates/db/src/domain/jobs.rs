@@ -1,14 +1,14 @@
-//! A domain worker's side of the job protocol (`rtdb_maintenance::jobs`), and the holder's planning and acceptance.
+//! A domain worker's side of the job protocol (`rtdb_maintenance::jobs`), and the writer's planning and acceptance.
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
 //! files a root names. It plans the job again there and builds it with the compactor, or the artefact builder of the
-//! domain's registered kinds, that a holder would run.
+//! domain's registered kinds, that a writer would run.
 //!
-//! A job whose root is collected while it reads fails on the missing file, and the holder plans it again at a newer
+//! A job whose root is collected while it reads fails on the missing file, and the writer plans it again at a newer
 //! root; outputs it uploaded are reached by no root, and collection takes them once their tenure ends.
 //!
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
-//! records the output's object names in that keyring before it hands the `Publish` to the holder.
+//! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
 use std::sync::{Arc, Mutex};
 
@@ -47,7 +47,7 @@ impl SnapshotSource for AtRoot {
 }
 
 /// Takes a builder's first publication as the job's result instead of appending it, and stops the build there: the
-/// holder decides it, and whatever the builder would have published next depends on that decision.
+/// writer decides it, and whatever the builder would have published next depends on that decision.
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
@@ -230,7 +230,7 @@ impl DomainStorage {
     }
 
     /// Retires, through `publisher`, every derived file whose definition version has left force at `root` of `inc`.
-    /// A retirement builds nothing, so the holder publishes it itself.
+    /// A retirement builds nothing, so the writer publishes it itself.
     pub async fn retire_artefacts(&self, inc: Uuid, root: JobRoot, publisher: &dyn rtdb_index::DerivedPublisher,
         cancellation: &CancellationToken) -> Result<()>
     {
@@ -311,7 +311,7 @@ impl JobBuilder for DomainJobs<'_> {
 
 impl DomainStorage {
     /// Builds `job` as one publication of its own, and records its objects' names in the publication's keyring before
-    /// returning the `Publish` the holder appends.
+    /// returning the `Publish` the writer appends.
     async fn build_job(&self, inc: Uuid, root: JobRoot, ledger: &LedgerMark, job: &JobKind, cancellation: &CancellationToken)
         -> Result<Option<PublishRecord>>
     {
@@ -331,7 +331,7 @@ impl DomainStorage {
 }
 
 impl MultiDatabase {
-    /// The root a holder plans jobs at: its newest published one.
+    /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
         let tenure = self.tenure?;
         self.state().newest_root()

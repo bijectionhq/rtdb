@@ -255,7 +255,7 @@ enum DatabaseCompletion {
 
 const MAXIMUM_PLACED_OPENS: usize = 8;
 /// How long an owned read stays valid, and so how long the witness it issues vouches for its catalog. A constant of the
-/// owned-read exchange, not a tuning knob: a holder that needs longer opens a new read. A witness must not outlive the
+/// owned-read exchange, not a tuning knob: a writer that needs longer opens a new read. A witness must not outlive the
 /// garbage window that retains its catalog's files, nor the default-erasure grant that keeps a prior generation
 /// readable; both derive from that window, and the read clamps its lifetime to it.
 const OWNED_READ_LIFETIME: Duration = Duration::from_secs(60);
@@ -385,7 +385,7 @@ impl Node {
         if cancellation.is_cancelled() { return Err(cancelled()); }
         self.ensure_open()?;
         let local = self.catalog.database(database).ok();
-        // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new holder.
+        // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
         if matches!(self.factory.options.membership, Membership::Placed) && local.is_none() {
             return Err(lost_placement(database));
         }
@@ -4189,7 +4189,7 @@ impl NativeSession {
         rtdb_types::boxed_with(self, |this| this.retain_owned_read(OwnedReadBasis::Fresh { deployment, required })).await
     }
 
-    /// Retains the already-applied catalog from the current recovered hosted holder.
+    /// Retains the already-applied catalog from the current recovered hosted writer.
     pub async fn open_applied_owned_read(&mut self, floor: &AppliedReadFloor) -> Result<OwnedReadSession> {
         self.retain_owned_read(OwnedReadBasis::Applied { floor }).await
     }

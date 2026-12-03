@@ -8,7 +8,7 @@ fn applied(namespace: u8, position: u64) -> Applied {
 
 fn fence() -> Fence {
     Fence {
-        placement: Placement { epoch: 1, assignment: Some(Holder { assignment_id: [1; 16], holder: "holder".into() }) },
+        placement: Placement { epoch: 1, assignment: Some(Writer { assignment_id: [1; 16], db_writer: "writer".into() }) },
         applied: applied(1, 3),
     }
 }
@@ -55,10 +55,10 @@ fn a_predecessor_read_names_every_receipt_and_batch_time_it_checks() {
         point: point(), namespace: [9; 32], expires_at: Timestamp(100), operation: Operation::Predecessor(predecessor),
     };
     let keys = request.read_keys(&rtdb_types::LineageKeys::for_tests());
-    assert!(keys.contains(&holder::point(&rtdb_types::LineageKeys::for_tests(), &request.point.table, &request.point.id)));
+    assert!(keys.contains(&db_writer::point(&rtdb_types::LineageKeys::for_tests(), &request.point.table, &request.point.id)));
     assert!(keys.contains(&placement_marker_key()));
     for (namespace, position) in [(1, 3), (2, 4), (3, 5)] {
-        assert!(keys.contains(&holder::ReceiptRow::read_key(Some([namespace; 32]), &[namespace; 16])));
+        assert!(keys.contains(&db_writer::ReceiptRow::read_key(Some([namespace; 32]), &[namespace; 16])));
         assert!(keys.contains(&ReadKey::BatchTime { pos: position }));
     }
 }

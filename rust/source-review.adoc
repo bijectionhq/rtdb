@@ -1078,7 +1078,7 @@ MemoryBudget exposes an allocation-free ancestor-control count for caller-owned 
 
 ProducerMetadata owns refresh state, active topics, last-seen epochs and producer-lifetime RoundRobin counters under one serialized caller.
 Immutable snapshots retain their admitted payloads and shared collection geometry independently of later mutable-capability failure.
-Response application preserves holder and error-map stages, full/partial snapshot construction, both partial map replays, epoch/UUID updates and recoverable-error publication.
+Response application preserves writer and error-map stages, full/partial snapshot construction, both partial map replays, epoch/UUID updates and recoverable-error publication.
 PreparedSend retains one partition selection with its record and snapshot across retries.
 The current standalone fixture imports the state implementation directly; production registration and actual DLQ enqueue are pending.
 CHM tree profiles, bootstrap/rebootstrap generations, Cluster node shuffling, network scheduling, throttles, fatal errors, waiter notification and qualified Java math/random/identity providers remain required.

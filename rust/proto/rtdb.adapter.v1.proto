@@ -605,7 +605,7 @@ message Refusal {
     Rescope rescope = 2;
   }
   // Another node holds the writer tenure: send the request there. Without a
-  // node, resolve the holder again. Nothing was applied.
+  // node, resolve the writer again. Nothing was applied.
   message Redirect {
     optional string node = 1;
     optional string addr = 2;
@@ -655,8 +655,8 @@ message Refusal {
     // `rtdb/gone`. Ends a Submit session.
     Gone gone = 28;
     // This node holds no writer tenure for the database. Nothing was applied;
-    // the caller resolves the holder and retries. Ends a Submit session.
-    Empty not_holder = 29;
+    // the caller resolves the writer and retries. Ends a Submit session.
+    Empty not_writer = 29;
     Redirect redirect = 30;
     OutOfWindow out_of_window = 31;
     // The table is not defined in the database.

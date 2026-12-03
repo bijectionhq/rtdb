@@ -36,16 +36,16 @@ impl Point {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Holder {
+pub struct Writer {
     pub assignment_id: [u8; 16],
-    pub holder: String,
+    pub db_writer: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
     pub epoch: u64,
-    pub assignment: Option<Holder>,
+    pub assignment: Option<Writer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,7 +317,7 @@ impl Placement {
             && self
                 .assignment
                 .as_ref()
-                .is_none_or(|a| a.assignment_id != [0; 16] && bounded(&a.holder))
+                .is_none_or(|a| a.assignment_id != [0; 16] && bounded(&a.db_writer))
     }
 }
 
@@ -434,7 +434,7 @@ pub enum Prepared {
 
 /// Runs `check` at the durable head through `set`, or names what `set` lacks.
 fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>) -> Result<T>) -> Result<Lookup<T>> {
-    let reads = holder::Reads::new(set, state.head());
+    let reads = db_writer::Reads::new(set, state.head());
     let view = View { head: state.head(), cut: state.cut(), reads: &reads, pending: state.pending.is_some() };
     let result = check(&view);
     let misses = reads.misses();
@@ -445,11 +445,11 @@ fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>
 impl Request {
     /// The first-round reads of [`Self::prepare`]: the point's row and the receipts its evidence names.
     pub fn read_keys(&self, lineage_keys: &rtdb_types::LineageKeys) -> BTreeSet<ReadKey> {
-        let mut keys = BTreeSet::from([holder::point(lineage_keys, &self.point.table, &self.point.id), placement_marker_key()]);
+        let mut keys = BTreeSet::from([db_writer::point(lineage_keys, &self.point.table, &self.point.id), placement_marker_key()]);
         let mut evidence = Vec::new();
         match &self.operation {
             Operation::Status { key, .. } | Operation::Settle { key, .. } | Operation::Submit { key, .. } => {
-                keys.insert(holder::ReceiptRow::read_key(Some(self.namespace), key));
+                keys.insert(db_writer::ReceiptRow::read_key(Some(self.namespace), key));
             }
             Operation::Observe(fence) => evidence.push(&fence.applied),
             Operation::ReadRoot { fence, writer } | Operation::ReadCustody { fence, writer, .. } => {
@@ -460,7 +460,7 @@ impl Request {
             }
         }
         for applied in evidence {
-            keys.insert(holder::ReceiptRow::read_key(Some(applied.namespace), &applied.key));
+            keys.insert(db_writer::ReceiptRow::read_key(Some(applied.namespace), &applied.key));
             if let Ok(basis) = Basis::from_bytes(&applied.basis) {
                 keys.insert(ReadKey::BatchTime { pos: basis.position() });
             }
@@ -769,12 +769,12 @@ impl Point {
                 )),
             ),
             (
-                "placement_holder".into(),
+                "placement_writer".into(),
                 text_cell(
                     placement
                         .assignment
                         .as_ref()
-                        .map_or_else(String::new, |a| a.holder.clone()),
+                        .map_or_else(String::new, |a| a.db_writer.clone()),
                 ),
             ),
             ("placement_fence_basis".into(), fence_basis),
@@ -1032,7 +1032,7 @@ impl Point {
         let history = state.reads.history(&self.table, &self.id)?.into_iter()
             .filter(|version| version.system_from <= cut.system_time).collect::<Vec<_>>();
         let row_at = |valid_at| {
-            holder::visible(&history, valid_at)
+            db_writer::visible(&history, valid_at)
                 .filter(|version| version.written() == Some(basis) && version.system_from == receipt.system_time)
                 .and_then(|version| version.cells.clone())
                 .ok_or_else(stale)
@@ -1052,7 +1052,7 @@ impl Point {
         let assignment = fence.placement.assignment.as_ref();
         if text("kind") != Some("hosted")
             || text("placement_epoch") != Some(format!("{:020}", fence.placement.epoch).as_str())
-            || text("placement_holder") != Some(assignment.map_or("", |a| a.holder.as_str()))
+            || text("placement_writer") != Some(assignment.map_or("", |a| a.db_writer.as_str()))
             || text("writer") != Some(writer.as_str())
             || binary("incarnation") != Some(basis.incarnation().as_slice())
             || binary("placement_assignment")
@@ -1098,11 +1098,11 @@ const PLACEMENT_MARKER_NAMESPACE: [u8; 32] = *b"rtdb/v1/workload-placement\0\0\0
 const PLACEMENT_MARKER_KEY: &[u8] = b"applied-placement";
 
 fn placement_marker_key() -> ReadKey {
-    holder::ReceiptRow::read_key(Some(PLACEMENT_MARKER_NAMESPACE), PLACEMENT_MARKER_KEY)
+    db_writer::ReceiptRow::read_key(Some(PLACEMENT_MARKER_NAMESPACE), PLACEMENT_MARKER_KEY)
 }
 
 pub(super) fn placement_marker() -> Effect {
-    let row = holder::ReceiptRow { namespace: Some(PLACEMENT_MARKER_NAMESPACE), key: PLACEMENT_MARKER_KEY.to_vec(), encoded: Vec::new() };
+    let row = db_writer::ReceiptRow { namespace: Some(PLACEMENT_MARKER_NAMESPACE), key: PLACEMENT_MARKER_KEY.to_vec(), encoded: Vec::new() };
     Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
 }
 

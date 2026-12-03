@@ -40,7 +40,7 @@ fn a_delete_of_the_receipt_point_is_refused() {
 fn a_fresh_preparation_reads_its_address_marker() {
     let request = Transact::prepare_funded_appointment(vec![5; 16], absent(EntityId::Integer(1)), Timestamp(100)).unwrap();
     let address = ReceiptPoint::decode(&request.requires[0]).unwrap().address().unwrap();
-    assert_eq!(address_read_key(&request), Some(holder::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address)));
+    assert_eq!(address_read_key(&request), Some(db_writer::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address)));
     let Effect::Put { table, cells, .. } = address_marker(address, &request.key) else { panic!("expected a marker put") };
     assert_eq!(table, receipts_table());
     assert_eq!(cells.get(rtdb_temporal::time_map::RECEIPT_KEY), Some(&Value::Binary(address.to_vec())));

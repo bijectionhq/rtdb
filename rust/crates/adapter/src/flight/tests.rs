@@ -457,7 +457,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         Reason::JournalRegressed(proto::refusal::JournalRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
         crate::gone(proto::refusal::GoneCause::Dropped),
-        Reason::NotHolder(proto::Empty {}),
+        Reason::NotWriter(proto::Empty {}),
         Reason::Redirect(proto::refusal::Redirect {
             node: Some("n2".into()),
             addr: None,

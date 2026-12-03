@@ -1737,7 +1737,7 @@ async fn placed_driver(replica: Arc<MemoryLog>, config: ReplicationConfig) -> (R
 }
 
 #[tokio::test]
-async fn a_placed_holder_claims_without_an_election_wait_and_an_idle_term_appends_nothing() {
+async fn a_placed_writer_claims_without_an_election_wait_and_an_idle_term_appends_nothing() {
     let replica = Arc::new(MemoryLog::new(1 << 20));
     // A previous term exists, so the claim is not the first-ever one that ClaimWhenNoTermHasLed makes at once.
     replica.enqueue(raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() })).payload, Timestamp(0)).await.unwrap().durable().await.unwrap();
@@ -1746,7 +1746,7 @@ async fn a_placed_holder_claims_without_an_election_wait_and_an_idle_term_append
     let task = tokio::spawn(driver.run());
     let mut status = handle.watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| matches!(status.role, Role::Leading(_)))).await
-        .expect("the holder claims within the claim wait, not the hour-long election wait").unwrap();
+        .expect("the writer claims within the claim wait, not the hour-long election wait").unwrap();
     let after_claim = replica.latest().unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(replica.latest().unwrap(), after_claim, "an idle term without heartbeats appends nothing");

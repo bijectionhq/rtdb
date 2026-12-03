@@ -1,6 +1,6 @@
 use super::*;
 
-/// The `rtdb$receipts` row an armed erase receipt replaces its pending one with. The holder
+/// The `rtdb$receipts` row an armed erase receipt replaces its pending one with. The writer
 /// writes it as an ordinary update in its next batch; nothing else reads the pending row.
 pub struct ReceiptUpdate {
     pub table: TableRef,
@@ -24,7 +24,7 @@ impl TransactState {
         }
         let mut armed = pending.receipt.clone();
         armed.receipt.erasure = Some(Erasure::Armed { unreadable_by });
-        let row = holder::ReceiptRow {
+        let row = db_writer::ReceiptRow {
             namespace: pending.key.namespace,
             key: armed.receipt.key.clone(),
             encoded: armed.encode()?,

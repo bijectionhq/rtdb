@@ -18,11 +18,11 @@ pub struct Cut {
     pub system_time: Timestamp,
 }
 
-/// Everything a holder decides against at its head: the live index over the current catalog, the catalog itself and the
+/// Everything a writer decides against at its head: the live index over the current catalog, the catalog itself and the
 /// bounded non-row metadata.
 ///
 /// The snapshot's file view holds only the tables whose catalog leaves are resident: a read or decision first calls
-/// [`HeadState::make_resident`] for the tables it touches, so holder memory stays bounded by the page cache.
+/// [`HeadState::make_resident`] for the tables it touches, so writer memory stays bounded by the page cache.
 #[derive(Clone, Debug)]
 pub struct HeadState {
     pub snapshot: Snapshot,
@@ -657,7 +657,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cache_sized_at_nothing_funds_an_outputs_sketch_read_from_the_holders_budget_and_refuses_cleanly_without_it() {
+    async fn a_cache_sized_at_nothing_funds_an_outputs_sketch_read_from_the_writers_budget_and_refuses_cleanly_without_it() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (rewrite, _) = masked_rewrite(&store, &[1, 3]).await;
         let (_, funded) = erased_head_with(&store, PageCache::funding_reads_from(MemoryBudget::new(0), MemoryBudget::new(1 << 24)));

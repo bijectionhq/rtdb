@@ -252,7 +252,7 @@ The authority uses the following JSON shapes.
 
 [source,text]
 ----
-placement = { epoch, assignment: null | { assignment_id, holder } }
+placement = { epoch, assignment: null | { assignment_id, writer } }
 applied = { namespace, key, basis, system_time_micros }
 fence = { placement, applied }
 predecessor = { fence, writer: applied, close: applied, closure }
@@ -262,7 +262,7 @@ family = "advance-placement" | "claim-writer" | "write" | "close-writer" | "clos
 ----
 
 The epoch is a positive unsigned 64-bit integer.
-Holder is a bounded identity string.
+Writer is a bounded identity string.
 The installation intent, assignment ID and closure are nonzero 16-byte identifiers.
 The namespace and request digest are 32 bytes, the key is 16 through 64 bytes, and Basis is an opaque 24-byte token.
 Represent each byte field in UserInfo as an array of unsigned byte integers.
@@ -276,9 +276,9 @@ Store the returned namespace, receipt key, Basis and system time before publishi
 Treat `Then` as the positive control-operation outcome.
 
 RTDB authors the authority row on the configured point at validity `[validAtMicros, infinity)`.
-The row contains the original incarnation, `kind = 'hosted'`, a 20-character zero-padded `placement_epoch`, `placement_assignment`, `placement_holder`, `placement_fence_basis` and `writer`.
+The row contains the original incarnation, `kind = 'hosted'`, a 20-character zero-padded `placement_epoch`, `placement_assignment`, `placement_writer`, `placement_fence_basis` and `writer`.
 A replacement preserves the last actual predecessor close Basis in `predecessor_retirement_basis`.
-A vacant placement uses an empty assignment and holder and has a positive placement receipt.
+A vacant placement uses an empty assignment and writer and has a positive placement receipt.
 A catalog-only vacancy can advance past its last native close by presenting `previous.closed` with that close and using the higher accepted epoch.
 The claim marker is lowercase hex of the exact Claim request key.
 Close uses the 16 closure bytes as its request key and writes `closed:<lowercase closure hex>`.
@@ -332,23 +332,23 @@ A matching positive outcome wins if already retained.
 Otherwise a winning settlement persists `rtdb/managed-workload-attempt-settled` as a Refused receipt under the original attempt identity.
 
 * Build `verified_grant` only from a configured issuer's authenticated authorization.
-For an assignment, bind the accepted holder, placement epoch and assignment to the grant.
+For an assignment, bind the accepted writer, placement epoch and assignment to the grant.
 Match the submitted expected fence and original writer to that authority.
 Resolve the writer point from the original attachment's trusted configuration.
 The request cannot choose a relation, row or branch that satisfies its own authorization.
 Use the original database and branch and treat Basis values as opaque RTDB bytes.
 * Give placement advance, writer claim, writer close, assignment mutation, receipt access and recovery distinct typed permissions.
-A placement advance compares the exact predecessor fence version and requires the original writer's positive ordered closure evidence when displacing a holder.
+A placement advance compares the exact predecessor fence version and requires the original writer's positive ordered closure evidence when displacing a writer.
 The first placement uses an explicit empty predecessor, and a confirmed vacancy carries its own ordered evidence.
 The new fence and its receipt publish together on the original database.
 A writer claim compares the exact accepted assignment and fence version and binds its original applied receipt.
 A close compares that same fence and original writer and records the closed state and its receipt in one decision.
 An assignment data mutation must preserve the fence and writer authority rows.
 Check permission for every operation in each arm before either arm can produce effects.
-* For each new assignment decision, compare the exact epoch, assignment, holder and fence written Basis at the ordered writer cut.
+* For each new assignment decision, compare the exact epoch, assignment, writer and fence written Basis at the ordered writer cut.
 Authenticate the original writer's applied receipt by key, Basis and system time and compare that written version at the configured valid-time point and the current decision-time point.
 Require a live writer and an unexpired grant at the ordered decision.
-Closure and replacement share that order with mutation, so a delayed former-holder request fails even while its credential remains valid.
+Closure and replacement share that order with mutation, so a delayed former-writer request fails even while its credential remains valid.
 An out-of-band preflight can guide the caller, and admission depends on the same-order comparison.
 The route must enforce expiry and the fence at the last decision that can admit an effect, including eventual timed settlement, before admitting timed writes.
 * Bind the canonical operation and its immutable assignment evidence to the retained result under `(namespace, key)`.
@@ -429,9 +429,9 @@ Version 8 requires exactly one `placement_fence` object and rejects all other au
 |===
 
 Derive the close epoch from the cell's exact retained placement intent.
-Derive the claim epoch and nonzero 16-byte assignment from the admitted placement and holder.
+Derive the claim epoch and nonzero 16-byte assignment from the admitted placement and writer.
 Issue separate credentials for these roles through the assignment issuer's `Client` authentication on the direct managed writer listener.
 RTDB checks the grant's exact incarnation, epoch and operation, and checks the assignment on ClaimWriter.
 The control credential can establish a session and perform its one action, with no Store data operations.
-For data appends, the holder binds the generation returned by ClaimWriter to a connection using its separately admitted data credential.
+For data appends, the writer binds the generation returned by ClaimWriter to a connection using its separately admitted data credential.
 Version 6 and version 7 Store grants and other workload grants have no placement fence authority.

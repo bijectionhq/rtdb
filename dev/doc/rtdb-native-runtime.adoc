@@ -87,7 +87,7 @@ A control plane collecting a disposed database passes over it again every `colle
 Each publication has its own keyring under the fork family's lineage key.
 The erase job writes replacement patches, registers the scoped replacements and punctures sealed pages that databases outside the erase scope no longer need.
 The collector retires the keyring when its covered objects are gone, and the last disposed member triggers destruction of the family's lineage key. link:../../rust/crates/db/src/domain/erasure.rs[Erase job] · link:../../rust/crates/db/src/domain/collection.rs[Collection and disposal]
-The holder plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.
+The writer plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.
 `plaintextCache` keeps up to `memoryBytes` of opened units in memory.
 A cache entry expires when the keyring lease that opened it ends, at most 30 seconds from the keyring read.
 An open after expiry reads the current keyring before returning bytes.
@@ -110,7 +110,7 @@ The interval starts at the later of the readable floor and the first batch time 
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
 A fork below the root's head carries its cap in the child's genesis `ForkBasis`.
 `Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
-For an older cut, the holder appends `Restored` to the live incarnation's journal under its current tenure.
+For an older cut, the writer appends `Restored` to the live incarnation's journal under its current tenure.
 The cap hides undone writes in that incarnation and preserves applied erasures.
 Declared-loss salvage owns the separate successor-incarnation path. link:control-plane-cutover.md[Restore and salvage]
 
@@ -218,6 +218,6 @@ Read on the same connection once the command returns `1`.
 The command returns an error on a node without an indexer or a database that ingests transactions through an external source.
 
 Use `SHOW rtdb_hosted_source_owner` in the read transaction used to verify known exact transaction coordinates.
-It returns the source history only when the attached hosted holder has recovered the directory's durable checkpoint and a quorum confirms its current epoch.
+It returns the source history only when the attached hosted writer has recovered the directory's durable checkpoint and a quorum confirms its current epoch.
 The confirmation samples no source-log tip and makes no claim about whether a particular transaction is applied.
 The caller checks its exact coordinates inside the read snapshot and refuses when the snapshot does not contain them.

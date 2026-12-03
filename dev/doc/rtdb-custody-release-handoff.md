@@ -159,7 +159,7 @@ originalFamilyReadbackLayout:
 The layout supplies the physical relations for every application projection.
 The action continues to select the fixed columns, points and validity instants described below.
 The UserInfo subject matches the installed custody provider owner.
-The issuer commissions the exact current installation, database, incarnation, assignment holder and fence, ClaimWriter and named Fork creation.
+The issuer commissions the exact current installation, database, incarnation, assignment writer and fence, ClaimWriter and named Fork creation.
 After Classic import the ordered ClaimWriter follows the assignment fence and the Fork follows that ClaimWriter.
 A Client handshake pins the local writer attachment for that session.
 
@@ -1027,7 +1027,7 @@ The nonce digest hashes the decoded 32 nonce bytes.
 Other commitments are 32-byte SHA-256 hex.
 The four decision and Version digests commit independently reviewed current application evidence.
 The application owner must remove the current authorization projection when any of those Versions or the underlying decision cease to apply.
-The holder cannot renew a changed authorization at the same hold identity.
+The writer cannot renew a changed authorization at the same hold identity.
 The independent reader grant must cover the exclusive hold cutoff for a fresh claim or completion.
 
 Both author objects have fields `receipt` (the exact author selector from the acquire frame), `command`, `command_sha256`, `business_receipt`, `business_receipt_sha256`, `execution_slot`, `marker_sha256`, `capsule_sha256`, `mapping_sha256`, `sealed_replay_sha256`, `request_fingerprint_sha256`, `root_position`, `private_label_sha256`, and `recovery_expires_at_micros`.

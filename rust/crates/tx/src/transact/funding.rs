@@ -316,7 +316,7 @@ pub(super) fn resolve_funding(
 fn prior(
     state: &TransactState, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, predecessor: Option<Basis>,
 ) -> (Option<StoredReceipt>, Option<Basis>) {
-    let reads = holder::Reads::new(set, state.head());
+    let reads = db_writer::Reads::new(set, state.head());
     let stored = reads.receipt(namespace, key).ok().flatten().and_then(|bytes| StoredReceipt::decode(&bytes).ok());
     let original = predecessor.and_then(|basis| state::exact(&reads, state.cut(), basis).ok()).map(|cut| cut.basis);
     (stored, original)
@@ -325,7 +325,7 @@ fn prior(
 impl TransactState {
     /// What [`FundingInput::verify`] reads: the request's receipt and its predecessor's batch time.
     pub fn funding_read_keys(request: &Transact, input: &FundingInput, namespace: Option<[u8; 32]>) -> BTreeSet<ReadKey> {
-        let mut keys = BTreeSet::from([holder::ReceiptRow::read_key(namespace, &request.key)]);
+        let mut keys = BTreeSet::from([db_writer::ReceiptRow::read_key(namespace, &request.key)]);
         let predecessor = match *input {
             FundingInput::Book { predecessor, .. }
             | FundingInput::Appointment { command: AppointmentCommand::Prepare { predecessor, .. }, .. } => Some(predecessor),

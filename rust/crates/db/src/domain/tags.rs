@@ -57,7 +57,7 @@ const ERASE_NAMED: &str = "erase-named";
 
 /// What keeps a tagged object from collection while no root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TagHolder {
+pub(crate) enum TagWriter {
     /// A writer's tenure, or a worker's on its behalf: kept while that tenure may still be the database's writer.
     Tenure(u64),
     /// An erase job's upload that no keyring successor names yet: kept until one does, or until the issuer is disposed.
@@ -66,7 +66,7 @@ pub(crate) enum TagHolder {
     EraseNamed,
 }
 
-impl TagHolder {
+impl TagWriter {
     fn segment(self) -> String {
         match self {
             Self::Tenure(epoch) => format!("{epoch:020}"),
@@ -84,9 +84,9 @@ impl TagHolder {
     }
 }
 
-fn tag_key(database: Uuid, holder: TagHolder, ring: Option<KeyringId>, key: &ObjectKey) -> std::result::Result<ObjectKey, StorageError> {
+fn tag_key(database: Uuid, db_writer: TagWriter, ring: Option<KeyringId>, key: &ObjectKey) -> std::result::Result<ObjectKey, StorageError> {
     let ring = ring.map_or_else(|| UNSEALED.to_owned(), |ring| format!("{}.{}", hex(&ring.lineage.0), hex(&ring.keyring)));
-    ObjectKey::new(format!("{TAGS}/{}/{}/{ring}/{}", database.simple(), holder.segment(), key.as_str()))
+    ObjectKey::new(format!("{TAGS}/{}/{}/{ring}/{}", database.simple(), db_writer.segment(), key.as_str()))
 }
 
 async fn put_tag(store: &dyn ObjectStore, key: &ObjectKey) -> std::result::Result<(), StorageError> {
@@ -107,7 +107,7 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
 impl UploadTag for TenureTag {
     async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_storage::Result<()> {
         let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's tenure")))?;
-        put_tag(self.store.as_ref(), &tag_key(self.database, TagHolder::Tenure(epoch), Some(ring), key)?).await
+        put_tag(self.store.as_ref(), &tag_key(self.database, TagWriter::Tenure(epoch), Some(ring), key)?).await
     }
 }
 
@@ -129,8 +129,8 @@ impl EraseUploads {
     pub(crate) async fn name_all(&self) -> Result<()> {
         let uploaded = std::mem::take(&mut *self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for (key, ring) in uploaded {
-            put_tag(self.store.as_ref(), &tag_key(self.issuer, TagHolder::EraseNamed, Some(ring), &key)?).await?;
-            super::versioned::delete_missing_ok(self.store.as_ref(), &tag_key(self.issuer, TagHolder::ErasePending, Some(ring), &key)?).await?;
+            put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::EraseNamed, Some(ring), &key)?).await?;
+            super::versioned::delete_missing_ok(self.store.as_ref(), &tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?).await?;
         }
         Ok(())
     }
@@ -139,7 +139,7 @@ impl EraseUploads {
 #[async_trait]
 impl UploadTag for EraseUploads {
     async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_storage::Result<()> {
-        put_tag(self.store.as_ref(), &tag_key(self.issuer, TagHolder::ErasePending, Some(ring), key)?).await?;
+        put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::ErasePending, Some(ring), key)?).await?;
         self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((key.clone(), ring));
         Ok(())
     }
@@ -150,14 +150,14 @@ impl UploadTag for EraseUploads {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tag {
     pub(crate) database: Uuid,
-    pub(crate) holder: TagHolder,
+    pub(crate) db_writer: TagWriter,
     pub(crate) ring: Option<KeyringId>,
     pub(crate) key: ObjectKey,
 }
 
 /// Writes `database`'s tag for `key`, an object sealed under no keyring, under tenure `epoch`, before `key` is uploaded.
 pub(crate) async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key: &ObjectKey) -> Result<()> {
-    Ok(put_tag(store, &tag_key(database, TagHolder::Tenure(epoch), None, key)?).await?)
+    Ok(put_tag(store, &tag_key(database, TagWriter::Tenure(epoch), None, key)?).await?)
 }
 
 /// Every object `database` tagged, with its tags: one listing of its own prefix.
@@ -165,18 +165,18 @@ pub(crate) async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeM
     let mut tagged: BTreeMap<ObjectKey, Vec<Tag>> = BTreeMap::new();
     for object in store.list(Some(&ObjectKey::new(prefix(database))?)).await? {
         let mut parts = object.key.as_str().splitn(5, '/');
-        let (Some(TAGS), Some(database), Some(holder), Some(ring), Some(tagged_key)) =
+        let (Some(TAGS), Some(database), Some(db_writer), Some(ring), Some(tagged_key)) =
             (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
-        let (Ok(database), Some(holder), Some(ring), Ok(tagged_key)) =
-            (Uuid::try_parse(database), TagHolder::parse(holder), parse_ring(ring), ObjectKey::new(tagged_key.to_owned())) else { continue };
-        tagged.entry(tagged_key).or_default().push(Tag { database, holder, ring, key: object.key });
+        let (Ok(database), Some(db_writer), Some(ring), Ok(tagged_key)) =
+            (Uuid::try_parse(database), TagWriter::parse(db_writer), parse_ring(ring), ObjectKey::new(tagged_key.to_owned())) else { continue };
+        tagged.entry(tagged_key).or_default().push(Tag { database, db_writer, ring, key: object.key });
     }
     Ok(tagged)
 }
 
 /// Whether `database` holds a tag of a tenure before `epoch`: one listing of its own prefix.
 pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u64) -> Result<bool> {
-    Ok(of(store, database).await?.values().flatten().any(|tag| matches!(tag.holder, TagHolder::Tenure(tagged) if tagged < epoch)))
+    Ok(of(store, database).await?.values().flatten().any(|tag| matches!(tag.db_writer, TagWriter::Tenure(tagged) if tagged < epoch)))
 }
 
 /// Removes `tags`, once a root reaches their object or the object is gone.
@@ -199,7 +199,7 @@ mod tests {
         TenureTag::new(Arc::clone(&store), database, Some(7)).tag(&object, ring).await.unwrap();
 
         let tags = &of(store.as_ref(), database).await.unwrap()[&object];
-        assert_eq!((tags.len(), tags[0].database, tags[0].holder, tags[0].ring), (1, database, TagHolder::Tenure(7), Some(ring)));
+        assert_eq!((tags.len(), tags[0].database, tags[0].db_writer, tags[0].ring), (1, database, TagWriter::Tenure(7), Some(ring)));
 
         let root = ObjectKey::new(format!("db/{database}/roots/00000000000000000001")).unwrap();
         tag(store.as_ref(), database, 8, &root).await.unwrap();
@@ -213,11 +213,11 @@ mod tests {
         let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
         let uploads = EraseUploads::new(Arc::clone(&store), issuer);
         uploads.tag(&object, ring).await.unwrap();
-        let holders = |tags: BTreeMap<ObjectKey, Vec<Tag>>| tags[&object].iter().map(|tag| tag.holder).collect::<Vec<_>>();
-        assert_eq!(holders(of(store.as_ref(), issuer).await.unwrap()), [TagHolder::ErasePending]);
+        let db_writers = |tags: BTreeMap<ObjectKey, Vec<Tag>>| tags[&object].iter().map(|tag| tag.db_writer).collect::<Vec<_>>();
+        assert_eq!(db_writers(of(store.as_ref(), issuer).await.unwrap()), [TagWriter::ErasePending]);
         assert!(!any_before(store.as_ref(), issuer, u64::MAX).await.unwrap(), "an erase upload belongs to no tenure");
 
         uploads.name_all().await.unwrap();
-        assert_eq!(holders(of(store.as_ref(), issuer).await.unwrap()), [TagHolder::EraseNamed]);
+        assert_eq!(db_writers(of(store.as_ref(), issuer).await.unwrap()), [TagWriter::EraseNamed]);
     }
 }

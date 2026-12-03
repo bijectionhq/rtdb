@@ -850,14 +850,14 @@ pub async fn open_owned_unique_point(
     open_owned_table_point(context, relation.unique_table(owner), id, valid, Some(columns), false).await
 }
 
-/// Resolve all winning holders of one complete key in the requested period.
+/// Resolve all winning occupants of one complete key in the requested period.
 pub async fn open_owned_unique_timeline(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, id: &EntityId,
     valid: Interval,
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() || valid.is_empty() { return Err(address_unavailable()); }
     open_owned_table_point(
-        context, relation.unique_table(owner), id, Some(valid), Some(&["holder"]), true,
+        context, relation.unique_table(owner), id, Some(valid), Some(&["occupant"]), true,
     ).await
 }
 

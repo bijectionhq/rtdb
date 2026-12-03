@@ -137,7 +137,7 @@ impl DomainStorage {
     }
 
 
-    /// The same domain, whose holders arm `sink` with their obligations before acknowledging a commit that changes them.
+    /// The same domain, whose writers arm `sink` with their obligations before acknowledging a commit that changes them.
     pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
         Self { obligation_sink: Some(sink), ..self }
     }
@@ -236,7 +236,7 @@ impl DomainStorage {
 
     /// Marks `inc` disposed, records everything its roots reached as retired, and runs its first disposal pass;
     /// repeatable. The caller ends the log.
-    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s holder registered with its
+    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s writer registered with its
     /// roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do (`collect_disposed`).
@@ -273,7 +273,7 @@ impl DomainStorage {
     }
 
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
-    /// `tls` requires and verifies each peer's certificate; every connection is a holder of this domain's databases.
+    /// `tls` requires and verifies each peer's certificate; every connection is a writer of this domain's databases.
     pub async fn serve_jobs(
         &self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
     ) -> Result<()> {

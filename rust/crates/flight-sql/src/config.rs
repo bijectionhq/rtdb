@@ -16,8 +16,8 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
         Ok(None)
     }
 
-    /// Checks a forwarded peer proof bound to an exact-read holder session.
-    fn verify_exact_holder(&self, _proof: &str, _attachment: &Database) -> Result<Option<IpAddr>> {
+    /// Checks a forwarded peer proof bound to an exact-read writer session.
+    fn verify_exact_writer(&self, _proof: &str, _attachment: &Database) -> Result<Option<IpAddr>> {
         Ok(None)
     }
 
@@ -26,8 +26,8 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
         Ok(None)
     }
 
-    /// Checks a gateway-signed failover resume proof bound to an exact-read holder session.
-    fn verify_exact_holder_resume(&self, _proof: &str, _attachment: &Database) -> Result<Option<(IpAddr, Option<String>)>> {
+    /// Checks a gateway-signed failover resume proof bound to an exact-read writer session.
+    fn verify_exact_writer_resume(&self, _proof: &str, _attachment: &Database) -> Result<Option<(IpAddr, Option<String>)>> {
         Ok(None)
     }
 }

@@ -263,11 +263,11 @@ mod model {
                 fields.extend_from_slice(&generation.to_be_bytes());
             }
             fields.extend_from_slice(&(self.retain.len() as u64).to_be_bytes());
-            for (generation, holders) in &self.retain {
+            for (generation, db_writers) in &self.retain {
                 fields.extend_from_slice(&generation.to_be_bytes());
-                fields.extend_from_slice(&(holders.len() as u64).to_be_bytes());
-                for holder in holders {
-                    fields.extend_from_slice(&holder.0);
+                fields.extend_from_slice(&(db_writers.len() as u64).to_be_bytes());
+                for db_writer in db_writers {
+                    fields.extend_from_slice(&db_writer.0);
                 }
             }
             fields
@@ -1368,11 +1368,11 @@ mod model {
         let mut retain = BTreeMap::new();
         let mut destroy = BTreeSet::new();
         for generation in born_keys.into_iter().collect::<BTreeSet<_>>() {
-            let holders = retained_by_fork(generation);
-            if holders.is_empty() {
+            let db_writers = retained_by_fork(generation);
+            if db_writers.is_empty() {
                 destroy.insert(generation);
             } else {
-                retain.insert(generation, holders);
+                retain.insert(generation, db_writers);
             }
         }
         DisposalPlan {
@@ -1447,8 +1447,8 @@ mod model {
         let plan = &receipt.plan;
         (plan.through.checked_add(1) == Some(receipt.position)
             && plan.delay_micros == DEFAULT_ERASURE_DELAY_MICROS
-            && plan.retain.iter().all(|(generation, holders)| {
-                !holders.is_empty() && !plan.destroy.contains(generation)
+            && plan.retain.iter().all(|(generation, db_writers)| {
+                !db_writers.is_empty() && !plan.destroy.contains(generation)
             })
             && receipt.incarnation == terminal.incarnation
             && receipt.position == terminal.final_database_position
@@ -2760,12 +2760,12 @@ mod model {
 
         #[test]
         fn erase_disposal_arms_from_terminal_readback_and_preserves_fork_roots() {
-            let holder = HistoryIncarnation([7; 32]);
+            let db_writer = HistoryIncarnation([7; 32]);
             let plan = disposal_inventory(10, [2, 3, 4], |key| {
-                (key == 2).then_some(holder).into_iter().collect()
+                (key == 2).then_some(db_writer).into_iter().collect()
             });
             assert_eq!(plan.destroy, [3, 4].into());
-            assert_eq!(plan.retain, [(2, [holder].into())].into());
+            assert_eq!(plan.retain, [(2, [db_writer].into())].into());
             let operation = plan.disposal_op::<()>(IDENTITY, |_| [8; 32]);
             assert!(
                 DisposalRecord::from_readback(plan.clone(), 11, [2; 32], &operation, |_| [9; 32])
@@ -2876,7 +2876,7 @@ mod model {
             let completed =
                 disposal_completion(&confirmed, &ledger, 130_000_000, |_| Some(7)).unwrap();
             assert_eq!(completed.settlement_versions, [(3, 7), (4, 7)].into());
-            assert_eq!(completed.plan.retain, [(2, [holder].into())].into());
+            assert_eq!(completed.plan.retain, [(2, [db_writer].into())].into());
             assert_eq!(completed.terminal_digest, end.terminal_digest);
             let wrong_inventory = ledger
                 .allocate_key(ledger.require_installed(1).unwrap(), writer, IDENTITY, 5)

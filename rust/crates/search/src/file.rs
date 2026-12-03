@@ -1491,10 +1491,10 @@ mod tests {
         let row = 12_000;
         let event = tree.page_reference_for_test(VISIBILITY, &event_key(&rows[row].iid, row as u32)).await.unwrap().unwrap().range().unwrap();
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
-        let holder = rtdb_columnar::MemoryBudget::new(32 << 20);
+        let budget = rtdb_columnar::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
-            rtdb_storage::cache::CacheBudget::with_memory(holder.prepay(16 << 20).unwrap()),
-            holder.prepay(1 << 20).unwrap()));
+            rtdb_storage::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
+            budget.prepay(1 << 20).unwrap()));
         let runtime = crate::SearchRuntime::with_tree_files(16 << 20);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();
         let scoped_second = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();

@@ -31,7 +31,7 @@ pub struct Restored {
 impl MultiDatabase {
     /// Restores this database in place to system time `time` in its restorable range.
     ///
-    /// The holder flushes and publishes its head and then appends `Restored`: from that record on, every batch after
+    /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
     /// on above it. Erases are never undone, and its erase job keeps reaching its descendants.
     /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for

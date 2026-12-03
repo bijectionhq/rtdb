@@ -1,8 +1,8 @@
-//! The holder's side of the job protocol: which worker builds each job, and what becomes of its result.
+//! The writer's side of the job protocol: which worker builds each job, and what becomes of its result.
 //!
 //! A job goes to the domain's workers in rendezvous order of its affinity (its database and table, or its pass's kind),
 //! so one table's jobs keep landing on one worker while it lives, and to the next one when it does not answer.
-//! A domain with no workers builds in the holder's own process, under the same lease, so a single node still compacts.
+//! A domain with no workers builds in the writer's own process, under the same lease, so a single node still compacts.
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{DomainId, DomainJobs, DomainStorage};
 use crate::WritePipeline;
 
-/// How long a holder waits to reach a worker before it tries the next.
+/// How long a writer waits to reach a worker before it tries the next.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The workers serving a domain's jobs, and where each listens.
@@ -27,7 +27,7 @@ pub trait WorkerDirectory: Send + Sync {
     async fn workers(&self, domain: &DomainId) -> Result<Vec<(NodeId, SocketAddr)>>;
 }
 
-/// Passive: sends a holder's jobs to the domain's workers.
+/// Passive: sends a writer's jobs to the domain's workers.
 pub struct JobDispatcher {
     storage: DomainStorage,
     directory: Arc<dyn WorkerDirectory>,
@@ -35,7 +35,7 @@ pub struct JobDispatcher {
 }
 
 impl JobDispatcher {
-    /// `tls` presents the holder's identity and admits the domain's workers.
+    /// `tls` presents the writer's identity and admits the domain's workers.
     pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self {
         Self { storage, directory, tls }
     }
@@ -70,11 +70,11 @@ impl JobDispatcher {
         request_job(&mut stream, request).await
     }
 
-    /// One pass over `inc`'s jobs at its holder's newest root: its retirements, then each compaction and artefact job
+    /// One pass over `inc`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
     /// it offers, dispatched and decided in turn. Reports the decision on each built job.
-    pub async fn pass(&self, inc: Uuid, holder: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
-        let Some(root) = holder.job_root().await else { return Ok(Vec::new()) };
-        if let Err(error) = self.storage.retire_artefacts(inc, root, holder, cancellation).await {
+    pub async fn pass(&self, inc: Uuid, db_writer: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
+        let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
+        if let Err(error) = self.storage.retire_artefacts(inc, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code, "Retiring derived files failed; the next pass retries");
         }
         let mut requests = self.storage.compaction_requests(inc, root).await?;
@@ -85,7 +85,7 @@ impl JobDispatcher {
             match self.dispatch(request.clone()).await {
                 // A job planned before an entry some erase ledger of the chain now holds is planned again.
                 Ok(Some(JobReply::Built(_))) if self.storage.ledger_overtook(&request).await? => {}
-                Ok(Some(JobReply::Built(record))) => decisions.push(holder.publish_derived(record).await?),
+                Ok(Some(JobReply::Built(record))) => decisions.push(db_writer.publish_derived(record).await?),
                 Ok(Some(JobReply::NotOffered) | None) => {}
                 Err(error) => tracing::warn!(code = %error.code, "A job failed; the next pass plans it again"),
             }
@@ -94,9 +94,9 @@ impl JobDispatcher {
     }
 
     /// Runs a pass every `every` until `cancellation`.
-    pub async fn run(&self, inc: Uuid, holder: &WritePipeline, every: Duration, cancellation: CancellationToken) {
+    pub async fn run(&self, inc: Uuid, db_writer: &WritePipeline, every: Duration, cancellation: CancellationToken) {
         loop {
-            if let Err(error) = self.pass(inc, holder, &cancellation).await {
+            if let Err(error) = self.pass(inc, db_writer, &cancellation).await {
                 tracing::warn!(code = %error.code, "A job pass failed");
             }
             tokio::select! {

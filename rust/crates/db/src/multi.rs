@@ -215,7 +215,7 @@ pub struct MultiOptions {
     pub stream: StreamId,
     /// The bound on this node's clock error, which widens every time bound it samples.
     pub drift_micros: i64,
-    /// The bounds of this database's holder memory (bounded-holder-cutover §1).
+    /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
     pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
@@ -496,7 +496,7 @@ impl MultiDatabase {
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
-    /// [`rtdb_index::catalog::FoldImage::read_floor`], the same on the holder and on every follower that has applied
+    /// [`rtdb_index::catalog::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
     pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 

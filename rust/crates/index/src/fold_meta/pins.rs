@@ -3,7 +3,7 @@
 //! A pin keeps the history floor, and with it the compaction horizon, at or below its time until it is released or
 //! expires. It holds the database's own files, so erasure reaches what it keeps as it reaches any other history.
 //! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
-//! by a batch's system time, which a writer's clock stamps. Holder, followers and roots fold the same witnesses, so
+//! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
 //! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
 
 use rtdb_types::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, Timestamp};

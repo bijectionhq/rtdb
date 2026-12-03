@@ -24,4 +24,4 @@ to build an executable that includes those portions of necessary code that
 Oracle could not provide under GPL2 (or that Oracle has provided under GPL2
 with the Classpath exception).  If you modify or add to the OpenJDK code,
 that new GPL2 code may still be combined with Designated Exception Modules
-if the new code is made subject to this exception by its copyright holder.
+if the new code is made subject to this exception by its copyright writer.

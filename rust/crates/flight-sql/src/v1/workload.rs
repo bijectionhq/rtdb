@@ -5,7 +5,7 @@ use prost::Message;
 use rtdb_auth::VerifiedWorkloadGrant;
 use rtdb_node::Database;
 use rtdb_tx::transact::workload::{
-    self, Applied, Authority, Evidence, Family, Fence, Holder, Operation, Placement, Predecessor,
+    self, Applied, Authority, Evidence, Family, Fence, Writer, Operation, Placement, Predecessor,
     Previous,
 };
 use sha2::{Digest, Sha256};
@@ -342,10 +342,10 @@ fn fixed<const N: usize>(bytes: Vec<u8>) -> Result<[u8; N], Status> {
 fn placement(value: proto::WorkloadPlacement) -> Result<Placement, Status> {
     let assignment = value
         .assignment
-        .map(|value| -> Result<Holder, Status> {
-            Ok(Holder {
+        .map(|value| -> Result<Writer, Status> {
+            Ok(Writer {
                 assignment_id: fixed(value.assignment_id)?,
-                holder: value.holder,
+                db_writer: value.db_writer,
             })
         })
         .transpose()?;
@@ -417,9 +417,9 @@ fn evidence(value: Evidence) -> proto::WorkloadEvidence {
             assignment: value
                 .placement
                 .assignment
-                .map(|assignment| proto::WorkloadHolder {
+                .map(|assignment| proto::WorkloadWriter {
                     assignment_id: assignment.assignment_id.to_vec(),
-                    holder: assignment.holder,
+                    db_writer: assignment.db_writer,
                 }),
         }),
         writer: value.writer,

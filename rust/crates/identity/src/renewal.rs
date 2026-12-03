@@ -12,7 +12,7 @@
 //! A renewal is in place, over the same key. Every consumer that copied the
 //! chain (the keepers' transport, `LogkeeperLogs::renew`) registers an install
 //! hook with [`Renewal::on_renew`]; a renewal counts only once every hook has
-//! installed the new chain, so no holder releases because of a renewal. The
+//! installed the new chain, so no node releases because of a renewal. The
 //! standing follows the validity every consumer presents: while a hook keeps
 //! failing, it is the old chain's, and the release before its expiry is the
 //! fallback.
