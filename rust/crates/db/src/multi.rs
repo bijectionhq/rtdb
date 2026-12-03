@@ -554,13 +554,11 @@ impl MultiDatabase {
             self.writer.as_mut().ok_or_else(no_writer)?.pipeline = pipeline;
             return Err(error);
         }
-        let erased = if request.uses_erasure() { erased_rows(&write)? } else { Vec::new() };
         let original = write.at;
         let (upper, receipts) = self.commit_one(tenure, write).await?;
         // Before the rotation that `complete_erase_receipt` runs starts the erasure deadline.
-        if !erased.is_empty() {
-            let position = self.state().coordinates.position(original)?;
-            self.write_erasure_notice(position, erased).await?;
+        if request.uses_erasure() {
+            self.write_owed_notice(self.state().coordinates.position(original)?).await?;
         }
         if request.window.before.is_none() {
             let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
@@ -1120,21 +1118,6 @@ fn no_writer() -> Anomaly {
 
 fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
-}
-
-/// The rows `write`'s transaction erases.
-fn erased_rows(write: &Append) -> Result<Vec<(rtdb_types::TableRef, rtdb_types::EntityId)>> {
-    erased_in(&write.entry.record)
-}
-
-/// The rows the transaction `record` erases; none for any other record.
-fn erased_in(record: &Record) -> Result<Vec<(rtdb_types::TableRef, rtdb_types::EntityId)>> {
-    let Record::Tx { payload, .. } = record else { return Ok(Vec::new()) };
-    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Ok(Vec::new()) };
-    Ok(tx.effects().iter().filter_map(|effect| match effect {
-        rtdb_tx::transact::Effect::Erase { table, id } => Some((table.clone(), id.clone())),
-        _ => None,
-    }).collect())
 }
 
 fn write_erases(write: &Append) -> Result<bool> {

@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, envelope::chained::DropTableBatch, log::proto::publication};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, Timestamp, kernel::{Digest, EraseScope, ObjectName, Pos, Publication}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::{Digest, ObjectName, Pos, Publication}};
 
 use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
@@ -98,7 +98,8 @@ pub enum CatalogEvent {
     Publish(PublishRecord),
     Removed(Vec<ObjectName>),
     BatchTouch { tables: Vec<TableRef>, at: Pos },
-    Erase { scope: EraseScope, at: Pos },
+    /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
+    Erase(super::Taint),
     /// Advances the ordered cursor without changing any table.
     Advance,
     Floor(Pos),

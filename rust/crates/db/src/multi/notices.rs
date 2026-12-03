@@ -203,23 +203,26 @@ impl MultiDatabase {
     }
 
     /// Writes the notice of the pending erase when the holder that committed it stopped before writing it. Nothing is
-    /// announced between an erase's commit and its notice, so its record is still in the journal tail; without the
+    /// announced between an erase's commit and its notice, so the fold that replayed its record owes it; without the
     /// notice the erasure rewrite would witness an erase it cannot mask.
     pub(super) async fn ensure_pending_notice(&self) -> Result<()> {
         let Some(basis) = self.state().transactions.pending_erasure() else { return Ok(()) };
-        let written = listed(self.store.as_ref(), &self.options.domain, self.options.database).await?;
         // A timed erase's receipt follows its record by one position.
-        for position in [basis.position(), basis.position().saturating_sub(1)] {
-            if written.iter().any(|(at, _)| *at == position) { return Ok(()); }
-            let lsn = self.state().coordinates.lsn(position)?;
-            let page = self.stream.read_record(lsn).await.map_err(crate::journal::journal_error)?;
-            let Some((_, bytes)) = page.records.into_iter().find(|(at, _)| *at == lsn) else { continue };
-            let erased = super::erased_in(&self.stream.decode(lsn, &bytes).await?.record)?;
-            if !erased.is_empty() {
-                return self.write_erasure_notice(position, erased).await;
-            }
-        }
-        Err(Anomaly::fault("rtdb.multi/erasure-notice", "The pending erase's record is not in the journal tail"))
+        let pending = [basis.position(), basis.position().saturating_sub(1)];
+        let written = listed(self.store.as_ref(), &self.options.domain, self.options.database).await?;
+        if written.iter().any(|(at, _)| pending.contains(at)) { return Ok(()); }
+        let Some(owed) = self.state().transactions.owed_notice().filter(|owed| pending.contains(&owed.at().0)).cloned() else {
+            return Err(Anomaly::fault("rtdb.multi/erasure-notice", "The pending erase owes no notice in the replayed fold"));
+        };
+        self.write_erasure_notice(owed.at().0, owed.erased().to_vec()).await
+    }
+
+    /// Writes the notice the erase this holder just committed at `position` owes; nothing where it erased no row.
+    pub(super) async fn write_owed_notice(&self, position: u64) -> Result<()> {
+        let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
+            return Ok(());
+        };
+        self.write_erasure_notice(owed.at().0, owed.erased().to_vec()).await
     }
 
     /// Writes the notice of the erase this incarnation committed at `position`, sealed under the current generation,

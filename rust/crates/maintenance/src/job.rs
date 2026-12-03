@@ -105,13 +105,15 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 /// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, erasure rewrites first.
 pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
-    let revoked: BTreeSet<[u8; 16]> = catalog.fold_meta()?.map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
+    let meta = catalog.fold_meta()?;
+    let revoked: BTreeSet<[u8; 16]> = meta.as_ref().map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
+    let revocations: BTreeSet<Pos> = meta.as_ref().map(|meta| meta.inherited_revocations().map(|(_, at)| at).collect()).unwrap_or_default();
     let mut jobs = Vec::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
             (Some(witness), Some(since)) => match erasures.erases(table, since, witness).await? {
-                Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures))?,
+                Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures), &revocations)?,
                 None => None,
             },
             _ => None,

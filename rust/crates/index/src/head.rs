@@ -114,7 +114,7 @@ impl HeadState {
             CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
             CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
-            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
+            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
         }
     }
 

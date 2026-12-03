@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-holder-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index::{catalog::CatalogEvent, live::StagedWrite, store::StoreView};
+use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Taint}, live::StagedWrite, store::StoreView};
 
 use super::holder::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
@@ -77,6 +77,8 @@ pub struct TransactState {
     memory: Arc<MemoryBudget>,
     pub(super) pending: Option<Pending>,
     pub(super) pending_erasure: Option<PendingErasure>,
+    /// The notice the latest erase folded here owes, which its holder writes before it rotates.
+    owed_notice: Option<OwedNotice>,
 }
 
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
@@ -173,7 +175,7 @@ impl Rows for View<'_> {
 
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
-        Self { head, memory, pending: None, pending_erasure: None }
+        Self { head, memory, pending: None, pending_erasure: None, owed_notice: None }
     }
 
     pub fn head(&self) -> &HeadState { &self.head }
@@ -342,13 +344,13 @@ impl TransactState {
             return Err(invalid_record());
         }
         check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
-        let taints = taints(&self.head, &tx.effects, position);
+        let (taints, owed) = taints(&self.head, &meta, &tx.effects, position)?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };
-        self.taint(taints)?;
+        self.taint(taints, owed)?;
         if tx.receipt.erasure == Some(Erasure::Pending) {
             self.pending_erasure = Some(PendingErasure {
                 key: TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() },
@@ -364,13 +366,13 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         let row = stored.row(tx.receipt_namespace)?;
         let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory)?;
-        let taints = taints(&self.head, &effects, cut.basis.position());
+        let (taints, owed) = taints(&self.head, &meta, &effects, cut.basis.position())?;
         self.head = HeadState {
             snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };
-        self.taint(taints)?;
+        self.taint(taints, owed)?;
         if receipt.erasure == Some(Erasure::Pending) {
             self.pending_erasure = Some(PendingErasure {
                 key: TxKey { namespace: tx.receipt_namespace, key: receipt.key.clone() }, receipt: stored,
@@ -381,37 +383,40 @@ impl TransactState {
 }
 
 impl TransactState {
-    fn taint(&mut self, taints: Vec<CatalogEvent>) -> Result<()> {
-        for event in taints {
-            let CatalogEvent::Erase { at, .. } = &event else { continue };
-            self.head = self.head.step(*at, &event)?;
+    fn taint(&mut self, taints: Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
+        for (at, event) in taints {
+            self.head = self.head.step(at, &event)?;
         }
+        if owed.is_some() { self.owed_notice = owed; }
         Ok(())
     }
+
+    /// The notice the latest erase folded here owes, until a later erase replaces it.
+    pub fn owed_notice(&self) -> Option<&OwedNotice> { self.owed_notice.as_ref() }
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
-/// merge (DEC-E8): every table it erases rows of and, for a custody group an ancestor created that it revokes, every
-/// table, since the fold does not track which tables hold a group's protected rows and the ancestor's key stays.
-fn taints(before: &HeadState, effects: &[Effect], position: u64) -> Vec<CatalogEvent> {
+/// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group an ancestor
+/// created that it revokes, every table, since the fold does not track which tables hold a group's protected rows
+/// and the ancestor's key stays. `after` is the fold metadata the record leaves.
+fn taints(
+    before: &HeadState, after: &FoldMeta, effects: &[Effect], position: u64,
+) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
+    let at = rtdb_types::kernel::Pos(position);
     let own = before.meta.head().basis.incarnation();
-    let mut tables: BTreeMap<TableRef, Vec<rtdb_types::Iid>> = BTreeMap::new();
+    let erased = effects.iter().filter_map(|effect| match effect {
+        Effect::Erase { table, id } => Some((table.clone(), id.clone())),
+        _ => None,
+    }).collect();
+    let (mut taints, owed) = Taint::erased(at, erased);
     for effect in effects {
-        match effect {
-            Effect::Erase { table, id } => tables.entry(table.clone()).or_default().push(id.iid()),
-            Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group })
-                if before.meta.custody_origin(*group).is_some_and(|origin| origin != own) =>
-            {
-                for table in before.catalog.tables() {
-                    tables.entry(table.clone()).or_default();
-                }
-            }
-            _ => (),
+        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect
+            && before.meta.custody_origin(*group).is_some_and(|origin| origin != own)
+        {
+            taints.extend(Taint::revoked(after, *group, at, before.catalog.tables().cloned())?);
         }
     }
-    tables.into_iter().map(|(table, iids)| CatalogEvent::Erase {
-        scope: rtdb_types::kernel::EraseScope { table, iids }, at: rtdb_types::kernel::Pos(position),
-    }).collect()
+    Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
 /// A record that writes Store state is bound to the Store request it carries, and no other record writes

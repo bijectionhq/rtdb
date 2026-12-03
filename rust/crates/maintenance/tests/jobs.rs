@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
-use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache}};
+use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint}};
 use rtdb_maintenance::{RecencyMode, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_incarnation}};
-use rtdb_types::{Iid, TableRef, kernel::{EraseScope, Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {
     ObjectName { incarnation: legacy_incarnation(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
@@ -77,8 +77,8 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");
-    let scope = EraseScope { table: table.clone(), iids: vec![Iid([0; 16])] };
-    let erased = catalog.step(Pos(5), &CatalogEvent::Erase { scope, at: Pos(5) }).unwrap();
+    let (taints, _notice) = Taint::erased(Pos(5), vec![(table.clone(), rtdb_types::EntityId::Integer(0))]);
+    let erased = catalog.step(Pos(5), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 
     let recent = file(4, 0, &[]);

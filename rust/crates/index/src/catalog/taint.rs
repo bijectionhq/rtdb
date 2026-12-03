@@ -1,0 +1,75 @@
+//! The only ways to step a table's `last_erase`, which taints the files admitted before it for the erasure rewrite.
+//! An erase's taints come with the notice they owe; an inherited custody revocation's need none, because its rewrite
+//! masks no subject, and are built only where the fold records that revocation.
+
+use std::collections::BTreeSet;
+
+use rtdb_types::{Anomaly, EntityId, Result, TableRef, kernel::Pos};
+
+use super::CatalogEvent;
+use crate::fold_meta::{CustodyGroupId, FoldMeta};
+
+/// One table's step of `last_erase` to `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Taint {
+    table: TableRef,
+    at: Pos,
+}
+
+/// The erasure notice an erase at `at` owes: the subjects it removed from each table, which its holder writes before
+/// the rotation that starts the erasure deadline, so that a rewrite witnessing the erase can mask it.
+#[must_use = "a table tainted by an erase can only be rewritten once its notice is written"]
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwedNotice {
+    at: Pos,
+    erased: Vec<(TableRef, EntityId)>,
+}
+
+impl OwedNotice {
+    pub fn at(&self) -> Pos { self.at }
+    pub fn erased(&self) -> &[(TableRef, EntityId)] { &self.erased }
+}
+
+impl Taint {
+    pub fn table(&self) -> &TableRef { &self.table }
+    pub fn at(&self) -> Pos { self.at }
+
+    /// The taints of an erase at `at` of `erased`, one per table it removed a subject from, with the notice naming them.
+    pub fn erased(at: Pos, erased: Vec<(TableRef, EntityId)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
+        if erased.is_empty() { return (Vec::new(), None); }
+        let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _)| table.clone()).collect();
+        let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
+        (taints, Some(OwedNotice { at, erased }))
+    }
+
+    /// The taints of `tables` at `at`, where `meta` records `group`, an ancestor's custody group, revoked; none where it
+    /// records an earlier revocation, which tainted them then.
+    pub fn revoked(meta: &FoldMeta, group: CustodyGroupId, at: Pos, tables: impl IntoIterator<Item = TableRef>) -> Result<Vec<CatalogEvent>> {
+        match meta.inherited_revocations().find(|(revoked, _)| *revoked == group) {
+            Some((_, revoked)) if revoked == at => Ok(tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect()),
+            Some((_, revoked)) if revoked < at => Ok(Vec::new()),
+            _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of an ancestor's custody group here")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {
+        let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        let erased = vec![(docs.clone(), EntityId::Integer(1)), (notes.clone(), EntityId::Integer(2)), (docs.clone(), EntityId::Integer(3))];
+        let (taints, owed) = Taint::erased(Pos(7), erased.clone());
+        assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Pos(7) })));
+        assert_eq!(owed, Some(OwedNotice { at: Pos(7), erased }));
+        assert_eq!(Taint::erased(Pos(7), Vec::new()), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_revocation_taints_only_where_the_fold_records_an_ancestors_group_revoked() {
+        let meta = FoldMeta::new([1; 16]);
+        assert!(Taint::revoked(&meta, [5; 16], Pos(3), [TableRef::new("public", "docs")]).is_err());
+    }
+}

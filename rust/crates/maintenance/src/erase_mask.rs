@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
 use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, kernel::Pos};
 
@@ -47,10 +47,11 @@ impl EraseMask {
 
     pub fn witness(&self) -> Pos { self.witness }
 
-    /// `None` unless `erases` reaches `witness`: a mask without the table's latest erase is missing a notice, and
-    /// a publication that witnessed it would carry the rows that notice names under a new generation.
+    /// `None` unless `erases` reaches `witness`, or `witness` is the position of an ancestor's custody group revoked
+    /// in `revocations`, which owes no notice: a mask without the table's latest erase is missing a notice, and a
+    /// publication that witnessed it would carry the rows that notice names under a new generation.
     pub(crate) fn from_window(
-        since: Pos, witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>,
+        since: Pos, witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>, revocations: &BTreeSet<Pos>,
     ) -> Result<Option<Self>> {
         if since >= witness || erases.iter().any(|erase| erase.at <= since || erase.at > witness) {
             return Err(crate::invalid("Erasure mask contains a notice outside its captured range"));
@@ -58,7 +59,7 @@ impl EraseMask {
         if erases.iter().any(|erase| erase.pages == 0) {
             return Err(crate::invalid("An erasure notice must name at least one subject page"));
         }
-        if erases.iter().map(|erase| erase.at).max() != Some(witness) {
+        if erases.iter().map(|erase| erase.at).max() != Some(witness) && !revocations.contains(&witness) {
             return Ok(None);
         }
         Ok(Some(Self::new(witness, table, erases, source)))
@@ -218,7 +219,7 @@ pub(crate) mod tests {
         for at in [Pos(3), Pos(10)] {
             let table = TableRef::new("public", "docs");
             let invalid = vec![Erased { at, pages: 1 }];
-            assert!(EraseMask::from_window(Pos(3), Pos(9), table, invalid, Arc::new(NoErasures)).is_err());
+            assert!(EraseMask::from_window(Pos(3), Pos(9), table, invalid, Arc::new(NoErasures), &BTreeSet::new()).is_err());
         }
     }
 
@@ -226,18 +227,22 @@ pub(crate) mod tests {
     fn erase_mask_refuses_an_erase_with_zero_pages() {
         let table = TableRef::new("public", "docs");
         let erase = Erased { at: Pos(5), pages: 0 };
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table, vec![erase], Arc::new(NoErasures)).is_err());
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table, vec![erase], Arc::new(NoErasures), &BTreeSet::new()).is_err());
     }
 
     #[test]
     fn erase_mask_is_absent_unless_its_notices_reach_the_witness() {
         let table = TableRef::new("public", "docs");
         let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
+        let none = BTreeSet::new();
         for erases in [vec![], vec![Erased { at: Pos(5), pages: 1 }]] {
-            assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), erases, Arc::clone(&source)).unwrap().is_none());
+            assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), erases, Arc::clone(&source), &none).unwrap().is_none());
         }
         let complete = vec![Erased { at: Pos(5), pages: 1 }, Erased { at: Pos(9), pages: 1 }];
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table, complete, source).unwrap().is_some());
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), complete, Arc::clone(&source), &none).unwrap().is_some());
+        let revoked = BTreeSet::from([Pos(9)]);
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table, Vec::new(), source, &revoked).unwrap().is_some(),
+            "an ancestor's custody revocation taints without a notice");
     }
 
     #[tokio::test]

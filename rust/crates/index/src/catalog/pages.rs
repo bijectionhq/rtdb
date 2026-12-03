@@ -639,9 +639,9 @@ impl BoundedCatalog {
                     next.edit_scalars(table, |scalars| Scalars { last_write: (*at).max(scalars.last_write), ..scalars });
                 }
             }
-            CatalogEvent::Erase { scope, at } => {
-                next.ensure_table(&scope.table);
-                next.edit_scalars(&scope.table, |scalars| Scalars { last_erase: Some(*at), ..scalars });
+            CatalogEvent::Erase(taint) => {
+                next.ensure_table(taint.table());
+                next.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(taint.at()), ..scalars });
             }
             CatalogEvent::Advance => {}
             CatalogEvent::Floor(floor) => {
@@ -1197,9 +1197,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return CatalogEvent::Erase {
-                scope: rtdb_types::kernel::EraseScope { table: table(), iids: vec![Iid::MIN] }, at: Pos(at),
-            },
+            8 => return crate::catalog::Taint::erased(Pos(at), vec![(table(), rtdb_types::EntityId::Integer(0))]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1267,8 +1265,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, &store, cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let scope = rtdb_types::kernel::EraseScope { table: table(), iids: vec![Iid([0; 16])] };
-        let event = CatalogEvent::Erase { scope, at: Pos(3) };
+        let event = crate::catalog::Taint::erased(Pos(3), vec![(table(), rtdb_types::EntityId::Integer(0))]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Pos(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
