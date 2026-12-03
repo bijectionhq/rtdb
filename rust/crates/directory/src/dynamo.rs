@@ -7,7 +7,8 @@
 //!   storage domain, which is what IAM leading-key conditions match;
 //! - `record`: the value as JSON; `version`: bumped by every applied put;
 //! - routes add `epoch`, the condition attribute of `Condition::Epoch`;
-//! - due items add `due_shard = <domain>#<bucket>` and `due_at`, the keys of the sparse `due` index;
+//! - due items add `due_shard = <domain>#<bucket>` and `due_at`, the keys of the sparse `due` index, and `Owed` items
+//!   add `through`, the condition attribute of `Condition::Through` (an item written without it reads as 0);
 //! - members add `ttl` in seconds, so DynamoDB removes lapsed advertisements. That is cleanup only:
 //!   readers filter on `expires_at` by their own clock.
 //!
@@ -28,8 +29,8 @@ use aws_sdk_dynamodb::types::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::{
-    Condition, Domain, DueItem, DueKey, Key, Millis, MemberItem, NodeId, Pool, Read, Stored, Table, Transacted, Value, Versioned,
-    Write, Written, check_write, outcome_unknown,
+    Condition, Domain, DueItem, DueKey, Key, Millis, MemberItem, NodeId, Obligation, Pool, Read, Stored, Table, Transacted, Value,
+    Versioned, Write, Written, check_write, outcome_unknown,
 };
 
 type Item = HashMap<String, AttributeValue>;
@@ -42,6 +43,7 @@ const VERSION: &str = "version";
 const EPOCH: &str = "epoch";
 const DUE_SHARD: &str = "due_shard";
 const DUE_AT: &str = "due_at";
+const THROUGH: &str = "through";
 const TTL: &str = "ttl";
 /// The sparse index over due items: partition `due_shard`, sort `due_at`.
 pub const DUE_INDEX: &str = "due";
@@ -211,6 +213,10 @@ fn put_expression(key: &Key, condition: Condition, value: &Value) -> Result<Expr
                 .value(":shard", AttributeValue::S(format!("{}#{}", due_key.domain, due_key.bucket)))
                 .value(":due", number(due.due_at));
             update.push_str(", #shard = :shard, #due = :due");
+            if let Obligation::Owed { through, .. } = &due.obligation {
+                expression.name("#through", THROUGH).value(":written_through", number(*through));
+                update.push_str(", #through = :written_through");
+            }
         }
         Value::Member(member) => {
             expression.name("#ttl", TTL).value(":ttl", number(ttl_seconds(member.expires_at)));
@@ -244,6 +250,11 @@ fn condition_expression(expression: &mut Expression, condition: Condition) -> Op
         Condition::Epoch => {
             expression.name("#pk", PK);
             Some("attribute_not_exists(#pk) OR #epoch <= :epoch".to_owned())
+        }
+        // An item written before `through` existed has no such attribute and reads as 0.
+        Condition::Through(through) => {
+            expression.name("#pk", PK).name("#through", THROUGH).value(":through", number(through));
+            Some("attribute_not_exists(#pk) OR attribute_not_exists(#through) OR #through <= :through".to_owned())
         }
         Condition::Always => None,
     }

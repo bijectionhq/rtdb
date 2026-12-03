@@ -152,11 +152,6 @@ struct Tenancy {
     in_use: usize,
     /// When the watchdog last confirmed the tenure at the keepers.
     confirmed: Instant,
-    /// The owed items this tenancy last armed (`owed`); `None` until it first arms them, and while an arm writes.
-    armed: Option<owed::Armed>,
-    /// Tickets of the arms of this tenancy's items, by `tend`, a park or a commit (`owed::begin_arm`): an arm stores
-    /// its result in `armed` only when no other arm started after it.
-    arms: u64,
 }
 
 /// Keeps a holding in use while a splice or call runs on it.
@@ -397,7 +392,7 @@ impl Agent {
         self.run_jobs(inc, &serving).await;
         let now = Instant::now();
         self.holdings.lock().insert(inc, Tenancy {
-            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now, armed: None, arms: 0,
+            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now,
         });
         // A wake may be for what the database owes (`owed`): `open_from_root` finishes a pending erasure but runs no
         // reclaim pass, so one runs now, off the activation's path, and the owed items are settled after it.
@@ -518,15 +513,10 @@ impl Agent {
         }
         // Each obligation becomes a due item before the tenure goes; without them the parked database would miss its
         // erasure deadline. An arm that fails keeps the holding serving.
-        // The cache is read only now: commits made during the park's flush armed through the commit-time hook
-        // (`owed::OwedSink`) and updated it. A commit-time arm that starts while this one writes (a `tend`'s reclaim pass
-        // commits outside the turn) may have overwritten these exact times with covering ones, so the park counts that
-        // as a failed arm and keeps serving. The cache is left unknown either way: a park that goes ends the tenancy,
-        // and one that stays rewrites every reason at its next arm.
-        let Some((ticket, armed)) = self.begin_arm(inc, epoch) else { return Ok(()) };
-        let arm = self.arm_owed(inc, &self.pool, &parked.obligations.obligations, armed, false).await;
-        let last = self.end_arm(inc, epoch, ticket, None);
-        if let Err(error) = arm.and_then(|_| if last { Ok(()) } else { Err(owed::contended()) }) {
+        // The writes carry the parked fold's position. A commit-time arm of a commit after that fold (a `tend`'s reclaim
+        // pass commits outside the turn) has a higher one, so its set stands whichever lands last; one at the same
+        // position may leave covering times instead of exact ones, which delays an obligation by at most `COVER`.
+        if let Err(error) = self.arm_owed(inc, &self.pool, &parked.obligations, false).await {
             self.run_jobs(inc, &serving).await;
             return Err(error);
         }
@@ -542,16 +532,15 @@ impl Agent {
     /// a park armed them already), before the release. When an arm fails nothing is released: the tenure fails over
     /// after `q_W`, and the items this holder armed while serving stand.
     async fn end_tenancy(&self, inc: Inc, tenancy: Tenancy, to: Option<NodeId>, parked: bool) -> Result<()> {
-        // `armed` is coherent with the table: a commit-time arm writing when the holding was removed had left it
-        // unknown (`owed::begin_arm`), so the arm below rewrites every reason, and one starting after the removal finds
-        // the holding gone and writes nothing. `shutdown_writer` and the fold below wait out the in-flight one.
-        let Tenancy { epoch, log, serving, armed, .. } = tenancy;
+        // A commit-time arm starting after the removal finds the holding gone and writes nothing; `shutdown_writer` waits
+        // out an in-flight one, and the fold below is at least as new as its set, so the arm below writes last or wins.
+        let Tenancy { epoch, log, serving, .. } = tenancy;
         self.close_view(inc).await;
         if !parked {
             self.shutdown_writer(inc, &serving).await;
             let owed = self.owed_at_end(inc, &serving, &log).await;
             let arm = match owed {
-                Ok(owed) => self.arm_owed(inc, &self.pool, &owed, armed, false).await.map(|_| ()),
+                Ok(owed) => self.arm_owed(inc, &self.pool, &owed, false).await,
                 Err(error) => Err(error),
             };
             if let Err(error) = arm {
@@ -578,7 +567,7 @@ impl Agent {
     }
 
     /// Removes the holding of `inc` at `epoch` from the map, closes its view and stops its writer.
-    async fn take(&self, inc: Inc, epoch: Epoch) -> Result<(LogHandle, Arc<MultiServing>, Option<owed::Armed>)> {
+    async fn take(&self, inc: Inc, epoch: Epoch) -> Result<(LogHandle, Arc<MultiServing>)> {
         let tenancy = {
             let mut holdings = self.holdings.lock();
             match holdings.get(&inc) {
@@ -586,10 +575,10 @@ impl Agent {
                 _ => None,
             }
         }.ok_or_else(not_held)?;
-        let Tenancy { log, serving, armed, .. } = tenancy;
+        let Tenancy { log, serving, .. } = tenancy;
         self.close_view(inc).await;
         self.shutdown_writer(inc, &serving).await;
-        Ok((log, serving, armed))
+        Ok((log, serving))
     }
 
     /// SPEC §5.8 step 2: close the view, stop appends, then `end(dispose = true)` at the head.
@@ -619,7 +608,7 @@ impl Agent {
         };
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        let (log, serving, armed) = self.take(inc, epoch).await?;
+        let (log, serving) = self.take(inc, epoch).await?;
         let owed = self.owed_at_end(inc, &serving, &log).await;
         drop(serving);
         let placement = Placement { journal: self.keepers.journal(), writer_scope: scope.clone(), reader_scope: scope };
@@ -627,7 +616,7 @@ impl Agent {
         // What the database owes wakes it where its log now admits a writer: the new pool once extended, else this one.
         let woken = if extended.is_ok() { Pool::new(pool) } else { self.pool.clone() };
         let arm = match owed {
-            Ok(owed) => self.arm_owed(inc, &woken, &owed, armed, false).await.map(|_| ()),
+            Ok(owed) => self.arm_owed(inc, &woken, &owed, false).await,
             Err(error) => Err(error),
         };
         if let Err(error) = arm {
