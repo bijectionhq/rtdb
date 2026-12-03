@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_index::{TrieState, branches::{RankedIndexDeclaration, RankedIndexKind}};
+use rtdb_index::{TrieState, fold_meta::{RankedIndexDeclaration, RankedIndexKind}};
 use rtdb_query::QueryContext;
 use rtdb_storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Result, TableRef, TemporalBounds};

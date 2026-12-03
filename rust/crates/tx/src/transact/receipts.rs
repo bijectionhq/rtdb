@@ -8,6 +8,12 @@ use super::*;
 #[serde(transparent)]
 pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
 
+impl ReceiptFingerprint {
+    pub(super) fn project_retained(self, digest: [u8; 32]) -> Self {
+        Self(self.0.map(|_| digest))
+    }
+}
+
 impl From<[u8; 32]> for ReceiptFingerprint {
     fn from(digest: [u8; 32]) -> Self {
         Self(Some(digest))

@@ -231,9 +231,9 @@ pub async fn path_ready(
 
 pub async fn committed_native_ready(
     context: Arc<QueryContext>, table: &rtdb_types::TableRef, name: &str,
-    declaration: &rtdb_index::branches::RankedIndexDeclaration,
+    declaration: &rtdb_index::fold_meta::RankedIndexDeclaration,
 ) -> Result<bool> {
-    use rtdb_index::branches::RankedIndexKind;
+    use rtdb_index::fold_meta::RankedIndexKind;
 
     let RankedIndexKind::Spatial { geometry_encoding } = &declaration.definition.kind else { return Ok(false); };
     let Some((geometry, partition)) = declaration.definition.columns.split_first() else { return Ok(false); };

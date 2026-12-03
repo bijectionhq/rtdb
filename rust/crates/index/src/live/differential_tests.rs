@@ -119,7 +119,7 @@ fn appended_live_versions_hold_exactly_their_writes_rows_and_keep_them_after_lat
         let base_index = if rng.below(12) == 0 { rng.below(versions.len() as u64) as usize } else { versions.len() - 1 };
         let (base, base_expected) = versions[base_index].clone();
         if rng.below(120) == 0 {
-            versions.push((base.next_block().unwrap(), BTreeMap::new()));
+            versions.push((LiveIndex::new(base.latest_completed_tx(), TrieConfig::default()), BTreeMap::new()));
             continue;
         }
         let system_time = Timestamp(tx);
