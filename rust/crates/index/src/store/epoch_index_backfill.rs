@@ -3,13 +3,14 @@ use ::store::{
     layout::{self, Family, Place, ROOT_WORLD},
     segment,
 };
-use rtdb_types::{Anomaly, EntityId, Result};
+use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
+use crate::visibility::written_basis;
 use super::{
-    BranchView, DeriveWorkBudget, EpochOwner, KeyRange, StoreStamp,
+    DeriveWorkBudget, StoreView, EpochOwner, KeyRange, StoreStamp,
     closure_fence::{COMPACT_OWNER, CONTRIBUTION, original_epoch_event_key},
-    epoch_claim::{matches_carrier, ordered_epoch}, latest_in_range, store_table, value_of,
+    epoch_claim::{matches_carrier, ordered_epoch}, latest_in_range, value_of,
 };
 
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
@@ -64,22 +65,21 @@ impl<'a> Carrier<'a> {
         (tail.get(end..)? == segment::segment(&self.id).as_slice()).then_some(&tail[..end])
     }
 
-    fn require_event(&self, view: &BranchView<'_>, work: &mut DeriveWorkBudget, event_key: &[u8]) -> Result<()> {
+    fn require_event(&self, view: &StoreView<'_>, work: &mut DeriveWorkBudget, event_key: &[u8]) -> Result<()> {
         let order: &Order = event_key.strip_prefix([self.fact, &[2]].concat().as_slice())
             .and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid)?;
         let publication = u64::from_be_bytes(order[8..16].try_into().expect("fixed event stamp"));
         let cut = view.cut();
         let expected = rtdb_types::rtdb_v1::Basis::new(cut.basis.incarnation(), publication);
-        let table = store_table();
         let witness_key = original_epoch_event_key(event_key);
-        let witness = view.row(&table, &EntityId::Binary(witness_key.clone()), cut.system_time).ok_or_else(invalid)?;
+        let witness = view.row(&witness_key)?.ok_or_else(invalid)?;
         let (original, rest) = value_of(witness)?.split_first_chunk::<16>().ok_or_else(invalid)?;
         let (owner, manifest) = rest.split_first_chunk::<88>().ok_or_else(invalid)?;
         let manifest = u64::from_be_bytes(manifest.try_into().map_err(|_| invalid())?);
         work.record_entry(&witness_key, 16 + 88 + 8)?;
-        let event = view.row(&table, &EntityId::Binary(event_key.to_vec()), cut.system_time).ok_or_else(invalid)?;
+        let event = view.row(event_key)?.ok_or_else(invalid)?;
         if *original != cut.basis.incarnation() || owner != self.owner || publication == 0
-            || witness.written_basis() != Some(expected) || event.written_basis() != Some(expected)
+            || written_basis(witness) != Some(expected) || written_basis(event) != Some(expected)
             || manifest < derive::DERIVE_ORDINAL_BASE
         {
             return Err(invalid());
@@ -87,7 +87,7 @@ impl<'a> Carrier<'a> {
         Ok(())
     }
 
-    fn require_new_marker(&self, view: &BranchView<'_>, work: &mut DeriveWorkBudget, marker: &[u8]) -> Result<()> {
+    fn require_new_marker(&self, view: &StoreView<'_>, work: &mut DeriveWorkBudget, marker: &[u8]) -> Result<()> {
         let value = view.store_value(marker)?;
         work.record_entry(marker, value.map_or(0, <[u8]>::len))?;
         if value.is_some() || marker.len() > 4096 { return Err(invalid()); }
@@ -105,7 +105,7 @@ enum Emission {
 /// Register each effect independently so history length does not control the
 /// size of an individual closure inventory item.
 pub(super) fn apply(
-    view: &BranchView<'_>, work: &mut DeriveWorkBudget, derive: &Derive, previous: &Manifest, owner: &EpochOwner,
+    view: &StoreView<'_>, work: &mut DeriveWorkBudget, derive: &Derive, previous: &Manifest, owner: &EpochOwner,
     path: EpochIndexPath, stamp: StoreStamp, ordinal: u64, next_inventory: &mut u64, native: &mut Vec<ByteWrite>,
 ) -> Result<Applied> {
     let carrier = Carrier::new(&derive.manifest_prefix, owner, path)?;

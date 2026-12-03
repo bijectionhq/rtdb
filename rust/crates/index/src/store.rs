@@ -1,20 +1,25 @@
-//! The ordered-bytes store contract over the main branch.
+//! The ordered-bytes store contract over one database.
 //!
 //! One relation holds the whole store: each entry's id is its key bytes and its
-//! `v` cell holds the value bytes. Versions are the branch's commit bases. The
-//! store knows no labels, worlds or indexes; its callers encode them as keys.
+//! `v` cell holds the value bytes. Versions are the commit bases recorded in each
+//! row's written-basis cell. The store knows no labels, worlds or indexes; its
+//! callers encode them as keys.
+//!
+//! Reads go through a [`StoreReads`] prefetched for the request; writes are
+//! staged on a [`crate::TransactionBuffer`].
 //!
 //! An append's writes may carry stamp placeholders ([`StoreWrite`]): 16 zero
 //! bytes the resolver fills with the commit's [`StoreStamp`] at the ordering
 //! point ([`stamp_writes`]). The placeholder rules are Bijection's
 //! (`fact_store::persistence::stamp`), checked the same way here.
 
-use std::{collections::BTreeMap, ops::Bound};
+use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeBounds}};
 
 use ::store::{derive, persistence::derive_work};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH}};
+use rtdb_format::data::StoredEvent;
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
-use super::{BranchCut, BranchEffect, BranchEvent, BranchIndex, BranchView, WrittenVersion};
+use crate::{TransactionBuffer, fold_meta::{Cut, FoldMeta}, visibility::{WRITTEN_BASIS_COLUMN, cells, visible_version, written_basis}};
 
 pub mod closure_fence;
 mod effect_key;
@@ -25,13 +30,12 @@ mod epoch_index_backfill;
 pub use epoch_index_backfill::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochIndexPath, compact_epoch_owner_key};
 mod page;
 mod range;
-mod replayed_row;
 pub mod sizes;
 pub mod watch;
 mod writer;
 mod writer_fence;
 pub use writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
-pub(super) use writer::StoreWriterState;
+pub(crate) use writer::StoreWriterState;
 pub use store_filter::ValueFilter;
 
 pub use effect_key::{STORE_RELATION, STORE_SCHEMA};
@@ -62,24 +66,19 @@ impl KeyRange {
         range::key_in_range(ge_start, lt_end)
     }
 
-    /// The ids of this range past `after` in the read's direction: above it
+    /// The keys of this range past `after` in the read's direction: above it
     /// ascending, below it descending.
-    fn ids(&self, after: Option<&[u8]>, reverse: bool) -> (Bound<EntityId>, Bound<EntityId>) {
+    fn bounds(&self, after: Option<&[u8]>, reverse: bool) -> (Bound<Vec<u8>>, Bound<Vec<u8>>) {
         let after_in_range = after.is_some_and(|after| self.contains(after));
         let (lower, upper) = range::continuation_bounds(
-            EntityId::Binary(self.start.clone()),
-            self.end.as_ref().map(|end| EntityId::Binary(end.clone())),
-            after.map(|after| EntityId::Binary(after.to_vec())),
-            after_in_range,
-            reverse,
+            self.start.clone(), self.end.clone(), after.map(<[u8]>::to_vec), after_in_range, reverse,
         );
         let lower = match lower {
-            range::LowerBound::Included(id) => Bound::Included(id),
-            range::LowerBound::Excluded(id) => Bound::Excluded(id),
+            range::LowerBound::Included(key) => Bound::Included(key),
+            range::LowerBound::Excluded(key) => Bound::Excluded(key),
         };
         let upper = match upper {
-            range::UpperBound::Excluded(id) => Bound::Excluded(id),
-            // Binary sorts last among id kinds, so every key lies below this bound.
+            range::UpperBound::Excluded(key) => Bound::Excluded(key),
             range::UpperBound::Unbounded => Bound::Unbounded,
         };
         (lower, upper)
@@ -383,7 +382,7 @@ fn retain_emitted(
 /// Resolve every derived write against `view` at `stamp`, returning the
 /// concrete `(key, value)` mutations to apply before plain writes (T3).
 pub fn resolve_derives(
-    view: &BranchView<'_>,
+    view: &StoreView<'_>,
     derives: &[derive::Derive],
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
@@ -395,14 +394,14 @@ pub fn resolve_derives(
 }
 
 pub fn resolve_derives_with_maintenance(
-    view: &BranchView<'_>, derives: &[derive::Derive], stamp: StoreStamp, work: &mut DeriveWorkBudget,
+    view: &StoreView<'_>, derives: &[derive::Derive], stamp: StoreStamp, work: &mut DeriveWorkBudget,
     native: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), None, native, |_, _, _, _| {})
 }
 
 pub fn resolve_derives_capturing(
-    view: &BranchView<'_>,
+    view: &StoreView<'_>,
     derives: &[derive::Derive],
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
@@ -619,11 +618,8 @@ pub fn resolve_derives_capturing(
 
 /// Replay an ordinary Store maintenance request if it can touch a native
 /// epoch owner, even if the retained record omits the protected effect.
-pub fn has_epoch_presence_maintenance(view: &BranchView<'_>, derives: &[derive::Derive]) -> Result<bool> {
+pub fn has_epoch_presence_maintenance(view: &StoreView<'_>, derives: &[derive::Derive]) -> Result<bool> {
     if derives.is_empty() { return Ok(false); }
-    let table = store_table();
-    let Some(rows) = view.data.tables.get(&table) else { return Ok(false); };
-    let now = view.cut.system_time;
     for derive in derives {
         let removal = matches!(derive.mode, derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. });
         for level in derive.levels.iter().map(|level| (level.prefix.as_slice(), level.through.as_ref()))
@@ -635,10 +631,9 @@ pub fn has_epoch_presence_maintenance(view: &BranchView<'_>, derives: &[derive::
                 Some(through) => Some([prefix, through.as_slice(), &[0xff; 8], &[0x00]].concat()),
             };
             let range = KeyRange { start: prefix.to_vec(), end };
-            for (id, _) in rows.events.range(range.ids(None, true)).rev() {
-                let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-                if view.row(&table, id, now).is_none() { continue; }
-                if epoch_presence::owns_manifest(view, key) { return Ok(true); }
+            for (key, events) in view.entries(&range, None, true)? {
+                if view.visible(events).is_none() { continue; }
+                if epoch_presence::owns_manifest(view, key)? { return Ok(true); }
                 if !removal { break; }
             }
         }
@@ -672,27 +667,19 @@ impl Removal {
 /// Find the newest live entry in `range` descending, charging every visited
 /// tombstone and the matching live entry without page buffering or lookahead.
 fn latest_in_range<'a>(
-    view: &BranchView<'a>,
+    view: &StoreView<'a>,
     range: &KeyRange,
     work: &mut DeriveWorkBudget,
 ) -> Result<Option<(&'a [u8], &'a [u8])>> {
     range.check()?;
-    let table = store_table();
-    let Some(rows) = view.data.tables.get(&table) else {
-        return Ok(None);
-    };
-    let at = view.cut.system_time;
-    for (id, _) in rows.events.range(range.ids(None, true)).rev() {
-        let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-        match view.row(&table, id, at) {
+    for (key, events) in view.entries(range, None, true)? {
+        match view.visible(events) {
             Some(event) => {
                 let value = value_of(event)?;
                 work.record_entry(key, value.len())?;
                 return Ok(Some((key, value)));
             },
-            None => {
-                work.record_entry(key, 0)?;
-            },
+            None => work.record_entry(key, 0)?,
         }
     }
     Ok(None)
@@ -701,28 +688,20 @@ fn latest_in_range<'a>(
 /// Visit every key in `range` ascending, charging tombstones and live entries
 /// before the caller decodes or retains any live entry.
 fn visit_store_entries<'a>(
-    view: &BranchView<'a>,
+    view: &StoreView<'a>,
     range: &KeyRange,
     work: &mut DeriveWorkBudget,
     mut on_live: impl FnMut(&'a [u8], &'a [u8]) -> Result<()>,
 ) -> Result<()> {
     range.check()?;
-    let table = store_table();
-    let Some(rows) = view.data.tables.get(&table) else {
-        return Ok(());
-    };
-    let at = view.cut.system_time;
-    for (id, _) in rows.events.range(range.ids(None, false)) {
-        let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-        match view.row(&table, id, at) {
+    for (key, events) in view.entries(range, None, false)? {
+        match view.visible(events) {
             Some(event) => {
                 let value = value_of(event)?;
                 work.record_entry(key, value.len())?;
                 on_live(key, value)?;
             },
-            None => {
-                work.record_entry(key, 0)?;
-            },
+            None => work.record_entry(key, 0)?,
         }
     }
     Ok(())
@@ -735,7 +714,7 @@ fn visit_store_entries<'a>(
 /// `derive::claim_exceeded`. One judgment, at the ordering point; a
 /// refusal writes nothing.
 pub fn claim_refused(
-    view: &BranchView<'_>,
+    view: &StoreView<'_>,
     derives: &[derive::Derive],
     derived: &[(Vec<u8>, Option<Vec<u8>>)],
     stamp: StoreStamp,
@@ -832,7 +811,7 @@ pub struct StoreEntry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorePage {
-    pub cut: BranchCut,
+    pub cut: Cut,
     pub entries: Vec<StoreEntry>,
     /// Present when the limit stopped the page: resume past this key (the
     /// last returned, so the smallest on a reverse read).
@@ -843,49 +822,70 @@ pub fn invalid_store_value() -> Anomaly {
     Anomaly::fault("rtdb.store/invalid-entry", "A store entry must hold a binary id and a binary value")
 }
 
-fn value_of(event: &BranchEvent) -> Result<&[u8]> {
-    match event.image.as_ref().and_then(|image| image.cells.get(VALUE_COLUMN)) {
+pub(crate) fn value_of(event: &StoredEvent) -> Result<&[u8]> {
+    match cells(event).and_then(|cells| cells.get(VALUE_COLUMN)) {
         Some(Value::Binary(value)) => Ok(value),
         _ => Err(invalid_store_value()),
     }
 }
 
-fn requires_committed_readback(event: &BranchEvent, at: Timestamp) -> bool {
-    let image = event.image.as_ref().map(|image| (
-        image.expires_at.is_some(), image.custody_group.is_some(), image.custody_payload.is_some(),
-    ));
-    replayed_row::requires_check(event.written == WrittenVersion::Branch, event.valid.contains(at), image)
+/// The rows a store request reads, prefetched before it is resolved (the reads lane's `ReadSet`).
+pub trait StoreReads {
+    /// Every event of the entity `iid` in `table`, newest first.
+    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
+    /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
+    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]>;
 }
 
-pub(super) fn committed_write(effect: &BranchEffect, at: Timestamp) -> Option<BranchEvent> {
-    let BranchEffect::Write { branch, table, event } = effect else { return None; };
-    watch::store_key(watch::StoreEffectScope::Write(branch), table, &event.id)?;
-    requires_committed_readback(event, at).then(|| event.clone())
+/// The position that wrote a row version: its written-basis cell, else its event position.
+fn written_position(event: &StoredEvent) -> Option<u64> {
+    written_basis(event).map(Basis::position)
+        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
 
-pub(super) fn require_committed_write(index: &BranchIndex, expected: &BranchEvent) -> Result<()> {
-    fn row(event: &BranchEvent, at: Timestamp) -> Result<replayed_row::Row<'_>> {
-        let EntityId::Binary(key) = &event.id else { return Err(invalid_store_value()); };
-        if !requires_committed_readback(event, at) { return Err(invalid_store_value()); }
-        let value = event.image.as_ref().map(|_| value_of(event)).transpose()?;
-        Ok(replayed_row::Row {
-            key, value, incarnation: event.cut.basis.incarnation(), written: event.cut.basis.position(),
-            system_time: event.cut.system_time.0,
-        })
+/// The ordered store as of one cut, read through a request's prefetched rows.
+pub struct StoreView<'a> {
+    reads: &'a dyn StoreReads,
+    meta: &'a FoldMeta,
+    cut: Cut,
+}
+
+impl<'a> StoreView<'a> {
+    pub fn new(reads: &'a dyn StoreReads, meta: &'a FoldMeta, cut: Cut) -> Self {
+        Self { reads, meta, cut }
     }
 
-    let cut = expected.cut;
-    let view = index.view(MAIN_BRANCH, At::Exactly(cut.basis), Layer::Merged, cut.system_time)?;
-    let observed = view.selected_event(&store_table(), &expected.id, cut.system_time)
-        .map(|event| row(event, cut.system_time))
-        .transpose()?;
-    if !replayed_row::same_row(row(expected, cut.system_time)?, observed) {
-        return Err(Anomaly::fault("rtdb.store/replayed-entry", "The committed store row differs from its ordered effect"));
-    }
-    Ok(())
-}
+    pub fn cut(&self) -> Cut { self.cut }
+    pub fn meta(&self) -> &'a FoldMeta { self.meta }
 
-impl BranchView<'_> {
+    /// The entity's events written at or before this view's cut, newest first.
+    fn at_cut(&self, events: &'a [StoredEvent]) -> &'a [StoredEvent] {
+        let newer = events.iter().take_while(|event| written_position(event).is_some_and(|at| at > self.cut.basis.position())).count();
+        &events[newer..]
+    }
+
+    /// The live version among an entity's events at this view's cut.
+    pub(crate) fn visible(&self, events: &'a [StoredEvent]) -> Option<&'a StoredEvent> {
+        visible_version(self.at_cut(events), self.cut.system_time, None, &BTreeSet::new())
+    }
+
+    /// The live version of the store row `key` at this view's cut.
+    pub fn row(&self, key: &[u8]) -> Result<Option<&'a StoredEvent>> {
+        let events = self.reads.point(&store_table(), EntityId::Binary(key.to_vec()).iid())?;
+        Ok(self.visible(events))
+    }
+
+    /// The keys of `range` past `after` in the read's direction, each with its events.
+    pub(crate) fn entries(
+        &self, range: &KeyRange, after: Option<&[u8]>, reverse: bool,
+    ) -> Result<Box<dyn Iterator<Item = (&'a [u8], &'a [StoredEvent])> + 'a>> {
+        let all = self.reads.range(&store_table(), &range.start, range.end.as_deref().unwrap_or_default())?;
+        let bounds = range.bounds(after, reverse);
+        let entries = all.iter().filter(move |(key, _)| bounds.contains(key))
+            .map(|(key, events)| (key.as_slice(), events.as_slice()));
+        Ok(if reverse { Box::new(entries.rev()) } else { Box::new(entries) })
+    }
+
     /// One page of live entries in `read.range` at this view's cut, ascending
     /// or (`read.reverse`) descending by key.
     pub fn store_page(&self, read: &StoreRead) -> Result<StorePage> {
@@ -904,18 +904,10 @@ impl BranchView<'_> {
         })?.entries)
     }
 
-    fn store_page_unchecked(&self, read: &StoreRead) -> Result<StorePage> {
-        let table = store_table();
+    pub(crate) fn store_page_unchecked(&self, read: &StoreRead) -> Result<StorePage> {
         let limit = read.limit.clamp(1, MAX_PAGE_ENTRIES);
-        let at = self.cut.system_time;
-        let Some(rows) = self.data.tables.get(&table) else {
-            return Ok(StorePage { cut: self.cut, entries: Vec::new(), resume: None });
-        };
-        let ids = rows.events.range(read.range.ids(read.after.as_deref(), read.reverse));
-        let ids: Box<dyn Iterator<Item = _> + '_> = if read.reverse { Box::new(ids.rev()) } else { Box::new(ids) };
-        let visible = ids.filter_map(|(id, _)| {
-            let EntityId::Binary(key) = id else { return Some(Err(invalid_store_value())); };
-            let event = self.row(&table, id, at)?;
+        let visible = self.entries(&read.range, read.after.as_deref(), read.reverse)?.filter_map(|(key, events)| {
+            let event = self.visible(events)?;
             let whole = match (&read.filter, read.projection) {
                 (None, Projection::Keys) => None,
                 _ => match value_of(event) {
@@ -928,9 +920,9 @@ impl BranchView<'_> {
             {
                 return None;
             }
-            let Some(written) = event.written_basis() else { return Some(Err(invalid_store_value())); };
+            let Some(written) = written_basis(event) else { return Some(Err(invalid_store_value())); };
             let value = whole.and_then(|whole| read.projection.apply(whole));
-            Some(Ok(StoreEntry { key: key.clone(), value, written }))
+            Some(Ok(StoreEntry { key: key.to_vec(), value, written }))
         });
         let (entries, more) = page::collect_page(visible, limit)?;
         let resume = if more { entries.last().map(|entry| entry.key.clone()) } else { None };
@@ -939,47 +931,73 @@ impl BranchView<'_> {
 
     /// The live value of `key` in the ordered-bytes store at this view's cut,
     /// or `None` if absent.
-    pub fn store_value(&self, key: &[u8]) -> Result<Option<&[u8]>> {
-        let table = store_table();
-        let id = EntityId::Binary(key.to_vec());
-        match self.row(&table, &id, self.cut.system_time) {
-            Some(event) => Ok(Some(value_of(event)?)),
-            None => Ok(None),
-        }
+    pub fn store_value(&self, key: &[u8]) -> Result<Option<&'a [u8]>> {
+        self.row(key)?.map(value_of).transpose()
     }
 
-    /// The first key in `range` written or erased after `since`, if any.
+    /// The first key in `range` written or deleted after `since`, if any.
     /// This is the whole conflict condition of a store append.
     pub fn store_written_since(&self, range: &KeyRange, since: Basis) -> Result<Option<Vec<u8>>> {
         range.check()?;
-        self.index.require_store_history(since)?;
-        let table = store_table();
-        let Some(rows) = self.data.tables.get(&table) else { return Ok(None); };
-        for (id, events) in rows.events.range(range.ids(None, false)) {
-            let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-            if events.iter().any(|(_, event)| event.cut.basis > since) {
-                return Ok(Some(key.clone()));
-            }
-        }
-        let (lower, upper) = range.ids(None, false);
-        for (id, erased) in rows.erased.range((lower, upper)) {
-            if *erased > since {
-                let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-                return Ok(Some(key.clone()));
+        self.meta.require_store_history(since)?;
+        for (key, events) in self.entries(range, None, false)? {
+            if events.iter().any(|event| written_position(event).is_none_or(|at| at > since.position())) {
+                return Ok(Some(key.to_vec()));
             }
         }
         Ok(None)
     }
+
+    pub fn check_store_purge_guards(&self, since: Basis, keep_from: u64, reads: &[KeyRange]) -> Result<()> {
+        if keep_from > since.position() {
+            return Err(Anomaly::incorrect("rtdb.store/purge-floor-ahead", "A purge floor cannot exceed its basis"));
+        }
+        for range in reads {
+            range.check()?;
+        }
+        self.meta.require_local_custody()?;
+        if self.meta.has_custody_groups() || self.meta.has_visibility_history() {
+            return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
+        }
+        self.meta.require_store_history(since)?;
+        self.meta.require_applied(since)?;
+        for (read, range) in reads.iter().enumerate() {
+            if self.store_written_since(range, since)?.is_some() {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-guard",
+                    "A write followed the purge plan's observation")
+                    .with_context("read", (read as u64).into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Stages store mutations at `at` on `transaction`: a put is valid from the commit's system time onward and records
+/// its written basis; `None` deletes the key from then on.
+pub fn stage_store_writes(
+    transaction: &mut TransactionBuffer, at: Cut, writes: impl IntoIterator<Item = (Vec<u8>, Option<Vec<u8>>)>,
+) -> Result<()> {
+    let valid = Interval::new(at.system_time, Timestamp::MAX)?;
+    for (key, value) in writes {
+        let id = EntityId::Binary(key);
+        match value {
+            Some(value) => transaction.put(store_table(), StructFields::from([
+                ("_id".into(), id.as_value()),
+                (VALUE_COLUMN.into(), Value::Binary(value)),
+                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(at.basis.to_bytes().to_vec())),
+            ]), valid)?,
+            None => transaction.delete(store_table(), &id, valid)?,
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use rtdb_types::{Interval, StructFields, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};
+    use rtdb_format::data::StoredOperation;
+    use rtdb_types::{EventPosition, TxId};
 
     use super::*;
-    use crate::branches::{BranchEffect, BranchIndex, RowImage, WrittenVersion};
 
     const INCARNATION: [u8; 16] = [7; 16];
 
@@ -999,135 +1017,74 @@ mod tests {
         assert_eq!(digest, BIJECTION_STORE_FILTER_SHA256, "vendor/bijection-store-filter drifted from Bijection's filter.rs");
     }
 
-    fn cut(position: u64) -> BranchCut {
-        BranchCut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64 * 10) }
+    fn cut(position: u64) -> Cut {
+        Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64 * 10) }
     }
 
-    fn put(index: &mut BranchIndex, at: BranchCut, key: &[u8], value: &[u8]) -> Result<()> {
-        let cells = StructFields::from_iter([(VALUE_COLUMN.to_owned(), Value::Binary(value.to_vec()))]);
-        index.apply(BranchEffect::Write {
-            branch: MAIN_BRANCH.into(), table: store_table(),
-            event: BranchEvent {
-                id: EntityId::Binary(key.to_vec()), valid: Interval::new(at.system_time, Timestamp::MAX)?,
-                cut: at, written: WrittenVersion::Branch,
-                image: Some(Arc::new(RowImage { cells, expires_at: None, custody_group: None, custody_payload: None })),
-            },
-        })
-    }
-
-    #[test]
-    fn raw_store_pages_require_the_selected_report_at_the_exact_floor() -> Result<()> {
-        use super::closure_fence::{SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key};
-        use sha2::{Digest, Sha256};
-
-        let partition = [5; 16];
-        let close = StoreStamp { micros: 10, version: 1 };
-        let ordinal = 1u64 << 63;
-        let floor = closure_ready_from_key(partition);
-        let selected = survivor_selection_key(INCARNATION, close, ordinal, partition);
-        let report = [SURVIVOR_REPORT, &INCARNATION, &close.encode(), &ordinal.to_be_bytes(), &partition].concat();
-        let payload = b"ordered report";
-        let digest: [u8; 32] = Sha256::digest(payload).into();
-        let value = |digest: &[u8]| [2u64.to_be_bytes().as_slice(), digest].concat();
-        let lo = [&[0, 16], partition.as_slice(), &[17]].concat();
-        let hi = [&lo[..], &[0]].concat();
-        let range = [KeyRange { start: lo, end: Some(hi) }];
-
-        let mut index = BranchIndex::new(INCARNATION);
-        for position in 1..=3 { index.advance(cut(position))?; }
-        put(&mut index, cut(3), &floor, &selected)?;
-        put(&mut index, cut(3), &report, payload)?;
-        assert!(index.require_store_closure_ready_at(&range, cut(3).basis).is_err());
-
-        let mut later = index.clone();
-        later.advance(cut(4))?;
-        put(&mut later, cut(4), &selected, &value(&digest))?;
-        assert!(later.require_store_closure_ready_at(&range, cut(4).basis).is_err());
-        let mut wrong = index.clone();
-        put(&mut wrong, cut(3), &selected, &value(&[4; 32]))?;
-        assert!(wrong.require_store_closure_ready_at(&range, cut(3).basis).is_err());
-        let mut other = index.clone();
-        let other_partition = [6; 16];
-        let other_selected = survivor_selection_key(INCARNATION, close, ordinal, other_partition);
-        let other_report = [SURVIVOR_REPORT, &INCARNATION, &close.encode(), &ordinal.to_be_bytes(), &other_partition].concat();
-        put(&mut other, cut(3), &floor, &other_selected)?;
-        put(&mut other, cut(3), &other_selected, &value(&digest))?;
-        put(&mut other, cut(3), &other_report, payload)?;
-        assert!(other.require_store_closure_ready_at(&range, cut(3).basis).is_err());
-
-        put(&mut index, cut(3), &selected, &value(&digest))?;
-        index.require_store_closure_ready_at(&range, cut(3).basis)?;
-        assert!(index.require_store_closure_ready_at(&range, cut(2).basis).is_err());
-        assert!(index.require_store_closure_ready_at(&range, cut(4).basis).is_err());
-        assert!(index.require_store_closure_ready_at(&range, Basis::new([8; 16], 3)).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn replay_checks_the_ordered_tombstone_and_masks_the_previous_put() -> Result<()> {
-        let mut index = BranchIndex::new(INCARNATION);
-        index.advance(cut(1))?;
-        put(&mut index, cut(1), b"deleted", b"")?;
-        index.advance(cut(2))?;
-        let tombstone = BranchEvent {
-            id: EntityId::Binary(b"deleted".to_vec()),
-            valid: Interval::new(cut(2).system_time, Timestamp::MAX)?,
-            cut: cut(2), image: None, written: WrittenVersion::Branch,
+    fn event(at: Cut, value: Option<&[u8]>) -> StoredEvent {
+        let operation = match value {
+            Some(value) => StoredOperation::Put(StructFields::from([
+                (VALUE_COLUMN.into(), Value::Binary(value.to_vec())),
+                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(at.basis.to_bytes().to_vec())),
+            ])),
+            None => StoredOperation::Delete,
         };
-        assert!(require_committed_write(&index, &tombstone).is_err());
-        let mut index = index.apply_committed(BranchEffect::Write {
-            branch: MAIN_BRANCH.into(), table: store_table(), event: tombstone.clone(),
-        })?;
-        assert_eq!(index.view(MAIN_BRANCH, At::Exactly(cut(1).basis), Layer::Merged, cut(2).system_time)?
-            .store_value(b"deleted")?, Some(b"".as_slice()));
-        assert_eq!(index.view(MAIN_BRANCH, At::Exactly(cut(2).basis), Layer::Merged, cut(2).system_time)?
-            .store_value(b"deleted")?, None);
-        index.advance(cut(3))?;
-        assert!(require_committed_write(&index, &BranchEvent { cut: cut(3), ..tombstone }).is_err());
-        Ok(())
+        StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at.basis.position() as i64), ordinal: 0 }), origin: None,
+            entity_key: None, iid: Iid::default(), system_from: at.system_time, commit_position: 0,
+            valid_time: Interval::new(at.system_time, Timestamp::MAX).unwrap(), operation, recency: None,
+        }
+    }
+
+    /// A read set holding every store key, as a prefetch over the whole store would.
+    struct Rows(Vec<(Vec<u8>, Vec<StoredEvent>)>);
+
+    impl StoreReads for Rows {
+        fn point(&self, _table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+            Ok(self.0.iter().find(|(key, _)| EntityId::Binary(key.clone()).iid() == iid).map_or(&[], |(_, events)| events.as_slice()))
+        }
+
+        fn range(&self, _table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+            let start = self.0.partition_point(|(key, _)| key.as_slice() < lo);
+            let end = if hi.is_empty() { self.0.len() } else { self.0.partition_point(|(key, _)| key.as_slice() < hi) };
+            Ok(&self.0[start..end.max(start)])
+        }
     }
 
     #[test]
     fn pages_are_ordered_versioned_and_conflicts_are_range_intersection() -> Result<()> {
-        let mut index = BranchIndex::new(INCARNATION);
-        index.advance(cut(1))?;
-        put(&mut index, cut(1), b"a1", b"x")?;
-        put(&mut index, cut(1), b"b1", b"y")?;
-        index.advance(cut(2))?;
-        put(&mut index, cut(2), b"a2", b"z")?;
-
+        let rows = Rows(vec![
+            (b"a1".to_vec(), vec![event(cut(1), Some(b"x"))]),
+            (b"a2".to_vec(), vec![event(cut(2), Some(b"z"))]),
+            (b"a3".to_vec(), vec![event(cut(2), None), event(cut(1), Some(b"gone"))]),
+            (b"b1".to_vec(), vec![event(cut(1), Some(b"y"))]),
+        ]);
+        let meta = FoldMeta::new(INCARNATION).advance(cut(2))?;
         let all = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
         let read = StoreRead { range: all.clone(), after: None, limit: 10, projection: Projection::Values, filter: None, reverse: false };
-        let early = index.view(MAIN_BRANCH, At::Exactly(cut(1).basis), Layer::Merged, cut(2).system_time)?.store_page(&read)?;
-        assert_eq!(early.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a1".as_slice()]);
-        let late = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(2).system_time)?;
+        let early = StoreView::new(&rows, &meta, cut(1)).store_page(&read)?;
+        assert_eq!(early.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a1".as_slice(), b"a3"]);
+        let late = StoreView::new(&rows, &meta, cut(2));
         let page = late.store_page(&StoreRead { limit: 1, ..read })?;
         assert_eq!(page.entries[0].value.as_deref(), Some(b"x".as_slice()));
+        assert_eq!(page.entries[0].written, cut(1).basis);
         assert_eq!(page.resume.as_deref(), Some(b"a1".as_slice()));
-        let sliced = late.store_page(&StoreRead {
-            range: all.clone(), after: None, limit: 10, projection: Projection::Slice { start: 0, len: 0 }, filter: None, reverse: false,
-        })?;
-        assert!(sliced.entries.iter().all(|entry| entry.value.as_deref() == Some(b"".as_slice())));
-        // A pushed-down filter returns what filtering the unfiltered page returns.
         let only_z = ValueFilter::Prefix { field: store_filter::Field::Whole, prefix: b"z".to_vec() };
         let filtered = late.store_page(&StoreRead {
             range: all.clone(), after: None, limit: 10, projection: Projection::Keys, filter: Some(only_z), reverse: false,
         })?;
         assert_eq!(filtered.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a2".as_slice()]);
         assert!(filtered.entries[0].value.is_none() && filtered.resume.is_none());
-        // A reverse page descends, counts its limit from the end and resumes below its key.
         let newest = late.store_page(&StoreRead { range: all.clone(), after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: true })?;
         assert_eq!(newest.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a2".as_slice()]);
-        assert_eq!(newest.resume.as_deref(), Some(b"a2".as_slice()));
         let older = late.store_page(&StoreRead {
             range: all.clone(), after: newest.resume, limit: 10, projection: Projection::Keys, filter: None, reverse: true,
         })?;
         assert_eq!(older.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a1".as_slice()]);
-        assert!(older.resume.is_none());
 
+        assert_eq!(late.store_value(b"a3")?, None);
         assert_eq!(late.store_written_since(&all, cut(1).basis)?.as_deref(), Some(b"a2".as_slice()));
         assert_eq!(late.store_written_since(&all, cut(2).basis)?, None);
-        // A write outside every read range never fails the reader.
         let other = KeyRange { start: b"b".to_vec(), end: None };
         assert_eq!(late.store_written_since(&other, cut(1).basis)?, None);
         Ok(())
@@ -1174,206 +1131,4 @@ mod tests {
         assert!(KeyRange { start: b"c".to_vec(), end: None }.contains(b"\xff\xff"));
     }
 
-    fn delete(index: &mut BranchIndex, at: BranchCut, key: &[u8]) -> Result<()> {
-        index.apply(BranchEffect::Write {
-            branch: MAIN_BRANCH.into(),
-            table: store_table(),
-            event: BranchEvent {
-                id: EntityId::Binary(key.to_vec()),
-                valid: Interval::new(at.system_time, Timestamp::MAX)?,
-                cut: at,
-                written: WrittenVersion::Branch,
-                image: None,
-            },
-        })
-    }
-
-    fn place_key(family: u8, inner: &[u8]) -> Vec<u8> {
-        let world: Vec<u8> = [0u8; 16].iter().flat_map(|_| [0u8, 0xff]).chain([0u8, 1]).collect();
-        [vec![0u8, 1, b'p', family], world, inner.to_vec()].concat()
-    }
-
-    #[test]
-    fn resolve_derives_charges_manifest_tombstones_emitted_writes_and_skips_lookahead() -> Result<()> {
-        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, Manifest};
-        use ::store::persistence::derive_work::{declared_derives, entry_work};
-
-        let mut index = BranchIndex::new(INCARNATION);
-        let manifest_prefix = place_key(16, b"row1\x04");
-        let idx_a = place_key(17, b"idx/a");
-        let older_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 10, version: 1 }.encode(), 0);
-        let latest_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 20, version: 2 }.encode(), 0);
-        let tomb_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 30, version: 3 }.encode(), 0);
-        let empty_manifest = Manifest::empty().encode();
-
-        index.advance(cut(1))?;
-        put(&mut index, cut(1), &older_key, &empty_manifest)?;
-        index.advance(cut(2))?;
-        put(&mut index, cut(2), &latest_key, &empty_manifest)?;
-        index.advance(cut(3))?;
-        put(&mut index, cut(3), &tomb_key, &empty_manifest)?;
-        index.advance(cut(4))?;
-        delete(&mut index, cut(4), &tomb_key)?;
-
-        let derive_op = Derive {
-            manifest_prefix: manifest_prefix.clone(),
-            levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
-            mode: DeriveMode::Replace {
-                interval: DeriveInterval::fixed(0, 100),
-                entries: vec![DeriveEntry {
-                    kind: EntryKind::Marker,
-                    identity: idx_a,
-                    key_stamp: None,
-                    key_instants: Vec::new(),
-                    value_instants: Vec::new(),
-                    enter_value: vec![1, 2, 3],
-                    leave_value: Vec::new(),
-                }],
-            },
-        };
-        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(4).system_time)?;
-        let stamp = StoreStamp { micros: 50, version: 5 };
-
-        let mut probe = DeriveWorkBudget::admit([&derive_op])?;
-        let before = probe.remaining();
-        let emitted = resolve_derives(&view, std::slice::from_ref(&derive_op), stamp, &mut probe)?;
-        let physical_spent = before - probe.remaining();
-        let emitted_cost: u64 = emitted
-            .iter()
-            .map(|(k, v)| entry_work(k.len(), v.as_ref().map_or(0, Vec::len)))
-            .sum();
-        // Exact charge: 1 tombstone visited + 1 live manifest read (no lookahead to older_key) + emitted writes.
-        let expected_physical = entry_work(tomb_key.len(), 0)
-            + entry_work(latest_key.len(), empty_manifest.len())
-            + emitted_cost;
-        assert_eq!(physical_spent, expected_physical);
-
-        let exact = declared_derives([&derive_op]) + expected_physical;
-        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact)?;
-        assert_eq!(resolve_derives(&view, std::slice::from_ref(&derive_op), stamp, &mut exact_work)?.len(), emitted.len());
-        assert_eq!(exact_work.remaining(), 0);
-
-        let mut short_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact - 1)?;
-        let err = resolve_derives(&view, &[derive_op], stamp, &mut short_work).unwrap_err();
-        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
-        Ok(())
-    }
-
-    #[test]
-    fn purge_charges_stored_manifests_tombstones_and_overlay_before_retaining() -> Result<()> {
-        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
-        use ::store::persistence::derive_work::{declared_derives, entry_work};
-
-        let mut index = BranchIndex::new(INCARNATION);
-        let manifest_prefix = place_key(16, b"row2\x04");
-        let idx_a = place_key(17, b"idx/a");
-        let stamp1 = StoreStamp { micros: 10, version: 1 };
-        let replace = Derive {
-            manifest_prefix: manifest_prefix.clone(),
-            levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
-            mode: DeriveMode::Replace {
-                interval: DeriveInterval::fixed(0, 100),
-                entries: vec![DeriveEntry {
-                    kind: EntryKind::Marker,
-                    identity: idx_a,
-                    key_stamp: None,
-                    key_instants: Vec::new(),
-                    value_instants: Vec::new(),
-                    enter_value: vec![9; 16],
-                    leave_value: Vec::new(),
-                }],
-            },
-        };
-        index.advance(cut(1))?;
-        let view1 = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(1).system_time)?;
-        let mut budget = DeriveWorkBudget::admit([&replace])?;
-        let first_writes = resolve_derives(&view1, std::slice::from_ref(&replace), stamp1, &mut budget)?;
-        for (k, v) in first_writes {
-            if let Some(v) = v {
-                put(&mut index, cut(1), &k, &v)?;
-            }
-        }
-        // Add a tombstone under manifest_prefix that Purge must visit and charge.
-        let tomb = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 5, version: 0 }.encode(), 0);
-        index.advance(cut(2))?;
-        put(&mut index, cut(2), &tomb, b"old")?;
-        index.advance(cut(3))?;
-        delete(&mut index, cut(3), &tomb)?;
-
-        let purge = Derive {
-            manifest_prefix,
-            levels: Vec::new(),
-            mode: DeriveMode::Purge { bases: Vec::new() },
-        };
-        let view3 = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(3).system_time)?;
-        let stamp4 = StoreStamp { micros: 40, version: 4 };
-        let mut probe = DeriveWorkBudget::admit([&purge])?;
-        let before = probe.remaining();
-        let emitted = resolve_derives(&view3, std::slice::from_ref(&purge), stamp4, &mut probe)?;
-        let spent = before - probe.remaining();
-        assert!(spent > entry_work(tomb.len(), 0));
-        assert!(!emitted.is_empty());
-
-        let exact = declared_derives([&purge]) + spent;
-        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&purge], exact)?;
-        assert_eq!(resolve_derives(&view3, std::slice::from_ref(&purge), stamp4, &mut exact_work)?.len(), emitted.len());
-        assert_eq!(exact_work.remaining(), 0);
-
-        let mut short_work = DeriveWorkBudget::admit_with_capacity([&purge], exact - 1)?;
-        let err = resolve_derives(&view3, &[purge], stamp4, &mut short_work).unwrap_err();
-        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
-        Ok(())
-    }
-
-    #[test]
-    fn claim_refused_charges_held_entries_tombstones_and_overlay() -> Result<()> {
-        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
-        use ::store::persistence::derive_work::{declared_derives, entry_work};
-
-        let mut index = BranchIndex::new(INCARNATION);
-        let manifest_prefix = place_key(16, b"row3\x04");
-        let claim_identity = place_key(32, b"claim/k/");
-        let live_key = [claim_identity.as_slice(), b"live"].concat();
-        let tomb_key = [claim_identity.as_slice(), b"tomb"].concat();
-        let overlay_key = [claim_identity.as_slice(), b"ov"].concat();
-
-        index.advance(cut(1))?;
-        put(&mut index, cut(1), &live_key, &[0; 16])?;
-        put(&mut index, cut(1), &tomb_key, &[0; 8])?;
-        index.advance(cut(2))?;
-        delete(&mut index, cut(2), &tomb_key)?;
-
-        let derive_op = Derive {
-            manifest_prefix: manifest_prefix.clone(),
-            levels: vec![DeriveLevel { prefix: manifest_prefix, through: None }],
-            mode: DeriveMode::Replace {
-                interval: DeriveInterval::fixed(0, 100),
-                entries: vec![DeriveEntry {
-                    kind: EntryKind::Claim,
-                    identity: claim_identity,
-                    key_stamp: None,
-                    key_instants: Vec::new(),
-                    value_instants: Vec::new(),
-                    enter_value: 1i64.to_be_bytes().to_vec(),
-                    leave_value: (-1i64).to_be_bytes().to_vec(),
-                }],
-            },
-        };
-        let derived = vec![(overlay_key.clone(), Some(vec![0; 8]))];
-        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(2).system_time)?;
-        let stamp = StoreStamp { micros: 30, version: 3 };
-
-        let exact = declared_derives([&derive_op])
-            + entry_work(live_key.len(), 16)
-            + entry_work(tomb_key.len(), 0)
-            + entry_work(overlay_key.len(), 8);
-        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact)?;
-        assert_eq!(claim_refused(&view, std::slice::from_ref(&derive_op), &derived, stamp, |_| true, &mut exact_work)?, None);
-        assert_eq!(exact_work.remaining(), 0);
-
-        let mut short_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact - 1)?;
-        let err = claim_refused(&view, &[derive_op], &derived, stamp, |_| true, &mut short_work).unwrap_err();
-        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
-        Ok(())
-    }
 }

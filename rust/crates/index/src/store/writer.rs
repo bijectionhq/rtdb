@@ -1,7 +1,7 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::branches::BranchIndex;
+use crate::fold_meta::FoldMeta;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreWriterFence {
@@ -25,7 +25,7 @@ pub struct StoreWriterHandoff {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub(in crate::branches) struct StoreWriterState {
+pub(crate) struct StoreWriterState {
     pub epoch: u64,
     pub writer: Option<[u8; 16]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,7 +45,7 @@ fn stale_writer() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, STALE_WRITER, "The store writer fence has changed")
 }
 
-impl BranchIndex {
+impl FoldMeta {
     /// The ordered position of the current byte-store writer claim or fence.
     pub fn store_writer_fence_position(&self) -> Option<u64> {
         self.store_writer_fences.keys().next_back().copied()
@@ -124,7 +124,7 @@ impl BranchIndex {
         Ok(StoreWriterFence { epoch, writer: None })
     }
 
-    pub(in crate::branches) fn apply_store_writer_handoff(
+    pub(crate) fn apply_store_writer_handoff(
         &mut self, incarnation: [u8; 16], handoff: StoreWriterHandoff,
     ) -> Result<()> {
         let fence = self.prepare_store_writer_handoff(incarnation, handoff)?;
@@ -150,7 +150,7 @@ impl BranchIndex {
         self.check_store_writer_fence(incarnation, fence).map(|_| ())
     }
 
-    pub(in crate::branches) fn apply_store_writer_claim(
+    pub(crate) fn apply_store_writer_claim(
         &mut self, incarnation: [u8; 16], fence: StoreWriterFence, claim: [u8; 16],
     ) -> Result<()> {
         self.check_store_writer_claim(incarnation, fence)?;
@@ -178,7 +178,7 @@ impl BranchIndex {
         if closes_later_epoch || claims_closed_epoch { Ok(true) } else { Err(stale_writer()) }
     }
 
-    pub(in crate::branches) fn apply_store_writer_fence(
+    pub(crate) fn apply_store_writer_fence(
         &mut self, incarnation: [u8; 16], fence: StoreWriterFence,
     ) -> Result<()> {
         if !self.check_store_writer_fence(incarnation, fence)? {

@@ -1,5 +1,5 @@
 //! Pure Verus-checked Store blind writer fence admission for
-//! `BranchIndex::require_store_writer`.
+//! `FoldMeta::require_store_writer`.
 //!
 //! EVERY VERUS ANNOTATION IS `cfg`-GATED ON `verus_keep_ghost`.
 #![allow(unexpected_cfgs)]
@@ -73,7 +73,7 @@ pub open spec fn admits_store_writer_spec(
 
 } // verus!
 
-/// Exact blind writer fence check enforced by `BranchIndex::require_store_writer`
+/// Exact blind writer fence check enforced by `FoldMeta::require_store_writer`
 /// before any `rtdb.store.v1.Append` is resolved or ordered.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted => ensures
     admitted == admits_store_writer_spec(head_incarnation@, current, requested),

@@ -1,8 +1,9 @@
 use ::store::{derive::{Derive, DeriveMode, EntryKind, Manifest}, layout::{self, Family, Place}};
-use rtdb_types::{Anomaly, EntityId, Result};
+use rtdb_types::{Anomaly, Result};
 
-use super::{BranchView, DeriveWorkBudget, closure_fence::epoch_presence_owner_key,
-    epoch_claim::{epoch_close, matches_carrier, ordered_epoch}, store_table, value_of};
+use crate::visibility::written_basis;
+use super::{DeriveWorkBudget, StoreView, closure_fence::epoch_presence_owner_key,
+    epoch_claim::{epoch_close, matches_carrier, ordered_epoch}, value_of};
 
 pub type EpochOwner = [u8; 88];
 type Write = (Vec<u8>, Option<Vec<u8>>);
@@ -12,22 +13,20 @@ pub(super) fn publication(manifest_key: &[u8], owner: &EpochOwner) -> Write {
 }
 
 pub(super) fn prior_owner(
-    view: &BranchView<'_>, work: &mut DeriveWorkBudget, manifest: &[u8], key: &[u8],
+    view: &StoreView<'_>, work: &mut DeriveWorkBudget, manifest: &[u8], key: &[u8],
 ) -> Result<Option<EpochOwner>> {
     let control = epoch_presence_owner_key(key);
-    let at = view.cut().system_time;
-    let table = store_table();
-    let Some(owner) = view.row(&table, &EntityId::Binary(control.clone()), at) else {
+    let Some(owner) = view.row(&control)? else {
         return Ok(None);
     };
     let value = value_of(owner)?;
     work.record_entry(&control, value.len())?;
     let input: EpochOwner = value.try_into().map_err(|_| invalid())?;
-    let Some(original) = view.row(&table, &EntityId::Binary(key.to_vec()), at).and_then(|row| row.written_basis()) else {
+    let Some(original) = view.row(key)?.and_then(written_basis) else {
         return Err(invalid());
     };
     let stamp_version = key.strip_prefix(manifest).and_then(|order| order.get(8..16)).ok_or_else(invalid)?;
-    if owner.written_basis() != Some(original) || original.incarnation() != view.cut().basis.incarnation()
+    if written_basis(owner) != Some(original) || original.incarnation() != view.cut().basis.incarnation()
         || stamp_version != original.position().to_be_bytes() || !matches_carrier(&input, manifest)
     {
         return Err(invalid());
@@ -48,7 +47,7 @@ fn presence_path(owner: &EpochOwner, identity: &[u8]) -> bool {
 /// Choose which predecessor contributes to the new line. The decision
 /// never opens a fact event and does not change the stored signed units.
 pub(super) fn prepare(
-    view: &BranchView<'_>, work: &mut DeriveWorkBudget, derive: &Derive,
+    view: &StoreView<'_>, work: &mut DeriveWorkBudget, derive: &Derive,
     prior: Option<&[u8]>, previous: &mut Manifest, incoming: &EpochOwner,
 ) -> Result<()> {
     let manifest = derive.manifest_prefix.as_slice();
@@ -85,7 +84,7 @@ pub(super) fn prepare(
     }
 }
 
-pub(super) fn settled(view: &BranchView<'_>, work: &mut DeriveWorkBudget, owner: &EpochOwner) -> Result<bool> {
+pub(super) fn settled(view: &StoreView<'_>, work: &mut DeriveWorkBudget, owner: &EpochOwner) -> Result<bool> {
     let Some((stamp, ordinal)) = epoch_close(view, work, owner)? else { return Ok(false); };
     let partition = owner[..16].try_into().expect("fixed partition");
     view.has_exact_survivor_selection(stamp, ordinal, partition)
@@ -105,8 +104,8 @@ pub(super) fn retire_manifest(
     Ok(())
 }
 
-pub(super) fn owns_manifest(view: &BranchView<'_>, key: &[u8]) -> bool {
-    view.row(&store_table(), &EntityId::Binary(epoch_presence_owner_key(key)), view.cut().system_time).is_some()
+pub(super) fn owns_manifest(view: &StoreView<'_>, key: &[u8]) -> Result<bool> {
+    Ok(view.row(&epoch_presence_owner_key(key))?.is_some())
 }
 
 pub(super) fn refuse_maintenance() -> Anomaly {

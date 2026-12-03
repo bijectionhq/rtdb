@@ -1,10 +1,9 @@
 use std::ops::Bound::{Excluded, Included, Unbounded};
 
 use imbl::{OrdMap, OrdSet};
-use rtdb_types::{EntityId, Result, TableRef, rtdb_v1::MAIN_BRANCH};
+use rtdb_types::{EntityId, Result, TableRef};
 
 use super::{KeyRange, effect_key};
-pub use effect_key::StoreEffectScope;
 
 mod decision;
 mod key_index;
@@ -14,12 +13,12 @@ pub use decision::StoreTouch;
 use key_index::KeyPositions;
 use positions::{LaterPositions, Positions};
 
-pub fn store_key<'a>(scope: StoreEffectScope<'_>, table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
+pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     let key = match id {
         EntityId::Binary(key) => Some(key.as_slice()),
         _ => None,
     };
-    effect_key::select(scope, MAIN_BRANCH, &table.schema, &table.table, key)
+    effect_key::select(&table.schema, &table.table, key)
 }
 
 impl LaterPositions for OrdSet<u64> {
@@ -88,20 +87,17 @@ impl StoreWatchIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{EntityId, KeyRange, StoreEffectScope, StoreTouch, StoreWatchIndex, TableRef, store_key};
+    use super::{EntityId, KeyRange, StoreTouch, StoreWatchIndex, TableRef, store_key};
+    use crate::store::store_table;
 
     #[test]
-    fn watch_group_projects_only_binary_store_effects_visible_on_main() {
-        let table = super::super::store_table();
+    fn watch_group_projects_only_binary_store_effects() {
+        let table = store_table();
         let id = EntityId::Binary(vec![0, 255, 0]);
         let expected = Some(b"\x00\xff\x00".as_slice());
-        assert_eq!(store_key(StoreEffectScope::Write("main"), &table, &id), expected);
-        assert_eq!(store_key(StoreEffectScope::Erase(Some("main")), &table, &id), expected);
-        assert_eq!(store_key(StoreEffectScope::Erase(None), &table, &id), expected);
-        assert_eq!(store_key(StoreEffectScope::Write("branch"), &table, &id), None);
-        assert_eq!(store_key(StoreEffectScope::Erase(Some("branch")), &table, &id), None);
-        assert_eq!(store_key(StoreEffectScope::Erase(None), &TableRef::new("other", "entries"), &id), None);
-        assert_eq!(store_key(StoreEffectScope::Write("main"), &table, &EntityId::Integer(1)), None);
+        assert_eq!(store_key(&table, &id), expected);
+        assert_eq!(store_key(&TableRef::new("other", "entries"), &id), None);
+        assert_eq!(store_key(&table, &EntityId::Integer(1)), None);
     }
 
     #[test]
