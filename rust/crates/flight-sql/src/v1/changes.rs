@@ -1055,7 +1055,9 @@ impl Service {
                     }
                 };
                 let now = self.0.node.now();
-                let source = rtdb_node::serving::QuerySource { at: rtdb_types::rtdb_v1::At::Exactly(cut.basis) };
+                let source = rtdb_node::serving::QuerySource {
+                    at: rtdb_types::rtdb_v1::At::Exactly(cut.basis), reads: rtdb_node::serving::cut::Reads::Unknown,
+                };
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot], storage: Arc::clone(database.storage()) };
@@ -1079,13 +1081,6 @@ impl Service {
                 None
             };
             self.check_attachment(&call, &database)?;
-            let context = match page.read_custody.clone() {
-                Some(custody) => {
-                    let deadline = custody.deadline();
-                    context.with_delivery_owner(custody, deadline)
-                }
-                None => context,
-            };
             let initial = context.delivery_grant().await.map_err(error::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)

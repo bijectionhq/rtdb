@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basi
 use tokio_util::sync::CancellationToken;
 
 use super::{ChangePage, ChangeSource, Changes, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
-    StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, cut, ranked_ivf, require_unlabelled_store};
+    StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
 pub(crate) struct DefaultServing {
@@ -26,9 +26,6 @@ pub(crate) struct DefaultServing {
 
 impl DefaultServing {
     async fn store_snapshot(&self, at: At, cancellation: &CancellationToken) -> Result<NativeServingView> {
-        if self.handle.has_classic_read() || !self.handle.is_compatible() {
-            return Err(Anomaly::unsupported("rtdb.store/unsupported", "This database does not serve the ordered-bytes store"));
-        }
         let snapshot = self.handle.view(at, cancellation).await?;
         require_unlabelled_store(&snapshot.head.meta)?;
         Ok(snapshot)
@@ -46,7 +43,6 @@ impl DefaultServing {
             return Err(super::custody::protected_scan_pending());
         }
         page.key_generation = view.key_generation;
-        page.read_custody = view.read_custody.clone();
         Ok(page)
     }
 
@@ -94,14 +90,6 @@ impl DefaultServing {
     async fn capture_query(
         &self, source: QuerySource, track: bool, cancellation: &CancellationToken, ranked_database: Option<&str>,
     ) -> Result<QueryView> {
-        if self.handle.has_classic_read() {
-            if self.handle.has_local_erasure_fence() { return Err(rtdb_crypt::erased_under_view()); }
-            if track {
-                return Err(Anomaly::unsupported("rtdb/classic-query-scope", "The Classic catalog only serves untracked queries"));
-            }
-            let (snapshot, cut) = self.handle.classic_read(source.at, cancellation).await?;
-            return Ok(QueryView { snapshot, cut, claim: None, custody_groups: BTreeSet::new(), custody_contributors: None, scoped_source_basis: None, label_filter: None, key_generation: None });
-        }
         let selected = self.handle.view(source.at, cancellation).await?;
         if selected.head.meta.has_custody_groups() {
             return Err(super::custody::protected_scan_pending());
@@ -115,19 +103,16 @@ impl DefaultServing {
         } else {
             None
         };
-        let rows = cut::snapshot(&selected.head, cut)?;
-        let physical = ranked_database.filter(|_| matches!(source.at, At::Exactly(_)))
-            .and_then(|database| self.handle.ranked_catalog(&selected, cut).map(|physical| (database, physical)));
-        let snapshot = match physical {
-            Some((database, physical)) => self.ranked_snapshot(database, &selected.head.meta, cut, rows, physical, cancellation).await?,
-            None => rows,
-        };
-        let snapshot = match selected.read_custody.clone() {
-            Some(custody) => {
-                let deadline = custody.deadline();
-                snapshot.with_read_custody(custody, deadline)
+        let rows = cut::snapshot(&selected.head, cut, &source.reads).await?;
+        let snapshot = match ranked_database.filter(|_| matches!(source.at, At::Exactly(_)) && cut == selected.head.cut()) {
+            Some(database) => {
+                let ranked = selected.head.meta.tables()
+                    .filter(|(_, definition)| !definition.ranked_indexes.is_empty())
+                    .map(|(table, _)| table.clone()).collect();
+                let physical = cut::snapshot(&selected.head, cut, &Reads::Tables(ranked)).await?;
+                self.ranked_snapshot(database, &selected.head.meta, cut, rows, physical, cancellation).await?
             }
-            None => snapshot,
+            None => rows,
         };
         Ok(QueryView {
             snapshot, cut, claim, custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
@@ -140,14 +125,10 @@ impl DefaultServing {
 impl ServingDriver for DefaultServing {
     fn incarnation(&self) -> [u8; 16] { self.handle.authority().incarnation }
     fn uses_database_tokens(&self) -> bool { true }
-    fn supports_query_tokens(&self) -> bool { self.handle.is_compatible() }
-    fn supports_row_visibility(&self) -> bool { self.handle.is_compatible() && self.tokens.supported() }
+    fn supports_query_tokens(&self) -> bool { true }
+    fn supports_row_visibility(&self) -> bool { self.tokens.supported() }
 
     fn features(&self) -> &[&str] {
-        if self.handle.has_classic_read() {
-            return &["query", "query.linearizable", "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance"];
-        }
-        if !self.handle.is_compatible() { return &[]; }
         if self.writable { &self.write_features } else { NATIVE_READ_FEATURES }
     }
 
@@ -191,9 +172,6 @@ impl ServingDriver for DefaultServing {
     }
 
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
-        if self.handle.has_classic_read() || !self.handle.is_compatible() {
-            return Err(Anomaly::unsupported("rtdb.store/unsupported", "This database does not serve the ordered-bytes store"));
-        }
         let snapshot = self.handle.view(At::Latest, cancellation).await?;
         super::store_size_snapshot(&snapshot.head, &self.storage).await
     }
@@ -223,7 +201,8 @@ impl ServingDriver for DefaultServing {
         let declaration = meta.table(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
             .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
             .ok_or_else(ranked_ivf::uncovered)?;
-        let physical = self.handle.ranked_catalog(&selected, cut).ok_or_else(ranked_ivf::uncovered)?;
+        if cut != selected.head.cut() { return Err(ranked_ivf::uncovered()); }
+        let physical = cut::snapshot(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
         let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
         let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: selected.key_generation };
@@ -261,7 +240,6 @@ impl ServingDriver for DefaultServing {
     }
 
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        if self.handle.has_classic_read() || self.handle.has_local_erasure_fence() { return Err(super::custody_release::release_unavailable()); }
         Ok(self.handle.view(At::Linearizable, cancellation).await?.head)
     }
 
@@ -270,7 +248,7 @@ impl ServingDriver for DefaultServing {
     }
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
-        if !self.writable || self.handle.has_classic_read() || self.handle.has_local_erasure_fence() { return Err(super::custody_release::release_unavailable()); }
+        if !self.writable { return Err(super::custody_release::release_unavailable()); }
         self.handle.submit_custody_release(command, cancellation).await
     }
 
@@ -308,13 +286,9 @@ impl ServingDriver for DefaultServing {
         let at = if source.at == At::Linearizable { At::Linearizable } else { At::Latest };
         let mut snapshot = self.handle.view(at, cancellation).await?;
         loop {
-            match scope.query(&snapshot.head, &self.storage, &self.memory, source, now).await {
+            match scope.query(&snapshot.head, &self.storage, &self.memory, source.clone(), now).await {
                 Ok((mut view, raw)) => {
                     view.key_generation = snapshot.key_generation;
-                    if let Some(custody) = snapshot.read_custody.clone() {
-                        let deadline = custody.deadline();
-                        view.snapshot = view.snapshot.with_read_custody(custody, deadline);
-                    }
                     if track {
                         view.claim = Some(self.tokens.authority().await?.issuer().await?
                             .seal_scoped_claim(raw, &scope.labels).await?);
@@ -387,7 +361,6 @@ impl ServingDriver for DefaultServing {
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
             }
-            let _read_custody = view.read_custody.clone();
             drop(view);
             match tokio::time::timeout_at(watch.deadline, self.handle.after(head, cancellation)).await {
                 Ok(result) => result?,
