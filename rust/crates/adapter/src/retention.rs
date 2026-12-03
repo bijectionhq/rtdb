@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_reclaim::{HistoryFloor, Refusal, check_history_floor};
 use rtdb_types::{
     TableRef, Timestamp,
-    kernel::{HoldId, Incarnation, Pos, Time},
+    kernel::{Digest, Hold, HoldId, HoldTarget, Incarnation, Pos, Time},
 };
 use tonic::Status;
 
@@ -37,6 +37,24 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
             client_id: request.hold_id,
             after: Pos(request.after),
             until: Timestamp(until),
+        })
+    }
+}
+
+impl FeedHoldRequest {
+    /// Build the hold for the admitted journal with the authenticated client and ordered ID.
+    pub fn into_hold(self, admitted: Incarnation, principal: Digest, id: HoldId) -> Outcome<Hold> {
+        if self.incarnation != admitted {
+            return Err(refusal::Reason::IncarnationMismatch(Empty {}));
+        }
+        Ok(Hold {
+            id,
+            target: HoldTarget::FeedCursor {
+                principal,
+                client_id: self.client_id,
+                after: self.after,
+                until: self.until,
+            },
         })
     }
 }
@@ -120,6 +138,33 @@ mod tests {
         assert_eq!(
             FeedHoldRequest::try_from(request).unwrap().until,
             Timestamp(-1)
+        );
+    }
+
+    #[test]
+    fn adapter_feed_hold_records_the_cursor_and_retry_identity_in_the_admitted_journal() {
+        let incarnation = Incarnation([5; 32]);
+        let request = FeedHoldRequest {
+            incarnation,
+            client_id: 7,
+            after: Pos(41),
+            until: Timestamp(-1),
+        };
+        assert_eq!(
+            request.into_hold(incarnation, [11; 32], 13),
+            Ok(Hold {
+                id: 13,
+                target: HoldTarget::FeedCursor {
+                    principal: [11; 32],
+                    client_id: 7,
+                    after: Pos(41),
+                    until: Timestamp(-1),
+                },
+            }),
+        );
+        assert_eq!(
+            request.into_hold(Incarnation([6; 32]), [11; 32], 13),
+            Err(refusal::Reason::IncarnationMismatch(Empty {})),
         );
     }
 

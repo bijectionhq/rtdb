@@ -153,11 +153,14 @@ structure Release where
   retire : Bool
   deriving DecidableEq, Repr
 
+inductive HoldTarget where
+  | retention (names : List Name) (cuts : Option (Pos × Option Pos)) (fromPos : Option Pos)
+  | feedCursor (principal : Digest) (clientId : HoldId) (after : Pos) (deadline : Time)
+  deriving DecidableEq, Repr
+
 structure Hold where
   id : HoldId
-  names : List Name
-  cuts : Option (Pos × Option Pos)
-  fromPos : Option Pos
+  target : HoldTarget
   deriving DecidableEq, Repr
 
 structure Lineage where

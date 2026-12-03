@@ -46,6 +46,7 @@ The `Backend` performs authorization and executes the request through the ordere
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
 The Hold backend receives a `FeedHoldRequest` with the journal, retry ID, cursor and history-time deadline already decoded.
+It uses `FeedHoldRequest::into_hold` with the admitted incarnation, authenticated client principal and ordered hold ID to construct the journal entry.
 The ordered backend scopes retries to the authenticated principal and journal and returns the original applied cut.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 An initial handoff can omit `from_epoch` so the same ordered operation resolves the authenticated current writer.

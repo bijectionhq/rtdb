@@ -273,11 +273,24 @@ pub struct Release {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoldTarget {
+    Retention {
+        names: Vec<Name>,
+        cuts: Option<(Pos, Option<Pos>)>,
+        from: Option<Pos>,
+    },
+    FeedCursor {
+        principal: Digest,
+        client_id: HoldId,
+        after: Pos,
+        until: Time,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hold {
     pub id: HoldId,
-    pub names: Vec<Name>,
-    pub cuts: Option<(Pos, Option<Pos>)>,
-    pub from: Option<Pos>,
+    pub target: HoldTarget,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
