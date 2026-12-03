@@ -14,7 +14,7 @@ use rtdb_format::{keys::{TableSlug, published_object_key}, log::proto::publicati
 use rtdb_index::{
     CatalogTrie,
     catalog::{BoundedCatalog, NoSuccessors, Successors},
-    footprint::{ErasedSubjects, Reach, locators},
+    footprint::{ErasedSubjects, PageKind, locators},
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
 use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Successor, UnitKeyrings}, unit_store::UnitStore};
@@ -648,10 +648,21 @@ impl DomainStorage {
                     }
                     let slug = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone());
                     for (index, descriptor) in tries.descriptors().iter().enumerate() {
-                        let reached = locators().iter().map(|locator| locator.reach(table, descriptor, subjects))
-                            .collect::<Result<Vec<_>>>()?.iter().any(Reach::touched);
+                        let reaches = locators().iter()
+                            .map(|locator| Ok((locator.kind(), locator.reach(table, descriptor, subjects)?.touched())))
+                            .collect::<Result<Vec<_>>>()?;
+                        let reached = reaches.iter().any(|(_, touched)| *touched);
+                        let runs_only = reaches.iter().all(|(kind, touched)| !*touched || *kind == PageKind::SearchRun);
                         let Some((key, _)) = data_object(descriptor)? else { continue };
                         if !reached || !seen.insert(key.clone()) { continue; }
+                        // A run over blocks beyond its holder's is one object, so it is kept or replaced whole: the
+                        // holder is rewritten only where a run it carries holds a subject version, or is left for a
+                        // later pass where the budget leaves a run unread.
+                        if runs_only && let Some(slug) = &slug
+                            && content.holding_runs(table, slug, descriptor).await?.is_empty()
+                        {
+                            continue;
+                        }
                         if !published.contains(&key) && let Some(slug) = &slug
                             && content.data_file(table, slug, descriptor).await? != Read::Holds
                         {
