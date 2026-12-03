@@ -325,11 +325,6 @@ fn validate_open_image(
     if catalog.fold().t_through != announcement.t_through.0 {
         return Err(invalid("The catalog time differs from the announced time"));
     }
-    if catalog.fold().sealed_keys().chain(catalog.fold().page_keys())
-        .any(|key| announcement.keys.binary_search(&key).is_err())
-    {
-        return Err(invalid("The announcement omits a generation the catalog still reaches"));
-    }
     if !catalog.image_complete(announcement.through) {
         return Err(invalid("The catalog does not cover the announced cut"));
     }
@@ -874,7 +869,6 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let at = Pos(1);
-        let inherited_key = rtdb_types::kernel::KeyName { domain: Incarnation([7; 32]), generation: 1 };
         let mut announcement = Announce {
             through: at,
             root: [0; 32],
@@ -895,7 +889,6 @@ mod tests {
             .unwrap()
             .with_fold(FoldImage {
                 t_through: 42,
-                pages: [(inherited_key.domain.0, inherited_key.generation)].into(),
                 ..FoldImage::default()
             })
             .with_fold_meta(&meta)
@@ -909,9 +902,6 @@ mod tests {
             .await
             .unwrap();
         announcement.fold = installed.fold_digest().unwrap();
-        let error = validate_open_image(&installed, root, Pos(2), &announcement).unwrap_err();
-        assert_eq!(error.message.as_deref(), Some("The announcement omits a generation the catalog still reaches"));
-        announcement.keys.push(inherited_key);
         validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
         let future_cut = Announce { through: Pos(2), ..announcement.clone() };
         let future_root = root_of(installed.incarnation(), &future_cut);

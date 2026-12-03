@@ -16,7 +16,7 @@ use std::{ops::Range, path::Path, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_types::kernel::{KeyringId, UnitSeal};
+use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
     keyrings::{PublicationKeys, UnitKeyrings},
@@ -139,12 +139,19 @@ pub struct UnitStore {
     sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
     plaintext: Option<Arc<PlaintextCache>>,
+    lineage: Option<LineageId>,
 }
 
 impl UnitStore {
     /// A store that opens units and refuses to write one.
     pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>) -> Self {
-        Self { inner, keys, sealing: None, tiers: None, plaintext: None }
+        Self { inner, keys, sealing: None, tiers: None, plaintext: None, lineage: None }
+    }
+
+    /// The same store, refusing `rtdb/foreign-keyring` on every read of a unit sealed under a keyring outside the fork
+    /// family `lineage`.
+    pub fn confined_to(self, lineage: LineageId) -> Self {
+        Self { lineage: Some(lineage), ..self }
     }
 
     /// The same store, keeping the whole units it opens in `cache`.
@@ -258,7 +265,15 @@ impl UnitStore {
     }
 
     async fn keyring(&self, key: &ObjectKey, seal: UnitSeal) -> Result<Arc<Keyring>> {
-        Ok(self.keys.lease(key, seal).await?.0)
+        Ok(self.lease(key, seal).await?.0)
+    }
+
+    /// The keyring `seal` names, once it is a member of the lineage this store is confined to.
+    async fn lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, Duration)> {
+        if self.lineage.is_some_and(|lineage| lineage != seal.lineage) {
+            return Err(Error::ForeignKeyring { key: key.to_string() });
+        }
+        self.keys.lease(key, seal).await
     }
 
     async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
@@ -272,7 +287,7 @@ impl UnitStore {
             .as_ref()
             .filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
             .map(|cache| cache.insertion());
-        let (keyring, until) = self.keys.lease(key, header.seal).await?;
+        let (keyring, until) = self.lease(key, header.seal).await?;
         Ok(Leased {
             plaintext: unit::open(&keyring, key, sealed)?,
             until,
@@ -556,6 +571,20 @@ mod tests {
         let error = invalid.read().await.unwrap().cas(bytes).await.unwrap_err();
         assert_eq!(error.code, "rtdb.storage/invalid-key");
         assert!(raw.list(Some(&unit_base)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_unit_sealed_under_a_keyring_outside_the_lineage_is_refused_on_read() {
+        let (_, store, _) = store().await;
+        let (own, foreign) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/b/0").unwrap());
+        store.untagged_publication(LINEAGE).put(&own, Bytes::from_static(b"own")).await.unwrap();
+        store.untagged_publication(LineageId([7; 16])).put(&foreign, Bytes::from_static(b"foreign")).await.unwrap();
+
+        let confined = store.clone().confined_to(LINEAGE);
+        assert_eq!(&confined.get(&own).await.unwrap()[..], b"own");
+        assert!(matches!(confined.get(&foreign).await, Err(Error::ForeignKeyring { .. })));
+        assert!(matches!(confined.get_range(&foreign, 0..1).await, Err(Error::ForeignKeyring { .. })));
+        assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "an unconfined store opens every lineage's units");
     }
 
     #[tokio::test]
