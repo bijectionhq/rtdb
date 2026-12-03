@@ -26,6 +26,7 @@ pub fn admits(peer: &Certified, cell: &str, request: &Request) -> bool {
         | Request::Fork { .. }
         | Request::Drop { .. }
         | Request::Restore { .. }
+        | Request::RestoreAt { .. }
         | Request::Salvage { .. }
         | Request::Move { .. }
         | Request::Fire { .. }

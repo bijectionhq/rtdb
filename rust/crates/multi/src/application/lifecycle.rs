@@ -110,6 +110,12 @@ pub enum Request {
     /// SPEC §5.9: replace the incarnation by a fork of itself at the retained
     /// root at `cut`.
     Restore { name: String, cut: u64 },
+    /// SPEC §5.9 at a time: replace the incarnation by a fork of itself as of
+    /// its system time `as_of`, in microseconds, anywhere in its restorable
+    /// range. The successor pins the newest root, flushed through the head,
+    /// read as of `as_of` when that is below the root's head; the name then
+    /// moves to it as `Restore` moves it.
+    RestoreAt { name: String, as_of: i64 },
     /// SPEC §5.9, declared-loss salvage, an owner step: the incarnation lost
     /// its majority, and the owner's salvage built `to` from the archive cut
     /// `cut`, with a `Lineage` record of digest `lineage` in its genesis.
@@ -129,10 +135,9 @@ pub enum Request {
         history_window_secs: Option<u64>,
     },
     /// SPEC §5.9, read only: the readable floor of the `Live` name `name` and,
-    /// reported apart from it, the points a `Restore` can land on now. Until
-    /// EG-W4 a restore lands only on a retained `Announce` with `through ≤
-    /// cut`, never anywhere in the window. Answered by the holder, which this
-    /// wakes if parked.
+    /// reported apart from it, the system times a `RestoreAt` or a `Fork` with
+    /// `as_of` can land on now. Answered by the holder, which this wakes if
+    /// parked.
     RestorePoints { name: String },
 }
 
@@ -243,6 +248,7 @@ impl Lifecycle {
             }
             Request::Drop { name } => self.drop_name(&name).await,
             Request::Restore { name, cut } => self.restore(&name, cut).await,
+            Request::RestoreAt { name, as_of } => self.restore_at(&name, as_of).await,
             Request::Salvage { name, to, cut, lineage } => self.salvage(&name, to.into(), cut, LossEvidence { lineage }).await,
             Request::Move { name, to_pool } => self.move_pool(&name, Pool::new(to_pool)).await,
             Request::Fire { name, inc } => self.fire(&name, inc.map(Incarnation::from)).await,
@@ -400,6 +406,45 @@ impl Lifecycle {
                     restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
                 )?);
                 let next = observed.value.restoring(to, cut, Some(basis), None)?;
+                self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
+                from
+            }
+            _ => return Err(busy(name)),
+        };
+        self.drive(name, from, Driver::Request, None).await
+    }
+
+    /// SPEC §5.9 at a time: step 0 is `fork_point(as_of)` through the holder,
+    /// whose root and cap the intent records with the root's position as its
+    /// `cut`; the rest is `restore`'s. A repeat finds the intent by its cap, so
+    /// a restore at the head, which records none, is not resumed by a repeat
+    /// and answers busy until it completes.
+    async fn restore_at(&self, name: &str, as_of: i64) -> Result<Outcome> {
+        let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
+        if observed.value.pool != self.pool {
+            return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
+        }
+        let from = match observed.value.state {
+            NameState::Restoring { from, basis: Some(Basis { cap: Some(cap), .. }), lost: None, .. } if cap == as_of => from,
+            NameState::Live { inc: from } => {
+                // The depth check and the refusal before any write are
+                // `restore`'s, for the same reasons.
+                self.within_fork_depth(name, &observed.value)?;
+                let (at, root, cap) = match self.holders.activate(from.into()).await? {
+                    Activation::Held(holding) => holding.fork_point(as_of).await?,
+                    Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
+                    Activation::Gone => return Err(unknown(name)),
+                };
+                if cap.is_some() && !GENESIS_CARRIES_CAP {
+                    return Err(Anomaly::unsupported(
+                        "rtdb.multi/fork-cap", "A restore below the newest root waits for the journal's fork basis to carry a cap",
+                    ));
+                }
+                let basis = Basis { parent: from, at, root, cap };
+                let to = incarnation(&self.genesis(
+                    restore_nonce(from, at, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
+                )?);
+                let next = observed.value.restoring(to, at, Some(basis), None)?;
                 self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
                 from
             }
@@ -939,4 +984,19 @@ fn journal(error: JournalError) -> Anomaly {
         _ => AnomalyCategory::Conflict,
     };
     Anomaly::new(category, "rtdb.multi/lifecycle-journal", format!("{error:?}"))
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::Request;
+
+    #[test]
+    fn a_restore_at_a_time_and_a_fork_as_of_one_travel_as_the_control_plane_writes_them() {
+        let restore: Request = serde_json::from_value(serde_json::json!({"operation": "restore_at", "name": "orders", "as_of": 150})).unwrap();
+        assert_eq!(restore, Request::RestoreAt { name: "orders".into(), as_of: 150 });
+        let fork: Request = serde_json::from_value(serde_json::json!({"operation": "fork", "parent": "orders", "child": "copy", "at": null, "as_of": 150})).unwrap();
+        assert_eq!(fork, Request::Fork { parent: "orders".into(), child: "copy".into(), at: None, as_of: Some(150), history_window_secs: None });
+        let old: Request = serde_json::from_value(serde_json::json!({"operation": "fork", "parent": "orders", "child": "copy", "at": 7})).unwrap();
+        assert_eq!(old, Request::Fork { parent: "orders".into(), child: "copy".into(), at: Some(7), as_of: None, history_window_secs: None });
+    }
 }
