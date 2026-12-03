@@ -4263,3 +4263,16 @@ async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
         "two seconds after midnight, far inside the fixed cadence, the writer has trimmed every record of the old day");
     assert_eq!(visible_docs(&writer).await, 1, "what it trimmed is in its roots");
 }
+
+#[tokio::test]
+async fn an_adapter_erase_while_a_key_retirement_is_pending_is_overloaded_on_erase() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_binary_subject(1)).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    writer.rotate_keys().await.unwrap();
+    let error = writer.erase_rows(adapter_erase(9, crate::EraseReach::IssuerAndDescendants)).await.unwrap_err();
+    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
+        "the retiring generation has not been destroyed, so the erase admission is full");
+}

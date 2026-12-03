@@ -7,7 +7,7 @@
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, NOT_ERASABLE, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
@@ -49,8 +49,9 @@ impl MultiDatabase {
     /// Erases every version of the selected rows at or before the erase's admission time, here and, through erasure
     /// notices, in the databases forked from this one.
     /// Refuses `UNKNOWN_TABLE` for a table not defined at the head, `NOT_ERASABLE` for one not declared erasable,
-    /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, and unsupported for a
-    /// family erase from the root or a predicate, neither of which is served yet.
+    /// `ERASE_FAMILY_FORBIDDEN` for a family erase from a database that is not its lineage root, unsupported for a
+    /// family erase from the root or a predicate, neither of which is served yet, and `Overloaded{erase}` while the
+    /// previous erase's key retirement is pending.
     pub async fn erase_rows(&mut self, request: EraseRows) -> Result<ErasedRows> {
         let EraseRows { table, key, permit_digest, selector, reach } = request;
         self.refresh().await?;
@@ -86,7 +87,7 @@ impl MultiDatabase {
             requires: vec![],
             custody_request_digest: None,
             request_memory: None,
-        }).await?;
+        }).await.map_err(erase_backlog)?;
         match receipt.outcome {
             Outcome::Then => {}
             Outcome::Refused { error } => return Err(error),
@@ -97,6 +98,18 @@ impl MultiDatabase {
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
         Ok(ErasedRows { basis: receipt.basis, system_time: receipt.system_time, erase_by })
+    }
+}
+
+/// The engine admits one erase at a time: a new one waits until the previous erase's key generation is retired and
+/// destroyed. A backlog there is the erase admission's overload, retried once the retirement completes.
+fn erase_backlog(error: Anomaly) -> Anomaly {
+    match error.code.as_str() {
+        "rtdb/erasure-pending" | "rtdb/key-rotation-pending" => {
+            let message = error.message.clone().unwrap_or_else(|| "The previous erase's key retirement is pending".into());
+            Anomaly::overloaded_with(OverloadCause::Erase, message)
+        }
+        _ => error,
     }
 }
 
