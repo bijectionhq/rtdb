@@ -503,7 +503,7 @@ The input manifest for that Rust source is `f271f14e6a4355837c4a34b210ccc464a136
 
 == Recovery across checkpoint publication and collection
 
-TLC explored all 53 states of link:../tla/RecoveryCollection.tla[the two-generation model].
+TLC explored all 53 states of link:https://github.com/bijectionhq/rtdb/blob/c50748e38e3eba34e7f7817e7fc781fe68b3aa0a/verification/tla/RecoveryCollection.tla[the two-generation model].
 Each generation has a root and one private trie, and both use a shared object.
 One recovery invocation can select either advertised root whose basis is still covered by the log.
 Selecting a root takes a reference that persists through successful open or confirmed abandonment.
@@ -1259,7 +1259,7 @@ The model takes final retirement as a premise and leaves reference transfers, ex
 
 The focused run used `lean -j 1` and the registered TLC cases.
 The full runner can replay both configurations and their controls.
-The completed input SHA-256 values are `2c319c0f45ffaeb5655deb8fe1f8c266e2379042ca52e321be4bc64febcfa6a7` for the TLA+ model and `3b7275266258436aaff94d6a7d95dd05efe74e38358c17ffdf9b85130956243f` for the Lean model. link:../README.adoc#_run_the_studies[Runner and pinned tools] · link:../tla/ResidenceReaderRetention.tla[TLA+ model] · link:https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/lean/ResidenceReaderRetention.lean[Lean laws]
+The completed input SHA-256 values are `2c319c0f45ffaeb5655deb8fe1f8c266e2379042ca52e321be4bc64febcfa6a7` for the TLA+ model and `3b7275266258436aaff94d6a7d95dd05efe74e38358c17ffdf9b85130956243f` for the Lean model. link:../README.adoc#_run_the_studies[Runner and pinned tools] · link:https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/tla/ResidenceReaderRetention.tla[TLA+ model] · link:https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/lean/ResidenceReaderRetention.lean[Lean laws]
 
 === Independent and shared-reference fork publication
 
@@ -1419,7 +1419,7 @@ The new cell case exercises a matching request, a different storage residence, a
 The two source controls independently ignore the namespace-qualified storage receipt and the epoch in the production worker comparison.
 They failed at the expected assertions.
 The clean `node.rs` SHA-256 is `8e94e7e29f59a8554ac4f6904b5e78e2759a11f6bc5b796cf769dfc48aa6fed0`.
-The new controls run with `--native-replay`. link:../tla/FragmentResidence.tla[Residence transition model]
+The new controls run with `--native-replay`. link:https://github.com/bijectionhq/rtdb/blob/65b86e478baba68062d3aa19dd99205e3a237d88/verification/tla/FragmentResidence.tla[Residence transition model]
 
 The combined local formal run completed at `65b86e478` across Lean, TLC, Verus, Z3, Apalache, Alloy, Maude, mCRL2 and AutoHyper.
 It checked 126 baseline Verus obligations in 17 areas, 70 source controls, and 32 TLC baselines with their registered controls and witnesses.
@@ -2532,7 +2532,7 @@ The exact run also reached a published copy and a canceled read that drained bef
 The six safety controls fail, and under weak fairness for the five copy and drain steps the completion property holds.
 Disabling handoff violates that temporal property.
 Apalache 0.63.0 cross-checked safety through eleven transitions and found both the inherited-pack and staged-publication counterexamples.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-models-6_4r60ue/`. link:../tla/CheckpointSourceHandoff.tla[Comparison and progress model]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-models-6_4r60ue/`. link:https://github.com/bijectionhq/rtdb/blob/a6cf6d73024327e4c1f0bfe0804f607310d6005c/verification/tla/CheckpointSourceHandoff.tla[Comparison and progress model]
 
 On parent `3c0868e23` with these changes, the affected Rust selections passed 227 cases, including all 96 cell cases, with one optional case ignored.
 The log is `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-source-handoff-3c-rust.log`.
@@ -2609,7 +2609,7 @@ TLC revision `bc1b506` explored all 150 states for one planned member, up to one
 Four controls fail on dropped evidence, comparing only a version token, inferring the body identity from the plan, or accepting changed metadata.
 The bounded model reached publication for an inherited object, a repair archive object and an unversioned source that meets the logical contract.
 Apalache 0.63.0 cross-checked the invariant through five transitions and reproduced the token-only and inferred-identity counterexamples.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-copy-evidence-models-12acffo7/`. link:../tla/CheckpointCopyEvidence.tla[Copy evidence model]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-copy-evidence-models-12acffo7/`. link:https://github.com/bijectionhq/rtdb/blob/6e55bc6c560c96f12da6037b63a8270e350fa1c6/verification/tla/CheckpointCopyEvidence.tla[Copy evidence model]
 Lean 4.36.0 checked four theorems for arbitrary finite copy plans and lists of byte costs.
 Three controls reject weakened version agreement, unchecked digests and failure to charge the budget.
 The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-copy-evidence-lean-4zjypry9/`. link:../lean/CheckpointCopyEvidence.lean[Inventory and budget laws]
