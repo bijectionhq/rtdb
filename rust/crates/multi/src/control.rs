@@ -157,6 +157,7 @@ impl ControlPlane {
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         match request {
             Request::Create { name, pool, tier, window_secs } => {
+                peer::data_pool(pool.as_str())?;
                 rtdb_lineage::validate_deployment_name(&name)?;
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
@@ -205,6 +206,7 @@ impl ControlPlane {
                 }
             }
             Request::Move { name, to_pool } => {
+                peer::data_pool(to_pool.as_str())?;
                 let from = self.edge.route(&name).await?;
                 if from == to_pool { return Ok(Reply::Done); }
                 same_domain(self.registers(), &from, &to_pool).await?;
@@ -469,6 +471,8 @@ pub async fn run_control(
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
+    // The pool an operator's create lands in is configuration, and no database lives in a reserved pool.
+    if let Some(pool) = &lifecycle.pool { peer::data_pool(pool.as_str())?; }
     let cell = Cell::new(identity.scope().cell.to_string());
     let plane = ControlPlane::new(registers.clone(), cell.clone(), Dialer::new(identity.clone(), ACT_TIMEOUT)?);
     lifecycle.armed_by = identity.node().to_string();
