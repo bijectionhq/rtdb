@@ -587,7 +587,7 @@ mod tests {
         use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         const PRINCIPAL: &str = "urn:logkeeper:client:bound-backup";
-        let mut cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+        let mut cluster = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
         let history = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
         let genesis = testing::genesis(&cluster, 77);
         let root = history.create(genesis.clone()).await.unwrap();
