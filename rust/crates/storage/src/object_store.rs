@@ -492,6 +492,14 @@ pub trait ObjectStore: Send + Sync {
         if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
         Ok(bytes)
     }
+    /// [`ObjectStore::get`] of an object whose bytes as stored, before any opening, hash to `sha256`: the digest a
+    /// catalog entry records for a published object. A store that reads through tiers checks the stored bytes before
+    /// it opens them, wherever they come from, and drops a copy that does not match for the next tier.
+    /// A store that does not see its stored bytes, such as one that decrypts them below this layer, reads as `get`,
+    /// unchecked, so the default does that.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _sha256: &[u8; 32]) -> Result<Bytes> {
+        self.get(key).await
+    }
     /// Reads without creating or trusting a node-local durable cache copy.
     /// Store wrappers must forward this request across any cache boundary.
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.get(key).await }

@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
-use rtdb_storage::reclaim::kernel::{Edge, Name};
+use rtdb_storage::reclaim::kernel::{Digest, Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
@@ -45,6 +45,16 @@ impl CompactionInput {
 
     pub fn trie(&self) -> &CatalogTrie {
         &self.trie
+    }
+
+    /// The digest the catalog records for the data file's stored bytes.
+    pub fn data_digest(&self) -> &Digest {
+        &self.edges[0].digest
+    }
+
+    /// The digest the catalog records for the metadata file's stored bytes.
+    pub fn metadata_digest(&self) -> &Digest {
+        &self.edges[1].digest
     }
 
     pub fn admitted(&self) -> Pos {

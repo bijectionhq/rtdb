@@ -2,6 +2,8 @@
 //!
 //! A request is `be32(len key) || key || be64(start) || be64(end)`; an answer is `MISS`, or `HIT || be32(len) || bytes`
 //! carrying exactly the requested range.
+//! A request for `0..WHOLE_OBJECT` asks for the whole object, of a size the requester need not know, and its `HIT`
+//! carries all of it. A peer that predates it sees an oversized range and answers `MISS`.
 
 use std::{collections::HashMap, net::SocketAddr, ops::Range, sync::Arc};
 
@@ -17,6 +19,8 @@ use crate::{Error, ObjectKey, Result, disk_cache::DiskCache};
 pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;
 const MAX_KEY_BYTES: usize = 1024;
 const IDLE_PER_PEER: usize = 4;
+/// The `end` of a request for a whole object.
+const WHOLE_OBJECT: u64 = u64::MAX;
 const MISS: u8 = 0;
 const HIT: u8 = 1;
 
@@ -42,16 +46,33 @@ impl StreamTransport {
 #[async_trait]
 impl PeerTransport for StreamTransport {
     async fn fetch(&self, peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
-        let idle = self.idle.lock().get_mut(&peer).and_then(Vec::pop);
-        let mut stream = match idle {
-            Some(stream) => stream,
-            None => self.connector.connect(peer).await?,
-        };
+        let mut stream = self.stream(peer).await?;
         let answer = request(&mut stream, key, range).await?;
+        self.release(peer, stream);
+        Ok(answer)
+    }
+
+    async fn fetch_object(&self, peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
+        let mut stream = self.stream(peer).await?;
+        let answer = request(&mut stream, key, 0..WHOLE_OBJECT).await?;
+        self.release(peer, stream);
+        Ok(answer)
+    }
+}
+
+impl StreamTransport {
+    async fn stream(&self, peer: SocketAddr) -> Result<Box<dyn PeerStream>> {
+        let idle = self.idle.lock().get_mut(&peer).and_then(Vec::pop);
+        match idle {
+            Some(stream) => Ok(stream),
+            None => self.connector.connect(peer).await,
+        }
+    }
+
+    fn release(&self, peer: SocketAddr, stream: Box<dyn PeerStream>) {
         let mut idle = self.idle.lock();
         let pooled = idle.entry(peer).or_default();
         if pooled.len() < IDLE_PER_PEER { pooled.push(stream); }
-        Ok(answer)
     }
 }
 
@@ -72,7 +93,8 @@ async fn request(stream: &mut Box<dyn PeerStream>, key: &ObjectKey, range: Range
         MISS => Ok(None),
         HIT => {
             let length = u64::from(stream.read_u32().await.map_err(wire_error)?);
-            if length != range.end - range.start {
+            let whole = range == (0..WHOLE_OBJECT) && length <= MAX_PEER_RANGE_BYTES as u64;
+            if !whole && length != range.end - range.start {
                 return Err(Error::Task(format!("A peer answered {length} bytes for a range of {}", range.end - range.start)));
             }
             let mut bytes = vec![0; length as usize];
@@ -99,9 +121,11 @@ pub async fn serve_peer_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: &m
         let end = stream.read_u64().await.map_err(wire_error)?;
         let key = String::from_utf8(key).ok().and_then(|key| ObjectKey::new(key).ok())
             .ok_or_else(|| Error::Task("A peer cache request named an invalid key".into()))?;
-        let served = start < end && end - start <= MAX_PEER_RANGE_BYTES as u64;
-        let cached = if served {
-            let cache = Arc::clone(cache);
+        let cache = Arc::clone(cache);
+        let cached = if start == 0 && end == WHOLE_OBJECT {
+            tokio::task::spawn_blocking(move || cache.cached_object(&key)).await.ok().flatten()
+                .filter(|bytes| bytes.len() <= MAX_PEER_RANGE_BYTES)
+        } else if start < end && end - start <= MAX_PEER_RANGE_BYTES as u64 {
             tokio::task::spawn_blocking(move || cache.cached(&key, start..end)).await.ok().flatten()
         } else {
             None

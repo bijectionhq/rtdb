@@ -64,6 +64,9 @@ impl PeerTransport for Corrupting {
     async fn fetch(&self, _peer: SocketAddr, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
         Ok(Some(self.0[range.start as usize..range.end as usize].iter().map(|byte| !byte).collect()))
     }
+    async fn fetch_object(&self, _peer: SocketAddr, _key: &ObjectKey) -> Result<Option<Bytes>> {
+        Ok(Some(self.0.iter().map(|byte| !byte).collect()))
+    }
 }
 
 /// A peer that never answers.
@@ -71,6 +74,9 @@ struct Silent;
 #[async_trait]
 impl PeerTransport for Silent {
     async fn fetch(&self, _peer: SocketAddr, _key: &ObjectKey, _range: Range<u64>) -> Result<Option<Bytes>> {
+        std::future::pending().await
+    }
+    async fn fetch_object(&self, _peer: SocketAddr, _key: &ObjectKey) -> Result<Option<Bytes>> {
         std::future::pending().await
     }
 }

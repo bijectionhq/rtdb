@@ -203,16 +203,13 @@ impl ObjectStore for UnitStore {
                     Opened::Mismatched => tiers.forget(key),
                 }
             }
-            if tiers.consults_peers() {
-                let size = self.inner.head(key).await?.size;
-                if let Some(sealed) = tiers.peer(key, size).await {
-                    match self.opened(key, &sealed, expected).await {
-                        Ok(Opened::Verified(plaintext)) => {
-                            tiers.keep(key, &sealed);
-                            return Ok(plaintext);
-                        }
-                        _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
+            if let Some(sealed) = tiers.peer(key).await {
+                match self.opened(key, &sealed, expected).await {
+                    Ok(Opened::Verified(plaintext)) => {
+                        tiers.keep(key, &sealed);
+                        return Ok(plaintext);
                     }
+                    _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
                 }
             }
             match self.opened(key, &tiers.store().get(key).await?, expected).await? {
@@ -224,6 +221,32 @@ impl ObjectStore for UnitStore {
             Opened::Verified(plaintext) => Ok(plaintext),
             Opened::Mismatched => Err(digest_mismatch(key)),
         }
+    }
+
+    /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
+    /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
+        if !is_unit(key) { return self.inner.get_expecting_sealed(key, expected).await; }
+        let matches = |sealed: &Bytes| sha256(sealed) == *expected;
+        if let Some(tiers) = self.tiers(key) {
+            if let Some(sealed) = tiers.local(key) {
+                if matches(&sealed) { return self.open(key, &sealed).await; }
+                tiers.forget(key);
+            }
+            if let Some(sealed) = tiers.peer(key).await {
+                if matches(&sealed) {
+                    tiers.keep(key, &sealed);
+                    return self.open(key, &sealed).await;
+                }
+                tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+            }
+            let sealed = tiers.store().get(key).await?;
+            if matches(&sealed) { return self.open(key, &sealed).await; }
+            tiers.forget(key);
+        }
+        let sealed = self.inner.get(key).await?;
+        if !matches(&sealed) { return Err(digest_mismatch(key)); }
+        self.open(key, &sealed).await
     }
 
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {

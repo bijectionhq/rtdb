@@ -39,6 +39,8 @@ pub trait ZonePeers: Send + Sync {
 pub trait PeerTransport: Send + Sync {
     /// The bytes of `range` of the cached object `key` that `peer` holds, or `None` where it does not hold all of them.
     async fn fetch(&self, peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>>;
+    /// The whole cached object `key` that `peer` holds, of whatever size, or `None` where it does not hold all of it.
+    async fn fetch_object(&self, peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +90,31 @@ impl PeerFetch {
             .map(|(node, address)| (node.to_string(), address))
             .collect();
         rtdb_affinity::rank(key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
+    }
+
+    /// The whole cached object `key` from its preferred peer, without asking the provider its size, or `None` on any
+    /// refusal, error, timeout, miss or oversized answer. The caller verifies the bytes against the object's digest
+    /// before it uses them.
+    pub async fn fetch_object(&self, key: &ObjectKey) -> Option<PeerBytes> {
+        let peer = self.preferred(key)?;
+        let _request = self.requests.try_acquire().ok()?;
+        let _bytes = self.bytes.try_acquire_many(u32::try_from(MAX_PEER_RANGE_BYTES).ok()?).ok()?;
+        let answer = tokio::time::timeout(self.config.timeout, self.transport.fetch_object(peer, key)).await;
+        match answer {
+            Ok(Ok(Some(bytes))) if bytes.len() <= MAX_PEER_RANGE_BYTES => {
+                let charge = self.memory.reserve(bytes.len()).ok()?;
+                Some(PeerBytes { bytes, _charge: charge })
+            }
+            Ok(Ok(_)) => None,
+            Ok(Err(error)) => {
+                tracing::debug!(%peer, %error, "A peer cache request failed; reading the provider");
+                None
+            }
+            Err(_) => {
+                tracing::debug!(%peer, "A peer cache request timed out; reading the provider");
+                None
+            }
+        }
     }
 
     /// `range` of the cached object `key` from its preferred peer, or `None` on any refusal, error, timeout, miss or

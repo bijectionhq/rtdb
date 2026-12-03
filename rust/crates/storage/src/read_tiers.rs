@@ -34,11 +34,9 @@ impl ReadTiers {
         Some(Bytes::copy_from_slice(bytes.as_slice()))
     }
 
-    pub(crate) fn consults_peers(&self) -> bool { self.cache.consults_peers() }
-
-    /// The whole of `key`, `size` bytes as stored, from the zone peer its rank prefers, unverified.
-    pub(crate) async fn peer(&self, key: &ObjectKey, size: u64) -> Option<Bytes> {
-        self.cache.peer_object(&self.cache_key(key).ok()?, size).await
+    /// The whole of `key` as stored, from the zone peer its rank prefers, unverified.
+    pub(crate) async fn peer(&self, key: &ObjectKey) -> Option<Bytes> {
+        self.cache.peer_object(&self.cache_key(key).ok()?).await
     }
 
     /// Keeps `bytes`, the whole of `key` as stored, once its caller has verified them.
@@ -73,7 +71,7 @@ mod tests {
 
     const GENERATION: KeyName = KeyName { domain: Incarnation([6; 32]), generation: 1 };
 
-    /// A provider that counts the reads of its objects other than unit keys.
+    /// A provider that counts its requests for objects other than unit keys, heads included.
     #[derive(Default)]
     struct Provider { inner: MemoryStore, reads: AtomicUsize }
 
@@ -84,7 +82,10 @@ mod tests {
     #[async_trait]
     impl ObjectStore for Provider {
         fn permits_shared_read_cache(&self) -> bool { true }
-        async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
+        async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+            if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
+            self.inner.head(key).await
+        }
         async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
             if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
             self.inner.get(key).await
@@ -122,6 +123,9 @@ mod tests {
     impl PeerTransport for Corrupting {
         async fn fetch(&self, _peer: SocketAddr, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
             Ok(Some(self.0[range.start as usize..range.end as usize].iter().map(|byte| !byte).collect()))
+        }
+        async fn fetch_object(&self, _peer: SocketAddr, _key: &ObjectKey) -> Result<Option<Bytes>> {
+            Ok(Some(self.0.iter().map(|byte| !byte).collect()))
         }
     }
 
@@ -201,8 +205,52 @@ mod tests {
         domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
         let before = domain.provider.reads();
         assert_eq!(cold.units.get_expecting(&key, &digest).await.unwrap(), body);
-        assert_eq!(domain.provider.reads(), before, "the peer served the object");
+        assert_eq!(domain.provider.reads(), before, "the peer served the object with no provider request, not even a head");
         assert!(cold.tiers.local(&key).is_some(), "the verified copy is kept");
+    }
+
+    /// A data file written under the domain's generation, its plaintext, and the digest its catalog entry records for
+    /// its stored bytes.
+    async fn data_file(domain: &Domain, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
+        let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
+        let body: Bytes = (0..6000u32).map(|byte| (byte * 7) as u8).collect();
+        let stored = node.units.sealing(GENERATION).put_unit(&key, body.clone()).await.unwrap();
+        assert_eq!(stored.sha256, sha256(&domain.provider.inner.get(&key).await.unwrap()));
+        (key, body, stored.sha256)
+    }
+
+    #[tokio::test]
+    async fn a_cold_node_reads_a_whole_data_file_from_a_warm_peer_with_no_provider_request() {
+        let domain = Domain::new().await;
+        let warm = domain.node().await;
+        let (key, body, sealed) = data_file(&domain, &warm).await;
+        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        warm.cache.wait_for_writes().await;
+
+        let cold = domain.node().await;
+        domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
+        let before = domain.provider.reads();
+        assert_eq!(cold.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(domain.provider.reads(), before, "a peer hit makes no provider request");
+        assert_eq!(cold.tiers.local(&key).map(|copy| sha256(&copy)), Some(sealed), "the verified copy is kept as stored");
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_peer_copy_of_a_data_file_is_discarded_and_the_file_read_from_the_provider() {
+        let domain = Domain::new().await;
+        let node = domain.node().await;
+        let (key, body, sealed) = data_file(&domain, &node).await;
+        let stored = domain.provider.inner.get(&key).await.unwrap();
+        domain.consult(&node, Arc::new(Corrupting(stored.clone())));
+
+        let before = domain.provider.reads();
+        assert_eq!(node.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert!(domain.provider.reads() > before, "the provider served the file");
+        assert_eq!(node.tiers.local(&key), Some(stored), "only the provider's copy is kept");
+
+        let refused = node.units.get_expecting_sealed(&key, &[0; 32]).await.unwrap_err();
+        assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
+        assert_eq!(node.tiers.local(&key), None, "a copy that does not match the catalog digest is dropped");
     }
 
     #[tokio::test]

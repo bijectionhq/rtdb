@@ -63,7 +63,7 @@ impl EntityHistoryBuilder {
             ArtefactSource::Stored => {
                 let key = ObjectKey::new(table.slug.data_key(trie))?;
                 let size = self.store.head(&key).await?.size;
-                PrimaryData::stored(self.store.as_ref(), &key, temporary.path().join("source.arrow"), size,
+                PrimaryData::stored(self.store.as_ref(), &key, None, temporary.path().join("source.arrow"), size,
                     &self.memory, &primary_data_budget(&self.memory), cancellation).await?
             }
         };
