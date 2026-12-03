@@ -2837,7 +2837,7 @@ Lean 4.36.0 proved seven laws over arbitrary name-owner relations and natural-nu
 Removing withdrawal or allowing the head to be pruned failed the declared laws.
 Verus checked four functions in the new manifest area and matched all four of its production and joint controls.
 The full run passed 40 Verus areas and matched 205 controls.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/monotone-reference-formal-n7ifp186/`. link:https://github.com/bijectionhq/rtdb/blob/e0537f85922615f35507b6cc39e14e987b7c62da/verification/tla/MonotoneReferenceManifest.tla[Manifest model] link:../lean/MonotoneReferenceManifest.lean[Withdrawal and cleanup laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/monotone-reference-formal-n7ifp186/`. link:https://github.com/bijectionhq/rtdb/blob/e0537f85922615f35507b6cc39e14e987b7c62da/verification/tla/MonotoneReferenceManifest.tla[Manifest model] link:https://github.com/bijectionhq/rtdb/blob/e0537f85922615f35507b6cc39e14e987b7c62da/verification/lean/MonotoneReferenceManifest.lean[Withdrawal and cleanup laws]
 
 Four production replays passed with five controls failing at their declared assertions.
 The delayed writer replay covers a conflicting immutable slot and a slot that was pruned and then accepted a late write.

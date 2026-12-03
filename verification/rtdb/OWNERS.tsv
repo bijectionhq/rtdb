@@ -398,7 +398,6 @@ verification/lean/MessagePosition.lean	r-w1-log-link
 verification/lean/Minimality.lean	r-w4-temporal
 verification/lean/MixedJournalRoundtrip.lean.in	r-w9-retire-docs
 verification/lean/MixedOriginalReceipt.lean.in	r-w9-retire-docs
-verification/lean/MonotoneReferenceManifest.lean	r-w3-reclaim
 verification/lean/ObservedClockAndRetry.lean	r-w4-temporal
 verification/lean/OrderedEffectComposition.lean.in	r-w9-retire-docs
 verification/lean/OrderedEffectPublication.lean.in	r-w9-retire-docs

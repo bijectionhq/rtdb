@@ -353,7 +353,7 @@ verification/lean/MessagePosition.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	
 verification/lean/Minimality.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis / Refusal	design	active
 verification/lean/MixedJournalRoundtrip.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/MixedOriginalReceipt.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/lean/MonotoneReferenceManifest.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/MonotoneReferenceManifest.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/ObservedClockAndRetry.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Core.Resolve (with W1)	inferred	active
 verification/lean/OrderedEffectComposition.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/OrderedEffectPublication.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
