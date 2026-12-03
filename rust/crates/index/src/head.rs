@@ -264,7 +264,7 @@ mod tests {
         for (name, bytes) in &delta.pages {
             store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap();
         }
-        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(0),
+        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
             LiveIndex::new(None, TrieConfig::default())).await.unwrap();
         let table = docs();
         assert!(!head.catalog.is_resident(&table));

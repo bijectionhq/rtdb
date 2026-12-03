@@ -4,7 +4,7 @@
 //! towards the group at `t`. Steps below the head's system time are merged into one at `Timestamp::MIN`, since a
 //! constraint is checked at the head or later, or at its own fixed `valid_at`, whose rows are folded there.
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, FoldMeta};
@@ -59,7 +59,7 @@ impl FoldMeta {
         let count = self.group_counts.get(&group).cloned().unwrap_or_default().merged(steps, self.head.system_time)?;
         if count.0.len() > self.limits.steps_per_count_group {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", "The group's count budget is full")
-                .with_context("map", Value::Utf8("count-group-steps".into())));
+                .with_context("map", "count-group-steps".into()));
         }
         if count.0.is_empty() {
             self.group_counts.remove(&group);
@@ -94,7 +94,7 @@ mod tests {
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;
-    use crate::fold_meta::{Cut, FoldMetaEffect, GroupedCount};
+    use crate::fold_meta::{Cut, FoldMetaEffect, FoldMetaLimits, GroupedCount};
 
     const INCARNATION: [u8; 16] = [3; 16];
 
@@ -127,6 +127,15 @@ mod tests {
     fn a_count_below_zero_is_a_fold_fault() {
         let meta = at(&FoldMeta::new(INCARNATION), 1, 10);
         assert!(meta.apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, -1)] }).is_err());
+    }
+
+    #[test]
+    fn a_group_count_budget_refusal_identifies_its_map() {
+        let limits = FoldMetaLimits { steps_per_count_group: 0, ..FoldMetaLimits::default() };
+        let meta = at(&FoldMeta::new(INCARNATION).with_limits(limits), 1, 10);
+        let refusal = meta.apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, 1)] }).unwrap_err();
+        assert_eq!(refusal.code, "rtdb/fold-meta-full");
+        assert_eq!(refusal.context["map"], "count-group-steps");
     }
 
     #[test]

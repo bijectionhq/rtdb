@@ -1040,7 +1040,7 @@ mod tests {
     #[tokio::test]
     async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(0));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)));
         let live_table = TableRef::new("public", "still_live");
         let live = Publication {
             table: live_table.clone(),
@@ -1057,7 +1057,7 @@ mod tests {
             .step(Pos(3), &live).unwrap()
             .step(Pos(4), &CatalogEvent::Retire { table: table() }).unwrap();
         let root = written(&catalog, &empty, &store).await;
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(0)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert!(!installed.is_resident(&table()));
         assert!(!installed.is_resident(&live_table));
         let retired = output(100).name;
