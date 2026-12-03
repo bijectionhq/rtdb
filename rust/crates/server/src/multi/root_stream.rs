@@ -770,8 +770,9 @@ mod tests {
             assert_eq!(reader.lookup(key).await.unwrap(), Some(*stream));
             assert_eq!(reader.open(key).await.unwrap(), Some(*stream));
         }
-        let late = writer.bind(incarnation(3)).await.unwrap();
-        assert_eq!(reader.lookup(&incarnation(3)).await.unwrap(), Some(late));
+        let late_key = incarnation(4);
+        let late = writer.bind(late_key.clone()).await.unwrap();
+        assert_eq!(reader.lookup(&late_key).await.unwrap(), Some(late));
         let page = b.read(root_stream, Lsn(1), 16, Duration::ZERO).await.unwrap();
         let decoded = page.records.iter().map(|(at, bytes)| Record::decode(*at, bytes.clone()).unwrap()).collect::<Vec<_>>();
         assert_eq!(decoded.iter().map(|record| record.binding.stream).collect::<Vec<_>>(), [bound.clone(), vec![late]].concat());
