@@ -114,6 +114,9 @@ impl Neighbourhood {
         Ok(Self { nodes: predecessors.into_iter().chain(successors).collect(), whole: false, after, through: mine })
     }
 
+    /// The node candidates of the neighbourhood, `me` among them once it advertises.
+    pub fn nodes(&self) -> &[Candidate] { &self.nodes }
+
     fn whole(mut nodes: Vec<Candidate>) -> Self {
         nodes.sort_by(|a, b| a.key.cmp(&b.key));
         nodes.dedup_by(|a, b| a.key == b.key);

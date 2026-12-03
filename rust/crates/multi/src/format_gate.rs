@@ -1,35 +1,47 @@
-//! The control plane's side of `rtdb_db::FormatGate` (IDEAL L8): the formats the members of this node's pool advertise
-//! in `member/<pool>/` as `reads_up_to`, nodes and workers alike. S3 listings and reads are strongly consistent, so a
-//! member that has just advertised is never missed by a listing.
+//! The control plane's side of `rtdb_db::FormatGate` (IDEAL L8): the formats the nodes around this one on its pool's
+//! ring advertise in `member/<pool>/` as `reads_up_to`.
 //!
-//! The gate needs every member, so it is the one reader of the whole pool, and it keeps that listing off the writers'
-//! path: one listing answers every writer of the node for [`GATE_EVERY`]. A member that joined since reads at most that
-//! late; one that cannot read a format a writer raised refuses the install, which redirects and never poisons.
+//! A writer's database is one this node is among the first `k` ring candidates for, and every candidate of such a key
+//! lies in the node's [`Neighbourhood`]: the nodes that may take the database over are the ones the gate reads. It
+//! finds its own ring position through its `alias/<pool>/node/` register and reads O(k) member records, never the whole
+//! pool, once per [`GATE_EVERY`] for every writer of the node. A node that joined since reads at most that late; one
+//! that cannot read a format a writer raised refuses the install, which redirects and never poisons. Workers take no
+//! ring slot, so the gate does not wait on them.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rtdb_directory::{Pool, Registers, now_ms, records_format_gate};
+use rtdb_directory::{NodeId, Pool, Registers, now_ms, records_format_gate};
 
+use crate::cell::rank::{K, Neighbourhood};
 use crate::cell::seam::Fut;
 
-/// How long one listing of the pool answers the gate.
+/// How long one read of the neighbourhood answers the gate.
 pub const GATE_EVERY: Duration = Duration::from_secs(10);
 
 pub struct PoolFormatGate {
     registers: Registers,
     pool: Pool,
+    node: NodeId,
     every: Duration,
-    /// The last listing's answer and when it was taken.
+    /// The last read's answer and when it was taken.
     read: Mutex<Option<(Instant, Option<u32>)>>,
 }
 
 impl PoolFormatGate {
-    pub fn new(registers: Registers, pool: Pool) -> Arc<Self> { Self::every(registers, pool, GATE_EVERY) }
+    /// The gate of the node `node` of `pool`.
+    pub fn new(registers: Registers, pool: Pool, node: NodeId) -> Arc<Self> { Self::every(registers, pool, node, GATE_EVERY) }
 
-    pub fn every(registers: Registers, pool: Pool, every: Duration) -> Arc<Self> {
-        Arc::new(Self { registers, pool, every, read: Mutex::new(None) })
+    pub fn every(registers: Registers, pool: Pool, node: NodeId, every: Duration) -> Arc<Self> {
+        Arc::new(Self { registers, pool, node, every, read: Mutex::new(None) })
+    }
+
+    /// The lowest format the nodes of this node's neighbourhood read, or `None` before this node advertises.
+    async fn neighbourhood_reads(&self) -> rtdb_types::Result<Option<u32>> {
+        let Some((me, _)) = self.registers.member_by_node(&self.pool, &self.node).await? else { return Ok(None) };
+        let around = Neighbourhood::of(&self.registers, &self.pool, &me, K).await?;
+        Ok(records_format_gate(around.nodes().iter().map(|candidate| &candidate.record), now_ms()))
     }
 }
 
@@ -41,8 +53,7 @@ impl rtdb_db::FormatGate for PoolFormatGate {
             {
                 return Ok(reads);
             }
-            let members = self.registers.members(&self.pool).await?;
-            let reads = records_format_gate(members.iter().map(|(_, record)| record), now_ms());
+            let reads = self.neighbourhood_reads().await?;
             *self.read.lock() = Some((Instant::now(), reads));
             Ok(reads)
         })
@@ -64,15 +75,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_listing_answers_the_gate_until_it_is_due_again() {
+    async fn one_read_answers_the_gate_until_it_is_due_again() {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("p");
-        registers.advertise_member(&pool, &NodeId::new("a"), &record(3)).await.unwrap();
-        let cached = PoolFormatGate::every(registers.clone(), pool.clone(), Duration::from_secs(3_600));
+        let (a, b) = (NodeId::new("a"), NodeId::new("b"));
+        let cached = PoolFormatGate::every(registers.clone(), pool.clone(), a.clone(), Duration::from_secs(3_600));
+        assert_eq!(cached.pool_reads().await.unwrap(), None, "a node not yet advertised sees no member");
+        let fresh = PoolFormatGate::every(registers.clone(), pool.clone(), a.clone(), Duration::ZERO);
+        registers.advertise_member(&pool, &a, &record(3)).await.unwrap();
+        let cached = PoolFormatGate::every(registers.clone(), pool.clone(), a, Duration::from_secs(3_600));
         assert_eq!(cached.pool_reads().await.unwrap(), Some(3));
-        registers.advertise_member(&pool, &NodeId::new("b"), &record(2)).await.unwrap();
-        assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "the writers' path does not list the pool again");
-        let fresh = PoolFormatGate::every(registers, pool, Duration::ZERO);
-        assert_eq!(fresh.pool_reads().await.unwrap(), Some(2), "a listing that is due sees the new member");
+        registers.advertise_member(&pool, &b, &record(2)).await.unwrap();
+        assert_eq!(cached.pool_reads().await.unwrap(), Some(3), "the writers' path does not read the ring again");
+        assert_eq!(fresh.pool_reads().await.unwrap(), Some(2), "a read that is due sees the new neighbour");
+    }
+
+    #[tokio::test]
+    async fn the_gate_reads_the_neighbourhood_not_the_pool() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("p");
+        let nodes: Vec<NodeId> = (0..4 * K).map(|n| NodeId::new(format!("n{n}"))).collect();
+        let mut keys = Vec::new();
+        for node in &nodes { keys.push(registers.advertise_member(&pool, node, &record(3)).await.unwrap()); }
+        let me = keys[0].clone();
+        let around = Neighbourhood::of(&registers, &pool, &me, K).await.unwrap();
+        let inside = |node: &NodeId| around.nodes().iter().any(|candidate| candidate.key.node == *node);
+        let far = nodes.iter().find(|node| !inside(node)).expect("a pool of 4k nodes has nodes outside a neighbourhood");
+        let near = nodes.iter().find(|node| **node != me.node && inside(node)).expect("a neighbour");
+        let gate = PoolFormatGate::every(registers.clone(), pool.clone(), me.node.clone(), Duration::ZERO);
+        registers.advertise_member(&pool, far, &record(1)).await.unwrap();
+        assert_eq!(gate.pool_reads().await.unwrap(), Some(3), "a node that can never take this node's databases over holds nothing");
+        registers.advertise_member(&pool, near, &record(2)).await.unwrap();
+        assert_eq!(gate.pool_reads().await.unwrap(), Some(2), "a neighbour that may take one over holds the gate");
     }
 }

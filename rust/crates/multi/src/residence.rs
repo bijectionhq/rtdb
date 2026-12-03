@@ -23,15 +23,16 @@ use crate::worker::JobService;
 /// A node's residences, built once the serving node is open. Its writers:
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
 ///   `DomainStorage::with_obligation_sink`);
-/// - raise a log's format floor only once every member of the pool reads it (`format_gate::PoolFormatGate` over
-///   `member/`, as `DomainStorage::with_format_gate`).
+/// - raise a log's format floor only once every node of its ring neighbourhood reads it (`format_gate::PoolFormatGate`,
+///   as `DomainStorage::with_format_gate`).
 #[allow(clippy::too_many_arguments)]
 pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
     registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
-    let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone());
+    let node = rtdb_directory::NodeId::new(identity.node().to_string());
+    let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node);
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache)
         .await?
         .with_obligation_sink(obligation_sink)
