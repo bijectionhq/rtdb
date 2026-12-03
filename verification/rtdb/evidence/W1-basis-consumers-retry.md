@@ -1,0 +1,43 @@
+# W1 basis-consumers-retry
+
+- SHA: `44882f764644851e8986c57917a913e1109aaf09`
+- Host: `sachas-mini.home`
+- Range: `HEAD..HEAD`
+- Worktree changes: none
+- free_disk_gib: 30.2
+- cargo: cargo 1.98.0-nightly (a335d47ff 2026-06-26)
+- rustc: rustc 1.98.0-nightly (13f1859f2 2026-06-27)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/.local/share/mise/installs/cmake/3.31.12/cmake-3.31.12-macos-universal/CMake.app/Contents/bin/cmake --version` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-kafka --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-keystore-file --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-lineage --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-maintenance --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-metrics --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-multi --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-node --features=multi` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-pg-codec --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-pg-source --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-pgwire --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-plan --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-query --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-reclaim --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-replication --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-s3 --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-search --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-server --features=multi` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-simulation --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-spatial --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-sql --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-storage --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-store --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-temporal --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-tenure --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-tls --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-trie --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-tx --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-vector --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /usr/bin/env cargo check --locked -p rtdb-xtql --features=` (rust): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/.local/share/mise/installs/python/3.13/bin/python3 verification/rtdb/run_area.py --affected 'a8bee2fb3a^..a8bee2fb3a'` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/.local/share/mise/installs/python/3.13/bin/python3 verification/rtdb/shell_gate.py` (.): exit 0
+
+Result: PASS
