@@ -11,6 +11,8 @@ use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRec
 use rtdb_types::{Anomaly, Result, kernel::Incarnation};
 use zeroize::Zeroizing;
 
+const CLEAR_LENGTH_BYTES: usize = size_of::<u32>();
+
 pub(crate) struct SealedKafkaFrame {
     bytes: Bytes,
     digest: [u8; 32],
@@ -49,6 +51,7 @@ pub(crate) async fn seal_kafka_frame(
 struct PreparedSeal {
     input: Zeroizing<Vec<u8>>,
     header_len: usize,
+    payload_len: u32,
     allocation: Arc<MemoryReservation>,
     _scratch: Arc<MemoryReservation>,
 }
@@ -66,6 +69,7 @@ impl PreparedSeal {
                 "A sealed journal frame needs a payload",
             ));
         }
+        let payload_len = u32::try_from(payload.len()).map_err(|_| too_large())?;
         let input_len = SealHeader::MAX_ENCODED_LEN
             .checked_add(payload.len())
             .ok_or_else(too_large)?;
@@ -77,6 +81,8 @@ impl PreparedSeal {
         let scratch = memory.reserve(scratch)?;
         let allocation = memory.reserve(
             SealHeader::MAX_ENCODED_LEN
+                .checked_add(CLEAR_LENGTH_BYTES)
+                .ok_or_else(too_large)?
                 .checked_add(sealed_bound)
                 .ok_or_else(too_large)?,
         )?;
@@ -87,6 +93,7 @@ impl PreparedSeal {
         Ok(Self {
             input,
             header_len,
+            payload_len,
             allocation,
             _scratch: scratch,
         })
@@ -95,10 +102,13 @@ impl PreparedSeal {
     fn finish(self, sealed: SealedRecord) -> Result<SealedKafkaFrame> {
         let stored_len = self
             .header_len
+            .checked_add(CLEAR_LENGTH_BYTES)
+            .ok_or_else(too_large)?
             .checked_add(sealed.as_bytes().len())
             .ok_or_else(too_large)?;
         let mut bytes = Vec::with_capacity(stored_len);
         bytes.extend_from_slice(&self.input[..self.header_len]);
+        bytes.extend_from_slice(&self.payload_len.to_be_bytes());
         bytes.extend_from_slice(sealed.as_bytes());
         let digest = stored_frame_digest(&bytes);
         Ok(SealedKafkaFrame {
@@ -172,10 +182,13 @@ pub(crate) async fn open_kafka_frame<'a>(
     stored: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<OpenedKafkaFrame<'a>> {
-    let (header, encrypted) = SealHeader::decode(stream, stored)?;
+    let (header, payload_len, encrypted) = stored_parts(stream, stored)?;
     let allocation = memory.reserve(encrypted.len())?;
     let clear = open(keys, domain, context(header.coordinate), encrypted).await?;
     let payload = header.authenticated_payload(&clear.bytes)?;
+    if payload.len() != payload_len {
+        return Err(invalid_length());
+    }
     let payload_start = clear.bytes.len() - payload.len();
     Ok(OpenedKafkaFrame {
         header,
@@ -188,6 +201,30 @@ pub(crate) async fn open_kafka_frame<'a>(
             _allocation: allocation,
         },
     })
+}
+
+/// Supplies a bounded prepared delivery size before the broker frame is decrypted.
+pub(crate) fn sealed_payload_len(stream: [u8; 32], stored: &[u8]) -> Result<usize> {
+    stored_parts(stream, stored).map(|(_, length, _)| length)
+}
+
+fn stored_parts(stream: [u8; 32], stored: &[u8]) -> Result<(SealHeader, usize, &[u8])> {
+    let (header, fields) = SealHeader::decode(stream, stored)?;
+    let (length, encrypted) = fields
+        .split_first_chunk::<CLEAR_LENGTH_BYTES>()
+        .ok_or_else(invalid_length)?;
+    let length = u32::from_be_bytes(*length) as usize;
+    if length == 0 || length >= encrypted.len() {
+        return Err(invalid_length());
+    }
+    Ok((header, length, encrypted))
+}
+
+fn invalid_length() -> Anomaly {
+    Anomaly::incorrect(
+        "rtdb.kafka/sealed-length",
+        "The Kafka seal has an invalid clear payload length",
+    )
 }
 
 fn context(coordinate: SealCoordinate) -> Context {
@@ -305,8 +342,9 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(frame.digest(), stored_frame_digest(frame.bytes()));
-            let (decoded, envelope) = SealHeader::decode(header.stream, frame.bytes()).unwrap();
+            let (decoded, length, envelope) = stored_parts(header.stream, frame.bytes()).unwrap();
             assert_eq!(decoded, header);
+            assert_eq!(length, b"record".len());
             let plaintext = open_in_generation(&keys, generation, context(coordinate), envelope)
                 .await
                 .unwrap();
@@ -322,6 +360,42 @@ mod tests {
             );
         }
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn seal_checks_the_prepared_delivery_size_against_the_authenticated_payload() {
+        let keys = LocalKeyService::default();
+        let generation = ServiceGeneration {
+            domain: Incarnation([3; 32]),
+            generation: 1,
+        };
+        keys.create(generation).await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let header = SealHeader {
+            stream: [2; 32],
+            coordinate: SealCoordinate::Source { admission: [4; 16] },
+        };
+        let frame = seal_kafka_frame(&keys, generation, header, b"source", &memory)
+            .await
+            .unwrap();
+        assert_eq!(sealed_payload_len(header.stream, frame.bytes()).unwrap(), 6);
+        let (_, fields) = SealHeader::decode(header.stream, frame.bytes()).unwrap();
+        let length_start = frame.bytes().len() - fields.len();
+        let mut substituted = frame.bytes().to_vec();
+        substituted[length_start..length_start + CLEAR_LENGTH_BYTES]
+            .copy_from_slice(&7_u32.to_be_bytes());
+        assert_eq!(sealed_payload_len(header.stream, &substituted).unwrap(), 7);
+        let refused = open_kafka_frame(
+            &keys,
+            generation.domain,
+            header.stream,
+            &substituted,
+            &memory,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(refused.code, "rtdb.kafka/sealed-length");
     }
 
     #[tokio::test]
