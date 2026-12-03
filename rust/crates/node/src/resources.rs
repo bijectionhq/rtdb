@@ -158,7 +158,6 @@ pub enum DeploymentTransfer {
 
 #[async_trait]
 pub trait ResourceFactory: Send + Sync {
-    fn supports_default_local_restore(&self) -> bool { false }
     fn apple_sync(&self) -> AppleSync { AppleSync::Full }
     /// Provisions or recovers an ordered registration before the node attaches it.
     async fn provision_managed_database(&self, _name: &str, _expected: Option<uuid::Uuid>) -> Result<(DatabaseConfig, uuid::Uuid)> {
@@ -405,7 +404,6 @@ pub(crate) fn validate_database_shape(name: &str, configuration: &DatabaseConfig
 
 #[async_trait]
 impl ResourceFactory for NativeResources {
-    fn supports_default_local_restore(&self) -> bool { !self.single_journal && self.classic_vault.is_none() && self.native_checkpoint_kms.is_none() }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn token_kms(&self) -> Option<Arc<dyn rtdb_crypt::Kms>> { self.token_kms.clone() }
 

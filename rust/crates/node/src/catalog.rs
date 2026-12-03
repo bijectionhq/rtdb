@@ -284,8 +284,7 @@ impl DatabaseEffects for CatalogEffects {
                 let name = attach.db_name.as_deref().unwrap_or_default();
                 let default = DatabaseConfig::default();
                 let configuration = attach.config.as_ref().unwrap_or(&default);
-                self.catalog.check_attach(name, configuration)?;
-                crate::node::default_restore::check_pending_attachment(name, configuration)
+                self.catalog.check_attach(name, configuration)
             }
             DbOp::DetachDatabase(detach) => self.catalog.check_detach(detach.db_name.as_deref().unwrap_or_default()),
         }

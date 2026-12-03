@@ -1544,14 +1544,10 @@ impl NodeDriver {
     }
     async fn attach(&mut self, name: String, configuration: DatabaseConfig, local: bool, tasks: &mut JoinSet<DatabaseCompletion>) -> Result<Option<Arc<Database>>> {
         if local { self.node.catalog.check_local_attach(&name, &configuration)?; } else { self.node.catalog.check_attach(&name, &configuration)?; }
-        if local && default_restore::read_install(&name, &configuration)?.is_some() { return Err(default_restore::unsupported()); }
         if self.node.catalog.skipped(&name) { self.node.catalog.insert_skipped(name, configuration)?; return Ok(None); }
         let opened = self.node.factory.open(name, configuration, None, Arc::clone(&self.node.catalog), self.node.commands.clone(), &self.node.run.token).await?;
         let database = Arc::clone(&opened.database);
-        let published = async {
-            if !local { default_restore::mark_ordered_attachment(&database).await?; }
-            self.node.catalog.insert_open(Arc::clone(&database))
-        }.await;
+        let published = self.node.catalog.insert_open(Arc::clone(&database));
         if let Err(error) = published {
             drop(opened);
             database.close_io().await;

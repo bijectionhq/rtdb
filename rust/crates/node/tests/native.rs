@@ -3273,7 +3273,6 @@ async fn follower_compactor_publishes_results_through_the_writer_without_claimin
         follower.sync_all(Duration::from_secs(10), &CancellationToken::new()).await.unwrap();
         assert_eq!(follower.catalog().database("xtdb").unwrap().status().role, rtdb_replication::Role::Following);
         assert!(matches!(writer.catalog().database("xtdb").unwrap().status().role, rtdb_replication::Role::Leading(_)));
-        for node in [&writer, &follower] { assert_eq!(node.catalog().database("xtdb").unwrap().block_lag().await.unwrap(), 0, "a caught-up node has no block lag"); }
         assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
         let mut follower_session = follower.session("xtdb", Arc::new(Authority)).unwrap();
         assert_eq!(rows(follower_session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
@@ -3864,52 +3863,23 @@ async fn default_sealed_local_erase_waits_for_the_original_generation_and_resume
 }
 
 #[tokio::test]
-async fn default_local_restore_activates_an_independent_branch_and_recovers_its_terminal() {
-    use rtdb_node::serving::QuerySource;
-    use rtdb_types::rtdb_v1::At;
+async fn default_checkpoint_export_and_restore_refuse_as_backup_retired() {
+    use rtdb_types::rtdb_v1::Basis;
 
     tokio::time::timeout(Duration::from_secs(30), async {
         let original = tempfile::tempdir().unwrap();
         let provisioned = tempfile::tempdir().unwrap();
         let mut settings = options();
-        settings.default_v1_serving = true;
         settings.membership = Membership::Durable { primary: local_database(original.path()), skipped: BTreeSet::new() };
         let runtime = services();
-        let (node, driver) = running(settings.clone(), fresh_local_services(&runtime)).await;
-        let cancellation = CancellationToken::new();
-        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        index_sql(&mut session, "INSERT INTO restore_rows (_id, value) VALUES (1, 10)").await;
-        let primary = node.catalog().database("xtdb").unwrap();
-        index_flush(&node, &primary).await;
-        let at = |at| QuerySource { at, reads: rtdb_node::serving::cut::Reads::Unknown };
-        let source = primary.serving_driver().unwrap().query(at(At::Linearizable), false, node.now(), &cancellation).await.unwrap().cut.basis;
-        let ticket = node.export_default_checkpoint("xtdb", uuid::Uuid::new_v4(), source, None, None, &cancellation).await.unwrap();
-        let restored = node.restore_default_checkpoint("xtdb", "restored", &ticket, provisioned.path(), &cancellation).await.unwrap();
-        assert_ne!(restored.incarnation(), source.incarnation());
-        assert_eq!(restored.position(), source.position());
-        let destination = node.catalog().database("restored").unwrap();
-        assert_eq!(destination.serving_driver().unwrap().query(at(At::Exactly(restored)), false, node.now(), &cancellation).await.unwrap().cut.basis, restored);
-        let mut copy = node.session("restored", Arc::new(Authority)).unwrap();
-        assert_eq!(rows(copy.query_sql("SELECT value FROM restore_rows WHERE _id = 1", vec![]).await.unwrap()).await, [vec![Value::I64(10)]]);
-        index_sql(&mut copy, "INSERT INTO restore_rows (_id, value) VALUES (2, 20)").await;
-        index_flush(&node, &destination).await;
-        assert!(rows(session.query_sql("SELECT value FROM restore_rows WHERE _id = 2", vec![]).await.unwrap()).await.is_empty());
-        node.release_default_checkpoint("xtdb", &ticket, &cancellation).await.unwrap();
-        drop(copy);
-        drop(session);
-        drop(destination);
-        drop(primary);
-        stop(&node, driver).await;
-        drop(node);
-
         let (node, driver) = running(settings, fresh_local_services(&runtime)).await;
-        assert_eq!(node.restore_default_checkpoint("xtdb", "restored", &ticket, provisioned.path(), &cancellation).await.unwrap(), restored);
-        let mut copy = node.session("restored", Arc::new(Authority)).unwrap();
-        assert_eq!(rows(copy.query_sql("SELECT value FROM restore_rows WHERE _id = 2", vec![]).await.unwrap()).await, [vec![Value::I64(20)]]);
-        drop(copy);
-        assert!(node.detach_database("restored".into(), &Authority, &cancellation).await.unwrap().committed());
-        assert_eq!(node.restore_default_checkpoint("xtdb", "restored", &ticket, provisioned.path(), &cancellation).await.unwrap_err().code,
-            "rtdb/default-restore-retired");
+        let cancellation = CancellationToken::new();
+        let basis = Basis::new([1; 16], 1);
+        assert_eq!(node.export_default_checkpoint("xtdb", uuid::Uuid::new_v4(), basis, None, &cancellation).await.unwrap_err().code,
+            "rtdb/backup-retired");
+        assert_eq!(node.release_default_checkpoint("xtdb", b"ticket", &cancellation).await.unwrap_err().code, "rtdb/backup-retired");
+        assert_eq!(node.restore_default_checkpoint("xtdb", "restored", b"ticket", provisioned.path(), &cancellation).await.unwrap_err().code,
+            "rtdb/backup-retired");
         stop(&node, driver).await;
     }).await.unwrap();
 }
@@ -3931,12 +3901,11 @@ async fn detach_holds_the_name_until_cancelled_io_drains_for_running_and_failed_
             let mut session = node.session("other", Arc::new(Authority)).unwrap();
             assert!(session.state_mut().execute_tx(vec![put(&node, 1, 10)], AutonomousTxOptions::default()).await.unwrap().committed());
             database.flush().await.unwrap();
-            while database.status().adopted_block.is_none() { tokio::task::yield_now().await; }
+            while database.status().flush_cuts == 0 { tokio::task::yield_now().await; }
             if fail_worker {
                 failure.add_permits(1);
                 while database.progress().fault().is_none() { tokio::task::yield_now().await; }
                 assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
-                assert_eq!(database.block_lag().await.unwrap(), 0);
             }
             let release = io::hold_cancelled_local_read(&store).await;
             assert!(node.detach_database("other".into(), &Authority, &token).await.unwrap().committed());

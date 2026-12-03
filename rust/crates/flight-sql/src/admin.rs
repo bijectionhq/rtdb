@@ -174,7 +174,6 @@ impl Service {
                             pin,
                             basis,
                             retain_until,
-                            None,
                             &call.cancellation,
                         )
                         .await
@@ -266,7 +265,6 @@ impl Service {
                             pin,
                             basis,
                             retain_until,
-                            None,
                             &call.cancellation,
                         )
                         .await
