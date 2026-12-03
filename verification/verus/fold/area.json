@@ -12,16 +12,12 @@
     "proof::catalog_cut_boundary::completed_prefix": "rust/crates/replication/src/catalog_cut.rs",
     "proof::catalog_cut_boundary::completes_snapshot_replay": "rust/crates/replication/src/catalog_cut.rs",
     "proof::catalog_cut_boundary::matches_snapshot_root": "rust/crates/replication/src/catalog_cut.rs",
-    "proof::checkpoint_input::consumed": "rust/crates/tx/src/transact/checkpoint_input.rs",
     "proof::cover::first_suffix_position": "rust/crates/fold/src/cover.rs",
     "proof::cursor_decision::classify": "rust/crates/fold/src/cursor_decision.rs",
     "proof::cursor_decision::classify_claim": "rust/crates/fold/src/cursor_decision.rs",
     "proof::intake::advances_coordinate": "rust/crates/fold/src/intake.rs",
     "proof::intake::next_ordinal": "rust/crates/fold/src/intake.rs",
-    "proof::journal_checkpoint::admitted_checkpoint_supplies_exact_base": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::deferred_checkpoint_replays_both_sides_of_its_announcement": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::eof_is_required": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
@@ -50,7 +46,6 @@
     "proof::recovery_promotion::publish_installed_prefix": "rust/crates/replication/src/recovery_promotion.rs",
     "proof::recovery_promotion::writer_activation": "rust/crates/replication/src/recovery_promotion.rs",
     "proof::replay_floor_boundary::missing_replay_offset": "rust/crates/replication/src/replay_floor.rs",
-    "proof::replay_order::admits_checkpoint": "rust/crates/db/src/journal/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/db/src/journal/replay_order.rs",
     "proof::replay_order::admits_page_position": "rust/crates/db/src/journal/replay_order.rs",
     "proof::replay_order::after_page": "rust/crates/db/src/journal/replay_order.rs",
@@ -759,54 +754,6 @@
         {
           "file": "rust/crates/db/src/journal/replay_order.rs",
           "function": "admits_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_adopt_checkpoint_for_another_cut": {
-      "mutate": [
-        {
-          "file": "rust/crates/db/src/journal/replay_order.rs",
-          "find": "    through == head && (announced == next || (!restore && announced > head))\n",
-          "replace": "    through <= head && (announced == next || (!restore && announced > head))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/db/src/journal/replay_order.rs",
-          "function": "admits_checkpoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_defer_a_restored_checkpoint": {
-      "mutate": [
-        {
-          "file": "rust/crates/db/src/journal/replay_order.rs",
-          "find": "    through == head && (announced == next || (!restore && announced > head))\n",
-          "replace": "    through == head && (announced == next || announced > head)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/db/src/journal/replay_order.rs",
-          "function": "admits_checkpoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_checkpoint_permit_unconsumed_checkpoint_bytes": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/checkpoint_input.rs",
-          "find": "    remaining == 0\n",
-          "replace": "    remaining <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/checkpoint_input.rs",
-          "function": "consumed",
           "category": "postcondition not satisfied"
         }
       ]

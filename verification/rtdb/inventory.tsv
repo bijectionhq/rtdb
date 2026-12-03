@@ -55,7 +55,7 @@ rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-m
 rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-holder	erase_kernel (lane files by W8)	design	active
 rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
-rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	rewrite	eg-multi-holder	fold/src/changes.rs	design	active
+rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire	eg-multi-holder	whole-database change history retired at 5b64e62db1	design	retired
 rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -203,7 +203,7 @@ rust/crates/node/src/ordered_index/replay_coverage.rs	ordered_replay	verus	keep	
 rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
 rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
 rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	active
-rust/crates/node/src/serving/store_watch_window.rs	retained_change_history	verus	rewrite	eg-multi-serve	fold/src/changes.rs	design	active
+rust/crates/node/src/serving/store_watch_window.rs	retained_change_history	verus	retire	eg-multi-serve	retained_store_watch keeps the live input	design	retired
 rust/crates/node/src/serving/store_watch_window.rs	retained_store_watch	verus	move	eg-multi-serve	Bijection Store adapter	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/limit_bounds.rs	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -277,7 +277,7 @@ rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	
 rust/crates/tx/src/transact/address_close/presence_fold/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact presence fold and corrected count (c116f0ef6b)	design	active
 rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase retirement scan continuation (f0942a1805)	design	active
 rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	active
-rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	keep	r-w4-temporal	fold	design	active
+rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	retire	r-w4-temporal	whole-state checkpoint decoder retired at 8075cc1083	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
 rust/crates/tx/src/transact/publication.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve apply-before-observe (68efada563)	design	active

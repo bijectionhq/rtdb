@@ -47,9 +47,6 @@ mod readback_identity_boundary;
 #[path = "../../../rust/crates/db/src/journal/replay_order.rs"]
 mod replay_order;
 
-#[path = "../../../rust/crates/tx/src/transact/checkpoint_input.rs"]
-mod checkpoint_input;
-
 mod snapshot_publication;
 
 mod offset_coverage;
