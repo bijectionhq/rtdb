@@ -10,6 +10,8 @@ Multi records the subjects and deadline, writes replacement descriptors in seale
 It punctures pages whose copies no database outside the erase scope still uses.
 The Multi catalog stores a table's sketches in a separate sealed page.
 Puncturing that page can preserve the referring root's digest while the root opens without the erased sketches.
+The root commits to the sealed bytes of the sketch page.
+That commitment keeps the retained root verifiable after puncture without providing a digest of the erased plaintext sketches. [Sealed sketch commitments](https://github.com/bijectionhq/rtdb/commit/debb014bbb7553d7b9650e8aa35554fe95bd1658)
 Fresh row-count and planning guarantees still require the retained-row rebuild or an unavailable estimate. [Sketch page layout](../../rust/crates/index/src/catalog/pages.rs) · [Fresh metadata guarantee](../../dev/doc/rtdb-kernel-guarantees.adoc)
 The Multi adapter authorizes family-wide erase at the lineage root or its declared successor.
 The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/db/src/domain/erasure.rs)
