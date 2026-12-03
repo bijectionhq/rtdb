@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/TrieWirePaths.lean` | `RTDB.TrieWirePaths.<name>` → `RTDB.Repr.Layout.WirePaths.<name>` for theorems shared with the port source. |
+| Historical trie wire-path study | `RTDB.TrieWirePaths.<name>` → `RTDB.Repr.Layout.WirePaths.<name>` for theorems shared with the port source. |
 -/
 
 namespace RTDB.Repr.Layout.WirePaths

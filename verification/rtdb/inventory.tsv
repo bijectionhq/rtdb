@@ -401,7 +401,7 @@ verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Ti
 verification/lean/TableSlugs.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/Trace.lean	-	lean	port	r-w4-temporal	RTDB.Trace.Temporal (3b4884688c, f31c593176)	design	retired
 verification/lean/TrieSiblingOrder.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
-verification/lean/TrieWirePaths.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
+verification/lean/TrieWirePaths.lean	-	lean	retire	r-w5-compaction	RTDB.Repr.Layout.WirePaths	design	retired
 verification/lean/TypeJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/branch_index_store_put.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/branch_index_store_put_delete.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
