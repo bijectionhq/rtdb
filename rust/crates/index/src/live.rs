@@ -1085,7 +1085,6 @@ fn has_run_end(data_type: &DataType) -> bool {
     }
 }
 
-#[derive(Clone, Debug)]
 /// The column no definition row may set: the ordinal is the server's, kept in the table registry.
 pub const DEFINITION_ORDINAL: &str = "ordinal";
 
@@ -1130,6 +1129,7 @@ fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crat
     Ok(events)
 }
 
+#[derive(Clone, Debug)]
 pub struct TableWrite {
     column_types: StructFields<LogicalType>,
     declared_columns: StructFields<LogicalType>,
