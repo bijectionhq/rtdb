@@ -367,10 +367,28 @@ pub struct SegmentSubject {
 /// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex) and its zone, as the
 /// genesis names them. It names no key: a keeper's fence replies verify under its cell-CA identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "SubjectMemberBody")]
 pub struct SubjectMember {
     pub keeper: String,
     pub zone: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubjectMemberBody {
+    keeper: String,
+    zone: String,
+    #[serde(default, rename = "key")]
+    _legacy_key: Option<String>,
+}
+
+impl From<SubjectMemberBody> for SubjectMember {
+    fn from(body: SubjectMemberBody) -> Self {
+        Self {
+            keeper: body.keeper,
+            zone: body.zone,
+        }
+    }
 }
 
 /// The body of a timer object (SPEC r4 §5.1). Readers act on the key; the name and the segment subject are the only
@@ -883,6 +901,44 @@ mod tests {
         assert!(registers.arm_segment(&DueMarker::of_db(Pool::new("p"), 5, DueKind::Awake, db(9)), "x", &SegmentSubject {
             db: db(9), members: Vec::new(),
         }).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_segment_timer_reopens_with_legacy_member_keys() {
+        let registers = registers();
+        let fence = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Fence, 7);
+        let body = serde_json::json!({
+            "format": 1,
+            "kind": "fence",
+            "armed_by": "x",
+            "segment": {
+                "db": db(9),
+                "members": [{"keeper": "3", "zone": "a", "key": "0a".repeat(32)}],
+            },
+        });
+        let bytes = serde_json::to_vec(&body).unwrap();
+        registers
+            .store
+            .put(&fence.key(), bytes, Expect::Absent)
+            .await
+            .unwrap()
+            .applied()
+            .unwrap();
+
+        let subject = registers.marker_segment(&fence).await.unwrap().unwrap();
+        assert_eq!(subject.db, db(9));
+        assert_eq!(
+            serde_json::to_value(subject.members).unwrap(),
+            serde_json::json!([{"keeper": "3", "zone": "a"}]),
+        );
+        assert!(
+            serde_json::from_value::<SubjectMember>(serde_json::json!({
+                "keeper": "3",
+                "zone": "a",
+                "unknown": true,
+            }))
+            .is_err()
+        );
     }
 
     #[tokio::test]
