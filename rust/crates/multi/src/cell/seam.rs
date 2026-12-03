@@ -1,0 +1,91 @@
+//! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
+//!
+//! The storage lane implements it over `rtdb_db::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
+//! `restore_to`, `fork_root`/`close_fork_edge`, `declare_lost`); the lifecycle never touches storage otherwise. Every
+//! method that writes through the log does so only through the `Log` it is handed, so a writer appends only to the
+//! segment of the `Hot` head this node's CAS installed.
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use rtdb_directory::{Db, DueKind, Millis};
+use rtdb_journal_logkeeper::log::{Head, Log, Lsn, Versioned};
+
+pub use crate::application::port::Fut;
+
+/// A root exact at `through` (storage's `ColdImage`): a parked head's value, a cold restore's or fork's input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rooted {
+    pub root: Bytes,
+    pub through: Lsn,
+}
+
+/// Something a database owes while it may be parked: a timer of `kind` due at `at`. Folded state, so it survives
+/// every crash; the writer hands its full set to [`timers::arm_owed`](super::timers::arm_owed) on every open and before
+/// every park, which is the crash cover for an obligation whose commit-time marker was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Owed {
+    pub kind: DueKind,
+    pub at: Millis,
+}
+
+/// Where a fork starts (storage's `fork_root`): the edge `lineage/<parent>` is written first, then a root with
+/// `through ≥` the cut is chosen, flushing if the cut is above the newest root (SPEC r4 §9 Q15).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkPoint {
+    /// The child's head root: `ForkRoot{parent, root, cap, depth}`, encoded by storage.
+    pub fork_root: Bytes,
+}
+
+/// One database this node writes: installed on a `Hot` head it won (storage's `MultiDatabase::open_writer(Won)`).
+pub trait Writer: Send + Sync {
+    /// Stops admitting writes and waits until every append in flight is acknowledged or refused (move and drop step 1).
+    fn stop(&self) -> Fut<'_, ()>;
+    /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
+    /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
+    fn park_cold(&self) -> Fut<'_, Vec<Owed>>;
+    /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
+    /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
+    fn seal_parked(&self) -> Fut<'_, Versioned>;
+    /// Hot restore (SPEC r4 §3.3 step 1h): under the writer's turn, stop admitting, drain, and append `Restored{cap:
+    /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing.
+    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, ()>;
+    /// The fork edge to `child`, then the root it starts from, as of `as_of_micros` or at the head, flushing when the
+    /// cut is above the newest root (storage's `fork_root`).
+    fn fork_root(&self, child: Db, depth: u32, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
+    fn owed(&self) -> Fut<'_, Vec<Owed>>;
+    /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
+    fn unflushed_bytes(&self) -> u64;
+    /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
+    fn close(&self) -> Fut<'_, ()>;
+}
+
+/// Storage's side of every lifecycle event that has no writer.
+pub trait Storage: Send + Sync {
+    /// The root of a new, empty database.
+    fn empty_root(&self) -> Bytes;
+    /// Installs a writer on `won`, the `Hot` head this node's CAS just installed, from `previous`, the head it sealed:
+    /// a `Cold` root, or the predecessor segment (whose newest root storage finds by listing, §9 Q16) and its tail.
+    /// The writer appends only to `segment`, only through `log`.
+    /// Storage builds `Won{log, db, version, segment, root, tail}` from these: on a wake `root` is `previous`'s, on a
+    /// failover or move the newest root object and the fenced segments above it.
+    fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>>;
+    /// Whether `db`, whose head root is `root`, may serve. False only for a declared-loss successor whose
+    /// `lost/<parent>` record does not name it yet.
+    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
+    /// Cold restore (step 1c): a catalog-only root equal to `from` plus the folded `Restored{cap: as_of}` at
+    /// `from.through + 1`.
+    fn cold_restore(&self, db: Db, from: Rooted, as_of_micros: i64) -> Fut<'_, Rooted>;
+    /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
+    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, depth: u32, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked
+    /// as a loss successor so [`Storage::may_serve`] holds it until `lost/<parent>` names it.
+    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint>;
+    /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+    /// `DomainStorage::declare_lost`: writes `lost/<from> = successor`. Idempotent; another successor refuses.
+    fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()>;
+    /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.
+    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+}

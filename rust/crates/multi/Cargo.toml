@@ -43,4 +43,5 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-journal-logkeeper = { path = "../journal-logkeeper", features = ["testing"] }
 tokio = { workspace = true, features = ["process", "test-util"] }

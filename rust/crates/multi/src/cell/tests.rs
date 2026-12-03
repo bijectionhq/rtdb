@@ -1,0 +1,431 @@
+//! The phase 3 gate tests: one winning seal, the crash between an acknowledgement and its timer, the `awake` timer
+//! before the wake's CAS, a pool move through `End{successor}`, a stale ring answered by a redirect, and a declared
+//! loss's successor refused service until `lost/<D>` names it.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use bytes::Bytes;
+use parking_lot::Mutex;
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
+use rtdb_journal_logkeeper::log::memory::MemoryLog;
+use rtdb_journal_logkeeper::log::{
+    BoxFuture, DbId, Head, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned, WriterKey,
+};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+
+use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
+use super::lifecycle::{CellLifecycle, LossEvidence, Options, Outcome, Timing};
+use super::seam::{ForkPoint, Fut, Owed, Rooted, Storage, Writer};
+use super::timers::{LocalRequests, Runner};
+use super::{Logs, db_id, pool_id};
+
+fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
+
+fn ok<T: Send + 'static>(value: T) -> Fut<'static, T> { Box::pin(async move { Ok(value) }) }
+
+// -------------------------------------------------------------------------------------------------
+// Storage and writer doubles
+
+struct FakeWriter {
+    log: Arc<dyn Log>,
+    db: DbId,
+    version: HeadVersion,
+    segment: SegmentId,
+    owed: Arc<Mutex<Vec<Owed>>>,
+    end: Mutex<Lsn>,
+}
+
+impl Writer for FakeWriter {
+    fn stop(&self) -> Fut<'_, ()> { ok(()) }
+
+    fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
+        Box::pin(async move {
+            let end = self.log.fence(self.segment).await.map_err(super::lifecycle::log_error)?;
+            *self.end.lock() = end;
+            Ok(self.owed.lock().clone())
+        })
+    }
+
+    fn seal_parked(&self) -> Fut<'_, Versioned> {
+        Box::pin(async move {
+            let through = *self.end.lock();
+            let root = Bytes::from(format!("root@{}", through.0));
+            self.log.seal(self.db, self.version, Next::Cold { root, through }).await.map_err(super::lifecycle::log_error)
+        })
+    }
+
+    fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
+    fn fork_root(&self, _child: Db, _depth: u32, _as_of: Option<i64>) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
+    fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
+    fn unflushed_bytes(&self) -> u64 { 0 }
+    fn close(&self) -> Fut<'_, ()> { ok(()) }
+}
+
+#[derive(Default)]
+struct FakeStorage {
+    /// What every database's fold owes: shared with its writers, as storage's `due()` reads the folded head.
+    owed: Arc<Mutex<Vec<Owed>>>,
+    /// `lost/<from> = successor`.
+    lost: Mutex<HashMap<Db, Db>>,
+    refuse_lost: AtomicBool,
+    successors: Mutex<Vec<(Db, Db)>>,
+}
+
+const LOSS: &str = "loss:";
+
+impl Storage for FakeStorage {
+    fn empty_root(&self) -> Bytes { Bytes::from_static(b"empty") }
+
+    fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
+        let Head::Hot { segment, .. } = won.head else { panic!("opened on a head that is not Hot") };
+        let writer: Arc<dyn Writer> = Arc::new(FakeWriter {
+            log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
+        });
+        ok(writer)
+    }
+
+    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
+        let successor = root.starts_with(LOSS.as_bytes());
+        let named = self.lost.lock().values().any(|named| *named == db);
+        ok(!successor || named)
+    }
+
+    fn cold_restore(&self, _db: Db, from: Rooted, _as_of: i64) -> Fut<'_, Rooted> { ok(from) }
+
+    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _depth: u32, _as_of: Option<i64>) -> Fut<'_, ForkPoint> {
+        ok(ForkPoint { fork_root: Bytes::from_static(b"fork") })
+    }
+
+    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
+        self.successors.lock().push((lost, successor));
+        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
+    }
+
+    fn close_fork_edge(&self, _parent: Db, _child: Db) -> Fut<'_, ()> { ok(()) }
+
+    fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()> {
+        if self.refuse_lost.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "lost/ refused")) });
+        }
+        self.lost.lock().insert(from, successor);
+        ok(())
+    }
+
+    fn dispose(&self, _db: Db) -> Fut<'_, Option<Millis>> { ok(None) }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Logs
+
+/// A log that runs a hook before its next seal: to interleave another node's act, or to observe what was durable
+/// when the CAS was issued.
+struct Hooked {
+    inner: Arc<dyn Log>,
+    before_seal: Mutex<Option<Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>>>,
+}
+
+impl Hooked {
+    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self { inner, before_seal: Mutex::new(None) }) }
+
+    fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
+}
+
+impl Log for Hooked {
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.head(db) }
+    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.adopt(db, root, through) }
+
+    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
+        let hook = self.before_seal.lock().take();
+        Box::pin(async move {
+            if let Some(hook) = hook { hook().await; }
+            self.inner.seal(db, expected, next).await
+        })
+    }
+
+    fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.append(segment, at, records) }
+    fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>> { self.inner.query(segment) }
+    fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> { self.inner.read(segment, from, max) }
+    fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>> { self.inner.trim(segment, through) }
+    fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.fence(segment) }
+}
+
+struct Pools(HashMap<Pool, Arc<dyn Log>>);
+
+impl Logs for Pools {
+    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
+        self.0.get(pool).cloned().ok_or_else(|| Anomaly::incorrect("test", format!("no log for {pool}")))
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// A cell
+
+struct Node {
+    lifecycle: Arc<CellLifecycle>,
+    log: Arc<dyn Log>,
+}
+
+fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, Arc<dyn Log>)>, name: &str, me: WriterKey) -> Node {
+    let pool = logs[0].0.clone();
+    let log = Arc::clone(&logs[0].1);
+    let options = Options {
+        cell: Cell::new("c"), pool, node: NodeId::new(name), me, fork_depth: 8, timing: Timing::default(),
+    };
+    let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
+    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(Pools(logs.into_iter().collect())), storage, options).expect("lifecycle");
+    Node { lifecycle, log }
+}
+
+fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
+
+fn pool(name: &str) -> Pool { Pool::new(name) }
+
+async fn head(log: &Arc<dyn Log>, db: Db) -> Versioned { log.head(db_id(db)).await.expect("head") }
+
+async fn created(node: &Node, name: &str) -> Db {
+    match node.lifecycle.create(name).await.expect("create") {
+        Outcome::Created { db } => db,
+        other => panic!("create answered {other:?}"),
+    }
+}
+
+async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: WriterKey) {
+    let record = MemberRecord {
+        zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
+        reads_up_to: 1, draining: false, utilization: 0.0, expires_at: now_ms() + 3_600_000,
+    };
+    registers.advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");
+}
+
+async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> Vec<DueMarker> {
+    registers.markers_of(pool, &db.to_string()).await.expect("markers").into_iter().filter(|marker| marker.kind == kind).collect()
+}
+
+// -------------------------------------------------------------------------------------------------
+// Gate 1: one winning seal
+
+/// Two nodes wake one database from the same observed head: the CAS lets exactly one install `Hot`, the loser re-reads
+/// the head and redirects to the winner, and only the winner holds a writer (T1 at the control-plane level).
+#[tokio::test]
+async fn two_wakes_from_one_head_install_one_writer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let hooked = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    // y reads `Cold` at version 1, and before its CAS lands x wakes the database.
+    let rival = Arc::clone(&x.lifecycle);
+    hooked.before_seal(move || Box::pin(async move {
+        assert_eq!(rival.wake(db, false).await.expect("x wakes"), Outcome::Writing { db });
+    }));
+    assert_eq!(y.lifecycle.wake(db, false).await.expect("y wakes"), Outcome::Redirect { writer: key(1) });
+    let current = head(&x.log, db).await;
+    assert!(matches!(current.head, Head::Hot { writer, .. } if writer == key(1)));
+    assert_eq!(current.version, HeadVersion(2), "exactly one seal won");
+    assert_eq!(x.lifecycle.writing(), vec![db]);
+    assert!(y.lifecycle.writing().is_empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+// Gate 2: the awake timer exists before the wake's CAS
+
+#[tokio::test]
+async fn a_wake_creates_its_awake_timer_before_its_cas() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let hooked = Hooked::new(Arc::new(MemoryLog::default().as_writer(key(1))));
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    let observed = Arc::new(AtomicBool::new(false));
+    let (seen, at_cas, pool_at_cas) = (Arc::clone(&observed), registers.clone(), p.clone());
+    hooked.before_seal(move || Box::pin(async move {
+        let armed = markers(&at_cas, &pool_at_cas, db, DueKind::Awake).await;
+        seen.store(!armed.is_empty(), Ordering::SeqCst);
+    }));
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert!(observed.load(Ordering::SeqCst), "the awake timer was durable when the CAS was issued");
+}
+
+// -------------------------------------------------------------------------------------------------
+// Gate 3: a crash between an acknowledgement and its timer
+
+/// A commit folded an erasure obligation and was acknowledged, and the node crashed before the commit-time marker was
+/// put. The awake timer armed before the wake's CAS fires, another node fails the silent writer over, and its open
+/// re-arms every obligation the fold holds: the erasure timer exists again before anything else is served.
+#[tokio::test]
+async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awake_timer_drives() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    // The commit: its obligation is folded, its acknowledgement sent, and its marker never put.
+    let erase_by = now_ms() + 60_000;
+    storage.owed.lock().push(Owed { kind: DueKind::Erasure, at: erase_by });
+    assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
+    // x crashes: the keepers stop hearing from it.
+    shared.silence(key(1));
+    drop(x);
+    let later = now_ms() + 3_600_000;
+    let runner = Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new("y"), log: Arc::clone(&y.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    let awake = markers(&registers, &p, db, DueKind::Awake).await;
+    assert!(!awake.is_empty(), "the wake left its awake timer");
+    runner.pass_prefix(awake[0].prefix(), later).await.expect("pass");
+    assert!(matches!(head(&y.log, db).await.head, Head::Hot { writer, .. } if writer == key(2)), "y failed x over");
+    let rearmed = markers(&registers, &p, db, DueKind::Erasure).await;
+    assert_eq!(rearmed.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![erase_by]);
+}
+
+/// The commit-time sink creates the marker before it returns, so the acknowledgement that follows it is covered.
+#[tokio::test]
+async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
+    use rtdb_db::ObligationSink;
+    let registers = registers();
+    let p = pool("p");
+    let db = Db(uuid::Uuid::new_v4());
+    let sink = super::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let set = rtdb_db::ObligationSet {
+        through: Default::default(),
+        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_db::ObligationReason::ErasureDeadline }],
+    };
+    sink.arm(db.0, &set).await.expect("arm");
+    let armed = markers(&registers, &p, db, DueKind::Erasure).await;
+    assert_eq!(armed.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![5_000]);
+    // Arming again is idempotent.
+    sink.arm(db.0, &set).await.expect("arm again");
+    assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Gate 4: a pool move through End{successor}
+
+#[tokio::test]
+async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopts_it() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let (a, b) = (pool("a"), pool("b"));
+    let (log_a, log_b) = (MemoryLog::default(), MemoryLog::default());
+    let x = node(&registers, &storage, vec![
+        (a.clone(), Arc::new(log_a.as_writer(key(1))) as Arc<dyn Log>), (b.clone(), Arc::new(log_b.as_writer(key(1))) as Arc<dyn Log>),
+    ], "x", key(1));
+    let y = node(&registers, &storage, vec![
+        (b.clone(), Arc::new(log_b.as_writer(key(2))) as Arc<dyn Log>), (a.clone(), Arc::new(log_a.as_writer(key(2))) as Arc<dyn Log>),
+    ], "y", key(2));
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &a).await.expect("route");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+
+    control.pool_move("n", &x.lifecycle, &y.lifecycle, 0).await.expect("move");
+
+    let Head::End { end, root: Some(root), successor: Some((to, successor)), lost: false } = head(&x.log, db).await.head else {
+        panic!("A's head is not End with a successor");
+    };
+    assert_eq!((to, successor), (pool_id(&b).expect("pool"), db_id(db)));
+    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end });
+    assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
+    assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
+    assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+    // A answers Elsewhere; B wakes it. A repeat of the move is a no-op.
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake in A"), Outcome::Elsewhere { pool: b.clone() });
+    assert_eq!(y.lifecycle.wake(db, false).await.expect("wake in B"), Outcome::Writing { db });
+}
+
+// -------------------------------------------------------------------------------------------------
+// Gate 5: a stale ring gives a redirect
+
+#[tokio::test]
+async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    advertise(&registers, &p, "x", key(1)).await;
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &p).await.expect("route");
+    let db = created(&x, "n").await;
+    let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None);
+    // The edge caches a ring in which only x exists.
+    let resolved = edge.resolve("n").await.expect("resolve");
+    assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
+    // y joins and becomes the writer; the cached ring does not know it.
+    advertise(&registers, &p, "y", key(2)).await;
+    assert_eq!(y.lifecycle.wake(db, false).await.expect("y wakes"), Outcome::Writing { db });
+    // The request goes to x, which re-reads the head and redirects; the edge maps the key to y's address.
+    let answer = x.lifecycle.wake(db, false).await.expect("x answers");
+    assert_eq!(answer, Outcome::Redirect { writer: key(2) });
+    let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer).await.expect("follow") else { panic!("no redirect") };
+    assert_eq!(writer.key.node.as_str(), "y");
+    assert_eq!(writer.record.addr, "y:7000");
+    assert_eq!(edge.ring(&p, db).await.expect("ring")[0].key.node.as_str(), "y", "the cache now leads with the writer");
+    assert!(x.lifecycle.writing().is_empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+// Declared loss
+
+fn evidence() -> LossEvidence { LossEvidence { terminated: vec!["i-0abc".into(), "i-0def".into()], confirmed: true } }
+
+#[tokio::test]
+async fn a_declared_loss_needs_confirmed_termination() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    let refused = o.lifecycle.declare_lost("n", &LossEvidence { terminated: vec!["i-0abc".into()], confirmed: false }).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
+}
+
+/// The successor `D′` exists as a fork before `lost/<D>` is written, and is refused service until it is. A failed
+/// `declare_lost` aborts: `D` is never sealed. A retry records `lost/<D>`, then seals `End{successor: D″, lost}` and
+/// moves the name; only then does the successor serve.
+#[tokio::test]
+async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let before = head(&o.log, db).await;
+    // The keepers holding the segment are gone; the operator terminated them.
+    shared.silence(key(1));
+
+    storage.refuse_lost.store(true, Ordering::SeqCst);
+    assert!(o.lifecycle.declare_lost("n", &evidence()).await.is_err());
+    assert_eq!(head(&o.log, db).await, before, "no lost/ record, no seal");
+    let (_, orphan) = storage.successors.lock()[0];
+    let refused = o.lifecycle.wake(orphan, false).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/loss-undeclared");
+    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
+
+    storage.refuse_lost.store(false, Ordering::SeqCst);
+    let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
+    assert_eq!(storage.lost.lock().get(&db), Some(&successor));
+    let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
+    assert_eq!(named, db_id(successor), "the head records the successor link");
+    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
+    // The abandoned first successor is still refused, and its fork timer ends it.
+    assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, "rtdb.multi/loss-undeclared");
+    assert!(!markers(&registers, &p, orphan, DueKind::Fork).await.is_empty());
+}

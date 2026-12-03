@@ -1,0 +1,244 @@
+//! `due/` timers (SPEC r4 §5.5): create-only markers that never seal and never act outside their pool.
+//!
+//! **The deadline property.** An obligation that has a deadline (an erasure's puncture by `erase_by − L_key`, and the
+//! rest of `DueKind`) reaches a marker by one of three routes, so no crash loses it:
+//! 1. **At commit, before the acknowledgement.** Storage hands a commit's full obligation set to the
+//!    [`TimerSink`] (`rtdb_db::ObligationSink`) once the commit is durable and before it replies; the sink creates the
+//!    markers and returns only once they are durable. An erase is therefore never acknowledged without its marker.
+//! 2. **On every open and before every park**, the writer's folded obligations are re-armed ([`arm_owed`] from
+//!    `CellLifecycle::install` and `CellLifecycle::park`). This is the crash cover: a crash between the durable commit
+//!    and the sink's put leaves the obligation in the fold, and the next open re-creates its marker.
+//! 3. **The `awake` timer** makes that next open happen. It is created before every wake's CAS; if the writer dies,
+//!    it fires, finds the head `Hot` with a silent writer, and asks a pool node to fail it over, whose open is route 2.
+//!
+//! Markers are create-only and keyed by `(pool, hh, at, kind, id)`, so re-arming is idempotent and no arm displaces
+//! another. That is why the P4 table's fold-position rank (`owed_rank`) is gone: it ordered overwrites of one mutable
+//! item per `(inc, reason)`, and here nothing is overwritten. A stale or duplicate marker only wakes a database whose
+//! fold then says it owes nothing.
+//!
+//! **The runner.** Each pool node runs [`Runner::pass`]: for each of the 256 hashed prefixes it is `rank(hh)[0]` of,
+//! it lists the markers due and fires each one by re-reading the head and sending the act into the pool
+//! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rtdb_directory::registers::DUE_PREFIXES;
+use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers};
+use rtdb_journal_logkeeper::log::{Head, Log, LogError, SegmentId};
+use rtdb_types::Result;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::lifecycle::{CellLifecycle, Outcome, log_error, millis};
+use super::rank::{self, K};
+use super::seam::{Fut, Owed};
+use super::db_id;
+use rtdb_directory::now_ms;
+
+/// Creates one marker per owed `(kind, at)` of `db` in `pool`, each create-only. Returns once every marker is
+/// durable; a failure leaves the ones before it, and the caller does not proceed to its decision or acknowledgement.
+pub async fn arm_owed(registers: &Registers, pool: &Pool, db: Db, owed: &[Owed], armed_by: &str) -> Result<()> {
+    for owed in owed {
+        registers.arm(&DueMarker::of_db(pool.clone(), owed.at, owed.kind, db), armed_by).await?;
+    }
+    Ok(())
+}
+
+/// The `awake` timer of `db` armed at `now`: due one `cover` after `now`, rounded up to a multiple of `cover`, so every
+/// arm within one window (a wake's before its CAS, the runner's re-arm for a live writer) is the same create-only key
+/// and a long-lived writer accumulates one marker per window, not one per arm.
+pub fn awake_marker(pool: &Pool, db: Db, now: Millis, cover: Duration) -> DueMarker {
+    let cover = millis(cover).max(1);
+    let at = now.saturating_add(cover).div_euclid(cover).saturating_add(1).saturating_mul(cover);
+    DueMarker::of_db(pool.clone(), at, DueKind::Awake, db)
+}
+
+/// Storage's commit-time hook (route 1 above): arms a commit's obligations before the commit is acknowledged.
+/// Every reason with a deadline is an `Erasure` timer; `WakeLaggards` has none in draft 4 (erasure reaches descendants
+/// through the shared keyrings, not by waking them).
+pub struct TimerSink {
+    registers: Registers,
+    pool: Pool,
+    armed_by: String,
+}
+
+impl TimerSink {
+    pub fn new(registers: Registers, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self { registers, pool, armed_by: armed_by.into() })
+    }
+
+    /// The timers an obligation set needs, in milliseconds.
+    pub fn owed(set: &rtdb_db::ObligationSet) -> Vec<Owed> {
+        let mut owed: Vec<Owed> = set.obligations.iter().filter_map(|obligation| match obligation.reason {
+            rtdb_db::ObligationReason::WakeLaggards => None,
+            _ => Some(Owed { kind: DueKind::Erasure, at: obligation.at.0.div_euclid(1_000) }),
+        }).collect();
+        owed.sort();
+        owed.dedup();
+        owed
+    }
+}
+
+impl std::fmt::Debug for TimerSink {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("TimerSink") }
+}
+
+impl rtdb_db::ObligationSink for TimerSink {
+    fn arm(&self, database: Uuid, set: &rtdb_db::ObligationSet) -> Fut<'_, ()> {
+        let owed = Self::owed(set);
+        Box::pin(async move { arm_owed(&self.registers, &self.pool, Db(database), &owed, &self.armed_by).await })
+    }
+}
+
+/// The acts a fired timer sends into its pool. A node of the pool does each under the seal rules; the timer itself
+/// never seals.
+pub trait Requests: Send + Sync {
+    /// Wake `db`, or with `failover`, take it over from a writer silent for `q`.
+    fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome>;
+    /// `unbound` or `fork`: end `db`'s head unless `name` binds it.
+    fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
+    /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
+    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+}
+
+/// The node's own lifecycle as the act's executor: the runner is a node of the pool, and the act re-reads the head.
+pub struct LocalRequests {
+    pub lifecycle: Arc<CellLifecycle>,
+    pub storage: Arc<dyn super::seam::Storage>,
+}
+
+impl Requests for LocalRequests {
+    fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { Box::pin(self.lifecycle.wake(db, failover)) }
+
+    fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> {
+        Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
+    }
+
+    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> { self.storage.dispose(db) }
+}
+
+/// One pool node's timer runner.
+pub struct Runner {
+    pub registers: Registers,
+    pub pool: Pool,
+    pub me: NodeId,
+    pub log: Arc<dyn Log>,
+    pub requests: Arc<dyn Requests>,
+    /// How far ahead a live writer's `awake` timer is re-armed.
+    pub awake: Duration,
+    /// Markers fired per prefix per pass.
+    pub batch: usize,
+}
+
+impl Runner {
+    /// Runs passes every `every` until cancelled.
+    pub async fn run(self: Arc<Self>, every: Duration, cancellation: CancellationToken) {
+        loop {
+            if let Err(error) = self.pass(now_ms()).await {
+                tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");
+            }
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = tokio::time::sleep(every) => {}
+            }
+        }
+    }
+
+    /// Whether this node runs prefix `hh`: it is first by `rank` over the bounded ring.
+    async fn runs(&self, prefix: u8, now: Millis) -> Result<bool> {
+        let ranked = rank::rank(&self.registers, &self.pool, &rank::prefix_key(&self.pool, prefix), K, now, None).await?;
+        Ok(ranked.first().is_some_and(|first| first.key.node == self.me))
+    }
+
+    /// One pass over the prefixes this node runs; returns how many markers it fired.
+    pub async fn pass(&self, now: Millis) -> Result<usize> {
+        let mut fired = 0;
+        for prefix in 0..DUE_PREFIXES {
+            let prefix = prefix as u8;
+            if !self.runs(prefix, now).await? { continue; }
+            fired += self.pass_prefix(prefix, now).await?;
+        }
+        Ok(fired)
+    }
+
+    /// Fires every marker of one prefix due by `now`, regardless of who runs it: the runner choice is load only.
+    pub async fn pass_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
+        let due = self.registers.due(&self.pool, prefix, now, self.batch).await?;
+        let mut fired = 0;
+        for marker in due {
+            match self.fire(&marker, now).await {
+                Ok(()) => fired += 1,
+                Err(error) => tracing::warn!(target: "rtdb_multi::timers", key = %marker.key(), code = %error.code,
+                    "A timer's act failed; it fires again next pass"),
+            }
+        }
+        Ok(fired)
+    }
+
+    /// The head of the database a marker is about; `None` when it has none.
+    async fn head(&self, db: Db) -> Result<Option<Head>> {
+        match self.log.head(db_id(db)).await {
+            Ok(head) => Ok(Some(head.head)),
+            Err(LogError::Unknown) => Ok(None),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+
+    /// Fires one marker, then deletes it. An act that fails leaves the marker to fire again.
+    pub async fn fire(&self, marker: &DueMarker, now: Millis) -> Result<()> {
+        let subject = || marker.db().ok_or_else(|| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no database", marker.key()))
+        });
+        match marker.kind {
+            DueKind::Awake => {
+                let db = subject()?;
+                match self.head(db).await? {
+                    Some(Head::Hot { .. }) => match self.requests.wake(db, true).await? {
+                        // A writer is alive (the old one, which refused the fence, or this or another node after a
+                        // failover): cover it again under a new key; this one goes. A second cover is harmless.
+                        Outcome::Redirect { .. } | Outcome::Writing { .. } => {
+                            let later = awake_marker(&self.pool, db, now, self.awake);
+                            self.registers.arm(&later, self.me.as_str()).await?;
+                        }
+                        _ => {}
+                    },
+                    // Parked, ended or never created: nothing is awake to cover.
+                    _ => {}
+                }
+            }
+            DueKind::Unbound | DueKind::Fork => {
+                let db = subject()?;
+                let name = self.registers.marker_name(marker).await?;
+                self.requests.end_unbound(db, name).await?;
+            }
+            DueKind::Dispose => {
+                let db = subject()?;
+                if let Some(at) = self.requests.dispose(db).await? {
+                    self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.as_str()).await?;
+                }
+            }
+            DueKind::Erasure | DueKind::Collect | DueKind::Sweep => match self.head(subject()?).await? {
+                // Wake it, or reach its writer: the open re-folds what is owed and runs it.
+                Some(Head::Hot { .. } | Head::Cold { .. }) => {
+                    self.requests.wake(subject()?, false).await?;
+                }
+                // Ended: its disposal timer owns what is left.
+                _ => {}
+            },
+            DueKind::Orphan | DueKind::Fence => {
+                let segment = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
+                    rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
+                })?;
+                match self.log.fence(segment).await {
+                    Ok(_) | Err(LogError::Unknown) => {}
+                    // A fence of a declared loss's segment retries until it lands.
+                    Err(error) if marker.kind == DueKind::Fence => return Err(log_error(error)),
+                    // An orphan whose writer is alive is a segment the head names: leave it.
+                    Err(_) => {}
+                }
+            }
+        }
+        self.registers.clear(marker).await
+    }
+}

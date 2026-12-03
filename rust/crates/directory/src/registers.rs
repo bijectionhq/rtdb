@@ -271,6 +271,9 @@ struct MarkerBody {
     format: u32,
     kind: DueKind,
     armed_by: String,
+    /// The name an `unbound` or `fork` timer checks the binding of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -440,7 +443,19 @@ impl Registers {
         Ok(self.list_all(&format!("member/{pool}/")).await?.iter().filter_map(|key| Self::member_from_key(pool, key)).collect())
     }
 
-    /// A node writes its own member record, at the ring position of its rank id.
+    /// Every member record of `pool`: the pool format gate's input ([`records_format_gate`]), and a drain's. Routing
+    /// never reads this; it uses [`Registers::ring_from`].
+    pub async fn members(&self, pool: &Pool) -> Result<Vec<(MemberKey, MemberRecord)>> {
+        let mut members = Vec::new();
+        for key in self.member_keys(pool).await? {
+            if let Some(record) = self.member(pool, &key).await? {
+                members.push((key, record));
+            }
+        }
+        Ok(members)
+    }
+
+        /// A node writes its own member record, at the ring position of its rank id.
     pub async fn advertise_member(&self, pool: &Pool, node: &NodeId, record: &MemberRecord) -> Result<MemberKey> {
         let ring = ring_position(record.rank_id(node));
         let key = Self::member_key(pool, &ring, node)?;
@@ -461,16 +476,28 @@ impl Registers {
     /// Arms a timer: a create-only put, durable when this returns. Arming one that exists is success, so every arm
     /// is idempotent and a retry after an unknown outcome is safe.
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
+        self.arm_named(marker, armed_by, None).await
+    }
+
+    /// [`Registers::arm`] with the name an `unbound` or `fork` timer checks when it fires.
+    pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
         component("pool", marker.pool.as_str())?;
         component("timer id", &marker.id)?;
-        let body = MarkerBody { format: FORMAT, kind: marker.kind, armed_by: armed_by.to_owned() };
+        let body = MarkerBody { format: FORMAT, kind: marker.kind, armed_by: armed_by.to_owned(), name: name.map(str::to_owned) };
         let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
         match self.store.put(&marker.key(), bytes, Expect::Absent).await? {
             Put::Applied(_) | Put::Conflict => Ok(()),
         }
     }
 
-    /// Whether a marker exists.
+    /// The name a marker was armed with, if it exists and carries one.
+    pub async fn marker_name(&self, marker: &DueMarker) -> Result<Option<String>> {
+        let Some((bytes, _)) = self.store.get(&marker.key()).await? else { return Ok(None) };
+        let body: MarkerBody = serde_json::from_slice(&bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        Ok(body.name)
+    }
+
+        /// Whether a marker exists.
     pub async fn armed(&self, marker: &DueMarker) -> Result<bool> {
         Ok(self.store.get(&marker.key()).await?.is_some())
     }
