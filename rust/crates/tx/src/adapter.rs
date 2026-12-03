@@ -169,14 +169,18 @@ pub struct Submit {
 impl Submit {
     /// Every key a resolution may read the value of: its absent guards, counters and mutations, in either branch.
     pub fn keys(&self) -> impl Iterator<Item = &Key> {
-        let guard_key = |guard: &'_ Guard| match guard {
-            Guard::Absent(key) => Some(key),
-            Guard::Unchanged { .. } => None,
-        };
-        let op_key = |op: &'_ Op| match op {
-            Op::Put { key, .. } | Op::Delete(key) => key,
-            Op::Add(add) => &add.key,
-        };
+        fn guard_key(guard: &Guard) -> Option<&Key> {
+            match guard {
+                Guard::Absent(key) => Some(key),
+                Guard::Unchanged { .. } => None,
+            }
+        }
+        fn op_key(op: &Op) -> &Key {
+            match op {
+                Op::Put { key, .. } | Op::Delete(key) => key,
+                Op::Add(add) => &add.key,
+            }
+        }
         let condition: Vec<&Key> = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
             Some(Condition::Assert(guard)) => guard_key(guard).into_iter().collect(),
             Some(Condition::AssertAll(group)) => group.0.iter().filter_map(guard_key).collect(),
