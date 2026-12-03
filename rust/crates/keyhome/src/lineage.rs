@@ -55,8 +55,8 @@ impl LineageKeys {
         }
     }
 
-    /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock.
-    pub async fn key(&self, lineage: LineageId) -> Result<Key32> {
+    /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock. It never leaves the crate.
+    pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
         if let Some(key) = self.cache.lock().get(&lineage).and_then(|leased| leased.live(self.clock.as_ref())) {
             return Ok(key);
         }
@@ -66,6 +66,12 @@ impl LineageKeys {
         let key = self.kms.unwrap(&lineage.context(), &stored.payload).await?;
         self.cache.lock().insert(lineage, Leased { value: key.clone(), until: started + L_KEY });
         Ok(key)
+    }
+
+    /// A secret shared by every database of `lineage`'s family, derived from its lineage key, for keyed hashes such as
+    /// row iids. It is underivable once the lineage key is deleted.
+    pub async fn lineage_secret(&self, lineage: LineageId) -> Result<Key32> {
+        Ok(crate::page::expand(b"rtdb/keyhome/lineage-secret/v1", self.key(lineage).await?.as_bytes(), &[&lineage.0[..]]))
     }
 
     /// Deletes `lineage`'s key from the key home, once nothing of the family remains.
@@ -90,5 +96,25 @@ impl Kms for TestKms {
             let bytes = crate::open(&self.0, context, wrapped)?;
             Ok(Key32::new(bytes.try_into().map_err(|_| Error::Corrupt("a wrapped key is not 32 bytes".into()))?))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{KeyBucket, MemoryKeyBucket};
+
+    #[tokio::test]
+    async fn the_lineage_secret_is_stable_per_lineage_and_is_not_the_lineage_key() {
+        let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
+        let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
+        let keys = LineageKeys::new(home, Arc::new(TestKms(Key32::new([5; 32]))));
+        let (one, two) = (LineageId([1; 16]), LineageId([2; 16]));
+        keys.create(one).await.unwrap();
+        keys.create(two).await.unwrap();
+        let secret = keys.lineage_secret(one).await.unwrap();
+        assert_eq!(keys.lineage_secret(one).await.unwrap(), secret);
+        assert_ne!(keys.lineage_secret(two).await.unwrap(), secret);
+        assert_ne!(keys.key(one).await.unwrap(), secret);
     }
 }

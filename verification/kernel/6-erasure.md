@@ -267,6 +267,7 @@ Each locator gets a property test.
    The key home and the keyring object exist as the standalone `rust/crates/keyhome` crate; nothing in the engine reads or writes through them yet.
 2. Footprints and successors: an erase writes patch objects and records successors in each touched keyring; readers follow them.
    This deletes erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+   A descendant sees an ancestor's custody revocation by reference exactly as it sees an ancestor's erase, whether made before or after the fork; otherwise a fork child's rows refuse `unit-unreadable` where they should read absent.
 3. Puncture replaces destroying a whole key generation.
 4. Per-erasure verification, as above.
 5. Family-wide erase: the same mechanism, scoped to the lineage root.
@@ -289,6 +290,10 @@ It is checked before every use against a clock that counts through suspend (`CLO
 It bounds when an erasure becomes final on every node, which is a deadline property; no read's correctness depends on it.
 Reads are exact or refused whatever the clocks say, so this does not conflict with §10.
 A plaintext cached from a page expires with the key lease it was decrypted under; otherwise a puncture would never reach the cache.
+
+A sealer seals each page under `PageKey::seal_key(salt)`, with a salt fresh to that sealing, never under the page key itself.
+Unit frames take counter nonces, which are safe only while each frame key seals once; a re-sealed page therefore gets a new key.
+`LineageKeys::lineage_secret` derives a secret shared by a fork family from its lineage key, for keyed iids; the lineage key itself never leaves the `keyhome` crate.
 
 ### 2.1 State
 

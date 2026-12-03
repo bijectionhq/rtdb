@@ -14,7 +14,7 @@ impl hkdf::KeyType for Len32 {
     fn len(&self) -> usize { 32 }
 }
 
-fn expand(salt: &[u8], secret: &[u8], info: &[&[u8]]) -> Key32 {
+pub(crate) fn expand(salt: &[u8], secret: &[u8], info: &[&[u8]]) -> Key32 {
     let mut out = [0; 32];
     hkdf::Salt::new(hkdf::HKDF_SHA256, salt).extract(secret).expand(info, Len32).expect("32 bytes is a valid HKDF length")
         .fill(&mut out).expect("32 bytes is a valid HKDF length");
@@ -31,6 +31,12 @@ impl PageKey {
     }
 
     pub fn key(&self) -> &Key32 { &self.0 }
+
+    /// The key of one sealing of the page, under a salt fresh to that sealing. A sealer whose frame nonces are a counter
+    /// seals under this, never under the page key itself, so no frame key and nonce pair repeats when a page is re-sealed.
+    pub fn seal_key(&self, salt: &[u8; 16]) -> Key32 {
+        expand(b"rtdb/keyhome/page-seal/v1", self.0.as_bytes(), &[&salt[..]])
+    }
 
     /// The key of `column`'s chunk within the page.
     pub fn chunk_key(&self, column: &str) -> Key32 {
@@ -80,5 +86,7 @@ mod tests {
         assert!(open(other.key(), b"aad", &sealed).is_err());
         assert_ne!(page.chunk_key("a"), page.chunk_key("b"));
         assert_ne!(seal(page.key(), b"aad", b"rows").unwrap(), sealed, "a fresh nonce each time");
+        assert_ne!(page.seal_key(&[0; 16]), page.seal_key(&[1; 16]), "each sealing has its own key");
+        assert_ne!(&page.seal_key(&[0; 16]), page.key());
     }
 }

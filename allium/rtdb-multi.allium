@@ -979,6 +979,7 @@ deferred LongTermSnapshotsAreParkedForks
 deferred SharedKeyringSuccessors
   -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
   -- This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+  -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
   -- Second, after PageKeysFromGgmSeed.
 
 deferred ErasureVerification
@@ -996,4 +997,5 @@ deferred PageKeysFromGgmSeed
   -- No data-store object key names the key home, so no replica, read tier, peer or disk cache holds key material.
   -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
+  -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
   -- The key home and keyring exist as the keyhome crate; no engine path uses them yet.
