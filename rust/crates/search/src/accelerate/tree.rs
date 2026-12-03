@@ -77,7 +77,7 @@ impl Nomination {
 pub(super) struct LogicalCoverage<'a> {
     runs: Vec<&'a SearchRun>,
     directory: Option<&'a TermDirectoryRoot>,
-    covered: BTreeSet<rtdb_types::BlockIndex>,
+    covered: BTreeSet<rtdb_types::kernel::Pos>,
     complete: bool,
 }
 
@@ -89,17 +89,17 @@ pub(super) fn logical_runs<'a>(runtime: &SearchRuntime, request: &ScanRequest<'a
         .filter(|run| run.definition_id() == id && run.definition_version() == definition.version).collect();
     if runs.is_empty() && runtime.write_format() != format { return None; }
     if !crate::lane::LogicalIndex::supports(definition) { return None; }
-    let mut covered: BTreeSet<_> = runs.iter().flat_map(|run| run.blocks()).collect();
+    let mut covered: BTreeSet<_> = runs.iter().flat_map(|run| run.sources()).collect();
     let source_rows = runs.iter().try_fold(0i64, |count, run| count.checked_add(run.source_rows()))?;
     let durable = request.snapshot.table_catalog().metadata(&definition.table).map_or(0, |meta| meta.row_count);
-    let complete = request.snapshot.table_catalog().block_index().is_none_or(|block| {
-        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_types::BlockIndex(-1), block)
-            .map(|trie| trie.key.block_index()).eq(covered.iter().copied())
+    let complete = request.snapshot.trie_catalog().l0_max_through(&definition.table).is_none_or(|block| {
+        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_types::kernel::Pos(0), block)
+            .map(|trie| trie.key.through()).eq(covered.iter().copied())
     }) && source_rows == durable;
     if source_rows > durable { covered.clear(); }
-    if !complete && !covered.is_empty() && request.snapshot.table_catalog().block_index().is_some_and(|block| {
-        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_types::BlockIndex(-1), block)
-            .map(|trie| trie.key.block_index()).eq(covered.iter().copied())
+    if !complete && !covered.is_empty() && request.snapshot.trie_catalog().l0_max_through(&definition.table).is_some_and(|block| {
+        request.snapshot.trie_catalog().l0_source(&definition.table, rtdb_types::kernel::Pos(0), block)
+            .map(|trie| trie.key.through()).eq(covered.iter().copied())
     }) {
         covered.clear();
     }
@@ -217,7 +217,7 @@ impl SearchAccelerator {
                     Err(error) => {
                         self.runtime.report_run(request.database, &definition.table, run, &error);
                         coverage.complete = false;
-                        for block in run.blocks() { coverage.covered.remove(&block); }
+                        for block in run.sources() { coverage.covered.remove(&block); }
                     }
                 }
             }
@@ -259,7 +259,7 @@ pub(super) struct PartitionRankSource<'a> {
     logical: Vec<&'a rtdb_format::log::proto::SearchRun>,
     logical_ranks: Vec<Option<TreeRanked>>,
     logical_seed: Vec<(RankKey, usize)>,
-    coverage: BTreeSet<rtdb_types::BlockIndex>,
+    coverage: BTreeSet<rtdb_types::kernel::Pos>,
     gap_queued: bool,
     segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
     visibility: Option<super::point::PackedVisibility>,
@@ -362,7 +362,7 @@ impl<'a> PartitionRankSource<'a> {
     fn lost_run(&mut self, index: usize, error: &Anomaly, more: &mut Vec<RankWork>) {
         let run = self.logical[index];
         self.search.runtime.report_run(self.request.database, &self.definition.table, run, error);
-        for block in run.blocks() { self.coverage.remove(&block); }
+        for block in run.sources() { self.coverage.remove(&block); }
         if !self.gap_queued {
             self.gap_queued = true;
             more.push(RankWork::new(RankKey::unknown(), Task::Gap));

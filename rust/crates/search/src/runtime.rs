@@ -395,7 +395,7 @@ struct ServingColumn {
 }
 
 pub(crate) struct ServingPostings {
-    block: rtdb_types::BlockIndex,
+    flushed: Option<rtdb_types::TransactionKey>,
     columns: BTreeMap<crate::delta::Column, ServingColumn>,
 }
 
@@ -411,8 +411,8 @@ impl ServingPostings {
     fn extend(snapshot: &Snapshot, columns: BTreeSet<crate::delta::Column>,
         commit: Option<(&crate::delta::Delta, &rtdb_index::StagedWrite)>, budget: &Arc<MemoryBudget>,
         cancellation: &CancellationToken) -> Result<Self> {
-        let block = snapshot.block_index();
-        let previous = snapshot.serving_search::<Self>().filter(|previous| previous.block == block);
+        let flushed = snapshot.live().flushed();
+        let previous = snapshot.serving_search::<Self>().filter(|previous| previous.flushed == flushed);
         let mut indexed = if commit.is_some() { Self::preserve(snapshot).columns } else { BTreeMap::new() };
         for key in columns {
             let (table, column, analyzer) = &key;
@@ -438,17 +438,17 @@ impl ServingPostings {
             let column = ServingColumn { segment: Arc::downgrade(segment), postings };
             indexed.insert(key, column);
         }
-        Ok(Self { block, columns: indexed })
+        Ok(Self { flushed, columns: indexed })
     }
 
     fn preserve(snapshot: &Snapshot) -> Self {
-        let block = snapshot.block_index();
-        let columns = snapshot.serving_search::<Self>().filter(|previous| previous.block == block)
+        let flushed = snapshot.live().flushed();
+        let columns = snapshot.serving_search::<Self>().filter(|previous| previous.flushed == flushed)
             .into_iter().flat_map(|previous| &previous.columns).filter_map(|(key, entry)| {
                 let segment = snapshot.iter_segments(&key.0).next()?;
                 Some((key.clone(), ServingColumn { segment: Arc::downgrade(segment), postings: entry.postings.clone() }))
             }).collect();
-        Self { block, columns }
+        Self { flushed, columns }
     }
 
     fn pages(&self, segment: &rtdb_index::LiveTable, column: &str, analyzer: rtdb_text::Analyzer) -> Option<(Vec<Arc<LivePostingPage>>, u32)> {
@@ -1161,7 +1161,7 @@ mod tests {
     #[test]
     fn arrow_build_live_pages_keep_the_delta_slice_and_its_charge() {
         use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, StoredEvent, StoredOperation, TableWrite};
-        use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
+        use rtdb_types::{kernel::Pos, EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
 
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(8 << 20);
@@ -1175,9 +1175,9 @@ mod tests {
             row(3, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("Audit report audit".into()))]))),
         ];
         let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
-        let write = StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, BlockIndex(0),
+        let write = StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, Pos(0),
             BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
-        let live = LiveIndex::new(BlockIndex(0), None, Default::default()).apply(&write).unwrap();
+        let live = LiveIndex::new(None, Default::default()).apply(&write).unwrap();
         let segment = &live.tables()[&table];
         let definition = SearchDefinition { name: "docs".into(), table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
         let encoded = crate::delta::prepare(&[definition], &write, &delta_memory, &cancellation).unwrap().unwrap();
@@ -1370,7 +1370,7 @@ mod live_coverage_tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_index::{IndexBatch, LiveTable, TableWrite};
-    use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, TableRef, Timestamp, Value};
+    use rtdb_types::{kernel::Pos, EntityId, Interval, StructFields, TableRef, Timestamp, Value};
 
     #[test]
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
@@ -1378,7 +1378,7 @@ mod live_coverage_tests {
         let memory = MemoryBudget::new(8 << 20);
         let runtime = SearchRuntime::new(4 << 20);
         let token = CancellationToken::new();
-        let root = LiveTable::new(TableRef::new("public", "docs"), BlockIndex(0), Default::default());
+        let root = LiveTable::new(TableRef::new("public", "docs"), Pos(0), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {
             let identity = EntityId::Integer(id);
             let event = StoredEvent { position: None, origin: None, entity_key: None, iid: identity.iid(), system_from: Timestamp(id),

@@ -257,7 +257,7 @@ mod tests {
     use super::*;
     use arrow_array::StringArray;
     use rtdb_index::{IndexBatch, StoredEvent, StoredOperation, TableWrite};
-    use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
 
     #[test]
     fn delta_output_bound_covers_schema_record_and_footer() {
@@ -308,8 +308,7 @@ mod tests {
         let staged = |events: &[StoredEvent]| {
             let batch = IndexBatch::copy_events(events, &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
-            StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, BlockIndex(0),
-                BTreeMap::from([(table.clone(), write)])).unwrap()
+            StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, BTreeMap::from([(table.clone(), write)])).unwrap()
         };
         let definition = SearchDefinition { name: "body".into(), table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
         let write = staged(&events);

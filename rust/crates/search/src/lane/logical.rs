@@ -8,7 +8,7 @@ use rtdb_format::{entity_history::forward_owner, keys::{TableSlug, TrieKey}, log
 use rtdb_index::{PartitionValue, Snapshot, TrieCatalog};
 use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource, input::download};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
-use rtdb_types::{AnomalyCategory, BlockIndex, EventHeader, EventOp, Iid, Interval, Result, StorageEpoch, StorageVersion, TableRef, Timestamp};
+use rtdb_types::{kernel::Pos, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -333,7 +333,7 @@ impl SearchBuilder {
             .ok_or_else(|| fault("Logical search definition has no fields"))?;
         let entry = view.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
         let owner = forward_owner(&entry.slug, trie, &definition.id, definition.version);
-        let (run, forward) = self.build_logical(index, &columns, &view, trie.block_index(), File::open(path).map_err(fault)?,
+        let (run, forward) = self.build_logical(index, &columns, &view, trie.through(), File::open(path).map_err(fault)?,
             size.min(i64::MAX as u64) as i64, seal, Some(owner), cancellation).await?;
         let record = SearchRunChange { run: Some(run.run), ..Default::default() }.to_artefact()?;
         let forward = if let Some(forward) = forward {
@@ -359,10 +359,10 @@ impl SearchBuilder {
         let mut observed = std::collections::BTreeSet::new();
         let read = HistoryRead { snapshot, storage: &self.storage, memory: &self.memory, cancellation, table: &index.table, blocks, put_columns: columns };
         let Some(coverage) = source.visit_table(read, &mut |block, row| {
-            if block.0 < 0 || block > boundary.block_index() { return Err(fault("Search history has an invalid source block")); }
+            if block > boundary.through() { return Err(fault("Search history has an invalid source block")); }
             total = total.checked_add(1).ok_or_else(|| fault("Search replay row count overflow"))?;
-            if blocks.binary_search(&block.0).is_ok() {
-                observed.insert(block.0);
+            if blocks.binary_search(&(block.0 as i64)).is_ok() {
+                observed.insert(block.0 as i64);
                 selected = selected.checked_add(1).ok_or_else(|| fault("Search extent row count overflow"))?;
                 record_history_row(row, columns, index.analyzer, true, &mut contents, &mut charge, cancellation)?;
             } else {
@@ -389,7 +389,7 @@ impl SearchBuilder {
                 (lineage, -1, None, None, digest.finalize().to_vec(), selected)
             }
             HistoryCoverage::Semantic { lineage, checkpoint_boundary, checkpoint_catalog_sha256, through: end, directory, suffix_rows }
-                if end == through && checkpoint_boundary <= end && directory.through_block() <= boundary.block_index().0
+                if end == through && checkpoint_boundary <= end && directory.through_block() <= boundary.through().0 as i64
                     && directory.source_rows() == durable && suffix_rows <= durable && total <= durable
                     && directory.erase_frontier_digest().len() == 32 =>
             {
@@ -425,14 +425,14 @@ impl SearchBuilder {
         Ok(Some(RecoveredRun { contents, charge, receipt }))
     }
 
-    async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, block: BlockIndex, input: File,
+    async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, source: Pos, input: File,
         size: i64, seal: Option<(Snapshot, Arc<rtdb_index::LiveTable>)>, forward_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken) -> Result<(PreparedLogicalRun, Option<ForwardFile>)> {
         let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
         let directory = tempfile::tempdir().map_err(fault)?;
         let output = directory.path().join("postings.arrow");
         let file = output.clone();
-        let blocks = vec![block.0];
+        let blocks = vec![source.0 as i64];
         let allocation = *uuid::Uuid::new_v4().as_bytes();
         let identity = run_identity(&entry.slug, &index.id, index.version, &blocks, 0, &allocation);
         let (budget, token, columns, version, analyzer) = (Arc::clone(&self.memory), cancellation.clone(), columns.to_vec(), index.version, index.analyzer);
@@ -638,18 +638,18 @@ impl SearchBuilder {
         for definition in definitions.iter().filter(|definition| LogicalIndex::supports(definition)) {
             let index = LogicalIndex::of(definition);
             let snapshot = snapshots.snapshot().snapshot();
-            let Some(last) = snapshot.table_catalog().block_index() else { continue; };
+            let Some(last) = snapshot.trie_catalog().l0_max_through(&index.table) else { continue; };
             let Some(entry) = snapshot.table_entry(&index.table) else { continue; };
-            let covered = index.records(&snapshot).into_iter().flat_map(SearchRun::blocks).collect::<std::collections::BTreeSet<_>>();
-            for trie in snapshot.trie_catalog().l0_source(&index.table, BlockIndex(-1), last)
-                .filter(|trie| !covered.contains(&trie.key.block_index())) {
+            let covered = index.records(&snapshot).into_iter().flat_map(SearchRun::sources).collect::<std::collections::BTreeSet<_>>();
+            for trie in snapshot.trie_catalog().l0_source(&index.table, Pos(0), last)
+                .filter(|trie| !covered.contains(&trie.key.through())) {
                 if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
                 let directory = tempfile::tempdir().map_err(fault)?;
                 let key = trie.data_key(&entry.slug)?;
                 let input = match download(self.store.as_ref(), &self.memory, &key, &directory.path().join("source.arrow"), cancellation).await {
                     Ok(file) => file,
                     Err(error) if error.is(AnomalyKind::MissingObject) => {
-                        let blocks = vec![trie.key.block_index().0];
+                        let blocks = vec![trie.key.through().0 as i64];
                         let recovered = self.recover_from_history(&index, &definition.columns, &snapshot, &blocks, None, cancellation).await;
                         let RecoveredRun { contents, charge, receipt } = match recovered {
                             Ok(Some(recovered)) => recovered,
@@ -665,7 +665,7 @@ impl SearchBuilder {
                     }
                     Err(error) => return Err(error),
                 };
-                let prepared = match self.build_logical(&index, &definition.columns, &snapshot, trie.key.block_index(), input,
+                let prepared = match self.build_logical(&index, &definition.columns, &snapshot, trie.key.through(), input,
                     trie.data_file_size, None, None, cancellation).await {
                     Ok((run, _)) => run,
                     Err(error) if super::is_search_gap(&error, cancellation) => { self.runtime.record_serving_gap(); break; }
@@ -778,7 +778,7 @@ impl SearchBuilder {
         let mut charge = self.memory.reserve(4096)?;
         let mut count = 0i64;
         for &block in blocks {
-            let trie = TrieKey::l0(BlockIndex(block))?;
+            let trie = TrieKey::l0(Pos(u64::try_from(block).map_err(|_| fault("A search source precedes the log"))?))?;
             let key = catalog.trie(table, &trie).ok_or_else(|| fault("A search source block is not catalogued"))?.data_key(slug)?;
             let directory = tempfile::tempdir().map_err(fault)?;
             let input = download(self.store.as_ref(), &self.memory, &key, &directory.path().join("repair.arrow"), cancellation).await?;
@@ -1091,16 +1091,16 @@ mod tests {
         Ok(())
     }
 
-    fn replay_partition(runs: &[(TableRef, SearchRun)], block_index: i64) -> PartitionState {
+    fn replay_partition(runs: &[(TableRef, SearchRun)], through: i64) -> PartitionState {
         let mut tries = TrieCatalog::default();
         let mut tables = BTreeMap::new();
         for (table, run) in runs {
-            let mut trie = CatalogTrie::notification(TrieKey::l0(BlockIndex(run.blocks[0])).unwrap(), 1, None).unwrap();
+            let mut trie = CatalogTrie::notification(TrieKey::l0(Pos(run.blocks[0] as u64)).unwrap(), 1, None).unwrap();
             trie.artefacts.push(SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap());
             tries = tries.with_tries(table.clone(), [trie], Timestamp(1)).unwrap();
-            tables.insert(table.clone(), TableBlock::from_parts(BTreeMap::new(), &StructFields::default(), block_index + 1, Vec::new()).unwrap());
+            tables.insert(table.clone(), TableBlock::from_parts(BTreeMap::new(), &StructFields::default(), through + 1, Vec::new()).unwrap());
         }
-        let block = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), term_id: Some(0), block_index: Some(block_index), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
+        let block = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), term_id: Some(0), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
             tables: tables.keys().enumerate().map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap().to_proto()).collect(), ..Default::default() }).unwrap();
         let tables = TableCatalog::load(Some(block), &tables).unwrap();
         PartitionState::new(PartitionValue::loaded(tries, tables, Default::default()).unwrap())
@@ -1216,7 +1216,7 @@ mod tests {
         assert!(store.head(&ObjectKey::new(run.object_key(&slug).unwrap()).unwrap()).await.is_ok());
 
         let record = SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap();
-        let mut trie = rtdb_index::CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 1, None).unwrap();
+        let mut trie = rtdb_index::CatalogTrie::notification(TrieKey::l0(Pos(0)).unwrap(), 1, None).unwrap();
         trie.artefacts.push(record);
         let catalog = rtdb_index::TrieCatalog::default().with_tries(index.table.clone(), [trie], Timestamp(1)).unwrap();
         assert_eq!(catalog.search_runs(&index.table).next(), Some(&run));
@@ -1318,7 +1318,7 @@ mod tests {
         let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
         let columns = ["body".to_owned(), "absent".to_owned()];
         let text = "AΣ İ audit audit";
-        let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, BlockIndex(0))), commit_position: 0,
+        let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, Pos(0))), commit_position: 0,
             entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(2), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(text.into()))])) }];
         let fields = StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]);
