@@ -765,6 +765,18 @@ impl ServingDriver for MultiServing {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 
+    async fn adapter_read(
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, _cancellation: &CancellationToken,
+    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            head.meta.require_local_custody()?;
+            let view = rtdb_storage::sealing::PlaintextView::new(Arc::clone(&self.memory));
+            let rows = view.reading(crate::serving::adapter_read::read(&head, &self.storage, &ranges, at)).await?;
+            Ok((rows, view))
+        }).await
+    }
+
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
         self.serve(async { self.database.lock().await.adapter_writer().await }).await
     }

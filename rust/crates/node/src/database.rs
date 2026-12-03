@@ -140,6 +140,15 @@ impl Database {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))?;
         driver.erase_rows(request, cancellation).await
     }
+    /// The adapter's read of byte-table ranges on this attachment's database, with the view that fences its delivery.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_read(
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, cancellation: &CancellationToken,
+    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))?;
+        driver.adapter_read(ranges, at, cancellation).await
+    }
+
     /// The writer an adapter exchange on this attachment binds.
     #[cfg(feature = "multi")]
     pub async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {

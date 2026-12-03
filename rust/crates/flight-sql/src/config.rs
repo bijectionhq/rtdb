@@ -152,6 +152,7 @@ pub struct FlightConfig {
     /// Installed by the trusted deployment host for checkpoint administration.
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn crate::DeploymentAdminAuthority>>,
+    /// `rtdb.adapter.v1.read`; `crate::NodeRead` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_route: Option<Arc<dyn crate::AdapterRoute>>,
     /// `rtdb.adapter.v1.submit`; `crate::NodeSubmit` serves it through the attachment's own database.

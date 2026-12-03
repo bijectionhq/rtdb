@@ -42,6 +42,91 @@ pub trait AdapterRoute: Debug + Send + Sync {
     async fn read(&self, call: AdapterCall, request: ReadRequest) -> Outcome<AdapterRead>;
 }
 
+/// The rows a bounded adapter read returns per range when the request names no limit.
+const DEFAULT_READ_LIMIT: usize = 1024;
+
+/// The read route over the attachment's own database: every requested range read at one admitted cut, the head or an
+/// exact position within the history window, through the node's range read, with the plaintext view of the read as its
+/// delivery fence. The lineage's erase ledgers apply as they do to every read.
+#[derive(Debug)]
+pub struct NodeRead;
+
+#[async_trait::async_trait]
+impl AdapterRoute for NodeRead {
+    async fn read(&self, call: AdapterCall, request: ReadRequest) -> Outcome<AdapterRead> {
+        let database = attached_database(&call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+        if request.require_cut_evidence || request.require_row_origins {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "read.provenance".into() }));
+        }
+        let ranges = request.ranges.iter().map(|read| {
+            let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
+            let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
+            Ok(rtdb_node::serving::AdapterRange {
+                table: rtdb_types::TableRef::new(&table.schema, &table.name),
+                start: range.start.to_vec(),
+                end: range.end.as_ref().map(|end| end.to_vec()),
+            })
+        }).collect::<Outcome<Vec<_>>>()?;
+        let (read, view) = call.database.adapter_read(ranges, request.at, &call.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        let position = read.cut.basis.position();
+        let cut = proto::Cut {
+            database_id: database.to_wire(),
+            position,
+            time_micros: (position > 0).then_some(read.cut.system_time.0),
+        };
+        let mut pages = Vec::with_capacity(read.ranges.len());
+        let mut selected = Vec::new();
+        for (requested, rows) in request.ranges.iter().zip(read.ranges) {
+            let (page, rows) = page(requested, rows, request.stream_all);
+            pages.push(page);
+            selected.extend(rows);
+        }
+        let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence: None, origins: Vec::new() };
+        let chunks: ReadStream = Box::pin(futures::stream::iter([Ok((page, rows))]));
+        Ok(AdapterRead { chunks, delivery: view })
+    }
+}
+
+type AdapterRow = (Vec<u8>, rtdb_tx::adapter::Value);
+
+/// One range's page in scan order: after its resume key, up to its limit, naming where the next page resumes.
+fn page(read: &proto::ReadRange, mut rows: Vec<AdapterRow>, stream_all: bool) -> (proto::RangePage, Vec<AdapterRow>) {
+    if read.reverse {
+        rows.reverse();
+    }
+    if let Some(after) = &read.after {
+        let past = |key: &[u8]| if read.reverse { key < after.as_ref() } else { key > after.as_ref() };
+        rows.retain(|(key, _)| past(key.as_slice()));
+    }
+    let limit = match read.limit {
+        0 if stream_all => usize::MAX,
+        0 => DEFAULT_READ_LIMIT,
+        limit => limit as usize,
+    };
+    let resume = (rows.len() > limit).then(|| bytes::Bytes::copy_from_slice(&rows[limit - 1].0));
+    rows.truncate(limit);
+    (proto::RangePage { rows: u32::try_from(rows.len()).unwrap_or(u32::MAX), resume }, rows)
+}
+
+fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema::ArrowError> {
+    use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
+    use rtdb_tx::adapter::Value;
+
+    let keys = BinaryArray::from_iter_values(rows.iter().map(|(key, _)| key.as_slice()));
+    let values = BinaryArray::from_iter(rows.iter().map(|(_, value)| match value {
+        Value::Bytes(bytes) if !keys_only => Some(bytes.as_ref()),
+        _ => None,
+    }));
+    let counters = Int64Array::from_iter(rows.iter().map(|(_, value)| match value {
+        Value::Counter(counter) if !keys_only => Some(*counter),
+        _ => None,
+    }));
+    let batch = RecordBatch::try_new(Rows::schema(), vec![Arc::new(keys) as ArrayRef, Arc::new(values), Arc::new(counters)])?;
+    Rows::new(batch).ok_or_else(|| arrow_schema::ArrowError::SchemaError("not the adapter row schema".into()))
+}
+
 /// The adapter's erase action on an admitted database route.
 #[async_trait::async_trait]
 pub trait AdapterEraseRoute: Debug + Send + Sync {
@@ -700,4 +785,39 @@ fn retain_frame(
     frame.data_body = wire::retain(frame.data_body, reservation.clone());
     frame.app_metadata = wire::retain(frame.app_metadata, reservation);
     Ok(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_tx::adapter::Value;
+
+    use super::*;
+
+    fn rows(keys: &[&[u8]]) -> Vec<AdapterRow> {
+        keys.iter().map(|key| (key.to_vec(), Value::Bytes(bytes::Bytes::copy_from_slice(key)))).collect()
+    }
+
+    fn range(after: Option<&'static [u8]>, reverse: bool, limit: u32) -> proto::ReadRange {
+        proto::ReadRange { range: None, after: after.map(bytes::Bytes::from_static), reverse, limit }
+    }
+
+    #[test]
+    fn a_page_resumes_after_its_key_in_scan_order_and_names_where_the_next_resumes() {
+        let (page, selected) = super::page(&range(Some(b"a"), false, 2), rows(&[b"a", b"b", b"c", b"d"]), false);
+        assert_eq!(selected, rows(&[b"b", b"c"]));
+        assert_eq!(page, proto::RangePage { rows: 2, resume: Some(bytes::Bytes::from_static(b"c")) });
+
+        let (page, selected) = super::page(&range(Some(b"d"), true, 0), rows(&[b"a", b"b", b"c", b"d"]), false);
+        assert_eq!(selected, rows(&[b"c", b"b", b"a"]), "a reverse page descends from before its resume key");
+        assert_eq!(page.resume, None);
+    }
+
+    #[test]
+    fn keys_only_rows_carry_no_payload() {
+        let batch = read_rows(&[(b"k".to_vec(), Value::Counter(3))], true).unwrap();
+        let row = batch.get(0).unwrap();
+        assert_eq!((row.key, row.value, row.counter), (b"k".as_slice(), None, None));
+        let full = read_rows(&[(b"k".to_vec(), Value::Counter(3))], false).unwrap();
+        assert_eq!(full.get(0).unwrap().counter, Some(3));
+    }
 }

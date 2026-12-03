@@ -24,6 +24,10 @@ use rtdb_types::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "multi")]
+pub(crate) mod adapter_read;
+#[cfg(feature = "multi")]
+pub use adapter_read::{AdapterRange, AdapterRows};
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
@@ -518,6 +522,15 @@ pub trait ServingDriver: Send + Sync {
     #[cfg(feature = "multi")]
     async fn erase_rows(&self, _request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))
+    }
+
+    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
+    /// fences its delivery.
+    #[cfg(feature = "multi")]
+    async fn adapter_read(
+        &self, _ranges: Vec<AdapterRange>, _at: Option<u64>, _cancellation: &CancellationToken,
+    ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))
     }
 
     /// The writer an adapter exchange binds: the journal and tenure epoch this residence appends under.
