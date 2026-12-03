@@ -585,15 +585,17 @@ fn exact_fork(at: ForkAt, landed: u64) -> Result<()> {
 }
 
 /// The fold's newest restore as its marker, when the fold holds more restores than `before` or the newest goes back to
-/// `as_of_micros` (a retry of a restore that landed). `None` when the restore changed nothing.
-fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Option<RestoreMark> {
+/// `as_of_micros` (a retry of a restore that landed), with the system time of the batch at its cap. `None` when the
+/// restore changed nothing.
+async fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Result<Option<RestoreMark>> {
     let head = database.head();
     let restores = head.meta.restores();
-    let newest = restores.last()?;
-    (restores.len() > before || newest.cap.0 == as_of_micros)
-        // TODO(restore cap time): fill `cap_time_micros` from the cap's system time once storage's restore result
-        // exposes it (writer-seam); the fold's `Restore.cap` is the restore's target time, not the batch's.
-        .then(|| RestoreMark { cap: newest.position, at: newest.at, cap_time_micros: None })
+    let Some(newest) = restores.last().filter(|newest| restores.len() > before || newest.cap.0 == as_of_micros) else {
+        return Ok(None);
+    };
+    let (cap, at) = (newest.position, newest.at);
+    let cap_time_micros = database.restore_cap_time(cap).await?.map(|time| time.0);
+    Ok(Some(RestoreMark { cap, at, cap_time_micros }))
 }
 
 /// The cell lifecycle's storage seam over this node: storage's domain and the serving node.
@@ -652,7 +654,7 @@ impl Storage for NodeStorage {
             let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
             let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
             let restored = before != Some(after.version);
-            Ok(restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros))
+            restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros).await
         })
     }
 
@@ -768,7 +770,7 @@ impl Writer for NodeWriter {
             if !database.last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
                 database.restore_to(Timestamp(as_of_micros), None).await?;
             }
-            Ok(restore_mark(&database, before, as_of_micros))
+            restore_mark(&database, before, as_of_micros).await
         })
     }
 

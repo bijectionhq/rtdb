@@ -3431,6 +3431,7 @@ rule ColdRestore {
     -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it.
     -- The new root's log chain is the head's extended by one step over the folded record, as a masking record of its plaintext.
     -- A head whose fence certificate does not admit its end is refused `rtdb/fence-certificate`, and one whose root does not carry the head's chain `rtdb/root-mismatch`.
+    -- The restore marker reports the system time of the batch at its cap (`MultiDatabase::restore_cap_time`).
     -- An awake database restores with RestoreInPlace, an append under its writer with no seal; parking afterwards is that, then ParkSealsColdRoot.
     -- See: db/src/multi/restore.rs (MultiDatabase::restore_cold)
     when: ColdRestoreRequested(database, c)

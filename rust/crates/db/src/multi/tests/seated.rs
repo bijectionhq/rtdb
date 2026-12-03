@@ -188,6 +188,8 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     assert!(matches!(genesis.predecessor, Predecessor::Root { chain, .. } if chain == restored_chain),
         "the wake's genesis continues the extended chain");
     assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
+    let position = woken.head().meta.restores().last().unwrap().position;
+    assert_eq!(woken.restore_cap_time(position).await.unwrap(), Some(c), "the cap's batch is the one committed at the restore point");
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
 

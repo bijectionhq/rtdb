@@ -166,6 +166,15 @@ impl MultiDatabase {
         }).await
     }
 
+    /// The system time of the batch at `position`, the newest batch at or below a restore's cap: the time a change
+    /// feed reports the restore went back to. `None` at position zero, below every batch.
+    pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
+        if position == 0 {
+            return Ok(None);
+        }
+        crate::head::batch_time(self.state().transactions.head(), &self.options.buffers, position).await.map(Some)
+    }
+
     /// The head's last restore, from its fold.
     pub fn last_restored(&self) -> Option<Restored> {
         let meta = &self.state().transactions.head().meta;
