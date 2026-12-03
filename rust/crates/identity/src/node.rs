@@ -68,8 +68,8 @@ struct Inner {
     current: RwLock<Current>,
 }
 
-/// The certificate chain and private key of one process (CONTRACT §5:
-/// `Keepers::connect(journal, NodeIdentity)`).
+/// The certificate chain and private key of one process, which the keepers' transport presents
+/// (`rtdb_multi::cell::LogkeeperLogs::connect`).
 #[derive(Clone)]
 pub struct NodeIdentity {
     inner: Arc<Inner>,

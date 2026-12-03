@@ -10,35 +10,19 @@ publish.workspace = true
 bytes.workspace = true
 journal-contract.workspace = true
 journal-history.workspace = true
-legacy-contract = { package = "journal-contract", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", optional = true }
-legacy-history = { package = "journal-history", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", optional = true }
 rtdb-identity = { path = "../identity" }
-rtdb-tenure = { path = "../tenure" }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
-sha2.workspace = true
+tokio = { workspace = true, optional = true }
 uuid.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "37d6fa6c95072493faeae43c4f4368905754e05f", features = ["stream"] }
 
 [features]
-# Logkeeper's in-process cluster harness for RTDB tests.
+# Logkeeper's in-process keepers for RTDB tests.
 testing = ["signed-logkeeper/testing"]
-dst = ["testing"]
-system-trace = [
-    "journal-contract/conformance",
-    "journal-contract/serde",
-    "legacy-contract/serde",
-    "dep:legacy-history",
-    "dep:serde",
-    "dep:serde_json",
-]
+# The scheduled-effect queue of the deterministic Flight tests.
+dst = ["testing", "dep:tokio"]
 
 [dev-dependencies]
-rtdb-fold = { path = "../fold" }
-rtdb-reclaim = { path = "../reclaim" }
-rtdb-types.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "37d6fa6c95072493faeae43c4f4368905754e05f", features = ["testing"] }
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

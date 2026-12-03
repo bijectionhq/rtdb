@@ -3186,33 +3186,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "journal-contract"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
-dependencies = [
- "bytes",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "journal-history"
 version = "0.1.0"
 source = "git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f#37d6fa6c95072493faeae43c4f4368905754e05f"
 dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f)",
+ "journal-contract",
  "ring",
  "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "journal-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
-dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "ring",
  "sha2 0.10.9",
 ]
 
@@ -3416,8 +3396,8 @@ dependencies = [
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f)",
+ "journal-contract",
+ "journal-history",
  "libc",
  "parking_lot",
  "prost",
@@ -5390,20 +5370,10 @@ name = "rtdb-journal-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f)",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
+ "journal-contract",
+ "journal-history",
  "logkeeper",
- "rtdb-fold",
  "rtdb-identity",
- "rtdb-reclaim",
- "rtdb-tenure",
- "rtdb-types",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
  "tokio",
  "uuid",
 ]
@@ -7019,7 +6989,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

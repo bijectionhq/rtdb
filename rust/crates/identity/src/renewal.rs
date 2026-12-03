@@ -10,7 +10,7 @@
 //! new connections, so releasing first is what keeps failover immediate.
 //!
 //! A renewal is in place, over the same key. Every consumer that copied the
-//! chain (the keepers' transport, `Keepers::renew`) registers an install
+//! chain (the keepers' transport, `LogkeeperLogs::renew`) registers an install
 //! hook with [`Renewal::on_renew`]; a renewal counts only once every hook has
 //! installed the new chain, so no holder releases because of a renewal. The
 //! standing follows the validity every consumer presents: while a hook keeps

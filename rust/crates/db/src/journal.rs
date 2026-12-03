@@ -620,7 +620,7 @@ pub(crate) fn journal_record_regressed(at: Lsn) -> Anomaly {
 
 pub(crate) fn journal_error(error: JournalError) -> Anomaly {
     let (category, code) = match error {
-        JournalError::Fenced { .. } | JournalError::Active { .. } | JournalError::Unauthorized => {
+        JournalError::Fenced { .. } | JournalError::Unauthorized => {
             (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
         }
         JournalError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),

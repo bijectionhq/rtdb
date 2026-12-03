@@ -510,11 +510,12 @@ process writes.
   `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `StampSource`
   trait stays for flight-sql.
 
-**What remains, and why.**
-- `Keepers::stamp`, `HeadLin` and `confirm_serving`: the system trace drives them.
-- Logkeeper's own kernel `Role::Steward` in the system-trace fixture: it is Logkeeper's administrator, which
-  `init_keeper_journal` needs, not an RTDB role. The fixture's `rtdb-tenure` use (the trace's tenure session) stays
-  with it.
+**Closed by Logkeeper phase 2** (Logkeeper `b14c9c1d` deleted the rev-3 kernel, claims, tenures, steward, custody,
+stamps, archive and journal contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `confirm_serving`, `CellLimits`,
+`LogSpec`, the history proofs (`proof.rs`), the stream and genesis text forms, the system trace with its fixture and
+scenarios, the W9 `gate.sh` and the legacy `60294046` pin.
+RTDB's journal readers and writers keep their own `JournalError`/`Page` vocabulary (`rtdb_journal_logkeeper::journal`),
+and the Flight DST effect queue is RTDB's (`rtdb_journal_logkeeper::testing::dst`).
 
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
@@ -536,8 +537,8 @@ wired; `domain_storage` takes no `StampSource`.
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
 | `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
-| `rtdb-tenure` | The writer session the system trace models | none |
-| `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `HeadLin`, the `log::Log` mirror, proofs | `rtdb-identity`, Logkeeper `main` |
+| `rtdb-tenure` | The writer session Kafka replication's writer driver runs | none |
+| `rtdb-journal-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
 | `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
