@@ -373,7 +373,7 @@ verification/lean/QueuedReadBack.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	de
 verification/lean/ReadBackIdentity.lean	-	lean	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/lean/ReadBackInterleaving.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve / RTDB.Read.Ack	design	retired
 verification/lean/ReadCurrencyAnchor.lean	-	lean	port	r-w2-fold	RTDB.Read.Fresh	inferred	active
-verification/lean/ReadIndexFrontiers.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis	inferred	active
+verification/lean/ReadIndexFrontiers.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis with controls, clean audit 82baf8ba5c	inferred	retired
 verification/lean/ReaderReclamationMinimality.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Minimality with unchanged proofs	design	retired
 verification/lean/ReaderRetention.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/ReceiptedCheckpointStartup.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active

@@ -261,8 +261,6 @@ lean-read-currency-anchor-baseline
 lean-read-currency-anchor-confirm-early
 lean-read-currency-anchor-observe-without-frontier
 lean-read-currency-anchor-prefer-older-anchor
-lean-read-index-frontiers-baseline
-lean-read-index-frontiers-offset-without-history
 lean-reader-reclamation-minimality-assume-drained
 lean-reader-reclamation-minimality-baseline
 lean-reader-reclamation-minimality-reap-too-early
