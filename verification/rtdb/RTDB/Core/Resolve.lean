@@ -504,6 +504,9 @@ theorem publication_preserves_linked (p next : Pipeline V) (seen : ReadBack)
 theorem discard_preserves_applied (p : Pipeline V) : p.discard.resolverView = p.applied := by
   simp [Pipeline.discard, Pipeline.resolverView]
 
+theorem discarded_pipeline_refuses_read_back (p : Pipeline V) (seen : ReadBack) :
+    p.discard.publish seen = none := rfl
+
 theorem read_back_can_publish_without_append_reply (p : Pipeline V) (head : Staged V) (tail : List (Staged V))
     (queue : p.pending = head :: tail) (predecessor : head.predecessor = p.applied.length) :
     p.publish ⟨head.predecessor + 1, head.digest, true⟩ =
