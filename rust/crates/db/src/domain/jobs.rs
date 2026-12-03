@@ -85,7 +85,7 @@ impl DomainStorage {
     /// The compactions `root` of `inc` offers, as requests a worker can build.
     pub async fn compaction_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
-        Ok(available_jobs_erasing(&catalog, &(Arc::new(self.erasures(inc)) as Arc<dyn rtdb_maintenance::ErasedSource>)).await?.iter()
+        Ok(available_jobs_erasing(&catalog, &(Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>)).await?.iter()
             .map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
     }
 
@@ -128,16 +128,17 @@ impl DomainStorage {
         &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
-        let Some(job) = offered_compaction(&catalog, &(Arc::new(self.erasures(inc)) as Arc<dyn rtdb_maintenance::ErasedSource>), table, output).await? else { return Ok(None); };
+        let Some(job) = offered_compaction(&catalog, &(Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>), table, output).await? else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(self.sealing(inc, root), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
     }
 
-    /// The erases `inc`'s erasure rewrites mask, from its notices.
-    pub(crate) fn erasures(&self, inc: Uuid) -> crate::multi::notices::NoticeErasures {
-        crate::multi::notices::NoticeErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), inc }
+    /// The erases `inc`'s erasure rewrites of `catalog` mask, from its notices and those of the ancestors it records.
+    pub(crate) fn erasures(&self, inc: Uuid, catalog: &BoundedCatalog) -> Result<crate::multi::notices::NoticeErasures> {
+        let ancestors = catalog.fold_meta()?.map(|meta| meta.ancestors().to_vec()).unwrap_or_default();
+        Ok(crate::multi::notices::NoticeErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), inc, ancestors })
     }
 
     /// The store a job of `inc` planned at `root` seals its outputs through.

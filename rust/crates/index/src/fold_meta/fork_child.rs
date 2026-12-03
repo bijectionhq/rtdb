@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(child.format_floor(), 3);
         assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage(), Some(lineage(3)));
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, applied: 3 }]);
+        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3, applied: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),

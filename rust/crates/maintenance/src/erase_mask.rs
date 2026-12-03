@@ -47,16 +47,21 @@ impl EraseMask {
 
     pub fn witness(&self) -> Pos { self.witness }
 
+    /// `None` unless `erases` reaches `witness`: a mask without the table's latest erase is missing a notice, and
+    /// a publication that witnessed it would carry the rows that notice names under a new generation.
     pub(crate) fn from_window(
         since: Pos, witness: Pos, table: TableRef, erases: Vec<Erased>, source: Arc<dyn ErasedSource>,
-    ) -> Result<Self> {
+    ) -> Result<Option<Self>> {
         if since >= witness || erases.iter().any(|erase| erase.at <= since || erase.at > witness) {
             return Err(crate::invalid("Erasure mask contains a notice outside its captured range"));
         }
         if erases.iter().any(|erase| erase.pages == 0) {
             return Err(crate::invalid("An erasure notice must name at least one subject page"));
         }
-        Ok(Self::new(witness, table, erases, source))
+        if erases.iter().map(|erase| erase.at).max() != Some(witness) {
+            return Ok(None);
+        }
+        Ok(Some(Self::new(witness, table, erases, source)))
     }
 
     /// A cursor holding at most one page of each erase's subjects, each charged to `memory`.
@@ -218,12 +223,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn erase_mask_refuses_an_erase_with_zero_pages_and_accepts_an_empty_notice_list() {
+    fn erase_mask_refuses_an_erase_with_zero_pages() {
+        let table = TableRef::new("public", "docs");
+        let erase = Erased { at: Pos(5), pages: 0 };
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table, vec![erase], Arc::new(NoErasures)).is_err());
+    }
+
+    #[test]
+    fn erase_mask_is_absent_unless_its_notices_reach_the_witness() {
         let table = TableRef::new("public", "docs");
         let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
-        let erase = Erased { at: Pos(5), pages: 0 };
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), vec![erase], Arc::clone(&source)).is_err());
-        assert!(EraseMask::from_window(Pos(3), Pos(9), table, Vec::new(), source).is_ok());
+        for erases in [vec![], vec![Erased { at: Pos(5), pages: 1 }]] {
+            assert!(EraseMask::from_window(Pos(3), Pos(9), table.clone(), erases, Arc::clone(&source)).unwrap().is_none());
+        }
+        let complete = vec![Erased { at: Pos(5), pages: 1 }, Erased { at: Pos(9), pages: 1 }];
+        assert!(EraseMask::from_window(Pos(3), Pos(9), table, complete, source).unwrap().is_some());
     }
 
     #[tokio::test]

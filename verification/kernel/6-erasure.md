@@ -140,7 +140,9 @@ DEC-E2 is implemented per reference: each file reference records the `(incarnati
 A root's `Announce` names those generations; collection marks a unit key reached exactly when a walked root's summary counts it.
 A journal record is sealed under the key-service key `(incarnation, generation)` that also wraps that generation's unit key, so destroying a generation leaves its journal records, and every archive copy of their bytes, unopenable.
 A destroyed generation's units refuse `rtdb/unit-erased` to every reader within `UNIT_KEY_LEASE` (30 seconds) of the destruction, the longest a node serves a cached unit key (DEC-E6).
+A journal record or store object sealed under a destroyed generation refuses `rtdb/unit-erased` too, not a key-service fault.
 The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
+Before the erasure deadline a live session lease on the generation delays its destruction; at the deadline it does not, and the session's reads refuse `rtdb/unit-erased` within `UNIT_KEY_LEASE`.
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
 DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
 An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>.<generation>`, its pages beside it under `data/<domain>/erasures/pages/`, all sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
@@ -157,6 +159,7 @@ They are the retirement deadline and the erasure deadline of a retired generatio
 A rotation whose retirement deadline is not yet recorded owes an immediate wake, so that a writer finishes it, and owes the deadlines it would have if the writer recorded it now, the earliest the recorded deadline can be.
 The deadline cannot ride in the record that commits the rotation, because it is sampled only after that commit is read back (DEC-E3).
 Erased rows read as absent at every cut.
+At a cut at or after an erase, the head included, temporal resolution applies the erase as a mask over every older event of the entity, whichever file still holds them, so a read does not wait for the rewrite.
 An erased or revoked cell whose rewrite has not run, while its key still exists, reads as absent rather than refusing.
 `rtdb/erasure-pending` is the retryable refusal of the work that waits on an erasure, such as its receipt and its rotation (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL).
 A read that reaches units of a destroyed generation refuses with `rtdb/unit-erased`, which is permanent (`Forbidden`; SQLSTATE `42501` over pgwire, `PermissionDenied` over Flight SQL): no retry can open a destroyed generation.
@@ -173,10 +176,15 @@ The descendant's own notice for that erase carries the lower of the two.
 An erase that finds the previous erase's generation not yet destroyed waits, and its notice is applied by a later reclaim pass.
 `erasure_deadline` reads δ_e from the fold, so it survives a trim; an erase whose deadline is unknown, such as one inherited through a fork, is admitted to the erasure slot as due now and raises `rtdb_erasure_deadline_unknown`.
 Revoking a custody group a database created owes the destruction of its key by the revocation's recorded system time plus L, which the database's obligations report as `CustodyDestroy` while the key exists.
+At that deadline reclaim destroys the key whatever still needs it, a root from before the revocation, an undrained release or a live session, and reports the incarnations that still read it as the erasure deadline does.
 A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
 Ordinary compaction and the byte rewrite leave a tainted file alone; the erasure rewrite replaces it.
 The holder plans it, with the file's level peers in the roll-up or merge that takes it, or alone at its own level and partition under the next epoch of its trie key, at most 16 alone per table per plan, ahead of every other job of the pass.
 Its mask is the ordered erase source: the incarnation's own erasure notices, one per erase it committed, a descendant's applied ancestor erases included, each giving the subjects it removed from the table.
+A fork child's source adds each ancestor's notices at or below the position through which the child's history is that ancestor's, which its fold records per ancestor; a copied file admitted before such an erase is tainted in the child too.
+Those notices stay readable under the ancestor's generation while it lives.
+A position names one notice across the chain, since each incarnation writes its notices after it forked.
+A mask is complete only if it reaches the table's latest erase; otherwise the plan takes none of the table's tainted files, which wait rather than be copied under a new generation with the erased rows.
 A file admitted at `a` loses every event of a subject that an erase after `a` removed; an erase is entity-wide and every event of such a file predates it, and a file admitted after an erase keeps the subject written again.
 A notice holds each table's subjects in pages of 4,096 in IID order, and the merge streams each erase's pages against the IIDs it reaches, holding at most one page of each erase, charged to its memory budget.
 A mask has no subject cap; only a notice whose generation is destroyed leaves the table's tainted files to the erasure deadline.

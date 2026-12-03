@@ -88,25 +88,45 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 }
 
 /// The ordered erase source of one incarnation: its own notices, one per erase it committed, a descendant's applied
-/// ancestor erases included.
+/// ancestor erases included, then each ancestor's notices through the position its history is this incarnation's, which
+/// the copied files may still hold rows of. A position names one notice across the chain: each incarnation writes its
+/// notices after it forked.
 pub(crate) struct NoticeErasures {
     pub(crate) store: std::sync::Arc<dyn ObjectStore>,
     pub(crate) domain: String,
     pub(crate) inc: Uuid,
+    pub(crate) ancestors: Vec<rtdb_index::fold_meta::Ancestor>,
 }
 
 impl NoticeErasures {
-    /// The sealing generation of the notice at `at`, and the index of `table` in it.
-    async fn locate(&self, table: &TableRef, at: Pos) -> Result<(u64, usize)> {
-        let generation = listed(self.store.as_ref(), &self.domain, self.inc).await?.into_iter()
+    /// The incarnation whose notice the shared position `at` names.
+    fn owner(&self, at: Pos) -> Uuid {
+        let mut owner = self.inc;
+        for ancestor in &self.ancestors {
+            if at.0 > ancestor.forked_at { break; }
+            owner = Uuid::from_bytes(ancestor.incarnation);
+        }
+        owner
+    }
+
+    /// Each incarnation of the chain, with the highest of its notice positions this incarnation shares.
+    fn chain(&self) -> impl Iterator<Item = (Uuid, u64)> + '_ {
+        std::iter::once((self.inc, u64::MAX))
+            .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.forked_at)))
+    }
+
+    /// The owner, sealing generation of the notice at `at`, and the index of `table` in it.
+    async fn locate(&self, table: &TableRef, at: Pos) -> Result<(Uuid, u64, usize)> {
+        let owner = self.owner(at);
+        let generation = listed(self.store.as_ref(), &self.domain, owner).await?.into_iter()
             .find(|(position, _)| *position == at.0).map(|(_, generation)| generation)
             .ok_or_else(|| corrupt(format!("No erasure notice at {}", at.0)))?;
-        let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, self.inc, at.0, generation).await? else {
-            return Err(rtdb_storage::Error::UnitErased { key: notice(&self.domain, self.inc, at.0, generation)?.to_string(), generation }.into());
+        let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, owner, at.0, generation).await? else {
+            return Err(rtdb_storage::Error::UnitErased { key: notice(&self.domain, owner, at.0, generation)?.to_string(), generation }.into());
         };
         let index = tables.iter().position(|(erased, _)| erased == table)
             .ok_or_else(|| corrupt(format!("The erasure notice at {} names no {table}", at.0)))?;
-        Ok((generation, index))
+        Ok((owner, generation, index))
     }
 }
 
@@ -114,21 +134,24 @@ impl NoticeErasures {
 impl rtdb_maintenance::ErasedSource for NoticeErasures {
     async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_maintenance::Erased>>> {
         let mut erases = Vec::new();
-        for (position, generation) in listed(self.store.as_ref(), &self.domain, self.inc).await? {
-            if position <= since.0 || position > through.0 { continue; }
-            let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, self.inc, position, generation).await? else {
-                return Ok(None);
-            };
-            if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
-                erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
+        for (inc, shared) in self.chain() {
+            for (position, generation) in listed(self.store.as_ref(), &self.domain, inc).await? {
+                if position <= since.0 || position > through.0.min(shared) { continue; }
+                let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, inc, position, generation).await? else {
+                    return Ok(None);
+                };
+                if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
+                    erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
+                }
             }
         }
+        erases.sort_unstable_by_key(|erased| erased.at);
         Ok(Some(erases))
     }
 
     async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<rtdb_types::Iid>> {
-        let (generation, index) = self.locate(table, at).await?;
-        let ids = read_page(self.store.as_ref(), &self.domain, self.inc, at.0, generation, index, page).await?;
+        let (owner, generation, index) = self.locate(table, at).await?;
+        let ids = read_page(self.store.as_ref(), &self.domain, owner, at.0, generation, index, page).await?;
         Ok(ids.iter().map(EntityId::iid).collect())
     }
 }

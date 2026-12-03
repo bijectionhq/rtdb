@@ -378,10 +378,12 @@ fn is_first_format(floor: &u32) -> bool { *floor == 0 }
 
 fn is_zero(micros: &u64) -> bool { *micros == 0 }
 
-/// A fork ancestor, and the position of the last of its erasure notices this incarnation's fold has applied.
+/// A fork ancestor, the position through which this incarnation's history is the ancestor's, and the position of the
+/// last of its erasure notices this incarnation's fold has applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ancestor {
     pub incarnation: [u8; 16],
+    pub forked_at: u64,
     pub applied: u64,
 }
 
@@ -487,7 +489,7 @@ impl FoldMeta {
     /// A fork child's ancestors: `parent`, whose erasure notices after the fork position `at` it has yet to apply, then
     /// the parent's own ancestors with the notices the parent had applied by `at`, which the child's copy holds.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
-        self.ancestors = std::iter::once(Ancestor { incarnation: parent, applied: at })
+        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at, applied: at })
             .chain(parent_meta.ancestors.iter().copied())
             .collect();
         self

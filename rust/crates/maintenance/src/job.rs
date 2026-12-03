@@ -110,8 +110,10 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
-            (Some(witness), Some(since)) => erasures.erases(table, since, witness).await?
-                .map(|erases| EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures))).transpose()?,
+            (Some(witness), Some(since)) => match erasures.erases(table, since, witness).await? {
+                Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures))?,
+                None => None,
+            },
             _ => None,
         };
         jobs.extend(table_jobs(&tries, base, &revoked, mask.as_ref())?);

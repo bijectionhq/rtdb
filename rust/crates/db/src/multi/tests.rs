@@ -770,6 +770,40 @@ async fn a_parents_erase_after_a_fork_reaches_the_childs_copies_through_its_noti
     assert!(child.tx_status(&[2; 16]).await.is_ok());
 }
 
+#[tokio::test]
+async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_rows_from_its_copies() {
+    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    write_subject(&mut parent, 1).await;
+    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    let tainted = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+    };
+    assert!(tainted(&child).await > 0, "the child's copies were admitted before the parent's erase");
+
+    drain(&cell, CHILD, &mut child, 10).await;
+    assert_eq!(tainted(&child).await, 0, "the child's rewrite masked its copies with the parent's pre-fork notice");
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(child.stream.keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
+    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
+    let mut opened = 0;
+    for object in raw.list(None).await.unwrap() {
+        if !is_unit(&object.key) { continue; }
+        let sealed = raw.get(&object.key).await.unwrap();
+        if UnitHeader::parse(&object.key, &sealed).unwrap().key.domain != crate::head::incarnation(CHILD) { continue; }
+        assert!(!holds_subject(&units.get(&object.key).await.unwrap()), "{} copies the erased subject under the child's key", object.key);
+        opened += 1;
+    }
+    assert!(opened > 0, "the child sealed its rewrite under its own key");
+}
+
 /// Flushes `writer` past its retired generations: a write, every compaction and rewrite its root offers, then two
 /// more cuts so that no retained root names what they replaced.
 async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
@@ -2393,7 +2427,7 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     let writer = cell.writer(DATABASE, &log, 1).await;
     writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), EntityId::Integer(id))).collect()).await.unwrap();
 
-    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE));
+    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog).unwrap());
     let erases = erasures.erases(&table(), Pos(0), Pos(7)).await.unwrap().expect("the notice is readable");
     let pages = u32::try_from(usize::try_from(SUBJECTS).unwrap().div_ceil(notices::NOTICE_PAGE_SUBJECTS)).unwrap();
     assert_eq!(erases, [Erased { at: Pos(7), pages }]);
