@@ -505,9 +505,11 @@ impl CellLifecycle {
             Err(outcome) => return Ok(outcome),
         };
         let db = Db(uuid::Uuid::new_v4());
-        // Step 1: an abandoned fork ends by this timer.
+        // Step 1: an abandoned fork ends by this timer, and its edge closes by the second.
         let timer = self.timer(DueKind::Fork, db, self.options.timing.bind);
         self.arm(&timer, Some(child)).await?;
+        let edge = self.timer(DueKind::ForkEdge, db, self.options.timing.bind);
+        self.arm(&edge, Some(&parent_db.to_string())).await?;
         // Steps 2 to 4: the edge before the root, the root covering the cut.
         let point = {
             let turn = self.turn(parent_db);
@@ -528,8 +530,9 @@ impl CellLifecycle {
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
         let settled = self.settle_child(child, db, point.fork_root).await;
-        if let Err(error) = self.storage.close_fork_edge(parent_db, db).await {
-            tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open");
+        match self.storage.close_fork_edge(parent_db, db).await {
+            Ok(()) => self.clear(&edge).await,
+            Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
         }
         settled?;
         self.clear(&timer).await;
@@ -612,6 +615,8 @@ impl CellLifecycle {
         let successor = Db(uuid::Uuid::new_v4());
         let timer = self.timer(DueKind::Fork, successor, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
+        let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
+        self.arm(&edge, Some(&db.to_string())).await?;
         // Step 2.
         let point = self.storage.loss_successor_root(db, successor).await?;
         self.own.create(db_id(successor), point.fork_root).await.map_err(log_error)?;

@@ -76,7 +76,8 @@ entity ForkEdge {
     -- Collection walks every root an edge records, the newest at opening included, until the edge closes, whatever the parent's registry says meanwhile.
     -- The parent's log holds each root the fork reads, by a hold that never lapses, and closing the edge releases it.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
-    -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root)
+    -- A `fork_edge` timer naming the parent is armed before the edge opens and cleared when the fork closes it; past the bind bound it closes an edge the fork left open, whose child is absent, ended, or bound with only the close failed, waking the parent when the hold needs its writer.
+    -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root), multi/src/cell/timers.rs (ForkEdge)
     parent: Bytes
     child: String
     newest: RootRef?

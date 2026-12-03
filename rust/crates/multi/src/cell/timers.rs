@@ -100,6 +100,8 @@ pub trait Requests: Send + Sync {
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
     /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+    /// `fork_edge`: close the edge `parent → child` and release the hold it took.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
 }
 
 /// The node's own lifecycle as the act's executor: the runner is a node of the pool, and the act re-reads the head.
@@ -116,6 +118,19 @@ impl Requests for LocalRequests {
     }
 
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> { self.storage.dispose(db) }
+
+    /// A parent that holds the edge's root releases it under its writer, so a parent with no writer here is woken first.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            match self.storage.close_fork_edge(parent, child).await {
+                Err(error) if error.code == "rtdb/no-writer" => {
+                    self.lifecycle.wake(parent, false).await?;
+                    self.storage.close_fork_edge(parent, child).await
+                }
+                closed => closed,
+            }
+        })
+    }
 }
 
 /// One pool node's timer runner.
@@ -211,6 +226,15 @@ impl Runner {
                 let db = subject()?;
                 let name = self.registers.marker_name(marker).await?;
                 self.requests.end_unbound(db, name).await?;
+            }
+            DueKind::ForkEdge => {
+                let child = subject()?;
+                let parent = self.registers.marker_name(marker).await?
+                    .and_then(|parent| uuid::Uuid::try_parse(&parent).ok()).map(Db)
+                    .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no parent", marker.key())))?;
+                // Past the bind bound the child is absent or ended, so nothing reads through the edge; or it is
+                // bound, and the parent's `Fork` pin keeps its basis, as when a settled fork closes its own edge.
+                self.requests.close_fork_edge(parent, child).await?;
             }
             DueKind::Dispose => {
                 let db = subject()?;

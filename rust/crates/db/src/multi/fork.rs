@@ -59,11 +59,14 @@ impl MultiDatabase {
     pub async fn close_fork_edge(&mut self, child: &str) -> Result<()> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
             let edges = crate::domain::fork_edges(self.store.as_ref(), self.options.database).await?;
-            for (at, _) in edges.get(child).map_or(&[][..], |edge| &edge.roots[..]) {
-                let id = edge_hold_id(child, *at);
-                if self.state().holds.contains(id) {
+            let held: Vec<_> = edges.get(child).map_or(&[][..], |edge| &edge.roots[..]).iter()
+                .map(|(at, _)| edge_hold_id(child, *at))
+                .filter(|id| self.state().holds.contains(*id))
+                .collect();
+            if !held.is_empty() {
+                let tenure = self.authority()?;
+                for id in held {
                     self.append_control(tenure, Record::Unhold { id }).await?;
                 }
             }

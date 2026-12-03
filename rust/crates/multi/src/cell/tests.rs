@@ -72,6 +72,9 @@ struct FakeStorage {
     lost: Mutex<HashMap<Db, Db>>,
     refuse_lost: AtomicBool,
     successors: Mutex<Vec<(Db, Db)>>,
+    refuse_close: AtomicBool,
+    /// Each fork edge closed, `(parent, child)`.
+    closed_edges: Mutex<Vec<(Db, Db)>>,
 }
 
 const LOSS: &str = "loss:";
@@ -104,7 +107,13 @@ impl Storage for FakeStorage {
         ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
     }
 
-    fn close_fork_edge(&self, _parent: Db, _child: Db) -> Fut<'_, ()> { ok(()) }
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
+        if self.refuse_close.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "edge close refused")) });
+        }
+        self.closed_edges.lock().push((parent, child));
+        ok(())
+    }
 
     fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()> {
         if self.refuse_lost.load(Ordering::SeqCst) {
@@ -429,4 +438,47 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     // The abandoned first successor is still refused, and its fork timer ends it.
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, "rtdb.multi/loss-undeclared");
     assert!(!markers(&registers, &p, orphan, DueKind::Fork).await.is_empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+// Abandoned fork edges
+
+#[tokio::test]
+async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let parent = created(&x, "n").await;
+
+    storage.refuse_close.store(true, Ordering::SeqCst);
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None).await.expect("fork") else { panic!("no child") };
+    assert!(storage.closed_edges.lock().is_empty());
+    let armed = markers(&registers, &p, child, DueKind::ForkEdge).await;
+    assert_eq!(armed.len(), 1, "the edge's timer stays armed while the edge is open");
+
+    storage.refuse_close.store(false, Ordering::SeqCst);
+    let runner = Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new("x"), log: Arc::clone(&x.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
+    assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)], "the timer closes the edge and releases its hold");
+    assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let parent = created(&x, "n").await;
+
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None).await.expect("fork") else { panic!("no child") };
+    assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
+    assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }

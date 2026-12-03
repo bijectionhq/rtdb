@@ -177,6 +177,9 @@ pub enum DueKind {
     Unbound,
     /// `fork/<C>`: armed before a fork. Edge still pending, or no name binds `C`: end it.
     Fork,
+    /// `fork_edge/<C>`: armed before a fork opens its edge, naming the parent. Close the edge and release its hold:
+    /// by then `C` never bound, ended, or bound and only the edge's own close failed.
+    ForkEdge,
     /// `dispose/<db>`: armed before a drop; drives disposal by reachability.
     Dispose,
     /// `fence/<S>`: a declared loss retries `fence(S)`.
@@ -190,9 +193,9 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 9] = [
-        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::Dispose, Self::Fence, Self::Erasure, Self::Collect,
-        Self::Sweep,
+    pub const ALL: [Self; 10] = [
+        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
+        Self::Collect, Self::Sweep,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -201,6 +204,7 @@ impl DueKind {
             Self::Awake => "awake",
             Self::Unbound => "unbound",
             Self::Fork => "fork",
+            Self::ForkEdge => "fork_edge",
             Self::Dispose => "dispose",
             Self::Fence => "fence",
             Self::Erasure => "erasure",
@@ -476,7 +480,8 @@ impl Registers {
         self.arm_named(marker, armed_by, None).await
     }
 
-    /// [`Registers::arm`] with the name an `unbound` or `fork` timer checks when it fires.
+    /// [`Registers::arm`] with the name an `unbound` or `fork` timer checks when it fires, or the parent database a
+    /// `fork_edge` timer closes the edge of.
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
         component("pool", marker.pool.as_str())?;
         component("timer id", &marker.id)?;

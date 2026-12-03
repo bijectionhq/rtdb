@@ -512,3 +512,12 @@ A read leases its root after `UNLEASED_READ` (60 seconds) instead of after half 
 Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.
 The `collectionGrace` configuration key is refused.
 Node-session (pgwire) reads of a multi capture do not restart yet; they fail on a lost file.
+
+### 11.11 Abandoned fork edges close by timer (SPEC r4 §5.5, Q13)
+
+A fork, and a declared loss's successor, arms `fork_edge/<child>` beside `fork/<child>`, naming the parent, before the edge opens.
+The fork clears it once it closes the edge itself; otherwise it fires at the bind bound and closes the edge, releasing its hold.
+By then the child is absent or ended, so nothing reads through the edge, or it is bound and the parent's `Fork` pin keeps its basis, as on the fork's own close.
+A parent whose edge holds a root needs its writer to release the hold: the act wakes it when no writer is here, and fires again if the writer is elsewhere.
+Closing an edge with no hold needs no writer, so an edge from a cold parent closes from a scratch residence.
+A declared loss's successor edge, which nothing closed before, now closes this way too.
