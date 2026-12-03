@@ -26,6 +26,13 @@ impl publication::File {
     pub fn descriptor_digest(&self) -> Digest {
         Sha256::digest(self.descriptor_body()).into()
     }
+
+    /// Every object the descriptor names: its data, its metadata and each derived file.
+    pub fn object_names(&self) -> impl Iterator<Item = kernel::ObjectName> + '_ {
+        [self.data.as_ref(), self.metadata.as_ref()].into_iter().flatten()
+            .chain(self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()))
+            .filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
+    }
 }
 
 impl From<kernel::ObjectName> for publication::ObjectName {
@@ -84,6 +91,56 @@ pub struct PublishRecord {
     wire: proto::Publication,
     publication: kernel::Publication,
     files: Vec<FileMeta>,
+    derivations: Vec<Derivation>,
+}
+
+/// The SHA-256 of the file at `path`, which a builder records as its derived file's digest.
+pub fn file_sha256(path: &std::path::Path) -> Result<Digest> {
+    let mut file = std::fs::File::open(path).map_err(invalid_descriptor)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).map_err(invalid_descriptor)?;
+    Ok(hasher.finalize().into())
+}
+
+/// One live trie a derived publication extends, and the derived files it adds, each with the name of its object.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Derivation {
+    trie: kernel::ObjectName,
+    artefacts: Vec<(kernel::ObjectName, publication::DerivedFile)>,
+}
+
+impl Derivation {
+    /// The data object of the trie the artefacts extend.
+    pub fn trie(&self) -> kernel::ObjectName { self.trie }
+    pub fn artefacts(&self) -> &[(kernel::ObjectName, publication::DerivedFile)] { &self.artefacts }
+
+    fn try_from_wire(wire: &publication::Derivation) -> Result<Self> {
+        let trie = wire.trie.clone().ok_or_else(|| missing("derivation trie"))?.try_into()?;
+        let artefacts = wire.artefacts.iter().map(|artefact| -> Result<_> {
+            let object = artefact.object.as_ref().ok_or_else(|| missing("derived file object"))?;
+            artefact.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
+            Ok((object.name.clone().ok_or_else(|| missing("derived file object name"))?.try_into()?, artefact.clone()))
+        }).collect::<Result<Vec<_>>>()?;
+        if artefacts.is_empty() { return Err(invalid_publication("A derivation adds no derived file")); }
+        Ok(Self { trie, artefacts })
+    }
+}
+
+/// The publication adding `derivations`' derived files to live tries of `table`, planned against the catalog at `base`.
+/// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
+/// stored under fresh object names.
+/// A journal `Publish` record and a chained publication frame both carry it.
+pub fn derived_publication(table: &TableRef, base: Pos, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
+    -> Result<PublishRecord>
+{
+    PublishRecord::try_from(proto::Publication {
+        table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+        base: Some(base.0),
+        derivations: derivations.into_iter()
+            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
+            .collect(),
+        ..Default::default()
+    })
 }
 
 /// The wire messages hold no floating-point field, so their equality is an equivalence.
@@ -101,6 +158,7 @@ impl PublishRecord {
             outputs,
             drop_markers_below: drop_markers_below.map(|position| position.0),
             absorbs_erase: absorbs_erase.map(|position| position.0),
+            derivations: Vec::new(),
         })?;
         if record.publication != *publication {
             return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
@@ -114,6 +172,9 @@ impl PublishRecord {
 
     /// The `FileMeta` of each output, in output order.
     pub fn files(&self) -> &[FileMeta] { &self.files }
+
+    /// The live tries a derived publication extends; empty for any other publication.
+    pub fn derivations(&self) -> &[Derivation] { &self.derivations }
 
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
     pub fn into_parts(self) -> (kernel::Publication, Vec<FileMeta>) { (self.publication, self.files) }
@@ -129,7 +190,17 @@ impl TryFrom<proto::Publication> for PublishRecord {
     fn try_from(wire: proto::Publication) -> Result<Self> {
         let files = publication_files(&wire)?;
         let publication = kernel::Publication::try_from(&wire)?;
-        Ok(Self { wire, publication, files })
+        let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
+        if !derivations.is_empty() && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
+            && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none())
+        {
+            return Err(invalid_publication("A derived publication has inputs, a tail, outputs or an erasure field"));
+        }
+        let mut tries = std::collections::BTreeSet::new();
+        if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
+            return Err(invalid_publication(format!("A derived publication extends {:?} twice", derivation.trie)));
+        }
+        Ok(Self { wire, publication, files, derivations })
     }
 }
 
@@ -302,6 +373,42 @@ mod tests {
         let mut keyless = wire;
         keyless.outputs[0].trie_key = None;
         assert!(PublishRecord::try_from(keyless).is_err());
+    }
+
+    fn derived_file(seq: u64) -> publication::DerivedFile {
+        publication::DerivedFile {
+            object: Some(publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
+            metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1),
+                ..Default::default() }),
+        }
+    }
+
+    #[test]
+    fn a_derived_publication_round_trips_with_no_outputs_and_names_its_derived_objects() {
+        let table = TableRef::new("public", "inventory");
+        let record = derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap();
+        let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded, record);
+        assert!(decoded.publication().outputs.is_empty() && decoded.files().is_empty());
+        assert_eq!(decoded.derivations()[0].trie(), name(7));
+        assert_eq!(decoded.derivations()[0].artefacts()[0].0, name(40));
+
+        let mut with_file = descriptor(7, TrieKey::l0(rtdb_types::BlockIndex(1)).unwrap());
+        with_file.artefacts.push(derived_file(40));
+        assert_eq!(with_file.object_names().collect::<Vec<_>>(), vec![name(7), name(107), name(40)]);
+    }
+
+    #[test]
+    fn a_derived_publication_refuses_outputs_a_repeated_trie_or_no_derived_file() {
+        let table = TableRef::new("public", "inventory");
+        let wire = proto::Publication::from(&derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)])]).unwrap());
+        assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
+        assert!(PublishRecord::try_from(proto::Publication { inputs: vec![name(1).into()], ..wire.clone() }).is_err());
+        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![derived_file(40)]), (name(7), vec![derived_file(41)])]).is_err());
+        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![])]).is_err());
+        let mut unnamed = derived_file(40);
+        unnamed.object.as_mut().unwrap().name = None;
+        assert!(derived_publication(&table, Pos(6), vec![(name(7), vec![unnamed])]).is_err());
     }
 
     #[test]

@@ -119,6 +119,12 @@ message Publication {
         repeated DerivedFile artefacts = 7;
     }
 
+    // Derived files built over a trie that is already live: the trie's data and metadata objects are unchanged.
+    message Derivation {
+        ObjectName trie = 1;
+        repeated DerivedFile artefacts = 2;
+    }
+
     Table table = 1;
     uint64 base = 2;
     repeated ObjectName inputs = 3;
@@ -126,6 +132,8 @@ message Publication {
     repeated File outputs = 5;
     uint64 drop_markers_below = 6;
     uint64 absorbs_erase = 7;
+    // Set only on a derived publication, which has no inputs, tail or outputs.
+    repeated Derivation derivations = 8;
 }
 
 // Files garbage collection deleted, folded only by the catalog.
