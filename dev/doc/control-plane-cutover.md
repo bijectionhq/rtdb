@@ -362,7 +362,8 @@ queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PRE
 - `timers.rs`: create-only `due/` markers. They never seal; a fired marker sends its act into the pool.
 - `edge.rs`: the edge caches route and ranked ring, and a stale ring costs a redirect. `Control` is the only writer
   of `route/`.
-- `rank.rs`: bounded `rank` over `k = 8` ring members.
+- `rank.rs`: bounded `rank` over the first `k = 8` nodes clockwise. The ring holds nodes only: workers share
+  `member/<pool>/`, so the walk reads records and lists further until it has `k` nodes or has seen the whole ring.
 - `fresh.rs`: fresh reads at any node through `Log::query`, and a read-your-writes token.
 - `seam.rs`: the storage seam.
 
@@ -393,7 +394,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 
 **The control process** (`multi/src/control.rs`, `rtdb-multi control`, role `control`). It serves the admin API over
 the peer protocol (`rtdb-multi admin --control ADDR --request JSON`): `create`, `drop`, `fork`, `restore` with
-`keep_undone`, `move` (pool move), `declare_loss` and `route`. It writes only `route/` (`cell::edge::Control`); every
+`keep_undone`, `move` (pool move), `declare_loss`, `route`, `set_history_window` and `restore_points`. It writes only `route/` (`cell::edge::Control`); every
 other step is a `cell::wire::Act` sent to a ranked node of the database's pool, which runs it on its own
 `CellLifecycle` under the pool's IAM grants and answers `Redirect` to the writer or `Elsewhere`. A declared loss is
 operator-only and carries termination evidence: at least two distinct segment keepers by id, the terminated
@@ -403,10 +404,26 @@ instances, a statement and `confirmed`.
 - Ingress resolves through `cell::edge::Edge` (`route/` → `name/` → ranked ring) and moves a redirect target to the
   front of the cached ring.
 - Workers advertise `member/<pool>/` records with `role: worker`; writers dispatch jobs over them
-  (`residence::MemberWorkers`) and `rank` skips them.
+  (`residence::MemberWorkers`). They take no slot of `rank`'s ring, so a pool with workers still yields `k` node
+  candidates (`rank::tests::workers_take_no_ring_slot`).
 - `PoolFormatGate` reads `reads_up_to` from `member/<pool>/` through `records_format_gate`.
 - The waker arms a `due/` `erasure` timer in the node's pool.
 - Zone peers and the domain's collector read `member/<pool>/`.
+
+**History window and restore points (O7), restored.** The phase deleted them with the intent-state lifecycle; they
+are back as acts.
+- `set_history_window{name, window_secs}` and `restore_points{name}` are admin requests. The control process routes
+  each as an act (`Act::SetHistoryWindow`, `Act::RestorePoints`) to a ranked node of the database's pool, which follows
+  a `Redirect` to the writer.
+- The node runs it on the writer (`CellLifecycle::{set_history_window, restore_points}`), waking a parked database
+  first: the window is a journalled record, and the range needs the folded head. Waking to read restore points is
+  accepted.
+- Set goes through `MultiDatabase::set_history_window`, and appends nothing when `history_window()` already equals the
+  window. Widening applies only going forward: history the old window let go stays gone.
+- Restore points answer `{readable_floor: {system_time_micros, history_window_secs}, restorable: {from_micros,
+  through_micros}}`, from `history_floor()`, `history_window()` and `restorable_range()`.
+- Bounds: more than 0 (storage reads 0 as the default) and at most 35 days (`check_history_window`, code
+  `rtdb.multi/history-window`, the same check as storage's), checked at the control process and again on the node.
 
 **Deleted in this phase.**
 - The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), tenure
@@ -445,6 +462,11 @@ instances, a statement and `confirmed`.
 - The memory mirror's fence rule: Logkeeper lets anyone in scope fence a segment its writer already fenced; the
   mirror's `may_fence` refuses until the writer is silent, so a planned move's takeover is refused there.
 - `StampSource` in `domain_storage`.
+- The free tier's 1-day history window cap: the control plane has no tier flag (not in the name record, the
+  certificate or the request), so only the 35-day cap is enforced. Add the check to `check_history_window` once a
+  tier is recorded.
+- `create` and `fork` take no history window: a new database starts at storage's default (7 days), and a fork child
+  carries its parent's. Set it afterwards with `set_history_window`.
 
 ## Crate map
 
