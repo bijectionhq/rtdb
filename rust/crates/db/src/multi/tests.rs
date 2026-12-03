@@ -394,6 +394,21 @@ async fn adapter_read_captures_the_selected_position_against_one_bounded_head() 
 }
 
 #[tokio::test]
+async fn adapter_read_refuses_an_ended_log() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "last")).await.unwrap();
+    let mut reader = cell.reader(DATABASE, &log).await;
+    let end = log.head_lin().await.unwrap().head;
+    log.end(Epoch(1), end, true).await.unwrap();
+
+    assert_eq!(reader.confirm_linearizable().await.unwrap_err().code, "rtdb/gone");
+    assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, "rtdb/gone");
+    assert_eq!(writer.role(), Role::Follower);
+}
+
+#[tokio::test]
 async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

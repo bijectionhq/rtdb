@@ -99,11 +99,16 @@ impl MultiDatabase {
     /// this writer is in flight and its own head cannot run ahead of its
     /// acknowledged prefix.
     pub(super) async fn confirm_linearizable(&mut self) -> Result<Lsn> {
+        let head = self.stream.head_lin().await.map_err(journal_error)?;
+        if head.ended {
+            self.tenure = None;
+            self.withdraw_writer();
+            return Err(Anomaly::gone("The database journal has ended"));
+        }
         if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
             let tenure = writer.tenure;
             let acknowledged = writer.acknowledged;
             // A takeover can replace the holder while leaving the LSN unchanged.
-            let head = self.stream.head_lin().await.map_err(journal_error)?;
             if head.released || !head.holds(tenure.epoch) {
                 self.tenure = None;
                 self.withdraw_writer();
@@ -117,8 +122,7 @@ impl MultiDatabase {
             }
             return Ok(head);
         }
-        let head = self.stream.head().await.map_err(journal_error)?;
-        self.catch_up(head).await?;
-        Ok(head)
+        self.catch_up(head.head).await?;
+        Ok(head.head)
     }
 }
