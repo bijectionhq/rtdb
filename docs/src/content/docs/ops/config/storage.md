@@ -3,7 +3,17 @@ title: Storage
 ---
 
 <details>
-<summary>Changelog (last updated v2.2.1)</summary>
+<summary>Changelog (last updated v2.3.0)</summary>
+
+v2.3.0: no storage compatibility with XTDB
+
+: RTDB stores and XTDB stores can't be opened by the other engine — see [Storage compatibility with XTDB](#storage-compatibility-with-xtdb).
+
+  Previously RTDB wrote XTDB's block and trie formats, so an XTDB node could open an RTDB store until the database used an RTDB-only feature.
+  RTDB now records its catalog as paged roots announced on the log rather than as XTDB block files, so neither engine reads the other's files.
+  Wire and SQL compatibility is unaffected.
+
+  To move data between the engines, export it through a client and import it into a new database; there is no in-place upgrade or downgrade of a store.
 
 v2.2.1: size the memory cache smaller than the disk cache
 
@@ -171,8 +181,8 @@ Each Object Store implementation is configured separately - see the individual c
 - [Azure](../azure#storage)
 - [Google Cloud](../google-cloud#storage)
 
-## Reading an RTDB store with an XTDB node
+## Storage compatibility with XTDB
 
-RTDB writes the same block and trie storage formats as XTDB, so an XTDB node can open a store written by RTDB until the database uses an RTDB-only feature (such as owned relations, receipt tables, serving checkpoints, derived artefacts, table retirements, or a later naming epoch).
-When a block or table-block file records one of those features, RTDB prefixes the file's protobuf bytes with a zero byte so an XTDB node stops in `Block.parseFrom` or `TableBlock.parseFrom` (`Protocol message contained an invalid tag (zero).`) rather than opening the store without the feature.
-See [Reading an RTDB log with an XTDB node](/ops/config/log#reading-an-rtdb-log-with-an-xtdb-node) for the full list of features and errors.
+RTDB and XTDB don't share an on-disk storage format.
+An XTDB node can't open a store that RTDB wrote, and RTDB can't open a store that XTDB wrote.
+To move a database between the two, read it out over SQL, Postgres wire or Flight SQL and write it into a new database on the other.

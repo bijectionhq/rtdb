@@ -1,8 +1,9 @@
 # Design proposal for a Rust implementation of XTDB
 
-Build a standalone Rust server that can open an existing XTDB database, serve its clients, and eventually take sole responsibility for writes, recovery, compaction, and garbage collection.
-Start by making Rust a second reader of a database produced by the JVM server.
-Qualify the first production migration with a bounded write pause and one generation of writers active at a time.
+Build a standalone Rust server that serves XTDB's clients over the same wire protocols and SQL, and takes sole responsibility for writes, recovery, compaction, and garbage collection.
+RTDB keeps its own log and storage formats: it does not open a database the JVM server wrote, and the JVM server does not open one RTDB wrote, as the [structural redesign](structural-redesign.adoc) records among its owner decisions.
+A database moves between the engines through a client export and import, not by sharing a store.
+The sections below that plan a second reader of JVM storage, a shared-store handoff or a JVM rollback over the same files are superseded by that decision and kept as the original proposal.
 The JVM remains the reference implementation during development and a tested recovery option during the initial deployment window.
 The [crate and test parity design](rtdb-crates-and-test-parity.md) maps each subsystem to a proposed Cargo package and defines how the original test assertions carry over.
 
@@ -17,10 +18,10 @@ Performance targets below are proposed acceptance criteria, not measurements.
 | Surface | First general release | Evidence required |
 | --- | --- | --- |
 | Queries and transactions | SQL and XTQL, temporal DML, session behavior, read and await tokens, authorization, error codes, result types and nullability | The same client programs and histories produce equivalent observable results |
-| Data at rest and in flight | Read supported block and table catalogs, Arrow data and metadata, local and Kafka logs, legacy envelopes and externally stored oversized records | Restore each supported generation, replay the retained tail, compare history, then restart |
+| Data at rest and in flight | RTDB's own log and storage formats; no XTDB store or log is read or written | Restore an RTDB store from its catalog root, replay the retained tail, compare history with the JVM over the same client workload, then restart |
 | Production interfaces | Pgwire, Flight SQL, supported ADBC workflows, configuration, health, metrics, auth and cloud deployment | Run client suites, cloud integration tests, and operator runbooks against a released Rust binary |
 | Java and Clojure applications | Preserve remote clients, provide a compatibility binding for supported embedded calls, including resource lifetimes and cancellation | Run existing applications against the binding, publish an explicit migration for each incompatible extension |
-| Upgrade and downgrade | Controlled transfer of write ownership, preserve every acknowledged transaction through rollback during the compatibility window | Rehearse JVM → Rust → JVM with writes, aborts, erases and a crash between handoffs |
+| Upgrade and downgrade | Moving a database between the engines exports it through a client and imports it into a new database; there is no shared-store handoff | Rehearse the export and import with writes, aborts and erases, and compare query answers on both sides |
 
 Inventory deployed JVM modules, custom authenticators, log or storage factories, and in-process Arrow consumers with pilot operators.
 A native executable cannot load an existing JVM implementation of a plugin interface by linking it as a Rust crate.

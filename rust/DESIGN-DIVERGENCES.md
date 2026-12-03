@@ -16,33 +16,27 @@ Each entry records what differs, why RTDB diverges, what a user or operator sees
 
 ## 1. Storage, log, and wire-format compatibility
 
-### 1.1 Loud refusal framing for RTDB-only log records and block files
+### 1.1 No on-disk compatibility with XTDB
 
 **What differs.**
-Upstream XTDB decodes source records with header bytes `0xff`, `2`, and `3`, ignores the replica header byte, and parses `Block` and `TableBlock` protobuf files directly.
-RTDB writes identical records and files for plain XTDB workloads, but frames any source record, replica record, or block file that uses an RTDB-only feature so that an upstream XTDB node refuses it immediately.
-Source records using RTDB-only features take header byte `4`.
-Replica records and `Block`/`TableBlock` files using RTDB-only features start their protobuf payload with a leading zero byte.
+RTDB and XTDB do not share a log or storage format.
+RTDB records its catalog as paged roots announced on its replica log, where XTDB writes `Block` and `TableBlock` files, and RTDB reads no XTDB block or table-block file.
+Source records using RTDB-only features still take header byte `4`, and replica records still start their protobuf payload with a leading zero byte, so an XTDB node pointed at an RTDB log stops at the first such record rather than misapplying it.
 Every field RTDB adds to a shared XTDB protobuf message is numbered from `1000` upwards.
-The integrity annotations `BlockUploaded.catalog_sha256`, `TrieDetails.published_files`, `OversizedMessage.payload_sha256`, and `Block.table_block_manifest` remain unframed.
-The read hint `TrieDetails.metadata_file_size` remains unframed because XTDB can discover the length from its storage provider.
-Native primary metadata also carries a page directory with the schema, ranges and digests used by RTDB serving reads.
 
 **Why.**
-Silently skipping an RTDB-only record or reading a block without its RTDB-only semantics would let an XTDB follower diverge or apply duplicate writes.
-Numbering extension fields from `1000` prevents field-number collisions with future upstream XTDB releases.
+The owner decided against on-disk compatibility in either direction; wire and SQL compatibility are unaffected.
+The bounded catalog and flush cut replace XTDB's block cycle, which leaves no block files for XTDB to open.
 
 **What a user sees.**
-An XTDB node can follow an RTDB log and open an RTDB store while only standard XTDB features are used.
-Once a log or store records an RTDB-only feature, an XTDB node stops loudly with `IllegalArgumentException: Unknown message type: 4` on the source log or `InvalidProtocolBufferException: Protocol message contained an invalid tag (zero)` on the replica log or a block file.
+An XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB cannot open an XTDB store.
+Data moves between the engines through a client: read it out over SQL, Postgres wire or Flight SQL and write it into a new database.
 
 **Where in the code.**
-- `RC/format/src/envelope/extension.rs` (`source_uses_extension`, `replica_uses_extension`, `block_uses_extension`, `table_block_uses_extension`)
 - `RC/format/src/envelope/log_headers.rs`
 - `RC/format/tests/xtdb_refusal.rs`
-- `core/src/main/proto/xtdb/log/proto/log.proto`
-- `core/src/main/proto/xtdb/meta/block/proto/block.proto`
-- `docs/src/content/docs/ops/config/log.md`
+- `RC/replication/src/open.rs` (`open_from_root`)
+- `docs/src/content/docs/ops/config/storage.md`, `docs/src/content/docs/ops/config/log.md`
 
 ### 1.2 Trie key naming epochs after compactor reset or primary recovery
 

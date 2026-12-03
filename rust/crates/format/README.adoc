@@ -18,7 +18,8 @@ Repeated scalar fields retain edition-2023 packed encoding.
 Neither protobuf generation nor compilation has run during Phase 1.
 
 The source and replica envelopes retain the source header, optional term sequence, optional external token, database operation, and transaction payload bytes.
-Log records and block files that depend on RTDB-only features (native `rtdb.v1` transactions, owned relations, retry guards, placed transactions, serving records/checkpoints, derived artefacts, table retirements, later naming epochs, unparseable trie keys, L0 deletions or offloads bound to a publication) are framed so an XTDB node refuses them: source records take header byte `4`, replica records take header byte `4` followed by a leading zero byte, and `Block`/`TableBlock` files begin with a zero byte.
+The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.
+Source records that use RTDB-only features still take header byte `4`, and replica records a leading zero byte after the header, so an XTDB node reading one stops rather than misapplying it.
 Every field RTDB adds to XTDB's shared protobuf messages is numbered from `1000`.
 `basis::encode_time_basis` and `basis::decode_time_basis` encode and decode XTDB's `TimeBasis` SQL snapshot tokens, matching Java's `Base64.getDecoder()` leniency on optional padding and trailing bits.
 The Transit codec retains tagged values, legacy error tags, and cache substitutions while decoding MessagePack.
