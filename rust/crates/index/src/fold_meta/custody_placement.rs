@@ -153,10 +153,16 @@ pub(super) struct ReservedPlacement {
 }
 
 impl ReservedPlacement {
-    pub(super) fn commitment(&self, incarnation: [u8; 16], group: CustodyGroupId) -> [u8; 32] {
-        self.reservation.commitment(incarnation, group)
+    /// Committed under the incarnation that made the reservation, which a fork child's reader is not.
+    pub(super) fn commitment(&self, group: CustodyGroupId) -> [u8; 32] {
+        self.reservation.commitment(self.at.incarnation(), group)
     }
 }
+
+/// Whether a placement at `placed` is applied at `at`.
+/// A fold holds its own incarnation's bases and the ancestors' it inherited at or below the fork position, and positions
+/// continue across a fork, so the position alone orders them: the bases' derived order compares incarnations first.
+pub(super) fn placed_by(placed: Basis, at: Basis) -> bool { placed.position() <= at.position() }
 
 impl FoldMeta {
     pub fn check_custody_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
@@ -189,8 +195,8 @@ impl FoldMeta {
                 let pending = record.reservations.get(&occurrence.placement_id).ok_or_else(placement_conflict)?;
                 let reservation = &pending.reservation;
                 if pending.occurrence.is_some()
-                    || pending.at >= occurrence.written
-                    || pending.commitment(self.head.basis.incarnation(), group) != commitment
+                    || placed_by(occurrence.written, pending.at)
+                    || pending.commitment(group) != commitment
                     || reservation.target.with_valid(reservation.target.valid.resolve(self.head.system_time)?) != occurrence.target
                     || reservation.carrier_sha256 != occurrence.carrier_sha256
                     || Some(reservation.link_sha256) != occurrence.link_sha256
@@ -208,15 +214,15 @@ impl FoldMeta {
     ) -> Result<Option<CustodyPlacementEntry<'_>>> {
         self.require_applied(at)?;
         let record = self.live_custody(group)?;
-        if let Some(original) = record.original.as_ref().filter(|original| original.placement_id == placement_id && original.written <= at) {
+        if let Some(original) = record.original.as_ref().filter(|original| original.placement_id == placement_id && placed_by(original.written, at)) {
             return Ok(Some(CustodyPlacementEntry {
                 group, placement_id, enrolled: original.written, reservation: None, occurrence: Some(original),
             }));
         }
-        Ok(record.reservations.get(&placement_id).filter(|entry| entry.at <= at).map(|entry| CustodyPlacementEntry {
+        Ok(record.reservations.get(&placement_id).filter(|entry| placed_by(entry.at, at)).map(|entry| CustodyPlacementEntry {
             group, placement_id, enrolled: entry.at,
-            reservation: Some(entry.commitment(at.incarnation(), group)),
-            occurrence: entry.occurrence.as_ref().filter(|occurrence| occurrence.written <= at),
+            reservation: Some(entry.commitment(group)),
+            occurrence: entry.occurrence.as_ref().filter(|occurrence| placed_by(occurrence.written, at)),
         }))
     }
 
@@ -229,7 +235,7 @@ impl FoldMeta {
         let record = self.live_custody(group)?;
         let original = record.original.as_ref().ok_or_else(placement_conflict)?;
         let occurrence = record.occurrence(group, commitment).ok_or_else(placement_conflict)?;
-        if original.written > selected || occurrence.written > selected || occurrence.receipt_key.is_empty() {
+        if !placed_by(original.written, selected) || !placed_by(occurrence.written, selected) || occurrence.receipt_key.is_empty() {
             return Err(placement_conflict());
         }
         Ok((original.commitment(group), occurrence))
@@ -240,7 +246,7 @@ impl FoldMeta {
     ) -> Result<(&CustodyReservation, Basis)> {
         self.require_applied(at)?;
         let reservation = self.live_custody(group)?.reservations.get(&placement)
-            .filter(|entry| entry.at <= at)
+            .filter(|entry| placed_by(entry.at, at))
             .ok_or_else(placement_conflict)?;
         Ok((&reservation.reservation, reservation.at))
     }

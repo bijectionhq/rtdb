@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, root_name}, fold_meta::FoldMeta, head::{Cut, HeadState}};
+use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, root_name}, fold_meta::FoldMeta, head::HeadState};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TransactionKey, TxId,
     kernel::{Announce, Cut as KernelCut, Incarnation, Lineage, ObjectRef, Pos},
-    rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -111,7 +110,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own incarnation while unchanged pages keep the parent's.
-/// The child's fold metadata starts fresh at the pinned position, with the parent cut as its lineage.
+/// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, with the parent cut as its lineage.
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(incarnation(parent), Pos(pin.at));
@@ -124,13 +123,13 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    FormatFloor::require(parent_meta.format_floor().into())?;
     let catalog = catalog.reincarnate(incarnation(database));
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let system_time = parent_meta.head().system_time;
     let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
-    let meta = FoldMeta::new(*database.as_bytes()).with_lineage(lineage).with_ancestors(*parent.as_bytes(), pin.at, &parent_meta)
-        .with_limits(catalogs.fold_meta_limits)
-        .advance(Cut { basis: Basis::new(*database.as_bytes(), pin.at), system_time })?;
+    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, lineage, catalogs.fold_meta_limits)
+        .map_err(|error| refused(&error))?;
+    let system_time = meta.head().system_time;
     HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()))
 }
 
@@ -145,6 +144,77 @@ pub(crate) fn catalog_event(record: &Record) -> Option<CatalogEvent> {
         Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),
         Record::Removed { names } => Some(CatalogEvent::Removed(names.clone())),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_index::{catalog::PageCache, fold_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits}, head::Cut};
+    use rtdb_replication::flush::write_root;
+    use rtdb_store::MemoryStore;
+    use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
+
+    use super::*;
+
+    const PARENT: Uuid = Uuid::from_u128(1);
+    const CHILD: Uuid = Uuid::from_u128(2);
+    const GROUP: [u8; 16] = [5; 16];
+
+    fn catalogs() -> Catalogs {
+        let memory = MemoryBudget::new(64 << 20);
+        Catalogs {
+            store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
+            fold_meta_limits: FoldMetaLimits::default(),
+        }
+    }
+
+    fn table() -> TableRef { TableRef::new("public", "docs") }
+
+    fn parent_meta() -> FoldMeta {
+        let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
+        let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
+        FoldMeta::new(*PARENT.as_bytes()).advance(cut(1, 100)).unwrap()
+            .apply(define(1)).unwrap()
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
+            .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 1 }).unwrap()
+            .advance(cut(2, 200)).unwrap()
+            .apply(define(2)).unwrap()
+    }
+
+    /// The parent's root at its fold's head, as a flush announces it.
+    async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
+        let at = meta.head().basis.position();
+        let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, Arc::clone(&catalogs.cache));
+        let root = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
+        ForkPin { at, root: root.digest }
+    }
+
+    #[tokio::test]
+    async fn a_fork_child_opens_with_its_parents_definitions_custody_and_store_floor_at_the_pin() {
+        let catalogs = catalogs();
+        let parent = parent_meta();
+        let pin = pinned(&catalogs, &parent).await;
+        let head = open_fork(CHILD, PARENT, pin, &catalogs).await.unwrap();
+        let meta = &head.meta;
+        assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.at));
+        assert_eq!(meta.definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
+            "a read before the fork resolves the definition the parent had then");
+        assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
+        assert_eq!(meta.custody_group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
+        assert_eq!(meta.store_history_floor(), parent.store_history_floor());
+        assert_eq!(meta.format_floor(), parent.format_floor());
+    }
+
+    #[tokio::test]
+    async fn a_fork_child_keeps_its_parents_format_floor_and_refuses_one_above_this_build() {
+        let catalogs = catalogs();
+        let at_build = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
+        let head = open_fork(CHILD, PARENT, pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
+        assert_eq!(head.meta.format_floor(), rtdb_format::FORMAT_VERSION);
+
+        let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
+        let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, &catalogs).await.unwrap_err();
+        assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
     }
 }
 

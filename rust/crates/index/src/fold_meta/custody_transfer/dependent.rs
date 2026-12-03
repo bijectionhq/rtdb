@@ -11,7 +11,7 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 
 use super::{Forward, inventory_unavailable};
-use crate::fold_meta::{CustodyOccurrence, FoldMeta};
+use crate::fold_meta::{CustodyOccurrence, FoldMeta, custody_placement::placed_by};
 
 const MAX_MEMBERS: usize = 512;
 
@@ -70,8 +70,8 @@ impl FoldMeta {
                 return Ok(contributors);
             }
             let reservation = group.reservations.get(&occurrence.placement_id).ok_or_else(dependent_conflict)?;
-            if reservation.reservation.original != original || reservation.at > occurrence.written
-                || Some(reservation.commitment(cut.incarnation(), scope.group)) != occurrence.reservation
+            if reservation.reservation.original != original || !placed_by(reservation.at, occurrence.written)
+                || Some(reservation.commitment(scope.group)) != occurrence.reservation
             {
                 return Err(dependent_conflict());
             }

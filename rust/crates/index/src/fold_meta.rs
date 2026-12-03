@@ -17,6 +17,7 @@ mod custody;
 mod custody_placement;
 mod custody_release;
 mod custody_transfer;
+mod fork_child;
 mod fork_pins;
 mod grants;
 mod group_counts;

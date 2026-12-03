@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::store::store_table;
 
-use super::{FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement}, custody_release::CustodyRelease, entries};
+use super::{FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
 
 pub type CustodyGroupId = [u8; 16];
 
@@ -84,18 +84,18 @@ impl CustodyGroup {
         hash.update(at.incarnation());
         hash.update(group);
         let mut placements = 0;
-        if let Some(original) = self.original.as_ref().filter(|original| original.written <= at) {
+        if let Some(original) = self.original.as_ref().filter(|original| placed_by(original.written, at)) {
             hash.update(b"original\0");
             hash.update(original.commitment(group));
             placements += 1;
         }
         for (_, pending) in self.reservations.iter().filter(|(destination, pending)| {
-            Some(**destination) != except && pending.at <= at
+            Some(**destination) != except && placed_by(pending.at, at)
         }) {
             hash.update(b"reservation\0");
             hash.update(pending.at.to_bytes());
-            hash.update(pending.commitment(at.incarnation(), group));
-            if let Some(occurrence) = pending.occurrence.as_ref().filter(|occurrence| occurrence.written <= at) {
+            hash.update(pending.commitment(group));
+            if let Some(occurrence) = pending.occurrence.as_ref().filter(|occurrence| placed_by(occurrence.written, at)) {
                 hash.update([1]);
                 hash.update(occurrence.commitment(group));
             } else {
@@ -107,6 +107,13 @@ impl CustodyGroup {
             group, placements, sha256: hash.finalize().into(),
             revoked_at: self.revoked.filter(|revocation| *revocation <= at),
         })
+    }
+
+    /// This group in a fork child `incarnation`: its creation and revocation re-expressed at the same positions, since
+    /// they only order; its placements keep the bases their protected rows and commitments name.
+    pub(super) fn in_child(&self, incarnation: [u8; 16]) -> Self {
+        let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
+        Self { created: self.created.map(rebase), revoked: self.revoked.map(rebase), ..self.clone() }
     }
 
     fn targets(&self) -> impl Iterator<Item = (&TableRef, &EntityId)> {
@@ -175,15 +182,15 @@ impl FoldMeta {
 
     pub fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
         self.custody.iter().flat_map(move |(&group, record)| {
-            let original = record.original.iter().filter(move |original| original.written <= at)
+            let original = record.original.iter().filter(move |original| placed_by(original.written, at))
                 .map(move |original| CustodyPlacementEntry {
                     group, placement_id: original.placement_id, enrolled: original.written, reservation: None, occurrence: Some(original),
                 });
-            let reserved = record.reservations.iter().filter(move |(_, entry)| entry.at <= at)
+            let reserved = record.reservations.iter().filter(move |(_, entry)| placed_by(entry.at, at))
                 .map(move |(&placement_id, entry)| CustodyPlacementEntry {
                     group, placement_id, enrolled: entry.at,
-                    reservation: Some(entry.commitment(at.incarnation(), group)),
-                    occurrence: entry.occurrence.as_ref().filter(|occurrence| occurrence.written <= at),
+                    reservation: Some(entry.commitment(group)),
+                    occurrence: entry.occurrence.as_ref().filter(|occurrence| placed_by(occurrence.written, at)),
                 });
             original.chain(reserved)
         })
