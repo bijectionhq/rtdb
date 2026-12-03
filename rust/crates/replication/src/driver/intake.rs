@@ -400,36 +400,6 @@ impl ReplicationDriver {
                         .await?,
                 ))
             }
-            Some(SourceMessage::Protobuf(SourceBody::ArtefactsAdded(mut message))) => {
-                let store = self.resolve.storage.object_store();
-                let rejected = accept_artefacts(
-                    &mut message,
-                    &durable,
-                    self.logs.storage_version.0,
-                    self.logs.storage_epoch.0,
-                    store.requires_search_publication(),
-                );
-                let mut message =
-                    admit_search_intents(message, &durable, store.as_ref(), &self.cancellation)
-                        .await?;
-                message.source_msg_id = Some(position.0);
-                leader.enqueue(
-                    WriteBody::Message(ReplicaBody::ArtefactsAdded(message)),
-                    None,
-                    &self.resolve.memory,
-                )?;
-                leader.resolver_mut()?.advance_source(position)?;
-                // Readers treat a missing artefact as absent, so these deletes are best effort, and must not hold up resolution.
-                if !rejected.is_empty() {
-                    let store = Arc::clone(self.resolve.storage.object_store());
-                    tokio::spawn(async move {
-                        for key in rejected {
-                            let _ = store.delete(&key).await;
-                        }
-                    });
-                }
-                None
-            }
             Some(SourceMessage::Protobuf(SourceBody::FlushBlock(_))) => {
                 leader.resolver_mut()?.advance_source(position)?;
                 leader.enqueue(

@@ -235,9 +235,6 @@ impl ReplicationDriver {
                         self.start_flush()?;
                     }
                 }
-                ReplicaBody::ArtefactsAdded(message) => {
-                    self.apply_artefacts_added(&record, message)?
-                }
                 ReplicaBody::NoOp(message) => {
                     let mut released_source = false;
                     if message.serving_record.is_some() {
@@ -442,7 +439,6 @@ pub(crate) fn stale_replica_body(
         ReplicaBody::ResolvedTx(message) => {
             !own_term && message.tx_id.unwrap_or_default() <= transaction
         }
-        ReplicaBody::ArtefactsAdded(message) => message.source_msg_id.unwrap_or_default() <= source,
         ReplicaBody::NoOp(message) => {
             message.serving_record.is_none()
                 && message

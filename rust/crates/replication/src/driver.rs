@@ -53,8 +53,6 @@ mod writer_session;
 
 use ack::readback_mismatch;
 pub(crate) use apply::stale_replica_body;
-use catalog_apply::{accept_artefacts, admit_search_intents};
-pub(crate) use catalog_apply::artefact_entries;
 use flush_cycle::{CatalogFold, FlushEvent, Flushing, pending_flush};
 use pressure::Pressure;
 use db_op::check_db_op;
@@ -234,12 +232,6 @@ impl ReplicationHandle {
     }
     /// Cancels the owned driver; the node must join `ReplicationDriver::run` before releasing its dependencies.
     pub fn shutdown(&self) { self.cancellation.cancel(); }
-    /// Returns once this node has applied the message; an entry the leader did not accept is recorded on no trie.
-    pub async fn publish_artefacts(&self, message: proto::ArtefactsAdded, cancellation: &CancellationToken) -> Result<SourcePosition> {
-        let position = self.submit_source(&SourceMessage::Protobuf(SourceBody::ArtefactsAdded(message)), (self.clock)()).await?;
-        self.await_source(position, cancellation).await?;
-        Ok(position)
-    }
 }
 /// The applied resume token that this term can recover from its synced local history.
 pub struct RecoverableExternalToken(Arc<[u8]>);

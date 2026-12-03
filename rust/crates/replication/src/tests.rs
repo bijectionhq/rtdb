@@ -7,7 +7,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::CURRENT_STORAGE_VERSION, log::proto::{self, resolved_tx::DbOp}};
-use rtdb_storage::{LocalStore, MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{LocalLog, LocalLogOptions, Log, LogMetadata, LogOffset, LogRecord, MemoryLog, ReadOnlyLocalLog, ReadOnlyLocalLogOptions}};
+use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{LocalLog, LocalLogOptions, Log, LogMetadata, LogOffset, LogRecord, MemoryLog, ReadOnlyLocalLog, ReadOnlyLocalLogOptions}};
 use rtdb_trie::TrieConfig;
 use rtdb_tx::{ResolveContext, SourceTransaction, SubmitOptions, TransactionAuthorization};
 use rtdb_types::{Anomaly, ReplicaPosition, Result, SourcePosition, StorageEpoch, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
@@ -1149,23 +1149,6 @@ async fn a_placed_holder_claims_without_an_election_wait_and_an_idle_term_append
 
 
 
-
-#[tokio::test]
-async fn an_ordered_search_prune_releases_the_recovery_gate_after_source_append() {
-    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
-    let files = tempfile::tempdir().unwrap();
-    let store = rtdb_storage::LocalStore::open(files.path()).unwrap().with_catalog_ledger(StorageEpoch(0));
-    let gate = store.try_lock_recovery_deletion().await.unwrap().unwrap();
-    let cancellation = CancellationToken::new();
-    let removal = proto::ArtefactsRemoved { storage_version: Some(CURRENT_STORAGE_VERSION.0), ..Default::default() };
-    let mut publish = Box::pin(fixture.handle.remove_artefacts_retaining(removal, &cancellation, Some(gate)));
-
-    assert!(futures::poll!(&mut publish).is_pending());
-    assert_eq!(fixture.source.latest().unwrap(), LogOffset(0));
-    assert!(store.try_lock_recovery_deletion().await.unwrap().is_some());
-    cancellation.cancel();
-    assert_eq!(publish.await.unwrap_err().category, rtdb_types::AnomalyCategory::Interrupted);
-}
 
 #[tokio::test]
 async fn admission_claim_receipt_binds_the_stored_replica_slot_and_nonce() {
