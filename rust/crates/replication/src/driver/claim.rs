@@ -60,15 +60,19 @@ impl ReplicationDriver {
         let Ok(metadata) = result else {
             return Ok(());
         };
-        if self.fence.highest_term() > claim.term
-            || matches!(self.fence.position(), crate::TermPosition::Voided)
+        let current = self.fence.highest_term();
+        if current > claim.term
+            || (current == claim.term && matches!(self.fence.position(), crate::TermPosition::Voided))
         {
             return Ok(());
         }
-        if claim.observed == Some(metadata.position) {
+        if let Some(observed) = claim.observed.filter(|observed| observed.position == metadata.position) {
+            if observed != metadata {
+                return Err(invalid("The durable receipt differs from the admitted claim"));
+            }
             self.try_promote().await?;
         } else if metadata.position > self.read_position {
-            self.claim = Some(metadata.position);
+            self.claim = Some(AwaitedClaim { term: claim.term, committed: metadata });
         }
         Ok(())
     }
@@ -109,7 +113,15 @@ impl ReplicationDriver {
             Some(self.logs.source_replay(progress.source_position).await?)
         };
         // The term sequences the log from its tip: the claim, and any fenced record a deposed writer appended after it.
-        let tip = crate::open::kernel_position(self.logs.latest_replica_position()?, &self.logs)?;
+        let tip = self.logs.latest_replica_position()?;
+        if tip < self.read_position {
+            return Err(invalid("The observed replica head precedes the admitted claim"));
+        }
+        let tip = if tip == self.logs.replica_floor()? {
+            rtdb_types::kernel::Pos(0)
+        } else {
+            crate::open::kernel_position(tip, &self.logs)?
+        };
         let next = tip.0.checked_add(1).map(rtdb_types::kernel::Pos)
             .ok_or_else(|| invalid("The replica log has no position left"))?;
         let (appender, pump) = ReplicaAppender::new(

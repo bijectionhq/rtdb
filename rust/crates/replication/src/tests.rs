@@ -544,11 +544,37 @@ async fn demotion_fails_queued_gc_publication_without_failing_the_progress_monit
 async fn claim_read_back_before_durability_promotes_only_after_its_matching_receipt() {
     let mut fixture = fixture(ReplicationConfig::default(), 1 << 27).await;
     fixture.driver.claiming = Some(super::Claim { term: Term(1), observed: None, future: Box::pin(futures::future::pending()) });
-    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }))).await.unwrap();
+    let record = raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp::default()));
+    fixture.replica.enqueue(record.payload.clone(), record.metadata.timestamp).await.unwrap().durable().await.unwrap();
+    fixture.driver.consume(record).await.unwrap();
     assert!(fixture.driver.leader.is_none());
     fixture.driver.claim_finished(Ok(ReplicaMetadata { position: rtdb_types::ReplicaPosition(0), timestamp: Timestamp(1) })).await.unwrap();
     assert_eq!(fixture.driver.role(), Role::Leading(Term(1)));
     fixture.driver.demote().await.unwrap();
+}
+
+#[tokio::test]
+async fn admission_accepts_a_durable_claim_before_the_initial_read_back() {
+    let mut fixture = fixture(ReplicationConfig::default(), 1 << 27).await;
+    let record = raw(0, 1, 0, ReplicaBody::NoOp(proto::NoOp::default()));
+    fixture.replica.enqueue(record.payload.clone(), record.metadata.timestamp).await.unwrap().durable().await.unwrap();
+    fixture.driver.claiming = Some(super::Claim { term: Term(1), observed: None, future: Box::pin(futures::future::pending()) });
+    fixture.driver.claim_finished(Ok(ReplicaMetadata { position: rtdb_types::ReplicaPosition(0), timestamp: Timestamp(1) })).await.unwrap();
+    assert_eq!(fixture.driver.role(), Role::Following);
+    fixture.driver.consume(record).await.unwrap();
+    assert_eq!(fixture.driver.role(), Role::Leading(Term(1)));
+    fixture.driver.demote().await.unwrap();
+}
+
+#[tokio::test]
+async fn admission_refuses_a_substituted_claim_after_its_durable_receipt() {
+    let mut fixture = fixture(ReplicationConfig::default(), 1 << 27).await;
+    fixture.driver.claiming = Some(super::Claim { term: Term(1), observed: None, future: Box::pin(futures::future::pending()) });
+    fixture.driver.claim_finished(Ok(ReplicaMetadata { position: rtdb_types::ReplicaPosition(0), timestamp: Timestamp(1) })).await.unwrap();
+    let replaced = raw(0, 2, 0, ReplicaBody::NoOp(proto::NoOp::default()));
+    let refusal = fixture.driver.consume(replaced).await.unwrap_err();
+    assert_eq!(refusal.message.as_deref(), Some("The replica record differs from the committed claim"));
+    assert_eq!(fixture.driver.role(), Role::Following);
 }
 
 #[tokio::test]

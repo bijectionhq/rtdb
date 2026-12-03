@@ -51,6 +51,7 @@
 -- The first retained record can carry the announcement for the preceding cut.
 -- Opening a trimmed replica starts with the recovery announcement at the provider's retained floor and uses its term and sequence to seed admission.
 -- A default writer term opens through an admitted claim at sequence zero.
+-- Before promotion, the driver reads back the claim at its durable receipt's position with the same term and recorded time.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.

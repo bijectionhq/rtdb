@@ -395,7 +395,11 @@ impl Drop for Completion { fn drop(&mut self) { if let Some(sender) = self.0.tak
 struct Claim {
     term: Term,
     future: BoxFuture<'static, Result<crate::ReplicaMetadata>>,
-    observed: Option<ReplicaPosition>,
+    observed: Option<crate::ReplicaMetadata>,
+}
+struct AwaitedClaim {
+    term: Term,
+    committed: crate::ReplicaMetadata,
 }
 async fn pending_claim(claim: &mut Option<Claim>) -> Result<crate::ReplicaMetadata> {
     match claim { Some(claim) => claim.future.as_mut().await, None => futures::future::pending().await }
@@ -532,7 +536,7 @@ pub struct ReplicationDriver {
     applied_prefix: AppliedPrefix,
     installed: Option<InstalledPrefix>,
     first_erasure: Option<CommittedErasure>,
-    fence: TermFence, read_position: ReplicaPosition, claim: Option<ReplicaPosition>, claiming: Option<Claim>,
+    fence: TermFence, read_position: ReplicaPosition, claim: Option<AwaitedClaim>, claiming: Option<Claim>,
     replica_tail: Option<PartitionReplay>, replica_poll: Option<Poll>, replica_head: Option<ReplayHead>,
     leader: Option<LeaderState>, commands: mpsc::Receiver<Command>, status: watch::Sender<DriverStatus>,
     required_append_bytes: Option<u64>,
@@ -883,9 +887,13 @@ impl ReplicationDriver {
         let position = ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, raw.metadata.offset.0)?;
         if position <= self.read_position { return Err(invalid("Replica reader did not advance")); }
         if !self.applied_prefix.admit(position.0) { return Err(invalid("Replica record regressed the applied prefix")); }
+        if self.claim.as_ref().is_some_and(|claim| claim.committed.position < position) {
+            return Err(invalid("The replica reader passed the committed claim"));
+        }
         let own_term = self.leader.as_ref().map(|leader| leader.term);
         // Buffered read-back may outlive this leader and be applied as follower replay.
-        let immediate = self.claim != Some(position)
+        let at_claim = self.claim.as_ref().is_some_and(|claim| claim.committed.position == position);
+        let immediate = !at_claim
             && self.leader.as_ref().is_some_and(|leader| leader.resolution.is_none());
         let decoded = {
             let expected = |sequence| own_term.and_then(|term| self.own_pending_tx_at(term, sequence))
@@ -894,6 +902,9 @@ impl ReplicationDriver {
         };
         let decoded = match decoded {
             DecodedReplica::Kernel(record) => {
+                if at_claim {
+                    return Err(invalid("The committed claim has a different replica body"));
+                }
                 let admission = self.fence.admit(record.frame.term, Some(record.frame.sequence))?;
                 if self.leader.as_ref().is_some_and(|leader| admission.highest_term > leader.term || admission.verdict == Verdict::Voided) {
                     let held = self.demote().await?;
@@ -950,17 +961,27 @@ impl ReplicationDriver {
                 (term, admission, None, lost_prefix)
             }
         };
-        let wins = self.claim == Some(position) && admission.opens_term();
-        if let Some(claim) = &mut self.claiming {
-            if record.is_some() && observed_term == claim.term && admission.opens_term() { claim.observed = Some(position); }
+        let opened_claim = record.as_ref().filter(|record| {
+            admission.opens_term()
+                && matches!(&record.envelope.message, ReplicaBody::NoOp(noop) if noop == &proto::NoOp::default())
+        }).map(|record| record.metadata);
+        if let Some(claim) = &mut self.claiming
+            && observed_term == claim.term
+            && let Some(metadata) = opened_claim
+        {
+            claim.observed = Some(metadata);
         }
-        if self.claim == Some(position) { self.claim = None; }
+        let wins = at_claim && self.claim.take().is_some_and(|claim| {
+            claim.term == observed_term && opened_claim == Some(claim.committed)
+        });
+        if at_claim && !wins {
+            return Err(invalid("The replica record differs from the committed claim"));
+        }
         if self.leader.as_ref().is_some_and(|leader| lost_prefix || admission.highest_term > leader.term || admission.verdict == Verdict::Voided) {
             let held = self.demote().await?;
             for held in held { self.apply_admitted(held).await?; }
         }
         if let Some(record) = record {
-            if wins { self.try_promote().await?; }
             let sequence = record.envelope.term_sequence;
             let expected = if immediate && Some(observed_term) == own_term {
                 self.own_pending_tx_at(observed_term, sequence).and_then(|pending| pending.append_stamp()?.fingerprint)
@@ -978,6 +999,7 @@ impl ReplicationDriver {
         self.require_transferred_debt(position)?;
         self.read_position = position;
         self.update_installed_prefix()?;
+        if wins { self.try_promote().await?; }
         self.publish_status(self.role());
         if admission.verdict == Verdict::Voided { self.start_claim()?; }
         Ok(())
