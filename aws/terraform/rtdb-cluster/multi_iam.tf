@@ -1,16 +1,21 @@
-# One task role per Multi service (OD-SP14, OD-SP10's split by privilege). The role name is the identity input:
-# the issuance function maps `rtdb.<cell>.<pool>.<role>` (node, worker) and `rtdb.<cell>.<role>` (ingress,
-# reconcile: cell-wide, certificate pool `*`) to the certificate's `{cell, pool, role}` (P6).
+# One task role per Multi service (OD-SP14, OD-SP10's split by privilege): per pool for node and worker, once per
+# cell for ingress and reconcile. The role name is the identity input: the issuance function maps
+# `rtdb.<cell>.<pool>.<role>` (node, worker) and `rtdb.<cell>.<role>` (ingress, reconcile: cell-wide, certificate
+# pool `*`) to the certificate's `{cell, pool, role}` (P6).
 #
-# Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's; the table is an input.
+# Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
+# every pool. The table is multi_table.tf's unless `var.multi.table` names another.
 #
-# Table writes are limited by leading key (C-SIMPLICITY-18, OD-SP8). Key classes and their writers (SPEC P4):
-#   name#<name>                       lifecycle operations (run on pool nodes; the reconciler only forwards)
-#   route#<pool>#<inc>                the node holding the newest epoch
-#   member#<pool>                     that node or worker (partition key; the node id is the sort key)
-#   worker#<domain>                   that worker
-#   due#<domain>#<bucket>#<inc>#<kind> the holder that arms it, or the lifecycle handler
-# `name#` keys carry no pool, so a node's name writes cannot be narrowed by IAM (SPEC P4 "every key except names").
+# Table writes are limited by leading key, per pool (C-SIMPLICITY-18, OD-SP8). Key classes and their writers
+# (SPEC P4), and the partition key IAM sees (rust/crates/directory/src/dynamo.rs):
+#   name#<name>                        lifecycle operations (run on pool nodes; the reconciler only forwards)
+#   route#<pool>#<inc>                 the node holding the newest epoch: that pool's nodes
+#   member#<pool>                      that node or worker: that pool's nodes and workers (the node id is the sort key)
+#   worker#<domain>                    that worker: the domain's workers (the node id is the sort key)
+#   due#<domain>#<bucket>#<inc>#<kind> the holder that arms it, or the lifecycle handler: the domain's nodes
+# `name#` keys carry no pool, so name writes cannot be narrowed by IAM (SPEC P4 "every key except names"): every node
+# of the cell may write every `name#` item, as a lifecycle step for a name in another pool runs on that pool's node
+# only after a redirect, but IAM cannot tell. Nodes of one pool cannot write another pool's routes or members.
 #
 # Deletes in the data bucket (SPEC R5, OD-SP14, OD-SP15): only the node may remove objects, for disposal, the
 # destroy-delay re-check (§5.8 step 5, P5), the domain's collection and pruning of old key-ledger revisions, granted
@@ -27,7 +32,7 @@ locals {
   multi_key_objects = [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}/*"]
   multi_domain_keys = concat(aws_kms_key.domain[*].arn, aws_kms_replica_key.domain[*].arn)
   multi_archive     = try("arn:${local.multi_partition}:s3:::${local.multi_config.logkeeper.archive_bucket}", null)
-  multi_table_arns  = try([local.multi_config.table.arn, "${local.multi_config.table.arn}/index/*"], [])
+  multi_table_arns  = local.multi_table_arn == null ? [] : [local.multi_table_arn, "${local.multi_table_arn}/index/*"]
 
   multi_table_read = {
     Sid      = "TableRead"
@@ -35,15 +40,16 @@ locals {
     Action   = ["dynamodb:DescribeTable", "dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:ConditionCheckItem"]
     Resource = local.multi_table_arns
   }
+  # Added per service, with that service's own leading keys (`multi_leading_keys`).
   multi_table_write = {
     Sid    = "TableWriteByLeadingKey"
     Effect = "Allow"
     Action = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
   }
-  multi_leading_keys = try({
-    node   = ["name#*", "route#${local.multi_config.pool}#*", "member#${local.multi_config.pool}", "due#${local.multi_domain}#*"]
-    worker = ["member#${local.multi_config.pool}", "worker#${local.multi_domain}"]
-  }, {})
+  multi_leading_keys = { for key, unit in local.multi_units : key => (
+    unit.role == "node" ? ["name#*", "route#${unit.pool}#*", "member#${unit.pool}", "due#${local.multi_domain}#*"] :
+    unit.role == "worker" ? ["member#${unit.pool}", "worker#${local.multi_domain}"] : []
+  ) }
 
   # A function URL call needs `InvokeFunctionUrl` and `InvokeFunction`. A direct invoke carries no IAM authorizer
   # context, so the function refuses it.
@@ -144,16 +150,12 @@ locals {
     Condition = { StringEquals = { "s3:if-none-match" = "*" } }
   }
 
-  multi_task_policy = try({
+  multi_role_policy = try({
     # Node: reads and writes its domain's objects, the domain's key media and KMS key, writes its pool's table
-    # items, reads the Logkeeper archive and creates log roots in it. Its deletes are in `multi_node_disposal`.
+    # items (and names, and its domain's due items), reads the Logkeeper archive and creates log roots in it. Its deletes are in `multi_node_disposal`.
     node = concat([
       local.multi_issuance,
       local.multi_table_read,
-      merge(local.multi_table_write, {
-        Resource  = local.multi_config.table.arn
-        Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = local.multi_leading_keys.node } }
-      }),
       local.multi_data_bucket,
       local.multi_data_list,
       local.multi_data_read,
@@ -171,10 +173,6 @@ locals {
     worker = concat([
       local.multi_issuance,
       local.multi_table_read,
-      merge(local.multi_table_write, {
-        Resource  = local.multi_config.table.arn
-        Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = local.multi_leading_keys.worker } }
-      }),
       local.multi_data_bucket,
       local.multi_data_list,
       local.multi_data_read,
@@ -239,26 +237,32 @@ locals {
 }
 
 resource "aws_iam_role" "multi" {
-  for_each           = local.multi_roles
-  name               = local.multi_role_name[each.key]
+  for_each           = local.multi_units
+  name               = each.value.role_name
   assume_role_policy = local.task_trust
   tags               = var.tags
 }
 
 resource "aws_iam_role_policy" "multi" {
-  for_each = local.multi_roles
-  name     = "rtdb-${each.key}"
+  for_each = local.multi_units
+  name     = "rtdb-${each.value.role}"
   role     = aws_iam_role.multi[each.key].id
-  policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_task_policy[each.key] })
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(
+    local.multi_role_policy[each.value.role],
+    length(local.multi_leading_keys[each.key]) == 0 ? [] : [merge(local.multi_table_write, {
+      Resource  = local.multi_table_arn
+      Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = local.multi_leading_keys[each.key] } }
+    })],
+  ) })
 }
 
 # The node's removals: disposal of ended incarnations, the destroy-delay re-check (§5.8 step 5, P5), the domain's
 # collection and key-ledger pruning, scoped to the domain's objects and key generations. Workers, ingress and the
 # reconciler have no delete (R5, OD-SP14).
 resource "aws_iam_role_policy" "multi_node_disposal" {
-  count = local.multi_services ? 1 : 0
-  name  = "rtdb-node-disposal"
-  role  = aws_iam_role.multi["node"].id
+  for_each = local.multi_node_units
+  name     = "rtdb-node-disposal"
+  role     = aws_iam_role.multi[each.key].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

@@ -128,9 +128,9 @@ resource "aws_lambda_function_url" "multi_issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# Only the module's task roles may call the URL. A function URL call needs both actions in the resource policy.
+# Only the module's task roles (every pool's node and worker, the cell's ingress and reconcile) may call the URL. A function URL call needs both actions in the resource policy.
 resource "aws_lambda_permission" "multi_issuer_url" {
-  for_each               = local.multi_own_identity ? local.multi_roles : toset([])
+  for_each               = local.multi_own_identity ? local.multi_units : {}
   statement_id           = "url-${each.key}"
   function_name          = aws_lambda_function.multi_issuer[0].function_name
   action                 = "lambda:InvokeFunctionUrl"
@@ -139,7 +139,7 @@ resource "aws_lambda_permission" "multi_issuer_url" {
 }
 
 resource "aws_lambda_permission" "multi_issuer_invoke" {
-  for_each                 = local.multi_own_identity ? local.multi_roles : toset([])
+  for_each                 = local.multi_own_identity ? local.multi_units : {}
   statement_id             = "invoke-${each.key}"
   function_name            = aws_lambda_function.multi_issuer[0].function_name
   action                   = "lambda:InvokeFunction"

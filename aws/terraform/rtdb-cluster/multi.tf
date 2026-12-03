@@ -1,10 +1,13 @@
-# Multi mode (SPEC revision 3, §6.1): four ECS services from the one `rtdb-multi` image, each with its own task
-# role (OD-SP14, OD-SP16, R8):
-#   node      `rtdb-multi node`: holdings; pgwire and Flight on loopback only; peer listener for ingress, nodes and
-#             reconcile; drains on SIGTERM (OD-SP12).
-#   worker    `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain (R5, OD-SP14).
-#   ingress   `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's public TLS.
-#   reconcile `rtdb-multi reconcile`: classes `deadlines` and `drill`, 2+ tasks, fixed count.
+# Multi mode (SPEC revision 3, §6.1): one module instance is one cell. ECS services from the one `rtdb-multi` image,
+# each with its own task role (OD-SP14, OD-SP16, R8):
+#   <pool>-node   per pool, `rtdb-multi node`: holdings; pgwire and Flight on loopback only; peer listener for
+#                 ingress, nodes and reconcile; drains on SIGTERM (OD-SP12).
+#   <pool>-worker per pool, `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain
+#                 (R5, OD-SP14).
+#   ingress       once per cell, `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's
+#                 public TLS.
+#   reconcile     once per cell, `rtdb-multi reconcile`: classes `deadlines` and `drill`, 2+ tasks, fixed count.
+# Every pool shares the cell's one storage domain (storage.tf; O3's default, one domain per cell).
 # Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by default
 # the ones multi_identity.tf creates.
 
@@ -18,24 +21,37 @@ data "aws_acmpca_certificate_authority" "multi_cell" {
 locals {
   multi_services = var.multi != null
   multi_config   = var.multi
-  multi_roles    = local.multi_services ? toset(["node", "worker", "ingress", "reconcile"]) : toset([])
+  # Role kinds: one security group and one execution role each.
+  multi_roles = local.multi_services ? toset(["node", "worker", "ingress", "reconcile"]) : toset([])
 
-  multi_peer_port   = 3001
-  multi_jobs_port   = 3002
-  multi_pgwire_port = 5432
-  multi_flight_port = 3000
-  multi_cache       = "/var/lib/rtdb/cache"
-  multi_flight      = try(local.multi_config.ingress.flight, false)
-  multi_table       = try("dynamodb:${local.multi_config.table.name}", null)
-  # Pool roles are `rtdb.<cell>.<pool>.<role>`; the cell-wide roles are `rtdb.<cell>.<role>` (identity issuance.rs).
-  multi_role_name = { for role in local.multi_roles : role => (
-    contains(["ingress", "reconcile"], role) ? "rtdb.${local.multi_config.cell}.${role}" : "rtdb.${local.multi_config.cell}.${local.multi_config.pool}.${role}"
-  ) }
+  # Services, keyed `<pool>-node`, `<pool>-worker`, `ingress` and `reconcile`. Pool keys end in `-node` or `-worker`,
+  # so no two collide. Each service has its own task role, named for the issuance function: pool roles
+  # `rtdb.<cell>.<pool>.<role>`, the cell-wide roles `rtdb.<cell>.<role>` (identity issuance.rs).
+  multi_units = !local.multi_services ? {} : merge(
+    { for pair in setproduct(keys(local.multi_config.pools), ["node", "worker"]) : "${pair[0]}-${pair[1]}" => {
+      role      = pair[1]
+      pool      = pair[0]
+      size      = local.multi_config.pools[pair[0]][pair[1]]
+      role_name = "rtdb.${local.multi_config.cell}.${pair[0]}.${pair[1]}"
+    } },
+    {
+      ingress   = { role = "ingress", pool = null, size = local.multi_config.ingress_tasks, role_name = "rtdb.${local.multi_config.cell}.ingress" }
+      reconcile = { role = "reconcile", pool = null, size = local.multi_config.reconcile, role_name = "rtdb.${local.multi_config.cell}.reconcile" }
+    },
+  )
+  multi_node_units = { for key, unit in local.multi_units : key => unit if unit.role == "node" }
+
+  multi_peer_port    = 3001
+  multi_jobs_port    = 3002
+  multi_pgwire_port  = 5432
+  multi_flight_port  = 3000
+  multi_cache        = "/var/lib/rtdb/cache"
+  multi_flight       = try(local.multi_config.ingress.flight, false)
+  multi_table        = local.multi_table_name == null ? null : "dynamodb:${local.multi_table_name}"
   multi_domain       = try(local.multi_config.storage.domain, null)
   multi_domains      = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
   multi_data_root    = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
-  multi_size         = try({ node = local.multi_config.node, worker = local.multi_config.worker, ingress = local.multi_config.ingress_tasks, reconcile = local.multi_config.reconcile }, {})
-  multi_memory_limit = { for role, size in local.multi_size : role => tostring(floor(size.memory * 0.75) * 1048576) }
+  multi_memory_limit = { for key, unit in local.multi_units : key => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
   # The hosted `domainStorage` section every storage-backed process reads (node, worker, reconcile's drill).
   multi_domain_storage = !local.multi_services ? "" : <<-YAML
@@ -99,7 +115,7 @@ locals {
 
   multi_identity_arguments = local.multi_services ? ["--trust", "trust.pem", "--identity-url", local.multi_identity_url] : []
 
-  multi_command = try({
+  multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
       "--table", local.multi_table,
       "--journal", local.multi_config.journal_id,
@@ -110,13 +126,11 @@ locals {
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),
       "--max-record-bytes", tostring(local.multi_config.limits.max_record_bytes),
       "--max-batch-bytes", tostring(local.multi_config.limits.max_batch_bytes),
-      "--memory-limit", local.multi_memory_limit.node,
     ])
     worker = concat(["worker"], local.multi_identity_arguments, [
       "--table", local.multi_table,
       "--config", "config.yaml",
       "--listen", "0.0.0.0:${local.multi_jobs_port}",
-      "--memory-limit", local.multi_memory_limit.worker,
     ])
     ingress = concat(["ingress"], local.multi_identity_arguments, [
       "--table", local.multi_table,
@@ -132,9 +146,14 @@ locals {
       ], length(local.multi_config.drill_names) == 0 ? [] : [
       "--drill-names", join(",", local.multi_config.drill_names),
       "--config", "config.yaml",
-      "--memory-limit", local.multi_memory_limit.reconcile,
     ])
   }, {})
+
+  # Every process but ingress and a drill-less reconciler bounds its execution memory to its own task size.
+  multi_command = { for key, unit in local.multi_units : key => concat(
+    local.multi_role_command[unit.role],
+    unit.role == "ingress" || (unit.role == "reconcile" && length(local.multi_config.drill_names) == 0) ? [] : ["--memory-limit", local.multi_memory_limit[key]],
+  ) }
 
   multi_environment = try({
     node = {
@@ -182,21 +201,21 @@ locals {
 }
 
 resource "aws_cloudwatch_log_group" "multi" {
-  for_each          = local.multi_roles
+  for_each          = local.multi_units
   name              = "/ecs/${var.name}/${each.key}"
   retention_in_days = 30
   tags              = var.tags
 }
 
 resource "aws_ecs_task_definition" "multi" {
-  for_each                 = local.multi_roles
+  for_each                 = local.multi_units
   family                   = "${var.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = local.multi_size[each.key].cpu
-  memory                   = local.multi_size[each.key].memory
+  cpu                      = each.value.size.cpu
+  memory                   = each.value.size.memory
   task_role_arn            = aws_iam_role.multi[each.key].arn
-  execution_role_arn       = aws_iam_role.multi_execution[each.key].arn
+  execution_role_arn       = aws_iam_role.multi_execution[each.value.role].arn
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
@@ -210,11 +229,11 @@ resource "aws_ecs_task_definition" "multi" {
     command    = concat([local.multi_launcher, "rtdb-multi"], local.multi_command[each.key])
     environment = [for name, value in merge(
       { AWS_REGION = data.aws_region.current.region, RTDB_TRUST = local.multi_trust },
-      local.multi_environment[each.key],
+      local.multi_environment[each.value.role],
     ) : { name = name, value = value } if value != null]
-    secrets         = [for name, value in local.multi_secrets[each.key] : { name = name, valueFrom = value }]
-    stopTimeout     = local.multi_stop_timeout[each.key]
-    portMappings    = [for port in local.multi_ports[each.key] : { containerPort = port, protocol = "tcp" }]
+    secrets         = [for name, value in local.multi_secrets[each.value.role] : { name = name, valueFrom = value }]
+    stopTimeout     = local.multi_stop_timeout[each.value.role]
+    portMappings    = [for port in local.multi_ports[each.value.role] : { containerPort = port, protocol = "tcp" }]
     linuxParameters = { capabilities = { drop = ["ALL"] } }
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group         = aws_cloudwatch_log_group.multi[each.key].name
@@ -226,11 +245,11 @@ resource "aws_ecs_task_definition" "multi" {
 }
 
 resource "aws_ecs_service" "multi" {
-  for_each         = local.multi_roles
+  for_each         = local.multi_units
   name             = each.key
   cluster          = aws_ecs_cluster.cluster.arn
   task_definition  = aws_ecs_task_definition.multi[each.key].arn
-  desired_count    = each.key == "reconcile" ? local.multi_config.reconcile.count : local.multi_size[each.key].min
+  desired_count    = each.value.role == "reconcile" ? each.value.size.count : each.value.size.min
   launch_type      = "FARGATE"
   platform_version = "1.4.0"
   # New tasks start before old ones stop: a draining node releases to a successor that is already a member.
@@ -239,13 +258,13 @@ resource "aws_ecs_service" "multi" {
   network_configuration {
     subnets = var.private_subnet_ids
     security_groups = concat(
-      [aws_security_group.multi[each.key].id],
-      each.key == "node" && var.journal_client_security_group_id != null ? [var.journal_client_security_group_id] : [],
+      [aws_security_group.multi[each.value.role].id],
+      each.value.role == "node" && var.journal_client_security_group_id != null ? [var.journal_client_security_group_id] : [],
     )
     assign_public_ip = false
   }
   dynamic "load_balancer" {
-    for_each = each.key == "ingress" ? local.multi_ingress_listeners : {}
+    for_each = each.value.role == "ingress" ? local.multi_ingress_listeners : {}
     content {
       target_group_arn = aws_lb_target_group.multi_ingress[load_balancer.key].arn
       container_name   = "rtdb"
@@ -263,6 +282,7 @@ resource "aws_ecs_service" "multi" {
   }
   depends_on = [
     aws_iam_role_policy.multi,
+    aws_iam_role_policy.multi_node_disposal,
     aws_iam_role_policy.multi_execution,
     aws_iam_role_policy_attachment.multi_execution,
     aws_lb_listener.multi_ingress,
@@ -276,17 +296,17 @@ resource "aws_ecs_service" "multi" {
 
 # The reconciler's count is fixed: its scalable target pins min = max = count, so a count change still applies.
 resource "aws_appautoscaling_target" "multi" {
-  for_each           = local.multi_roles
+  for_each           = local.multi_units
   service_namespace  = "ecs"
   scalable_dimension = "ecs:service:DesiredCount"
   resource_id        = "service/${aws_ecs_cluster.cluster.name}/${aws_ecs_service.multi[each.key].name}"
-  min_capacity       = each.key == "reconcile" ? local.multi_config.reconcile.count : local.multi_size[each.key].min
-  max_capacity       = each.key == "reconcile" ? local.multi_config.reconcile.count : local.multi_size[each.key].max
+  min_capacity       = each.value.role == "reconcile" ? each.value.size.count : each.value.size.min
+  max_capacity       = each.value.role == "reconcile" ? each.value.size.count : each.value.size.max
   tags               = var.tags
 }
 
 resource "aws_appautoscaling_policy" "multi" {
-  for_each           = { for role, target in aws_appautoscaling_target.multi : role => target if role != "reconcile" }
+  for_each           = { for key, target in aws_appautoscaling_target.multi : key => target if local.multi_units[key].role != "reconcile" }
   name               = "${var.name}-${each.key}-cpu"
   policy_type        = "TargetTrackingScaling"
   service_namespace  = each.value.service_namespace

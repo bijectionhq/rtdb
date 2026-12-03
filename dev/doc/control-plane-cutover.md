@@ -135,6 +135,22 @@ P6's issuer is deployable code:
   - Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate and chain. A supplied `var.multi.identity` still overrides both.
   - The package is `var.multi.issuer.filename`, a zip with `bootstrap` at its root.
 
+### The P4 table, and one cell per module instance
+
+- **The table** (`aws/terraform/rtdb-cluster/multi_table.tf`) is created unless `var.multi.table` names an existing one. Its schema is exactly what `DynamoTable` reads and writes:
+  - key `pk` (S, hash) and `sk` (S, range). A `member#<pool>#<node>` item is stored at `pk = member#<pool>`, `sk = <node>`, and `worker#<domain>#<node>` at `pk = worker#<domain>`, `sk = <node>`; every other key is `pk` whole with `sk = "-"`;
+  - the sparse global secondary index `due`: hash `due_shard` (S, `<domain>#<bucket>`), range `due_at` (N), projection `ALL`;
+  - TTL on `ttl` (epoch seconds, on member and worker items);
+  - `PAY_PER_REQUEST`, point-in-time recovery on, and deletion protection on unless `var.multi.table_deletion_protection` is false.
+- **One module instance is one cell.** `var.multi.pool`, `var.multi.node` and `var.multi.worker` are replaced by `var.multi.pools = map(object({ node = {min, max, cpu, memory}, worker = {...} }))`.
+  The node and worker services, task definitions, log groups, task roles and scaling targets are created per pool (`<pool>-node`, `<pool>-worker`), and ingress and reconcile once per cell, under the cell-scoped role names.
+  Security groups and execution roles stay one per role kind, since every pool's nodes take the same peer traffic and read the same secrets.
+  Every pool shares the cell's one storage domain (`storage.tf`, unchanged; O3's default of one domain per cell).
+- **Leading keys, per pool.** A pool's nodes may write `name#*`, `route#<pool>#*`, `member#<pool>` and `due#<domain>#*`; its workers `member#<pool>` and `worker#<domain>`.
+  Workers keep `member#<pool>` because `run_worker` still advertises a member item in its pool as well as its roster entry.
+  `name#` keys carry no pool, so every node of the cell may write every name item; IAM cannot narrow them. Ingress and reconcile write nothing.
+  The node's delete grant (`multi_node_disposal`) is attached to every pool's node role.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |

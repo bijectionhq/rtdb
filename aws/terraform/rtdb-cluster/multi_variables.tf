@@ -1,11 +1,13 @@
 variable "multi" {
   description = <<-EOT
-    Multi-mode deployment of one pool of a cell (SPEC revision 3, §6.1): the `rtdb-multi` node, worker, ingress and
-    reconcile services, each with its own task role. Null deploys none of them. Requires `mode = "multi"` and the
-    `rtdb-multi` image, built with the `aws` and `dynamodb` features.
+    Multi-mode deployment of one cell (SPEC revision 3, §6.1): one module instance is one cell. A node and a worker
+    service per pool, and one ingress and one reconcile service for the cell, each with its own task role. Null
+    deploys none of them. Requires `mode = "multi"` and the `rtdb-multi` image, built with the `aws` and `dynamodb`
+    features.
 
-    - `cell`, `pool`: the scope. The node and worker task roles are named `rtdb.<cell>.<pool>.<role>`; ingress and
-      reconcile serve the whole cell and are named `rtdb.<cell>.<role>`. The issuance function maps the name to the
+    - `cell`: the cell's name. Ingress and reconcile serve the whole cell; their task roles are `rtdb.<cell>.<role>`.
+    - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
+      `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps a role name to the
       certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
     - `journal_id`, `limits`: the cell's Logkeeper journal (hex) and cell limits.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
@@ -18,17 +20,31 @@ variable "multi" {
     - `logkeeper`: how nodes reach keepers (`discovery_domain` or a static `keepers` list, exactly one), the SSM
       parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
       journal), and the region's archive bucket name. Nodes also join `journal_client_security_group_id`.
-    - `table`: the P4 table (name and ARN), which the storage side owns.
-    - `storage`: the pool's storage domain, an optional object prefix and the `domainStorage` timings. The data
-      bucket, key buckets and domain KMS keys are this module's storage.tf resources.
+    - `table`: optional. An existing P4 table (name and ARN). When null (the default), multi_table.tf creates it;
+      `table_deletion_protection` (default true) guards that table.
+    - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
+      timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
     - `node_configuration_secret`: optional complete node YAML; keep its `domainStorage` section equal to the one
       this module renders.
     - `ingress`: the public NLB's subnets and client CIDRs, and the cell's public TLS certificate and key as
       Secrets Manager selectors holding PEM (store ACM-exported files there).
   EOT
   type = object({
-    cell       = string
-    pool       = string
+    cell = string
+    pools = map(object({
+      node = optional(object({
+        min    = optional(number, 3)
+        max    = optional(number, 12)
+        cpu    = optional(number, 2048)
+        memory = optional(number, 4096)
+      }), {})
+      worker = optional(object({
+        min    = optional(number, 2)
+        max    = optional(number, 8)
+        cpu    = optional(number, 2048)
+        memory = optional(number, 4096)
+      }), {})
+    }))
     journal_id = string
     limits = object({
       q_cell_ms        = number
@@ -57,10 +73,11 @@ variable "multi" {
       anchor_parameter_arns = map(string)
       archive_bucket        = string
     })
-    table = object({
+    table = optional(object({
       name = string
       arn  = string
-    })
+    }))
+    table_deletion_protection = optional(bool, true)
     storage = object({
       domain                   = string
       prefix                   = optional(string)
@@ -85,18 +102,6 @@ variable "multi" {
     secrets_kms_key_arns      = optional(list(string), [])
     drill_names               = optional(list(string), [])
     reconcile_domains         = optional(list(string), [])
-    node = optional(object({
-      min    = optional(number, 3)
-      max    = optional(number, 12)
-      cpu    = optional(number, 2048)
-      memory = optional(number, 4096)
-    }), {})
-    worker = optional(object({
-      min    = optional(number, 2)
-      max    = optional(number, 8)
-      cpu    = optional(number, 2048)
-      memory = optional(number, 4096)
-    }), {})
     ingress_tasks = optional(object({
       min    = optional(number, 2)
       max    = optional(number, 8)
@@ -119,11 +124,13 @@ variable "multi" {
   validation {
     condition = var.multi == null || try(
       can(regex("^[a-z0-9-]{1,63}$", var.multi.cell)) &&
-      can(regex("^[a-z0-9-]{1,63}$", var.multi.pool)) &&
-      length("rtdb.${var.multi.cell}.${var.multi.pool}.worker") <= 64,
+      length(var.multi.pools) > 0 &&
+      alltrue([for pool in keys(var.multi.pools) :
+        can(regex("^[a-z0-9-]{1,63}$", pool)) && length("rtdb.${var.multi.cell}.${pool}.worker") <= 64
+      ]),
       false
     )
-    error_message = "Name the cell and pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters)."
+    error_message = "Name the cell and at least one pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters)."
   }
 
   validation {
@@ -172,10 +179,10 @@ variable "multi" {
     condition = var.multi == null || try(
       can(regex("^[a-z0-9-]{1,63}$", var.multi.storage.domain)) &&
       (var.multi.storage.prefix == null || can(regex("^[^\\s]+$", var.multi.storage.prefix))) &&
-      can(regex("^arn:[a-z0-9-]+:dynamodb:[a-z0-9-]+:[0-9]{12}:table/${var.multi.table.name}$", var.multi.table.arn)),
+      (var.multi.table == null || can(regex("^arn:[a-z0-9-]+:dynamodb:[a-z0-9-]+:[0-9]{12}:table/${var.multi.table.name}$", var.multi.table.arn))),
       false
     )
-    error_message = "Name the storage domain with lowercase letters, digits or hyphens, give a non-empty prefix if any, and the table's name and matching ARN."
+    error_message = "Name the storage domain with lowercase letters, digits or hyphens, give a non-empty prefix if any, and, when supplying a table, its name and matching ARN."
   }
 
   validation {
@@ -189,7 +196,7 @@ variable "multi" {
   validation {
     condition = var.multi == null || try(
       var.multi.reconcile.count >= 2 && floor(var.multi.reconcile.count) == var.multi.reconcile.count &&
-      alltrue([for tier in [var.multi.node, var.multi.worker, var.multi.ingress_tasks] :
+      alltrue([for tier in concat(flatten([for pool in values(var.multi.pools) : [pool.node, pool.worker]]), [var.multi.ingress_tasks]) :
         tier.min >= 1 && tier.max >= tier.min && floor(tier.min) == tier.min && floor(tier.max) == tier.max
       ]),
       false
