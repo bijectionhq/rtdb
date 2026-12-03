@@ -130,6 +130,8 @@ Multi seals objects under publication keyrings and makes retired pages unreadabl
 Multi's physical bound includes the lifetime of copies of those keyrings and their opened plaintext. link:../../rust/crates/storage/src/sealing/keyrings.rs[Keyring leases] · link:../../rust/crates/storage/src/sealing/plaintext_cache.rs[Plaintext cache]
 The platform supplies the keys.
 RTDB now uses Logkeeper's KeyHome package for lineage keys, publication keyrings and custody, with two regional KMS clients in the S3 configuration.
+The node checks that each key bucket has never had versioning enabled and is distinct from the data bucket.
+The provider gate needs to exercise these checks under the deployed node role, including refusal of a suspended bucket that can still contain older key versions. link:https://github.com/bijectionhq/rtdb/commit/c7713ade666ca0e7e04034f52f9df3a254c0a59d[Key bucket admission]
 The shared KeyHome package scopes an epoch object, its wrapping context and cached lease to the keeper's cell and pool within the domain.
 The RTDB epoch caller still supplies the domain in the cell field, so that path needs the authenticated cell to share the keeper's per-cell key identity. link:https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271[Shared KeyHome pin] · link:../../rust/crates/server/src/multi.rs[RTDB epoch caller]
 On the keeper's clock, after a forget returns a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
