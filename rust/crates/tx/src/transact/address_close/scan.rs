@@ -6,7 +6,7 @@ use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}};
 
 mod page;
-use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, covers_native_contributor, preserves_native_coverage,
+use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_observation, covers_native_contributor, preserves_native_coverage,
     publishes_native_completion};
 
 const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
@@ -58,6 +58,14 @@ struct NativeCompletion {
     published: Basis,
     input_sha256: [u8; 32],
     coverage: NativeCoverage,
+}
+
+/// A checked live Original's complete native route roster for one close.
+/// It binds the effects at that close, independently of custody readiness.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct NativeClosureCoverage {
+    pub observed_at: u64,
+    pub commitment: [u8; 32],
 }
 
 #[derive(Serialize, Deserialize)]
@@ -135,6 +143,43 @@ fn completion_key(route: ClosureRoute, closure: OrderedPosition) -> Vec<u8> {
     let mut key = route.scan_key(SCAN_NATIVE_COMPLETION);
     key.extend_from_slice(&closure);
     key
+}
+
+pub(super) fn authenticate_native_coverage(
+    index: &BranchIndex, original: [u8; 16], stamp: StoreStamp, ordinal: u64,
+    input: &[u8], routes: &[ClosureRoute],
+) -> Result<Option<NativeClosureCoverage>> {
+    let head = index.head();
+    if original != head.basis.incarnation() || routes.is_empty() || stamp.version >= head.basis.position() {
+        return Ok(None);
+    }
+    index.require_local_custody()?;
+    let view = index.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
+    let mut closure = [0; 24];
+    closure[..16].copy_from_slice(&stamp.encode());
+    closure[16..].copy_from_slice(&ordinal.to_be_bytes());
+    let input_sha256: [u8; 32] = Sha256::digest(input).into();
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.store/closure-native-roster/v1\0");
+    hash.update(original);
+    hash.update(closure);
+    hash.update(input_sha256);
+    for route in routes {
+        let key = completion_key(*route, closure);
+        let Some(entry) = page(&view, point(&key), None, 1)?.entries.into_iter().next() else { return Ok(None); };
+        let raw = entry.value.as_deref().ok_or_else(invalid)?;
+        let receipt = encoding::decode::<NativeCompletion>(raw).map_err(|_| invalid())?;
+        if !admits_native_completion_observation(
+            entry.key == key, entry.written == receipt.published && receipt.published.incarnation() == original,
+            stamp.version, receipt.published.position(), head.basis.position(),
+            receipt.input_sha256 == input_sha256 && receipt.coverage.transcript_sha256 != [0; 32],
+        ) { return Err(invalid()); }
+        hash.update(route.queue_source());
+        hash.update(receipt.published.to_bytes());
+        hash.update(receipt.coverage.contributors.to_be_bytes());
+        hash.update(receipt.coverage.transcript_sha256);
+    }
+    Ok(Some(NativeClosureCoverage { observed_at: head.basis.position(), commitment: hash.finalize().into() }))
 }
 
 fn ordered_suffix(key: &[u8], prefix: &[u8]) -> Result<OrderedPosition> {

@@ -33,3 +33,12 @@ pub(super) fn preserves_native_coverage(resuming: bool, previous_complete: bool,
 pub(super) fn publishes_native_completion(exhausted: bool, complete: bool) -> bool {
     exhausted && complete
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (exact_key && exact_publication && close > 0 && close < written && written <= head && exact_input),
+))]
+pub(super) fn admits_native_completion_observation(
+    exact_key: bool, exact_publication: bool, close: u64, written: u64, head: u64, exact_input: bool,
+) -> bool {
+    exact_key && exact_publication && close > 0 && close < written && written <= head && exact_input
+}

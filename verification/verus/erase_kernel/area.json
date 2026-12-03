@@ -22,6 +22,8 @@
     "proof::marker_scan_page::preserves_native_coverage": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::marker_scan_page::publishes_native_completion": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::native_route_completion_requires_exact_effects_across_every_page": "verification/verus/erase_kernel/proof.rs",
+    "proof::marker_scan_page::admits_native_completion_observation": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::native_roster_readback_uses_the_same_original_and_a_later_publication": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::advances_retirement_reader_key": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::fact_retirement_reader_key_must_advance": "verification/verus/erase_kernel/proof.rs",
     "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
@@ -57,6 +59,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "read_native_completion_from_a_different_publication": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    exact_key && exact_publication && close > 0 && close < written && written <= head && exact_input\n}",
+          "replace": "    exact_key && close > 0 && close < written && written <= head && exact_input\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "admits_native_completion_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "count_an_external_capsule_as_native_coverage": {
       "mutate": [
         {

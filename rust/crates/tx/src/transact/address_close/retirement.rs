@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
-    LogicalFactId, QUEUE, ROOT, StoreStamp, append_position,
+    LogicalFactId, NativeClosureCoverage, QUEUE, ROOT, StoreStamp, append_position, scan,
 };
 
 mod clock;
@@ -71,6 +71,13 @@ impl OriginalFactClose {
 
     pub fn routes_sha256(&self) -> [u8; 32] {
         self.routes_sha256
+    }
+
+    pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
+        let close = &self.request;
+        let stamp = StoreStamp { micros: close.first_micros, version: close.first_version };
+        let input = [close.source.queue_source().as_slice(), close.id.0.as_bytes()].concat();
+        scan::authenticate_native_coverage(index, close.original, stamp, close.first_ordinal, &input, &self.routes)
     }
 
     /// The caller validates the canonical route order before hashing it.
@@ -257,6 +264,13 @@ impl OriginalEpochClose {
 
     pub fn routes_sha256(&self) -> [u8; 32] {
         self.routes_sha256
+    }
+
+    pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
+        let close = &self.request;
+        let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
+        let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
+        scan::authenticate_native_coverage(index, close.original, stamp, close.close_ordinal, &input, &self.routes)
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {

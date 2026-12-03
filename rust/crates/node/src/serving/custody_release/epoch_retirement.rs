@@ -227,6 +227,7 @@ pub struct EpochDerivativeRetirement {
     routes_sha256: [u8; 32],
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
+    pub(super) native_coverage: Option<rtdb_tx::transact::NativeClosureCoverage>,
 }
 
 #[derive(Serialize)]
@@ -283,6 +284,7 @@ pub(super) struct EpochRetirement {
     active: Option<RouteRetirement>,
     inventory: Sha256,
     disposition: Sha256,
+    pub(super) all_rebuilt: bool,
 }
 
 impl EpochRetirement {
@@ -342,6 +344,7 @@ impl EpochRetirement {
             active: None,
             inventory,
             disposition,
+            all_rebuilt: true,
         }
     }
 
@@ -356,6 +359,7 @@ impl EpochRetirement {
             .update(route.generation_count.to_be_bytes());
         self.disposition.update(route.inventory_sha256);
         self.disposition.update(route.disposition_sha256);
+        self.all_rebuilt &= route.all_rebuilt;
         Some(())
     }
 
@@ -373,6 +377,7 @@ impl EpochRetirement {
             routes_sha256: self.routes,
             inventory_sha256: self.inventory.finalize().into(),
             disposition_sha256: self.disposition.finalize().into(),
+            native_coverage: None,
         })
     }
 
@@ -423,6 +428,7 @@ struct CompletedRoute {
     generation_count: u64,
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
+    all_rebuilt: bool,
 }
 
 enum RouteAdvance {
@@ -438,6 +444,7 @@ struct RouteRetirement {
     seal: Option<(u64, [u8; 32])>,
     inventory: Sha256,
     disposition: Sha256,
+    all_rebuilt: bool,
 }
 
 impl RouteRetirement {
@@ -454,6 +461,7 @@ impl RouteRetirement {
             seal: None,
             inventory,
             disposition,
+            all_rebuilt: true,
         }
     }
 
@@ -499,6 +507,7 @@ impl RouteRetirement {
         self.disposition = disposition;
         self.seal = Some(seal);
         self.seen = end;
+        self.all_rebuilt &= page.keys.iter().all(DerivativeKeyDisposition::has_survivor);
         let Some(inventory_sha256) = observed else {
             return Some(RouteAdvance::More);
         };
@@ -507,6 +516,7 @@ impl RouteRetirement {
             generation_count: end,
             inventory_sha256,
             disposition_sha256: self.disposition.clone().finalize().into(),
+            all_rebuilt: self.all_rebuilt,
         }))
     }
 }
@@ -687,7 +697,7 @@ mod tests {
         assert!(EpochRetirement::for_retired(close.clone(), vec![derivative]).is_none());
         assert!(EpochRetirement::for_retired(close.clone(), vec![primary, primary]).is_none());
         let completed = |route| CompletedRoute {
-            route, generation_count: 0, inventory_sha256: [25; 32], disposition_sha256: [26; 32],
+            route, generation_count: 0, inventory_sha256: [25; 32], disposition_sha256: [26; 32], all_rebuilt: route == primary,
         };
         let mut partial = EpochRetirement::for_retired(close.clone(), vec![primary, derivative]).unwrap();
         assert!(partial.record(completed(derivative)).is_none());
@@ -696,6 +706,7 @@ mod tests {
         let mut complete = EpochRetirement::for_retired(close, vec![primary, derivative]).unwrap();
         assert!(complete.record(completed(primary)).is_some());
         assert!(complete.record(completed(derivative)).is_some());
+        assert!(!complete.all_rebuilt);
         assert!(complete.finish().is_some());
     }
 

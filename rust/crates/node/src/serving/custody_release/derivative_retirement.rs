@@ -1,7 +1,7 @@
 use std::{mem::size_of, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, OriginalFactClose};
+use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, NativeClosureCoverage, OriginalFactClose};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -115,6 +115,7 @@ pub struct FactDerivativeRetirement {
     generation_count: u64,
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
+    pub(super) native_coverage: Option<NativeClosureCoverage>,
 }
 
 #[derive(Serialize)]
@@ -136,6 +137,7 @@ pub(super) struct FactRetirementScan {
     seal: Option<(u64, [u8; 32])>,
     seen: u64,
     pub(super) exhausted: bool,
+    pub(super) all_rebuilt: bool,
     inventory: Sha256,
     disposition: Sha256,
 }
@@ -146,7 +148,7 @@ impl FactRetirementScan {
         inventory.update(INVENTORY_DOMAIN);
         let mut disposition = Sha256::new();
         disposition.update(DISPOSITION_DOMAIN);
-        Self { request, closed_ns, hold_cutoff_ns, seal: None, seen: 0, exhausted: false,
+        Self { request, closed_ns, hold_cutoff_ns, seal: None, seen: 0, exhausted: false, all_rebuilt: true,
             inventory, disposition }
     }
 
@@ -211,6 +213,7 @@ impl FactRetirementScan {
         self.seal = Some(seal);
         self.seen = seen;
         self.exhausted = page.exhausted;
+        self.all_rebuilt &= page.keys.iter().all(DerivativeKeyDisposition::has_survivor);
         Some(())
     }
 
@@ -223,12 +226,16 @@ impl FactRetirementScan {
         Some(FactDerivativeRetirement {
             presenter: self.request.authority.incarnation, source: self.request.source,
             close: self.request.close, policy_sha256: self.request.policy_sha256, routes_sha256: self.request.routes_sha256,
-            generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(),
+            generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(), native_coverage: None,
         })
     }
 }
 
 impl DerivativeKeyDisposition {
+    pub(super) fn has_survivor(&self) -> bool {
+        matches!(self.mode, DerivativeRetirementMode::Rebuilt { .. })
+    }
+
     pub(super) fn commit_terminal(&self, digest: &mut Sha256) {
         digest.update(self.excluded_at_ns.to_be_bytes());
         digest.update(self.destroyed_at_ns.to_be_bytes());

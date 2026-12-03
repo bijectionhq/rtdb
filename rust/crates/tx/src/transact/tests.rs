@@ -884,11 +884,17 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     assert!(view.store_value(&old_expiry).unwrap().is_none());
     assert!(view.store_value(&fresh_expiry).unwrap().is_some());
 
+    let another_route = ClosureRoute { relation: keys::relation_id("lease_derived"), ..route };
     let close = admit(request(10, vec![Op::StoreAddressCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
-        closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
+        closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route, another_route], excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
     }]));
     commit(&mut state, 5, &close);
+    let original = OriginalEpochClose::authenticate(state.index(), EpochCloseRetirementRequest {
+        original: INCARNATION, source: route, family_token, epoch: 0, close_micros: 50, close_version: 5,
+        close_ordinal: 1 << 63, hold_window_micros: 120_000_000, at: 5, retire_ns: 130_000_000_000,
+    }).unwrap().unwrap();
+    assert!(original.native_coverage(state.index()).unwrap().is_none());
     let mut pipeline = TransactPipeline::new(state.clone(), 6, 1).unwrap();
     let Some(Decision::Append { position: 6, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
         else { panic!("expected a closure scan"); };
@@ -911,6 +917,14 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, at).unwrap();
     assert!(edges.iter().all(|key| view.store_value(key).unwrap().is_none()));
     assert_eq!(view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
+    assert!(original.native_coverage(state.index()).unwrap().is_none());
+    let mut pipeline = TransactPipeline::new(state.clone(), 7, 1).unwrap();
+    let Some(Decision::Append { position: 7, record }) = pipeline.decide_closure_scan(another_route, writer, Timestamp(70)).unwrap()
+        else { panic!("expected completion of the second route"); };
+    state.apply(7, TransactionRecord::decode(&record).unwrap()).unwrap();
+    let coverage = original.native_coverage(state.index()).unwrap().unwrap();
+    assert_eq!(coverage.observed_at, 7);
+    assert_ne!(coverage.commitment, [0; 32]);
 }
 
 #[test]

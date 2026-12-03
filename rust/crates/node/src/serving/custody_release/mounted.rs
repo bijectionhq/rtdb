@@ -8,7 +8,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
-    TrustedCustodyAdmission,
+    NativeClosureCoverage, TrustedCustodyAdmission,
 };
 use rtdb_types::Timestamp;
 use sha2::{Digest, Sha256};
@@ -217,6 +217,13 @@ pub struct MountedFactRetirement<'read, 'mount> {
     scan: Option<FactRetirementScan>,
 }
 
+fn optional_native_coverage(observed: Result<Option<NativeClosureCoverage>>) -> Option<NativeClosureCoverage> {
+    observed.unwrap_or_else(|error| {
+        tracing::warn!(%error, "The Original native closure roster is unavailable");
+        None
+    })
+}
+
 impl MountedFactRetirement<'_, '_> {
     pub async fn next(&mut self) -> Result<Option<FactRetirementFrame>> {
         let reader = self.reader;
@@ -226,14 +233,18 @@ impl MountedFactRetirement<'_, '_> {
         loop {
             let Some(scan) = &mut self.scan else { return Ok(None) };
             if scan.exhausted {
+                let all_rebuilt = scan.all_rebuilt;
                 let receipt = self.scan.take().and_then(FactRetirementScan::finish);
-                let Some(receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
+                let Some(mut receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
                 let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
                 let original_matches = match &self.original {
                     Some(original) => OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
                     None => true, // A retired scan used the exact signed provider request on every page.
                 };
                 let exact = self.writer == after && original_matches;
+                if exact && all_rebuilt && let Some(original) = &self.original {
+                    receipt.native_coverage = optional_native_coverage(original.native_coverage(&index));
+                }
                 reader.owner.with_live_mount(|| release.require_authority(authority))?;
                 return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
             }
@@ -276,8 +287,9 @@ impl MountedEpochRetirement<'_, '_> {
         let release = reader.release();
         let Some(scan) = &mut self.scan else { return Ok(None) };
         if scan.is_complete() {
+            let all_rebuilt = scan.all_rebuilt;
             let epoch = self.scan.take().and_then(EpochRetirement::finish);
-            let Some(epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
+            let Some(mut epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
             let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
             let original_matches = match &self.original {
                 Some(original) => OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
@@ -285,6 +297,9 @@ impl MountedEpochRetirement<'_, '_> {
             };
             reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
+                if all_rebuilt && matches!(self.source, EpochEvidenceSource::Live) && let Some(original) = &self.original {
+                    epoch.native_coverage = optional_native_coverage(original.native_coverage(&index));
+                }
                 EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.incarnation, epoch) }
             } else {
                 EpochRetirementFrame::Pending

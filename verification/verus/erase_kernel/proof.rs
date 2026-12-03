@@ -78,6 +78,15 @@ fn native_route_completion_requires_exact_effects_across_every_page() {
         && !continuing && finished && !finished_uncovered);
 }
 
+fn native_roster_readback_uses_the_same_original_and_a_later_publication() {
+    let exact = marker_scan_page::admits_native_completion_observation(true, true, 11, 12, 12, true);
+    let foreign = marker_scan_page::admits_native_completion_observation(true, false, 11, 12, 12, true);
+    let same_order = marker_scan_page::admits_native_completion_observation(true, true, 11, 11, 12, true);
+    let later = marker_scan_page::admits_native_completion_observation(true, true, 11, 13, 12, true);
+    let other_input = marker_scan_page::admits_native_completion_observation(true, true, 11, 12, 12, false);
+    assert(exact && !foreign && !same_order && !later && !other_input);
+}
+
 fn fact_retirement_reader_key_must_advance(prior: &[u8; 32]) {
     let duplicate = retirement_page::advances_retirement_reader_key(prior, prior);
     assert(!duplicate);
