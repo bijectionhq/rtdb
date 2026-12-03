@@ -451,13 +451,22 @@ impl BoundedCatalog {
             }
             None => (Bytes::new(), StatsPage::default()),
         };
-        let mut sketches = OrdMap::new();
-        let mut hlls_by_oid = BTreeMap::new();
+        let mut named = BTreeMap::new();
         for TopSketch { oid, page } in top.sketches {
-            let (image, hlls) = read_sketch_page(&store, page.into_ref()).await?;
-            if sketches.insert(oid, image).is_some() {
+            if named.insert(oid, page.into_ref()).is_some() {
                 return Err(corrupt(format!("The top page names two sketch pages of table oid {oid}")));
             }
+        }
+        let read: Vec<(u32, (SketchImage, BTreeMap<String, Vec<u8>>))> = {
+            use futures::{StreamExt as _, TryStreamExt as _};
+            let store = &store;
+            futures::stream::iter(named.into_iter().map(|(oid, page)| async move { Ok::<_, Anomaly>((oid, read_sketch_page(store, page).await?)) }))
+                .buffer_unordered(cache.sketch_fetches).try_collect().await?
+        };
+        let mut sketches = OrdMap::new();
+        let mut hlls_by_oid = BTreeMap::new();
+        for (oid, (image, hlls)) in read {
+            sketches.insert(oid, image);
             hlls_by_oid.insert(oid, hlls);
         }
         let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
@@ -1371,8 +1380,13 @@ pub struct PageCache {
     share: Arc<MemoryBudget>,
     /// What a read the catalog holds only while it folds an event, such as an output's meta file, is funded from.
     reads: Arc<MemoryBudget>,
+    /// How many sketch pages an install fetches at once.
+    sketch_fetches: usize,
     inner: Mutex<CacheInner>,
 }
+
+/// How many sketch pages an install fetches at once, unless its cache is configured otherwise.
+pub const DEFAULT_SKETCH_FETCHES: usize = 16;
 
 #[derive(Debug, Default)]
 struct CacheInner {
@@ -1402,7 +1416,12 @@ impl PageCache {
     /// A cache whose transient reads are funded from `reads`, the holder's budget, so that a cache sized at nothing
     /// still folds an event that reads one.
     pub fn funding_reads_from(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>) -> Arc<Self> {
-        Arc::new(Self { share, reads, inner: Mutex::default() })
+        Self::fetching_sketches(share, reads, std::num::NonZeroUsize::new(DEFAULT_SKETCH_FETCHES).expect("the default is not zero"))
+    }
+
+    /// A cache whose installs fetch up to `sketch_fetches` sketch pages at once.
+    pub fn fetching_sketches(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>, sketch_fetches: std::num::NonZeroUsize) -> Arc<Self> {
+        Arc::new(Self { share, reads, sketch_fetches: sketch_fetches.get(), inner: Mutex::default() })
     }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
@@ -2588,6 +2607,46 @@ mod tests {
         let reinstalled = installed(root, &store).await;
         assert_eq!(reinstalled.top_digest().unwrap(), root.digest, "the root still installs to its digest");
         assert_eq!(reinstalled.table_catalog().metadata(&table()).unwrap().hlls, BTreeMap::new());
+    }
+
+    #[tokio::test]
+    async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_roots_digest() {
+        let sealing = Arc::new(Sealing::default());
+        let store: Arc<dyn ObjectStore> = Arc::clone(&sealing) as Arc<dyn ObjectStore>;
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let tables = ["docs", "other", "archive", "still_live", "later"].map(|name| TableRef::new("public", name));
+        let mut schema = registry();
+        for (n, table) in tables.iter().enumerate() {
+            schema = schema.fold(&BTreeMap::from([(table.clone(), sketched(n as i64 + 1, &[n as i32 + 1, -(n as i32) - 7]))])).unwrap()
+                .with_sketches_changed(table);
+        }
+        let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let install = |fetches: usize| BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(),
+            PageCache::fetching_sketches(MemoryBudget::new(1 << 20), MemoryBudget::new(1 << 20), std::num::NonZeroUsize::new(fetches).unwrap()));
+
+        for fetches in [1, 2, tables.len() + 3] {
+            let installed = install(fetches).await.unwrap();
+            assert_eq!(installed.top_digest().unwrap(), root.digest, "{fetches} at once");
+            for table in &tables {
+                assert_eq!(installed.table_catalog().metadata(table).unwrap().hlls, catalog.table_catalog().metadata(table).unwrap().hlls,
+                    "{table}'s sketches, fetching {fetches} at once");
+            }
+        }
+
+        let key = |table: &TableRef| catalog.sketch_page_key(oid(table)).unwrap().unwrap();
+        sealing.puncture(&key(&tables[1]));
+        let installed = install(3).await.unwrap();
+        assert_eq!(installed.top_digest().unwrap(), root.digest, "a punctured page still installs to the root's digest");
+        assert_eq!(installed.table_catalog().metadata(&tables[1]).unwrap().hlls, BTreeMap::new());
+        assert_eq!(installed.table_catalog().metadata(&tables[2]).unwrap().hlls, catalog.table_catalog().metadata(&tables[2]).unwrap().hlls);
+
+        let tampered = key(&tables[3]);
+        let stored = sealing.inner.get(&tampered).await.unwrap();
+        let mut forged = stored.to_vec();
+        *forged.last_mut().unwrap() ^= 1;
+        sealing.inner.put(&tampered, Bytes::from(forged)).await.unwrap();
+        assert!(install(3).await.is_err(), "a page whose stored bytes differ from the root's digest is refused, however it was fetched");
     }
 
     #[test]

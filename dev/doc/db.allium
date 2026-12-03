@@ -3248,6 +3248,7 @@ value CatalogRoot {
     -- A table takes its oid when the first transaction that writes it is staged, from the one allocator holder and replay share, and the catalog adopts it before folding the table's first `Publish`.
     -- The schema page records the allocator's high-water mark, so an installed catalog never gives an oid again.
     -- Installing a root reads the schema, stats and sketch pages, so planning resolves table names, column types, definitions, row counts and sketches through them.
+    -- Install fetches a root's sketch pages concurrently, at most its page cache's configured number at once, and checks each against the digest the top page names for it, whatever order they arrive in.
     -- Definitions and their constraint literals are not entity data, so no erasure rewrites the schema page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
     -- Every page reference carries the referenced page's digest, so installing a root authenticates every page it loads.
