@@ -973,6 +973,50 @@ rule DisposeNativeApplication {
 -- The tenure rules above (TakeWriter, MoveHolder, Park, MaintainParkedApplication) describe the path the control plane still drives until it moves onto these.
 -- The database side of each rule is in db.allium: WriterOpensOnWonHead, ParkSealsColdRoot, ColdRestore, FreshRead and WriterTrimsOncePerEpoch.
 
+-- A node reaches heads and segments through one log tier, LogkeeperLogs, opened at startup from its certificate, its registers store, the cell's keepers and the cell's limits.
+-- Heads are registers in the node's own registers store, beside the directory's, written create-only or by compare-and-set.
+-- A store write whose outcome is unknown is ambiguous to Logkeeper, a busy store is busy, and a failed condition loses the register.
+-- Segments live on the keepers `--keepers` lists, each by member id, zone and address, reached over mTLS under the node's certificate.
+-- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
+-- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
+-- See: multi/src/cell.rs (LogkeeperLogs, HeadRegisters), journal-logkeeper/src/log/logkeeper.rs
+
+rule NodeOpensItsLogTier {
+    -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
+    -- A node whose two differ would never recognise a head it won, so it refuses to start with `rtdb.multi/writer-key-mismatch`.
+    -- See: multi/src/cell.rs (LogkeeperLogs::connect)
+    when: NodeStarted(node)
+
+    requires: node.keeper_transport.key_digest = node.certificate.spki_digest
+
+    ensures: LogTierOpened(node, node.cell_limits)
+}
+
+rule CellLimitsComeFromTheNode {
+    -- The cell's limits are four values from the node's flags: q (`--q-cell-ms`), the journal quota (`--quota-bytes`), the record cap (`--max-record-bytes`) and the application journal id (`--journal`).
+    -- q is also the writer silence the keepers enforce, so the keepers' own q equals it, and a q of zero is refused.
+    -- Logkeeper bounds an append by its record count, so a node has no batch byte limit.
+    -- Each log reports its cell's limits, and a database reads them through its seat's log.
+    -- A key rotation grants readers q plus the clock drift bound before the retiring generation's key goes.
+    -- See: multi/src/main.rs, db/src/journal.rs (Stream::cell_limits), db/src/multi/rotation.rs (rotation_plan)
+    when: NodeStarted(node)
+
+    requires: node.flags.q_cell_ms > 0
+
+    ensures: LogTierOpened(node, CellLimits(node.flags.q_cell_ms, node.flags.quota_bytes, node.flags.max_record_bytes, node.flags.journal))
+}
+
+rule UnsetCellLimitsFailClosed {
+    -- A log that reports no limits, or a q of zero, has no cell limits.
+    -- A database on such a log refuses every funded write and timed Store append as unavailable with `rtdb/cell-limits-unset`, and advertises neither.
+    -- See: db/src/multi/funded.rs (order_funded), db/src/multi/timed_store.rs (order_timed_store)
+    when: FundedOrTimedStoreWrite(database, write)
+
+    requires: database.seat.log.limits is unset
+
+    ensures: Refused(write, unavailable, "rtdb/cell-limits-unset")
+}
+
 rule WakeOnHead {
     when: WakeRequested(database)
 
