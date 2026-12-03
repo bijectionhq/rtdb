@@ -1591,7 +1591,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_storage::Error::UnitErased { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_storage::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }
@@ -2576,12 +2576,12 @@ mod tests {
     impl ObjectStore for Sealing {
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
-            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::UnitErased { key: key.to_string() }); }
+            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
             let stored = self.inner.get(key).await?;
             Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
         }
         async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> {
-            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::UnitErased { key: key.to_string() }); }
+            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
             let stored = self.inner.get(key).await?;
             if sha256(&stored) != expected.sha256 { return Err(rtdb_storage::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
             Ok(stored.slice(32..))

@@ -78,8 +78,8 @@ mod tests {
     }
 
     #[test]
-    fn a_destroyed_unit_reports_a_permanent_refusal() {
-        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Forbidden, "rtdb/unit-erased", "erased")), ("42501", false));
+    fn an_unexplained_lost_key_reports_an_internal_error() {
+        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Fault, "rtdb/unit-unreadable", "key lost")), ("XX000", true));
     }
 
     #[test]

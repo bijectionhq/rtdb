@@ -395,7 +395,7 @@ mod tests {
         domain.keys.puncture_object(&key, seal).await.unwrap();
         domain.clock.advance(keyhome::L_KEY);
         let erased = node.units.get_expecting(&key, &digest).await.unwrap_err();
-        assert!(matches!(erased, Error::UnitErased { .. }), "{erased:?}");
-        assert!(matches!(node.units.get(&key).await.unwrap_err(), Error::UnitErased { .. }));
+        assert!(matches!(erased, Error::KeyPunctured { .. }), "{erased:?}");
+        assert!(matches!(node.units.get(&key).await.unwrap_err(), Error::KeyPunctured { .. }));
     }
 }

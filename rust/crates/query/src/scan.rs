@@ -1229,22 +1229,28 @@ fn summary_bytes(count: usize) -> Result<usize> {
 }
 
 /// A loaded page's rows.
-enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>) }
+/// `Absent` is a file page whose key is lost and which the read law explains: it holds no row.
+enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(Arc<IndexBatch>), Absent }
 struct LoadedPage { rows: ActiveRows, deferred: bool, _reservation: Arc<MemoryReservation>, _charge: Option<Arc<MemoryReservation>> }
 impl ActiveRows {
-    fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len() } }
+    fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
     fn row(&self, index: usize) -> Result<RowSource> {
-        match self { Self::Live { table, rows } => table.row_at(rows.located[index]), Self::File(batch) => Ok(RowSource { batch: Arc::clone(batch), row: index }) }
+        match self {
+            Self::Live { table, rows } => table.row_at(rows.located[index]),
+            Self::File(batch) => Ok(RowSource { batch: Arc::clone(batch), row: index }),
+            Self::Absent => Err(absent_row()),
+        }
     }
     /// The batch holding row `index`, the slot that names it within this page, and the row's position in it.
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
             Self::Live { table, rows } => { let at = rows.located[index]; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
             Self::File(batch) => Ok((0, batch, u32::try_from(index).map_err(|_| invalid("page-size", "A page row exceeds u32 addressing"))?)),
+            Self::Absent => Err(absent_row()),
         }
     }
     fn header(&self, index: usize) -> Result<EventHeader> {
-        match self { Self::Live { rows, .. } => Ok(rows.headers[index]), Self::File(batch) => batch.header(index) }
+        match self { Self::Live { rows, .. } => Ok(rows.headers[index]), Self::File(batch) => batch.header(index), Self::Absent => Err(absent_row()) }
     }
     fn check_path_order(&self, lower: Iid, upper: Iid) -> Result<()> {
         let mut previous: Option<EventHeader> = None;
@@ -1283,6 +1289,8 @@ impl ActiveRows {
         Ok(low)
     }
 }
+fn absent_row() -> Anomaly { invalid("absent-page", "A page the read law reads as absent holds no row") }
+
 fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&ActiveRows], iid: Iid, upper: Iid) -> Result<Option<Head>> {
     while let Some(pending) = next.filter(|pending| pending.header.iid == iid) {
         if let Some(following) = active[pending.active].after_iid(pending, upper)? {
@@ -3358,7 +3366,23 @@ impl PartitionScan {
         }
     }
 
+    /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     async fn load(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
+        match self.load_page(index, wire, filter).await {
+            Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
+                let page = &self.pages.entries[index];
+                let PageSource::File { .. } = page.source else { return Err(error) };
+                let oldest = page.summary.temporal.map_or(Timestamp::MIN, |summary| summary.min_system_from);
+                rtdb_index::read::explain_missing_page(&self.snapshot, &self.scan.table.name.table, page.lower, page.upper, oldest)?;
+                let reservation = self.execution.context.memory.reserve(std::mem::size_of::<LoadedPage>() + 256)?;
+                self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
+                Ok(())
+            }
+            loaded => loaded,
+        }
+    }
+
+    async fn load_page(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
         self.execution.context.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
         let reservation = self.execution.context.memory.reserve(std::mem::size_of::<LoadedPage>() + 256)?;

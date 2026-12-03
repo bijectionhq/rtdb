@@ -79,8 +79,9 @@ pub enum Error {
     #[error("unit {key} does not open: {reason}")]
     CorruptUnit { key: String, reason: String },
     /// A page of the unit was punctured in its keyring, or its keyring retired, so its plaintext is gone.
-    #[error("unit {key} was erased")]
-    UnitErased { key: String },
+    /// Storage cannot say why: the read law answers absent where an erase or a revocation explains it.
+    #[error("unit {key} lost its key")]
+    KeyPunctured { key: String },
     /// The key home holds no keyring of the publication the unit names.
     #[error("no keyring for unit {key}")]
     UnitKeyMissing { key: String },
@@ -144,7 +145,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::Deposed { epoch, promised } => (Category::Conflict, "rtdb.storage/deposed", serde_json::json!({"epoch": epoch, "promised": promised})),
             Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
             Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
-            Error::UnitErased { key } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key})),
+            Error::KeyPunctured { key } => (Category::Fault, "rtdb/unit-unreadable", serde_json::json!({"key": key})),
             Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
             Error::ForeignKeyring { key } => (Category::Fault, "rtdb/foreign-keyring", serde_json::json!({"key": key})),
             Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),

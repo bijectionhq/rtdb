@@ -317,7 +317,7 @@ impl<'a> ContentAudit<'a> {
             |header| { holds |= header.system_from <= t_e; Ok(()) }).await;
         match read {
             Ok(pages) => self.settle(name, holds, pages).await,
-            Err(error) if error.code == "rtdb/unit-erased" => Ok(Read::Clean),
+            Err(error) if error.code == "rtdb/unit-unreadable" => Ok(Read::Clean),
             Err(error) => Err(error),
         }
     }
@@ -355,7 +355,7 @@ impl<'a> ContentAudit<'a> {
                         |iid, system_from| { holds |= system_from <= t_e && subjects.contains(&iid); Ok(()) }).await;
                     match read {
                         Ok(pages) => self.settle(name, holds, pages).await?,
-                        Err(error) if error.code == "rtdb/unit-erased" => Read::Clean,
+                        Err(error) if error.code == "rtdb/unit-unreadable" => Read::Clean,
                         Err(error) => return Err(error),
                     }
                 }
@@ -589,7 +589,7 @@ impl DomainStorage {
                     if outside.contains(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.store.get(&page).await {
                         Ok(_) => audit.sketch_pages += 1,
-                        Err(rtdb_storage::Error::UnitErased { .. }) => {}
+                        Err(rtdb_storage::Error::KeyPunctured { .. }) => {}
                         Err(error) => return Err(error.into()),
                     }
                 }
@@ -804,7 +804,7 @@ impl DomainStorage {
             if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
             match self.store.get(&object).await {
                 Ok(_) => {}
-                Err(rtdb_storage::Error::UnitErased { .. }) => continue,
+                Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.units.seal_of(&object).await?;

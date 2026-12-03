@@ -94,7 +94,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let mut refused = 0;
     for name in objects {
         if let Err(error) = copies.get(&rtdb_store::ObjectKey::new(name).unwrap()).await {
-            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-erased");
+            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-unreadable");
             refused += 1;
         }
     }

@@ -568,7 +568,7 @@ impl DomainStorage {
             let Some(named) = keys.recorded_objects(ring).await? else { continue };
             for (key, seal) in objects {
                 match keys.puncture_object(key, seal).await {
-                    Ok(()) | Err(StorageError::UnitErased { .. }) => {}
+                    Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
                     Err(error) => return Err(error.into()),
                 }
             }

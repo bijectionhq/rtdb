@@ -327,7 +327,7 @@ mod tests {
         let body = plaintext(2 * FRAME_BYTES as usize);
         let sealed = seal(&keys, SEAL, &name, &body).unwrap();
         keys.puncture_page(Leaf { object: u32::from(SEAL.object), page: 1 }).unwrap();
-        assert!(matches!(open(&keys, &name, &sealed), Err(Error::UnitErased { .. })));
+        assert!(matches!(open(&keys, &name, &sealed), Err(Error::KeyPunctured { .. })));
         let header = UnitHeader::parse(&name, &sealed).unwrap();
         let range = 0..FRAME_BYTES;
         let physical = header.physical(&header.covering(&name, &range).unwrap());

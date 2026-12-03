@@ -2728,7 +2728,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     cell.keyrings.retire(*ring).await.unwrap();
     assert!(node_b.get(&unit).await.is_ok(), "within its lease node B still serves what it cached");
     clock.advance(L_KEY);
-    assert_eq!(Anomaly::from(node_b.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased",
+    assert_eq!(Anomaly::from(node_b.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable",
         "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 

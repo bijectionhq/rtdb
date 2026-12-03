@@ -23,7 +23,7 @@ use crate::{Error, ObjectKey, Result};
 pub(crate) fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
     match error {
-        keyhome::Error::Punctured | keyhome::Error::Destroyed => Error::UnitErased { key },
+        keyhome::Error::Punctured | keyhome::Error::Destroyed => Error::KeyPunctured { key },
         keyhome::Error::Unavailable(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
         keyhome::Error::Conflict => Error::Remote { key, message: "the key home changed under a write".into() },
         keyhome::Error::Corrupt(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },
@@ -101,7 +101,7 @@ impl UnitKeyrings {
 
     /// The keyring `seal` names, and the end of its lease on the lease clock: the copy read within [`L_KEY`], else one
     /// read afresh. `object` names the unit in an error; a keyring the key home does not hold refuses
-    /// `rtdb/unit-key-missing`, and one it retired, `rtdb/unit-erased`.
+    /// `rtdb/unit-key-missing`, and one it retired, `rtdb/unit-unreadable`.
     pub async fn lease(
         &self,
         object: &ObjectKey,
@@ -464,7 +464,7 @@ mod tests {
 
         assert!(matches!(
             opening.await.unwrap(),
-            Err(Error::UnitErased { .. })
+            Err(Error::KeyPunctured { .. })
         ));
         assert!(keyrings.leases.lock().is_empty());
     }

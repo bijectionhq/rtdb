@@ -734,9 +734,9 @@ mod tests {
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
         clock.advance(keyhome::L_KEY);
         let erased = store.get(&unit).await.unwrap_err();
-        assert!(matches!(&erased, Error::UnitErased { .. }));
-        assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-erased");
-        assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-erased");
+        assert!(matches!(&erased, Error::KeyPunctured { .. }));
+        assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-unreadable");
     }
 
     /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
@@ -797,7 +797,7 @@ mod tests {
         puncture(&store, &raw, &unit).await;
         clock.advance(keyhome::L_KEY);
         for _ in 0..2 {
-            assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
+            assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-unreadable");
         }
     }
 }

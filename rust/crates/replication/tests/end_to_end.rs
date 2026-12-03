@@ -289,7 +289,7 @@ impl Puncturing {
     fn puncture(&self, key: ObjectKey) { self.punctured.lock().insert(key); }
 
     fn open(&self, key: &ObjectKey) -> rtdb_storage::Result<()> {
-        if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::UnitErased { key: key.to_string() }); }
+        if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::KeyPunctured { key: key.to_string() }); }
         Ok(())
     }
 }
