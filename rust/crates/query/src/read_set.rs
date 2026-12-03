@@ -169,7 +169,7 @@ pub async fn prefetch(
             }
             ReadKey::Receipt { namespace, key } => {
                 let table = table_of(RECEIPTS);
-                let iid = receipt_iid(namespace.as_ref(), key);
+                let iid = receipt_iid(*namespace, key);
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
                 set.receipts.insert((*namespace, key.clone()), visible_at(&events, at.system_time).cloned());
             }
