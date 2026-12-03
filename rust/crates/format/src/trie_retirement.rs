@@ -46,8 +46,8 @@ pub struct ResetRetirementCut {
 }
 
 impl ResetRetirementCut {
-    pub fn admits(self, block: &crate::catalog::BlockCatalog, still_retained: bool) -> bool {
-        reset::reset_allows_retirement(self.block.0, self.naming_epoch, block.block_index().0, block.naming_epoch(), still_retained)
+    pub fn admits(self, block: BlockIndex, naming_epoch: u64, still_retained: bool) -> bool {
+        reset::reset_allows_retirement(self.block.0, self.naming_epoch, block.0, naming_epoch, still_retained)
     }
 }
 

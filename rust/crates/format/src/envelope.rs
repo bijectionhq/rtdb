@@ -5,25 +5,7 @@ use rtdb_types::{Anomaly, BlockIndex, PhysicalObjectVersion, PlacedAttempt, Resu
 use crate::stage_binding::{InvalidStageJournal, checked_journal_fields, stage_coordinates};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
-const REQUIRED_REPLICA_PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 0];
 pub(crate) use decoder::UNSEQUENCED_TERM_SEQUENCE;
-
-fn requires_boundary_support(body: &ReplicaBody) -> bool {
-    matches!(body, ReplicaBody::BlockBoundary(boundary)
-        if boundary.deferred_checkpoint == Some(true))
-}
-
-fn check_boundary_support(body: Option<&ReplicaBody>, required: bool) -> Result<()> {
-    if body.is_some_and(requires_boundary_support) != required {
-        return Err(invalid("Replica framing and checkpoint boundary mode disagree"));
-    }
-    if let Some(ReplicaBody::BlockBoundary(boundary)) = body {
-        if boundary.deferred_checkpoint == Some(false) {
-            return Err(invalid("Invalid deferred checkpoint boundary"));
-        }
-    }
-    Ok(())
-}
 
 pub mod barrier;
 pub mod chained;
@@ -38,7 +20,7 @@ mod framing_bytes;
 pub mod intake;
 mod wire;
 pub use decoder::{ReplicaEnvelope, ReplicaFrame, SourceMessage, decode_replica_outcome_attempt, encode_replica_outcome_attempt};
-pub use extension::{block_uses_extension, replica_uses_extension, source_uses_extension, table_block_uses_extension, tx_uses_extension};
+pub use extension::{replica_uses_extension, source_uses_extension, tx_uses_extension};
 use wire::{skip_wire, wire_key};
 
 const ADMITTED_OFFLOAD_STORAGE: i32 = -1;
@@ -58,7 +40,7 @@ impl SourceMessage {
         let mut cursor = 0;
         while cursor < payload.len() {
             let (field, wire, body) = wire_key(payload, cursor).map_err(invalid)?;
-            if matches!(field, 1..=4 | SOURCE_TX | SOURCE_ARTEFACTS_ADDED | SOURCE_ARTEFACTS_REMOVED | SOURCE_SERVING_TRANSACT) {
+            if matches!(field, 1 | 3 | 4 | SOURCE_TX | SOURCE_ARTEFACTS_ADDED | SOURCE_ARTEFACTS_REMOVED | SOURCE_SERVING_TRANSACT) {
                 if wire != 2 { return Err(invalid("Source message body must be length-delimited")); }
                 transaction = matches!(field, SOURCE_TX | SOURCE_SERVING_TRANSACT);
             }
@@ -306,25 +288,14 @@ impl crate::log::proto::ResolvedTx {
 
 impl ReplicaFrame {
     pub fn has_external_payload(bytes: &[u8]) -> Result<bool> {
-        if bytes.starts_with(&REQUIRED_REPLICA_PREFIX) {
-            return Self::decode(bytes).map(|_| false);
-        }
         decoder::has_external_payload(bytes)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if let Some(body) = bytes.strip_prefix(&REQUIRED_REPLICA_PREFIX) {
-            return Self::decode_body(body, true);
-        }
-        let frame = decoder::decode_replica_frame(bytes)?;
-        check_boundary_support(frame.message.as_ref(), false)?;
-        Ok(frame)
+        decoder::decode_replica_frame(bytes)
     }
 
     pub fn decode_bytes(bytes: Bytes) -> Result<Self> {
-        if bytes.starts_with(&REQUIRED_REPLICA_PREFIX) {
-            return Self::decode_body(bytes.slice(REQUIRED_REPLICA_PREFIX.len()..), true);
-        }
         let Some(&header) = bytes.first() else { return Err(invalid("Empty replica message")); };
         let body = match header {
             PROTOBUF_LOG_HEADER => bytes.slice(1..),
@@ -332,13 +303,12 @@ impl ReplicaFrame {
             RTDB_EXTENSION_LOG_HEADER => return Err(invalid("RTDB extension replica record is missing its XTDB refusal prefix")),
             _ => return Err(decoder_leaves::unknown_header(header, "replica")),
         };
-        Self::decode_body(body, false)
+        Self::decode_body(body)
     }
 
-    fn decode_body(body: impl prost::bytes::Buf, required: bool) -> Result<Self> {
+    fn decode_body(body: impl prost::bytes::Buf) -> Result<Self> {
         let message = crate::log::proto::ReplicaLogMessage::decode(body).map_err(|error| invalid(error.to_string()))?;
         decoder_leaves::check_stage(&message.message)?;
-        check_boundary_support(message.message.as_ref(), required)?;
         let (term, term_sequence) = decoder::replica_coordinates(message.term_id, message.term_seq)?;
         Ok(Self { term, term_sequence, message: message.message })
     }
@@ -363,25 +333,15 @@ impl ReplicaEnvelope {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Option<Self>> {
-        if bytes.starts_with(&REQUIRED_REPLICA_PREFIX) {
-            return Ok(ReplicaFrame::decode(bytes)?.into_envelope());
-        }
-        let envelope = decoder::decode_replica_envelope(bytes)?;
-        check_boundary_support(envelope.as_ref().map(|envelope| &envelope.message), false)?;
-        Ok(envelope)
+        decoder::decode_replica_envelope(bytes)
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        if !requires_boundary_support(&self.message) { return decoder::encode_replica_envelope(self); }
-        let mut output = Vec::with_capacity(self.encoded_len());
-        Self::encode_body(self.term, self.term_sequence, &self.message, &mut output);
-        output
+        decoder::encode_replica_envelope(self)
     }
 
     fn prefix(message: &ReplicaBody) -> &'static [u8] {
-        if requires_boundary_support(message) {
-            &REQUIRED_REPLICA_PREFIX
-        } else if replica_uses_extension(message) {
+        if replica_uses_extension(message) {
             &[RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX[0]]
         } else {
             &[PROTOBUF_LOG_HEADER]

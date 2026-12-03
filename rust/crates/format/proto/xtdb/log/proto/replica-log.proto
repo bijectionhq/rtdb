@@ -9,9 +9,6 @@ option java_multiple_files = true;
 message ReplicaLogMessage {
     oneof message {
         ResolvedTx resolved_tx = 1;
-        TriesAdded tries_added = 2;
-        BlockBoundary block_boundary = 3;
-        BlockUploaded block_uploaded = 4;
         NoOp no_op = 5;
         TriesDeleted tries_deleted = 6;
         OversizedMessage oversized_message = 8;
@@ -21,7 +18,8 @@ message ReplicaLogMessage {
         TablesRetired tables_retired = 1002;
     }
 
-    reserved 10 to 12;
+    // 2 to 4 were TriesAdded, BlockBoundary and BlockUploaded, retired with the block catalog.
+    reserved 2 to 4, 10 to 12;
 
     // The recorded leader term used for read-side fencing.
     int64 term_id = 7;
@@ -81,14 +79,6 @@ message AcceptanceStage {
     // clock certificate envelope that justified it.
     sfixed64 journal_cutoff_micros = 3;
     bytes clock_certificate_sha256 = 4;
-}
-
-message BlockBoundary {
-    int64 block_index = 1;
-    int64 latest_processed_msg_id = 2;
-    bytes external_source_token = 3;
-    reserved 1000;
-    bool deferred_checkpoint = 1001;
 }
 
 message NoOp {

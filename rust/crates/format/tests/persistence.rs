@@ -5,8 +5,7 @@ use std::sync::Arc;
 use arrow_array::Array;
 use prost::Message;
 use rtdb_format::{basis, columns, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, envelope::SourceMessage, ipc, keys::*};
-use rtdb_format::catalog::{BlockCatalog, FIRST_TABLE_OID, TableBlock};
-use rtdb_format::generated::xtdb::{block::proto::Block, log::proto as pb};
+use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_types::{BlockIndex, EventOp, Iid, Interval, ListKind, LogicalType, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, TxBasis, TxId, Value};
 
 #[test]
@@ -51,7 +50,6 @@ fn trie_keys_and_recorded_slugs_retain_existing_object_paths() {
     assert_eq!(key.block_index(), BlockIndex(16));
     assert_eq!(key.to_string(), "l02-r20260501-p03-b110");
     assert_eq!(slug.data_key(&key), "tables/public$a$b$c/data/l02-r20260501-p03-b110.arrow");
-    assert_eq!(slug.block_key(BlockIndex(16)).unwrap(), "tables/public$a$b$c/blocks/b110.binpb");
     assert_eq!(oversized_block_index("oversized/b110-a-b.binpb"), Some(BlockIndex(16)));
     assert!(TableSlug::recorded("../other").is_err());
 }
@@ -169,69 +167,6 @@ fn unsequenced_flush_requests_remain_ignored() {
 }
 
 #[test]
-fn checkpoint_refuses_the_old_name_only_envelope() {
-    let block = Block { block_index: Some(1), ..Default::default() };
-    let mut bytes = block.encode_to_vec();
-    bytes.extend_from_slice(b"\x1a\x08public/a");
-    assert!(BlockCatalog::decode(&bytes).is_err());
-}
-
-#[test]
-fn checkpoint_refuses_duplicate_recorded_oids() {
-    use rtdb_format::catalog::TableEntry;
-
-    let entries = ["first", "second"].map(|name| TableEntry::new(FIRST_TABLE_OID, TableRef::new("public", name)).unwrap().to_proto());
-    let error = BlockCatalog::from_proto(Block { block_index: Some(0), latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), tables: entries.to_vec(), ..Default::default() }).unwrap_err();
-    assert_eq!(error.message.as_deref(), Some("Block catalog contains duplicate table names or OIDs"));
-}
-
-#[test]
-fn accepts_reference_table_schemas_without_accepting_old_checkpoint_roots() {
-    let samples: [(&[u8], &[u8], Option<i32>); 2] = [
-        (
-            include_bytes!("../../../../src/test/resources/xtdb/trie-catalog-test/node-2.0.0/objects/v06/blocks/b04.binpb"),
-            include_bytes!("../../../../src/test/resources/xtdb/trie-catalog-test/node-2.0.0/objects/v06/tables/public$docs/blocks/b04.binpb"),
-            None,
-        ),
-        (
-            include_bytes!("../../../../src/test/resources/xtdb/trie-catalog-test/node-fcb7714ea/objects/v06/blocks/b04.binpb"),
-            include_bytes!("../../../../src/test/resources/xtdb/trie-catalog-test/node-fcb7714ea/objects/v06/tables/public$docs/blocks/b04.binpb"),
-            Some(pb::TrieState::Garbage as i32),
-        ),
-    ];
-    for (block_bytes, table_bytes, l0_state) in samples {
-        assert!(BlockCatalog::decode(block_bytes).is_err());
-
-        let table = TableBlock::decode(table_bytes).unwrap();
-        assert!(table.partitions().is_empty());
-        assert_eq!(table.row_count(), 8000);
-        assert_eq!(table.trie_details().count(), 24);
-        let first = table.trie_details().next().unwrap();
-        assert_eq!(first.trie_key.as_deref(), Some("l00-rc-b00"));
-        assert_eq!(first.trie_state, l0_state);
-        let types = table.column_types().unwrap();
-        assert_eq!(types.keys().map(String::as_str).collect::<Vec<_>>(), ["foo", "_id"]);
-        let hlls = table.column_hlls();
-        assert_eq!(hlls.len(), 2);
-        let columns = types.iter().map(|(name, ty)| {
-            (name.clone(), columns::column_from_type(ty, Some(hlls[name].to_vec())).unwrap())
-        }).collect();
-        let written = TableBlock::from_parts(columns, &types, table.row_count(), vec![]).unwrap();
-        assert_eq!(written.as_proto().arrow_schema, table.as_proto().arrow_schema);
-        assert_eq!(written.column_types().unwrap(), types);
-        assert_eq!(written.column_hlls(), hlls);
-        assert_eq!(written.encode()[0], 0x0a);
-
-        let mut earlier_rtdb = table.as_proto().clone();
-        let schema = ipc::read_schema_message(table.as_proto().arrow_schema.as_deref().unwrap()).unwrap();
-        earlier_rtdb.arrow_schema = Some(ipc::write_schema_message(&schema).unwrap());
-        let earlier_rtdb = TableBlock::decode(&earlier_rtdb.encode_to_vec()).unwrap();
-        assert_eq!(earlier_rtdb.column_types().unwrap(), types);
-        assert_eq!(earlier_rtdb.column_hlls(), hlls);
-    }
-}
-
-#[test]
 fn refuses_the_legacy_source_transaction_in_the_local_log_fixture() {
     let log = include_bytes!("../../../../src/test/resources/xtdb/compactor-reset-node/log/LOG");
     const FIRST_PAYLOAD: std::ops::Range<usize> = 13..13 + 0x85c;
@@ -260,10 +195,6 @@ fn nested_column_types_keep_bottom_null_and_missing_distinct() {
     let encoded = columns::column_from_type(&ty, Some(vec![1, 2, 3])).unwrap();
     assert_eq!(columns::logical_type(&encoded).unwrap(), ty);
     assert_eq!(encoded.hll.as_deref(), Some([1, 2, 3].as_slice()));
-    let block = TableBlock::from_parts(BTreeMap::from([("doc".into(), encoded)]), &Default::default(), 3, Vec::new()).unwrap();
-    let decoded = TableBlock::decode(&block.encode()).unwrap();
-    assert_eq!(decoded.column_types().unwrap()["doc"], ty);
-    assert_eq!(decoded.column_hlls()["doc"], [1, 2, 3]);
 }
 
 fn events() -> Vec<StoredEvent> {

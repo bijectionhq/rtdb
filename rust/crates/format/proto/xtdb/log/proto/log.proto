@@ -13,11 +13,11 @@ option java_multiple_files = true;
 
 message SourceLogMessage {
     // 5 was block_uploaded, only ever written by unreleased builds between 2.1 and 2.2.
-    reserved 5;
+    // 2 was tries_added, retired with the block catalog.
+    reserved 2, 5;
 
     oneof message {
         FlushBlock flush_block = 1;
-        TriesAdded tries_added = 2;
         AttachDatabase attach_database = 3;
         DetachDatabase detach_database = 4;
         Tx tx = 6;
@@ -63,30 +63,8 @@ message ReplaySubmission {
     reserved 4;
 }
 
-message BlockUploaded {
-    int32 storage_version = 1;
-    int32 storage_epoch = 2;
-    int64 block_index = 3;
-    int64 latest_processed_msg_id = 4;
-    repeated TrieDetails tries = 5;
-    bytes external_source_token = 6;
-    // The block catalog's naming epoch, when above 0: its compaction outputs carry trie keys XTDB cannot parse,
-    // so the record is framed for XTDB to refuse. See dev/doc/db.allium (XtdbRefusesRtdbExtensionRecords).
-    int64 naming_epoch = 1000;
-    // SHA-256 of the exact encoded block catalog selected by this upload.
-    bytes catalog_sha256 = 1001;
-    reserved 7, 8;
-}
-
 message FlushBlock {
     int64 expected_block_idx = 2;
-}
-
-message TriesAdded {
-    int32 storage_version = 2;
-    int32 storage_epoch = 3;
-    repeated TrieDetails tries = 1;
-    int64 source_msg_id = 4;
 }
 
 message Publication {

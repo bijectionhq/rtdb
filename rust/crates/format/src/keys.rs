@@ -306,9 +306,6 @@ impl TableSlug {
         self.owner_artefact_key(&ArtefactOwner::of(trie, record)?, record.kind(), record.definition_id(), record.definition_version())
     }
 
-    pub fn block_key(&self, block: BlockIndex) -> Result<String> {
-        Ok(format!("{}/{}", self.table_prefix(), block_key(block)?))
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
@@ -526,16 +523,6 @@ impl FromStr for TrieKey {
         let block = signed_position(parts.last().unwrap().strip_prefix('b').ok_or_else(|| invalid_key(key))?)?;
         Ok(Self::new(level, recency, part, BlockIndex(block))?.with_epoch(epoch))
     }
-}
-
-pub fn block_key(block: BlockIndex) -> Result<String> {
-    Ok(format!("blocks/b{}.binpb", lex_hex(nonnegative(block.0, "block index")?)))
-}
-
-pub fn block_index_from_key(key: &str) -> Result<BlockIndex> {
-    let name = key.rsplit('/').next().unwrap_or(key);
-    let index = name.strip_prefix('b').and_then(|value| value.strip_suffix(".binpb")).ok_or_else(|| invalid_key(key))?;
-    Ok(BlockIndex(signed_position(index)?))
 }
 
 pub fn oversized_key(block: BlockIndex, payload_id: &str) -> Result<String> {

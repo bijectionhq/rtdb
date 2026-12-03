@@ -2,8 +2,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::{Message, bytes::Bytes};
-use rtdb_format::block::proto as block_pb;
-use rtdb_format::catalog::{BlockCatalog, TableBlock};
 use rtdb_format::envelope::{
     ReplicaBody, ReplicaEnvelope, ReplicaFrame, SourceBody, SourceMessage, replica_uses_extension, source_uses_extension,
 };
@@ -13,31 +11,22 @@ use rtdb_types::{BlockIndex, StorageEpoch, StorageVersion, Term, TermSequence};
 
 const LOG_PROTO: &str = include_str!("../proto/xtdb/log/proto/log.proto");
 const REPLICA_PROTO: &str = include_str!("../proto/xtdb/log/proto/replica-log.proto");
-const BLOCK_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/meta/block/proto/block.proto");
 
-/// The field numbers of each message the fork shares with XTDB, as upstream (0b9fa440f2) declares them.
+/// The field numbers of each message the fork shares with XTDB, as upstream (0b9fa440f2) declares them,
+/// less the block-catalog records RTDB retired: TriesAdded, BlockUploaded and BlockBoundary.
 const UPSTREAM: &[(&str, &str, &[u32])] = &[
-    (LOG_PROTO, "SourceLogMessage", &[1, 2, 3, 4, 6]),
+    (LOG_PROTO, "SourceLogMessage", &[1, 3, 4, 6]),
     (LOG_PROTO, "Tx", &[1, 2, 3, 4, 5, 6]),
-    (LOG_PROTO, "BlockUploaded", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "FlushBlock", &[2]),
-    (LOG_PROTO, "TriesAdded", &[1, 2, 3, 4]),
     (LOG_PROTO, "TemporalMetadata", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "TrieMetadata", &[1, 2]),
-    (LOG_PROTO, "TrieDetails", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "AttachDatabase", &[1, 2]),
     (LOG_PROTO, "DetachDatabase", &[1]),
-    (REPLICA_PROTO, "ReplicaLogMessage", &[1, 2, 3, 4, 5, 6, 7, 8, 9]),
+    (REPLICA_PROTO, "ReplicaLogMessage", &[1, 5, 6, 7, 8, 9]),
     (REPLICA_PROTO, "TriesDeleted", &[1, 2]),
     (REPLICA_PROTO, "ResolvedTx", &[1, 2, 3, 4, 5, 6, 7, 8, 9]),
-    (REPLICA_PROTO, "BlockBoundary", &[1, 2, 3]),
     (REPLICA_PROTO, "NoOp", &[1]),
     (REPLICA_PROTO, "OversizedMessage", &[1, 2, 3, 4]),
-    (BLOCK_PROTO, "Partition", &[1, 2, 3, 4, 5]),
-    (BLOCK_PROTO, "TableBlock", &[1, 2, 3, 4, 5, 6]),
-    (BLOCK_PROTO, "TxKey", &[1, 2]),
-    (BLOCK_PROTO, "TableEntry", &[1, 2, 3, 4]),
-    (BLOCK_PROTO, "Block", &[1, 2, 4, 5, 6, 7, 8, 9, 10]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,12 +47,6 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("Tx", 1002, Fork::Framed),
     ("Tx", 1003, Fork::Framed),
     ("Tx", 1004, Fork::Framed),
-    ("BlockUploaded", 1001, Fork::Annotation("the digest of the block file, which XTDB reads by its key")),
-    ("BlockUploaded", 1000, Fork::Framed),
-    ("TrieDetails", 1000, Fork::Framed),
-    ("TrieDetails", 1001, Fork::Annotation("the object versions of immutable files, which XTDB reads by their keys")),
-    ("TrieDetails", 1003, Fork::Annotation("the size of the metadata file, which the object provider also supplies")),
-    ("TrieDetails", 1004, Fork::Annotation("the routing prefix and digests for accelerated point reads")),
     ("ReplicaLogMessage", 1000, Fork::Framed),
     ("ReplicaLogMessage", 1001, Fork::Framed),
     ("ReplicaLogMessage", 1002, Fork::Framed),
@@ -72,23 +55,10 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("ResolvedTx", 1002, Fork::Framed),
     ("ResolvedTx", 1003, Fork::Framed),
     ("ResolvedTx", 1004, Fork::Framed),
-    ("BlockBoundary", 1001, Fork::Framed),
     ("NoOp", 1000, Fork::Framed),
     ("NoOp", 1001, Fork::Framed),
     ("OversizedMessage", 1000, Fork::Annotation("the digest of the payload, which XTDB fetches by its key")),
     ("OversizedMessage", 1001, Fork::Framed),
-    ("TableBlock", 1000, Fork::Framed),
-    ("TableBlock", 1001, Fork::Framed),
-    ("TableBlock", 1002, Fork::Framed),
-    ("TableBlock", 1003, Fork::Framed),
-    ("TableBlock", 1004, Fork::Framed),
-    ("TableBlock", 1005, Fork::Framed),
-    ("TableBlock", 1006, Fork::Framed),
-    ("Block", 1000, Fork::Framed),
-    ("Block", 1001, Fork::Annotation("the digests of the table block files, which XTDB reads by their keys")),
-    ("Block", 1002, Fork::Framed),
-    ("Block", 1003, Fork::Framed),
-    ("Block", 1004, Fork::Annotation("the UTF-16 registry allocation order")),
 ];
 
 
@@ -140,31 +110,10 @@ fn annotation_fields() -> BTreeSet<(&'static str, u32)> {
     FORK_FIELDS.iter().filter(|(_, _, fork)| matches!(fork, Fork::Annotation(_))).map(|(message, field, _)| (*message, *field)).collect()
 }
 
-fn trie(key: &str) -> pb::TrieDetails {
-    pb::TrieDetails { table_name: Some("public/docs".into()), trie_key: Some(key.into()), data_file_size: Some(1), ..Default::default() }
-}
-
-fn with_artefact(mut trie: pb::TrieDetails) -> pb::TrieDetails {
-    trie.artefacts = vec![pb::ArtefactRecord { kind: Some("entity-history".into()), ..Default::default() }];
-    trie
-}
-
-fn tries_added(tries: Vec<pb::TrieDetails>) -> pb::TriesAdded {
-    pb::TriesAdded { storage_version: Some(6), storage_epoch: Some(0), source_msg_id: Some(1), tries }
-}
-
 fn resolved(edit: impl FnOnce(&mut pb::ResolvedTx)) -> ReplicaBody {
     let mut tx = pb::ResolvedTx { tx_id: Some(1), system_time_micros: Some(0), committed: Some(true), src_msg_id: Some(1), ..Default::default() };
     edit(&mut tx);
     ReplicaBody::ResolvedTx(tx)
-}
-
-fn uploaded(edit: impl FnOnce(&mut pb::BlockUploaded)) -> ReplicaBody {
-    let mut upload = pb::BlockUploaded {
-        storage_version: Some(6), storage_epoch: Some(0), block_index: Some(2), latest_processed_msg_id: Some(9), ..Default::default()
-    };
-    edit(&mut upload);
-    ReplicaBody::BlockUploaded(upload)
 }
 
 fn oversized(edit: impl FnOnce(&mut pb::OversizedMessage)) -> ReplicaBody {
@@ -196,23 +145,14 @@ fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)>
         (None, resolved(|tx| tx.table_data = [("xt/idempotency_receipts".to_owned(), vec![1].into())].into_iter().collect())),
         (Some(("NoOp", 1000)), ReplicaBody::NoOp(pb::NoOp { placed_slot_reservation: Some(vec![1].into()), ..Default::default() })),
         (Some(("NoOp", 1001)), ReplicaBody::NoOp(pb::NoOp { src_msg_id: Some(4), serving_record: Some(vec![1].into()), ..Default::default() })),
-        (None, ReplicaBody::TriesAdded(tries_added(vec![trie("l01-rc-b00-e01")]))),
-        (Some(("TrieDetails", 1000)), ReplicaBody::TriesAdded(tries_added(vec![with_artefact(trie("l01-rc-b00"))]))),
-        (None, ReplicaBody::TriesAdded(tries_added(vec![pb::TrieDetails { table_name: Some("xt/bounded_retry_receipts".into()), ..trie("l00-rc-b02") }]))),
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/docs".into()), trie_keys: vec!["l01-rc-b00-e01".into()] })),
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/docs".into()), trie_keys: vec!["l00-rc-b02".into()] })),
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("rtdb_owned_v1/docs".into()), trie_keys: vec!["l01-rc-b00".into()] })),
         // A key XTDB cannot parse is refused rather than passed through.
-        (None, ReplicaBody::TriesAdded(tries_added(vec![trie("l01-rc-b00-x")]))),
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/docs".into()), trie_keys: vec!["l01-rc-b00-x".into()] })),
-        (Some(("BlockUploaded", 1000)), uploaded(|upload| upload.naming_epoch = Some(1))),
-        (None, uploaded(|upload| upload.tries = vec![with_artefact(trie("l00-rc-b02"))])),
         (Some(("OversizedMessage", 1001)), oversized(|message| {
             message.storage_version = Some(-1);
             message.publication = Some(pb::ReplicaPayloadPublication { storage_version: Some(6), ..Default::default() });
-        })),
-        (Some(("BlockBoundary", 1001)), ReplicaBody::BlockBoundary(pb::BlockBoundary {
-            deferred_checkpoint: Some(true), ..Default::default()
         })),
     ]
 }
@@ -229,43 +169,6 @@ fn extension_source_bodies() -> Vec<(Option<(&'static str, u32)>, SourceBody)> {
         (Some(("Tx", 1002)), SourceBody::Tx(pb::Tx { placed_attempt_seed: Some(vec![0; 8].into()), ..tx() })),
         (Some(("Tx", 1003)), SourceBody::Tx(pb::Tx { bounded_retry: Some(pb::BoundedRetry { nonce: Some(vec![b'0'; 32]), not_after_micros: Some(2) }), ..tx() })),
         (Some(("Tx", 1004)), SourceBody::Tx(pb::Tx { direct_placed_commit: Some(true), ..tx() })),
-        (None, SourceBody::TriesAdded(tries_added(vec![trie("l01-rc-b00-e01")]))),
-        (None, SourceBody::TriesAdded(tries_added(vec![with_artefact(trie("l01-rc-b00"))]))),
-        (None, SourceBody::TriesAdded(tries_added(vec![trie("l01-rc-b00-x")]))),
-    ]
-}
-
-fn table_block(edit: impl FnOnce(TableBlock) -> TableBlock) -> Vec<u8> {
-    edit(TableBlock::decode(&[]).unwrap()).encode()
-}
-
-fn block(edit: impl FnOnce(&mut block_pb::Block)) -> Vec<u8> {
-    let mut wire = block_pb::Block { block_index: Some(1), latest_processed_msg_id: Some(-1),
-        boundary_replica_msg_id: Some(-1), term_id: Some(0), ..Default::default() };
-    edit(&mut wire);
-    BlockCatalog::from_proto(wire).unwrap().encode()
-}
-
-/// Encoded block files that record an RTDB-only feature, each with the fork field it exercises, if any.
-fn extension_block_files() -> Vec<(Option<(&'static str, u32)>, Vec<u8>)> {
-    vec![
-        (Some(("TableBlock", 1000)), table_block(|table| table.with_search_runs(vec![pb::SearchRun::default()], vec![]))),
-        (Some(("TableBlock", 1001)), table_block(|table| table.with_search_runs(vec![], vec![pb::RetiredSearchRun::default()]))),
-        (Some(("TableBlock", 1002)), table_block(|table| table.with_retired_as_of(Some(7)))),
-        (Some(("TableBlock", 1003)), table_block(|table| table.with_term_directories(vec![pb::TermDirectoryRoot::default()]))),
-        (Some(("TableBlock", 1004)), table_block(|table| table.with_entity_directory(Some(pb::EntityDirectoryRoot::default()), vec![]))),
-        (Some(("TableBlock", 1005)), table_block(|table| table.with_entity_directory(None, vec![pb::EntityDirectoryRoot::default()]))),
-        (Some(("TableBlock", 1006)), table_block(|table| table.with_retired_term_directories(vec![pb::RetiredTermDirectory::default()]))),
-        (None, TableBlock::decode(&block_pb::TableBlock { tries: vec![trie("l01-rc-b00-e01")], ..Default::default() }.encode_to_vec()).unwrap().encode()),
-        (None, TableBlock::decode(&block_pb::TableBlock {
-            partitions: vec![block_pb::Partition { tries: vec![with_artefact(trie("l01-rc-b00"))], ..Default::default() }], ..Default::default()
-        }.encode_to_vec()).unwrap().encode()),
-        (Some(("Block", 1000)), block(|wire| wire.naming_epoch = Some(1))),
-        (Some(("Block", 1002)), block(|wire| wire.serving_checkpoint = Some(vec![1].into()))),
-        (Some(("Block", 1003)), block(|wire| wire.serving_checkpoint_object = Some("checkpoint".into()))),
-        (None, block(|wire| wire.tables = vec![block_pb::TableEntry {
-            oid: Some(16_384), schema_name: Some("xt".into()), table_name: Some("idempotency_receipts".into()), slug: Some("xt$idempotency_receipts".into()),
-        }])),
     ]
 }
 
@@ -273,7 +176,6 @@ fn extension_block_files() -> Vec<(Option<(&'static str, u32)>, Vec<u8>)> {
 fn every_framed_fork_field_has_an_extension_sample() {
     let covered = extension_replica_bodies().into_iter().map(|(field, _)| field)
         .chain(extension_source_bodies().into_iter().map(|(field, _)| field))
-        .chain(extension_block_files().into_iter().map(|(field, _)| field))
         .chain([Some(("ResolvedTx", 1001))])
         .flatten().collect::<BTreeSet<_>>();
     assert_eq!(covered, framed_fields());
@@ -286,27 +188,10 @@ fn a_resolved_transaction_with_an_acceptance_stage_is_framed() {
 }
 
 #[test]
-fn records_and_files_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
-    let published = pb::TrieFileVersions {
-        data: Some(pb::PublishedObjectVersion { key: Some("tables/public$docs/data/l00-rc-b02.arrow".into()), version: Some("v1".into()), ..Default::default() }),
-        metadata: None,
-    };
+fn records_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
     let replica = [
         (None, resolved(|_| ())),
-        (None, ReplicaBody::TriesAdded(tries_added(vec![trie("l01-rc-b00")]))),
         (None, ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/docs".into()), trie_keys: vec!["l01-rc-b00".into()] })),
-        (Some(("BlockUploaded", 1001)), uploaded(|upload| { upload.tries = vec![trie("l00-rc-b02")]; upload.catalog_sha256 = Some(vec![7; 32].into()); })),
-        (Some(("TrieDetails", 1001)), uploaded(|upload| upload.tries = vec![pb::TrieDetails { published_files: Some(published.clone()), ..trie("l00-rc-b02") }])),
-        (Some(("TrieDetails", 1003)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
-            metadata_file_size: Some(128), ..trie("l00-rc-b02")
-        }])),
-        (Some(("TrieDetails", 1004)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
-            run_index: Some(pb::RunIndex {
-                prefix_length: Some(128), prefix_sha256: Some(vec![1; 32]), sha256: Some(vec![2; 32]),
-            }),
-            ..trie("l00-rc-b02")
-        }])),
-        (None, uploaded(|upload| upload.naming_epoch = Some(0))),
         (Some(("OversizedMessage", 1000)), oversized(|message| message.payload_sha256 = Some(vec![5; 32].into()))),
         (None, ReplicaBody::NoOp(pb::NoOp { src_msg_id: Some(4), ..Default::default() })),
     ];
@@ -323,22 +208,11 @@ fn records_and_files_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
 
     for body in [
         SourceBody::Tx(pb::Tx { tx_ops: Some(vec![1, 2].into()), default_tz: Some("UTC".into()), ..Default::default() }),
-        SourceBody::TriesAdded(tries_added(vec![trie("l01-rc-b00")])),
         SourceBody::FlushBlock(pb::FlushBlock { expected_block_idx: Some(1) }),
     ] {
         assert!(!source_uses_extension(&body));
         assert_eq!(SourceMessage::Protobuf(body).encode().unwrap()[0], PROTOBUF_LOG_HEADER);
     }
-
-    let manifest = block_pb::Block { block_index: Some(1), latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1),
-        term_id: Some(0), boundary_term_seq: Some(-1), relation_oid_order: Some(1),
-        table_block_manifest: Some(block_pb::TableBlockManifest::default()), ..Default::default() };
-    assert_eq!(BlockCatalog::from_proto(manifest.clone()).unwrap().encode(), manifest.encode_to_vec());
-    covered.extend([("Block", 1001), ("Block", 1004)]);
-    let plain = block_pb::TableBlock { row_count: Some(1), tries: vec![trie("l01-rc-b00")], ..Default::default() }.encode_to_vec();
-    let table = TableBlock::decode(&plain).unwrap();
-    assert_eq!(table.encode(), plain);
-    assert_eq!(table.encoded_len(), plain.len());
 
     assert_eq!(covered, annotation_fields());
 }
@@ -367,15 +241,11 @@ fn an_extension_replica_record_fails_xtdbs_parser_and_reads_as_itself_to_rtdb() 
 
 #[test]
 fn replica_records_framed_before_the_extension_header_still_decode() {
-    for (field, message) in extension_replica_bodies() {
+    for (_, message) in extension_replica_bodies() {
         let stamped = envelope(message);
         let mut legacy = vec![PROTOBUF_LOG_HEADER];
         pb::ReplicaLogMessage { term_id: Some(3), term_seq: Some(5), message: Some(stamped.message.clone()) }.encode(&mut legacy).unwrap();
-        if matches!(field, Some(("BlockBoundary", 1000 | 1001))) {
-            assert!(ReplicaEnvelope::decode(&legacy).is_err());
-        } else {
-            assert_eq!(ReplicaEnvelope::decode(&legacy).unwrap(), Some(stamped));
-        }
+        assert_eq!(ReplicaEnvelope::decode(&legacy).unwrap(), Some(stamped));
     }
 }
 
@@ -427,22 +297,6 @@ fn an_extension_source_record_takes_a_header_xtdb_rejects() {
     }
 }
 
-#[test]
-fn an_extension_block_file_fails_xtdbs_parser_and_reads_as_itself_to_rtdb() {
-    for (field, encoded) in extension_block_files() {
-        assert_eq!(encoded[0], XTDB_REFUSAL_PREFIX[0], "{field:?}");
-        let table = field.is_none_or(|(message, _)| message == "TableBlock") && block_pb::TableBlock::decode(&encoded[1..]).is_ok()
-            && TableBlock::decode(&encoded).is_ok_and(|table| table.encode() == encoded);
-        let root = BlockCatalog::decode(&encoded).is_ok_and(|block| block.encode() == encoded);
-        assert!(table || root, "{field:?}");
-        assert!(block_pb::Block::decode(encoded.as_slice()).is_err());
-        assert!(block_pb::TableBlock::decode(encoded.as_slice()).is_err());
-    }
-    let unframed = block_pb::TableBlock { retired_as_of_micros: Some(7), ..Default::default() }.encode_to_vec();
-    assert_eq!(TableBlock::decode(&unframed).unwrap().as_proto().retired_as_of_micros, Some(7));
-    assert_eq!(TableBlock::decode(&unframed).unwrap().encoded_len(), 1 + unframed.len());
-}
-
 /// The same bytes are pinned against the Kotlin decoders in `core/src/test/kotlin/xtdb/api/log/RtdbExtensionRefusalTest.kt`.
 #[test]
 fn xtdb_reads_these_exact_bytes() {
@@ -450,6 +304,4 @@ fn xtdb_reads_these_exact_bytes() {
     // Field 1002 length-delimited is the key 0xd2 0x3e; field 1000 and 1002 varints are 0xc0 0x3e and 0xd0 0x3e.
     assert_eq!(retired.encode(), [0x04, 0x00, 0xd2, 0x3e, 0x07, 0x0a, 0x03, b'a', b'/', b'b', 0x10, 0x07, 0x38, 0x03, 0x48, 0x05]);
     assert_eq!(SourceMessage::Protobuf(SourceBody::ServingTransact(vec![9, 9].into())).encode().unwrap(), [0x04, 0xd2, 0x3e, 0x02, 0x09, 0x09]);
-    assert_eq!(block(|wire| wire.naming_epoch = Some(1)), [0x00, 0x08, 0x01, 0xc0, 0x3e, 0x01]);
-    assert_eq!(TableBlock::decode(&[0x10, 0x01]).unwrap().with_retired_as_of(Some(7)).encode(), [0x00, 0x10, 0x01, 0xd0, 0x3e, 0x07]);
 }

@@ -1,17 +1,13 @@
 use prost::{Message, bytes::Bytes};
-use rtdb_format::catalog::BlockCatalog;
 use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, replica_uses_extension};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
-use rtdb_format::generated::xtdb::{block::proto::Block, log::proto as pb};
+use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_types::{BlockIndex, PlacedAttemptScope, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 #[test]
 fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
     let messages = [
         ReplicaBody::ResolvedTx(pb::ResolvedTx { tx_id: Some(1), system_time_micros: Some(0), committed: Some(true), src_msg_id: Some(1), ..Default::default() }),
-        ReplicaBody::TriesAdded(pb::TriesAdded { storage_version: Some(1), storage_epoch: Some(0), source_msg_id: Some(1), ..Default::default() }),
-        ReplicaBody::BlockBoundary(pb::BlockBoundary { block_index: Some(0), latest_processed_msg_id: Some(1), ..Default::default() }),
-        ReplicaBody::BlockUploaded(pb::BlockUploaded { storage_version: Some(1), storage_epoch: Some(0), block_index: Some(0), latest_processed_msg_id: Some(1), ..Default::default() }),
         ReplicaBody::NoOp(pb::NoOp::default()),
         ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/foo".into()), trie_keys: vec!["trie".into()] }),
         ReplicaBody::OversizedMessage(pb::OversizedMessage { storage_version: Some(1), storage_epoch: Some(0), block_index: Some(0), payload_id: Some("payload".into()), ..Default::default() }),
@@ -196,18 +192,6 @@ fn a_claim_position_of_zero_reads_back_as_zero_distinct_from_unsequenced() {
     assert_eq!(ReplicaEnvelope::decode(&claim.encode()).unwrap().unwrap().term_sequence, Some(TermSequence(0)));
     assert!(ReplicaEnvelope::decode(&[3, 0x2a, 0, 0x38, 3]).is_err());
     assert!(ReplicaPeek::read(&[3, 0x2a, 0, 0x38, 3]).is_none());
-}
-
-#[test]
-fn the_catalog_reads_back_the_boundary_term_position_from_the_block() {
-    for sequence in [None, Some(0), Some(17)] {
-        let block = Block { block_index: Some(0), latest_processed_msg_id: Some(100), boundary_replica_msg_id: Some(42), term_id: Some(3), boundary_term_seq: Some(sequence.unwrap_or(-1)), relation_oid_order: Some(1), ..Default::default() };
-        let catalog = BlockCatalog::decode(&block.encode_to_vec()).unwrap();
-        assert_eq!(catalog.boundary_term_sequence(), sequence.map(TermSequence));
-        assert_eq!(catalog.boundary_term(), Term(3));
-    }
-    let incomplete = Block { block_index: Some(0), latest_processed_msg_id: Some(100), boundary_replica_msg_id: Some(42), term_id: Some(3), relation_oid_order: Some(1), ..Default::default() };
-    assert!(BlockCatalog::decode(&incomplete.encode_to_vec()).is_err());
 }
 
 #[test]

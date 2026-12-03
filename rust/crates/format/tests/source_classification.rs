@@ -5,7 +5,6 @@ fn borrowed_transaction_classification_preserves_source_oneof() {
     for (message, transaction) in [
         (SourceMessage::Protobuf(SourceBody::Tx(proto::Tx { tx_ops: Some(vec![42; 4096].into()), ..Default::default() })), true),
         (SourceMessage::Protobuf(SourceBody::FlushBlock(proto::FlushBlock { expected_block_idx: Some(0) })), false),
-        (SourceMessage::Protobuf(SourceBody::TriesAdded(proto::TriesAdded::default())), false),
         (SourceMessage::Protobuf(SourceBody::AttachDatabase(proto::AttachDatabase::default())), false),
         (SourceMessage::Protobuf(SourceBody::DetachDatabase(proto::DetachDatabase::default())), false),
         (SourceMessage::Protobuf(SourceBody::ArtefactsAdded(proto::ArtefactsAdded::default())), false),
