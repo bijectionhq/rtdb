@@ -82,10 +82,32 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
     Ok(jobs)
 }
 
+/// The most files of one table that taint rewrites take per plan, which paces an erasure's rewrite.
+pub const TAINT_REWRITES_PER_PLAN: usize = 16;
+
 /// Every level-0 file rolls up with the table's root level-1 file into a new level-1 file; four current files of one
 /// partition at one level split into the next level under that partition.
 /// Files are taken in name order, which is the order their producer wrote them.
+/// A file above level 0 that may hold rows the table's last erase removed, and that no other job takes, is rewritten
+/// alone at its own level and partition, under the next epoch of its trie key: the merge drops the erased rows rather
+/// than copying them (DEC-E8).
 pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
+    let mut jobs = merge_jobs(tries, base)?;
+    let taken: std::collections::BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
+    let tainted = tries.files().iter().zip(tries.descriptors()).zip(tries.tainted())
+        .filter(|((meta, _), tainted)| *tainted && meta.level >= 1 && !taken.contains(&meta.object.name))
+        .take(TAINT_REWRITES_PER_PLAN);
+    for ((meta, descriptor), _) in tainted {
+        let input = CompactionInput::from_descriptor(meta, descriptor)?;
+        let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+        jobs.push(CompactionJob {
+            table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve, inputs: vec![input],
+        });
+    }
+    Ok(jobs)
+}
+
+fn merge_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors())
         .map(|(meta, descriptor)| CompactionInput::from_descriptor(meta, descriptor))

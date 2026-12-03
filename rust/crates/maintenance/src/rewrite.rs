@@ -31,15 +31,16 @@ pub fn draining(catalog: &BoundedCatalog, current: KeyName) -> Option<KeyName> {
 
 /// The rewrites `catalog` offers at `current`: per table, up to [`REWRITE_FILES_PER_JOB`] of its live files sealed under
 /// the generation it drains. None while its files are sealed under `current` alone.
+/// A file that may hold erased rows is left to its taint rewrite (`table_jobs`), which drops them instead of copying.
 pub async fn available_rewrites(catalog: &BoundedCatalog, current: KeyName) -> Result<Vec<(TableRef, Vec<ObjectName>)>> {
     let Some(draining) = draining(catalog, current) else { return Ok(Vec::new()) };
     let key = (draining.domain.0, draining.generation);
     let mut offered = Vec::new();
     for table in catalog.tables().cloned().collect::<Vec<_>>() {
         let tries = catalog.tries(&table).await?;
-        let files: Vec<ObjectName> = tries.files().iter().zip(tries.descriptors())
-            .filter(|(_, descriptor)| sealed_under(descriptor).any(|sealed| sealed == key))
-            .map(|(file, _)| file.object.name)
+        let files: Vec<ObjectName> = tries.files().iter().zip(tries.descriptors()).zip(tries.tainted())
+            .filter(|((_, descriptor), tainted)| !tainted && sealed_under(descriptor).any(|sealed| sealed == key))
+            .map(|((file, _), _)| file.object.name)
             .take(REWRITE_FILES_PER_JOB)
             .collect();
         if !files.is_empty() {

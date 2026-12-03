@@ -608,6 +608,47 @@ async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() 
 }
 
 #[tokio::test]
+async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_taint_under_the_new_generation() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&put(2, 2, "kept")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let rollup = cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().remove(0);
+    let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+
+    writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap();
+    writer.transact(&put(4, 4, "after")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let tainted = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+    };
+    assert_eq!(tainted(&writer).await, 1, "the level-1 file admitted before the erase may hold its rows");
+    let root = writer.job_root().unwrap();
+    // The new L0 file rolls up with the tainted level-1 file, so the roll-up is its rewrite; alone, it would be
+    // rewritten at its own level (`table_jobs`).
+    let rewrite = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { .. }))
+        .expect("the tainted file is offered for compaction");
+    assert!(cell.storage.rewrite_requests(DATABASE, root).await.unwrap().is_empty(),
+        "a tainted file is never byte-copied under the new generation");
+    let built = worker.build(&rewrite, &cancellation).await.unwrap().expect("offered");
+    let generations = built.wire().outputs.iter().flat_map(rtdb_index::catalog::publish::sealed_under)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(generations, [(keys.name(2).domain.0, 2)].into(), "the erase rotated the generation the rewrite seals under");
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(tainted(&writer).await, 0);
+    assert!(writer.tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
+}
+
+#[tokio::test]
 async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destroys_it() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
