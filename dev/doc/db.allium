@@ -38,6 +38,7 @@
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
 -- The announcement also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
+-- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
 -- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.

@@ -4,14 +4,16 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}};
 use rtdb_index::{
-    PartitionState,
+    Cut, PartitionState,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
+    fold_meta::FoldMeta,
     head::HeadState,
 };
 use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, TransactionKey,
     kernel::{Announce, Digest, KeyName, Pos, Removed},
+    rtdb_v1::Basis,
 };
 
 use super::{LeaderState, ReplicationDriver, invalid, term_ended};
@@ -96,12 +98,39 @@ fn database_incarnation(catalog: &BoundedCatalog) -> [u8; 16] {
     catalog.incarnation().0[16..].try_into().expect("a 32-byte incarnation")
 }
 
+/// The transaction and Fold metadata captured before the cut starts writing files.
+#[derive(Clone)]
+pub(super) struct FrozenCut {
+    hi: TransactionKey,
+    meta: Arc<FoldMeta>,
+}
+
+impl FrozenCut {
+    fn capture(hi: TransactionKey, through: Pos, metadata: &FoldMeta) -> Result<Self> {
+        let head = metadata.head();
+        let basis = Basis::new(head.basis.incarnation(), through.0);
+        let cut = Cut {
+            basis,
+            system_time: hi.system_time,
+        };
+        let at_cut = if head == cut {
+            metadata.clone()
+        } else {
+            metadata.advance(cut)?
+        };
+        Ok(Self {
+            hi,
+            meta: Arc::new(at_cut),
+        })
+    }
+}
+
 /// A leader's flush cut, from writing its files to reading back its `Announce`.
 /// Admission keeps running throughout: rows above the cut stay in the live index.
 pub(super) enum Flushing {
-    Writing { hi: TransactionKey, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
+    Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
-    Publishing { hi: TransactionKey, remaining: usize },
+    Publishing { cut: FrozenCut, remaining: usize },
     Announcing(BoxFuture<'static, Result<()>>),
     AwaitingReadback,
 }
@@ -145,12 +174,18 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         if leader.flushing.is_some() { return Ok(()); }
         let Some((through, hi)) = self.fold.head() else { return Ok(()); };
+        let metadata = self
+            .serving
+            .as_ref()
+            .map(|serving| serving.classic_write_authority())
+            .unwrap_or(self.fold.head.meta.as_ref());
+        let cut = FrozenCut::capture(hi, through, metadata)?;
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
         let catalog = Arc::clone(&self.fold.head.catalog);
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
-        leader.flushing = Some(Flushing::Writing { hi, files: Box::pin(async move {
+        leader.flushing = Some(Flushing::Writing { cut, files: Box::pin(async move {
             flush_cut(&frozen, through, &catalog, &store, &memory).await
         }) });
         Ok(())
@@ -160,11 +195,11 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         match event {
             FlushEvent::Written(result) => {
-                let Some(Flushing::Writing { hi, .. }) = leader.flushing.take() else { return Err(invalid("A flush wrote files it did not start")); };
+                let Some(Flushing::Writing { cut, .. }) = leader.flushing.take() else { return Err(invalid("A flush wrote files it did not start")); };
                 let publications = result?;
                 if publications.is_empty() { return Ok(()); }
                 let memory = Arc::clone(&self.resolve.memory);
-                leader.flushing = Some(Flushing::Publishing { hi, remaining: publications.len() });
+                leader.flushing = Some(Flushing::Publishing { cut, remaining: publications.len() });
                 for publication in publications {
                     leader.enqueue_kernel(ChainedBody::Publication(publication), None, &memory)?;
                 }
@@ -184,16 +219,23 @@ impl ReplicationDriver {
 
     /// The cut's last publication is read back: the writer records the cut in the fold image, writes the pages named
     /// since the previous root, and announces the new one.
-    fn announce_cut(&mut self, hi: TransactionKey) -> Result<()> {
+    fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
+        let hi = cut.hi;
         let keys = self.serving.as_ref().and_then(|serving| serving.key_generation())
             .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
             .into_iter().collect::<Vec<_>>();
         let intake_hw = u64::try_from(hi.tx_id.0).map_err(|_| invalid("A flushed transaction precedes the log"))?;
-        let catalog = Arc::new(self.fold.head.catalog.with_fold(FoldImage {
-            intake_hw,
-            t_through: hi.system_time.0,
-            ..self.fold.head.catalog.fold().clone()
-        }));
+        let catalog = Arc::new(
+            self.fold
+                .head
+                .catalog
+                .with_fold(FoldImage {
+                    intake_hw,
+                    t_through: hi.system_time.0,
+                    ..self.fold.head.catalog.fold().clone()
+                })
+                .with_fold_meta(&cut.meta)?,
+        );
         let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
         self.fold.head.catalog = Arc::clone(&catalog);
         let chain = self.fold.chain();
@@ -243,9 +285,13 @@ impl ReplicationDriver {
                             return Err(invalid(format!("The writer's own flush publication was refused: {decision:?}")));
                         }
                         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-                        if let Some(Flushing::Publishing { hi, remaining }) = &mut leader.flushing {
-                            *remaining -= 1;
-                            if *remaining == 0 { let hi = *hi; self.announce_cut(hi)?; }
+                        if let Some(Flushing::Publishing { cut, remaining }) = &mut leader.flushing {
+                            *remaining = remaining.checked_sub(1)
+                                .ok_or_else(|| invalid("A flush publication applied more than once"))?;
+                            if *remaining == 0 {
+                                let cut = cut.clone();
+                                self.announce_cut(cut)?;
+                            }
                         }
                     }
                     Ok(Applied::Publication(decision))
@@ -296,5 +342,30 @@ impl ReplicationDriver {
         let at = kernel_position(replica, &self.logs)?;
         self.fold.applied_transaction(at, key);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_types::{Timestamp, TxId};
+
+    #[test]
+    fn recovery_flush_keeps_the_fold_metadata_of_the_frozen_cut() {
+        let incarnation = [3; 16];
+        let head = FoldMeta::new(incarnation);
+        let hi = TransactionKey {
+            tx_id: TxId(3),
+            system_time: Timestamp(42),
+        };
+        let frozen = FrozenCut::capture(hi, Pos(3), &head).unwrap();
+        let next = TransactionKey {
+            tx_id: TxId(4),
+            system_time: Timestamp(43),
+        };
+        let later = FrozenCut::capture(next, Pos(4), &frozen.meta).unwrap();
+        assert_eq!(frozen.meta.head().basis, Basis::new(incarnation, 3));
+        assert_eq!(frozen.meta.head().system_time, hi.system_time);
+        assert!(FrozenCut::capture(hi, Pos(3), &later.meta).is_err());
     }
 }

@@ -106,15 +106,17 @@ pub async fn open_from_root(
                 cache,
             ),
         });
-        let flushed = announced
-            .as_ref()
-            .map(|announced| root_cut(&catalog, &announced.announce))
-            .transpose()?;
-        let meta = Arc::new(
+        let meta = Arc::new(if announced.is_some() {
             catalog
                 .fold_meta()?
-                .unwrap_or_else(|| FoldMeta::new(incarnation)),
-        );
+                .ok_or_else(|| invalid("The announced catalog has no Fold metadata"))?
+        } else {
+            FoldMeta::new(incarnation)
+        });
+        let flushed = announced
+            .as_ref()
+            .map(|announced| root_cut(&meta, incarnation, &announced.announce))
+            .transpose()?;
         let head = HeadState::from_parts(
             catalog.as_ref().clone(),
             meta,
@@ -213,13 +215,20 @@ pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRe
     }
 }
 
-/// The transaction the root's rows run through: default mode orders a transaction at its source position.
-fn root_cut(catalog: &BoundedCatalog, announce: &Announce) -> Result<TransactionKey> {
-    let tx_id = i64::try_from(catalog.fold().intake_hw)
-        .map_err(|_| invalid("The intake watermark exceeds the source log"))?;
+/// The last transaction whose rows and metadata were frozen for this image.
+fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Result<TransactionKey> {
+    let cut = meta.head();
+    if cut.basis.incarnation() != incarnation
+        || cut.basis.position() > announce.through.0
+        || cut.system_time != announce.t_through
+    {
+        return Err(invalid("The Fold metadata has a different cut"));
+    }
+    let tx_id = i64::try_from(cut.basis.position())
+        .map_err(|_| invalid("The frozen transaction exceeds the replica log"))?;
     Ok(TransactionKey {
         tx_id: TxId(tx_id),
-        system_time: announce.t_through,
+        system_time: cut.system_time,
     })
 }
 
@@ -310,13 +319,22 @@ mod tests {
             fold: [0; 32],
             t_through: Timestamp(42),
         };
+        let incarnation = [3; 16];
+        let meta = FoldMeta::new(incarnation)
+            .advance(rtdb_index::Cut {
+                basis: rtdb_types::rtdb_v1::Basis::new(incarnation, at.0),
+                system_time: Timestamp(42),
+            })
+            .unwrap();
         let complete = empty
             .step(at, &CatalogEvent::Floor(Pos(0)))
             .unwrap()
             .with_fold(FoldImage {
                 t_through: 42,
                 ..FoldImage::default()
-            });
+            })
+            .with_fold_meta(&meta)
+            .unwrap();
         let root = crate::flush::write_root(&complete, &empty, &store)
             .await
             .unwrap();
@@ -327,6 +345,15 @@ mod tests {
             .unwrap();
         announcement.fold = installed.fold_digest();
         validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
+        let recovered = installed.fold_meta().unwrap().unwrap();
+        assert_eq!(
+            root_cut(&recovered, incarnation, &announcement).unwrap(),
+            TransactionKey {
+                tx_id: TxId(1),
+                system_time: Timestamp(42)
+            },
+        );
+        assert!(root_cut(&recovered, [9; 16], &announcement).is_err());
 
         let fold = announcement.fold;
         announcement.fold = announcement.root;
