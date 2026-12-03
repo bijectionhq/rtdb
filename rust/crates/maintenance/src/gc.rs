@@ -179,10 +179,10 @@ impl ReclamationCollector {
             }
             let candidates = snapshot
                 .state()
-                .to_image()
-                .allocations
-                .into_keys()
+                .allocations()
+                .map(|(name, _)| name)
                 .filter(|name| matches!(name, Name::Obj(..)))
+                .cloned()
                 .collect::<Vec<_>>();
             match snapshot
                 .grant(head.epoch(), head.edges(), &candidates)
