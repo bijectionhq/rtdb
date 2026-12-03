@@ -1,11 +1,32 @@
 //! The read fence (F8): what a linearizable read needs from the journal.
 
-use rtdb_stream_journal::Lsn;
-use rtdb_types::Result;
+use rtdb_stream_journal::{Genesis, JournalError, Lsn};
+use rtdb_types::{
+    Result,
+    kernel::{Epoch as AdapterEpoch, Incarnation},
+};
+use sha2::{Digest, Sha256};
 
-use super::{MultiDatabase, journal_error, no_writer};
+use super::{MultiDatabase, Role, journal_error, no_writer};
 
 impl MultiDatabase {
+    pub(super) async fn capture_adapter_writer(
+        &mut self,
+        root_genesis: &Genesis,
+    ) -> Result<(Incarnation, AdapterEpoch)> {
+        let Role::Writer(epoch) = self.role() else {
+            return Err(no_writer());
+        };
+        if root_genesis.stream_id() != self.stream.id {
+            return Err(journal_error(JournalError::Corrupted));
+        }
+        self.confirm_linearizable().await?;
+        Ok((
+            Incarnation(Sha256::digest(root_genesis.bytes()).into()),
+            AdapterEpoch(epoch.0),
+        ))
+    }
+
     /// Makes this residence's state cover every commit up to now, or refuses.
     ///
     /// - **On the writer**, `head_lin` must show this session still holding its
@@ -23,7 +44,7 @@ impl MultiDatabase {
             let acknowledged = writer.acknowledged;
             // A takeover can replace the holder while leaving the LSN unchanged.
             let head = self.stream.head_lin().await.map_err(journal_error)?;
-            if !head.holds(tenure.epoch) {
+            if head.released || !head.holds(tenure.epoch) {
                 self.tenure = None;
                 self.withdraw_writer();
                 return Err(no_writer());

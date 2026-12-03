@@ -340,6 +340,19 @@ impl WritePipeline {
         self.request(Command::ConfirmRead).await
     }
 
+    /// Binds an adapter Submit exchange to the settled writer and the virtual log's root genesis.
+    pub async fn bind_adapter_writer(
+        &self,
+        root_genesis: &rtdb_stream_journal::Genesis,
+    ) -> Result<(rtdb_types::kernel::Incarnation, rtdb_types::kernel::Epoch)> {
+        let _settlement = self.append_settlement.lock().await;
+        self.database
+            .lock()
+            .await
+            .capture_adapter_writer(root_genesis)
+            .await
+    }
+
     /// The applied head and key generation, under the same settled append boundary that the journal confirms.
     pub async fn confirmed_head(&self) -> Result<(HeadState, u64)> {
         let _settlement = self.append_settlement.lock().await;

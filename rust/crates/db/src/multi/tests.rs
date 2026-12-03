@@ -4,10 +4,11 @@ use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_store::MemoryStore;
 use rtdb_stream_journal::{
-    CellId, CellLimits, ClaimKind, Durability, ForkBasis, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
+    CellId, CellLimits, ClaimKind, Durability, ForkBasis, Genesis, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
-use rtdb_tx::transact::{Cell, Op, Row, Window};
+use rtdb_tx::transact::{Cell as TxCell, Op, Row, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value};
+use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::{DomainOptions, DomainStorage};
@@ -132,12 +133,14 @@ impl Cell {
     }
 
     async fn log_with(&self, inc: Uuid, fork: Option<ForkBasis>) -> LogHandle {
-        let keepers = self.keepers(1);
-        let genesis = keepers.genesis(LogSpec {
+        self.keepers(1).create(self.genesis(inc, fork)).await.unwrap()
+    }
+
+    fn genesis(&self, inc: Uuid, fork: Option<ForkBasis>) -> Genesis {
+        self.keepers(1).genesis(LogSpec {
             nonce: inc.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
             config: StreamConfig::default(), durability: Durability::default(), fork,
-        }).unwrap();
-        keepers.create(genesis).await.unwrap()
+        }).unwrap()
     }
 
     /// The writer residence of `inc`, opened from its root under a fresh claim.
@@ -342,6 +345,29 @@ async fn a_claim_fences_the_previous_writer_out_of_the_log() {
     let mut second = cell.writer(DATABASE, &log, 2).await;
     assert!(first.transact(&put(2, 2, "denied")).await.is_err(), "the released tenure appends nothing");
     second.transact(&put(3, 3, "after")).await.unwrap();
+}
+
+#[tokio::test]
+async fn adapter_writer_binding_names_the_virtual_log_and_refuses_a_released_tenure() {
+    use rtdb_types::kernel::{Epoch as AdapterEpoch, Incarnation};
+
+    let cell = Cell::new();
+    let genesis = cell.genesis(DATABASE, None);
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    let pipeline = WritePipeline::start(Arc::new(tokio::sync::Mutex::new(writer)));
+    let expected = (
+        Incarnation(Sha256::digest(genesis.bytes()).into()),
+        AdapterEpoch(1),
+    );
+
+    assert!(pipeline.bind_adapter_writer(&cell.genesis(CHILD, None)).await.is_err());
+    assert_eq!(pipeline.bind_adapter_writer(&genesis).await.unwrap(), expected);
+    pipeline.transact(put(1, 1, "before release")).await.unwrap();
+    assert_eq!(pipeline.bind_adapter_writer(&genesis).await.unwrap(), expected);
+
+    log.release(Epoch(1), None).await.unwrap();
+    assert!(pipeline.bind_adapter_writer(&genesis).await.is_err());
 }
 
 #[tokio::test]
@@ -2341,7 +2367,7 @@ fn put(key: u8, id: i64, text: &str) -> Transact {
                 custody_group: None,
                 protected_columns: Vec::new(),
                 custody_payload: None,
-                cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(text.into())))]),
+                cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(text.into())))]),
             }],
             if_absent: false,
         },
