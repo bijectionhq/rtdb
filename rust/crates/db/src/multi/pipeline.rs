@@ -1970,6 +1970,6 @@ mod waiting_tests {
         for _ in 0..WAITING_CAPACITY {
             offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(DerivedClass::Compaction, record(2, None), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: None }), oneshot::channel().0).is_err());
     }
 }

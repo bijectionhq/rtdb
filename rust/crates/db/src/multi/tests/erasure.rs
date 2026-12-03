@@ -123,7 +123,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     drop(child);
     cell.storage.run_erasures(DATABASE).await.unwrap();
     assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its replacements into patches");
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
     cell.storage.dispose(CHILD).await.unwrap();
@@ -131,7 +131,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     parent.retained_root(None).await.unwrap();
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert_eq!(patches(&cell, DATABASE).await, 0, "once no reachable file names a successor, its patch goes");
 }
@@ -218,7 +218,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
 
     cell.at(3_000);
-    parent.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    parent.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     child.refresh_ledgers().await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
 
@@ -388,11 +388,11 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
         "the child's newest root holds no live file of the dropped table");
 
     cell.at(3_000);
-    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     parent.retained_root(None).await.unwrap();
     for step in 1..4 {
         cell.at(3_000 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
@@ -414,14 +414,14 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_t
     let _later = cell.writer(DATABASE, 2).await;
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert!(raw.get(&key).await.is_ok(), "a swap still in flight may yet name the upload");
 
     uploads.name_all().await.unwrap();
     for step in 4..7 {
         cell.at(10_000 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert!(raw.get(&key).await.is_err(), "once named, an upload no root reaches through its successor goes");
 }
@@ -435,7 +435,7 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
     let _later = cell.writer(DATABASE, 2).await;
     for step in 1..4 {
         cell.at(10_000 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     let parent = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&parent).await, 1, "the kept row is still read through its successor's replacement");
