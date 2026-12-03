@@ -61,11 +61,16 @@ These names come from the current area manifests and their matching equivalence 
 | `idempotency_window` | `link_redacted_retry`, `link_advance_retry_clock` |
 | `interval_intersection` | `link_intersects`, `link_project` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |
+| `label_projection` | `link_project` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
+| `rank_cutoff` | `link_can_stop`, `link_can_stop_with_uuid` |
 | `readback_identity` | `link_matching_sequence` |
 | `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_uncovered_beside`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
 | `retained_change_history` | `link_changes`, `link_changes_erasure_refused`, `link_pending` |
+| `search_member` | `link_begins_by` |
+| `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
+| `search_windows` | `link_scans_document` |
 | `sql_resolution_candidate` | `link_counter_sum_is_bounded`, `link_release_candidate` |
 | `system_time` | `link_assign` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
