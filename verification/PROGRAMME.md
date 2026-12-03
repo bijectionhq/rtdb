@@ -319,6 +319,11 @@ For ordered input spans, the [range system-time law](rtdb/RTDB/Repr/Range.lean) 
 The [range version audit](rtdb/evidence/W5-range-answer-time-landed.md) includes the derived system bounds and the unified RTDB root.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
+Multi plans horizon compactions under the minimum of the read floor and the floors recorded with its live scoped and Store holds.
+The publication records the job's horizon, and the holder and replay compare it to their folded horizon.
+Horizon pruning keeps the version in force at the horizon, along with erase markers and their corresponding occurrences. [Hold and publication rules](../dev/doc/db.allium) · [Merge rules](../dev/doc/compaction.allium)
+Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/db/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
+
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
 Lean covered overlay routing, row occurrence coverage and same-time normalization.
 Native replays covered mixed IID depths, recency branches, erasures and the exact-generation catalog guard.
@@ -385,6 +390,9 @@ Unit opens can use a cached generation key until its 30-second lease expires. [G
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
+The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
+G11.2 requires a newly admitted read with `cut < erase ≤ seen` to refuse when it touches the erased scope.
+The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erased-view control](rtdb/RTDB/Erase/Controls.lean)
 The rewrite gathers ancestor erases through each inherited fork cut and leaves tainted files pending when the mask lacks evidence for the table's latest erase. [Ancestor notice source](../rust/crates/db/src/multi/notices.rs) · [Erase mask](../rust/crates/maintenance/src/erase_mask.rs)
 An applied descendant notice retains the original erasure deadline.
 The current notice handler submits an entity-wide ERASE in each descendant.
@@ -398,6 +406,10 @@ Each set carries its journal position, and a stored item rejects writes and clea
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
 The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Holder wiring](../rust/crates/multi/src/application/residence.rs) · [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
+
+For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
+The pinned Logkeeper adapter reports the journal head as that position, so the reader uses the confirmed path whenever the journal is ahead of the mirror.
+Serving from the mirror past ordinary writes awaits the Logkeeper §5a masking watermark and its successor-writer test. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
