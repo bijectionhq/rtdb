@@ -292,6 +292,110 @@ theorem append_observation_uses_installed_epoch {state next : State} {epoch : Ep
     exact installed.1
   · contradiction
 
+inductive ProviderSlotAction where
+  | begin | close | drain | drop
+
+def ProviderSlotAction.allowed (action : ProviderSlotAction) (slot : Slot) : Prop :=
+  match action with
+  | .begin => slot.closed = false
+  | .close => True
+  | .drain => slot.inFlight > 0
+  | .drop => slot.closed = true ∧ slot.inFlight = 0
+
+def slotAllows (state : State) (id : Nat) (action : ProviderSlotAction) : Prop :=
+  ∃ slot ∈ state.slots, slot.id = id ∧ action.allowed slot
+
+def ObservedStep (state : State) (event : Event) : Prop :=
+  match event with
+  | .install expected epoch => expected = state.revision ∧
+      ∀ current, state.epoch = some current → current ≤ epoch
+  | .appendDurable epoch head => state.epoch = some epoch ∧ state.head < head
+  | .grant expected epoch head receipt => expected = state.revision ∧ state.epoch = some epoch ∧
+      head = state.head ∧ receipt.revision = expected + 1 ∧
+      ∀ grant ∈ state.grants, grant.name ≠ receipt.name
+  | .delete receipt => receipt ∈ state.grants
+  | .settle expected receipt => expected = state.revision ∧ receipt ∈ state.deleted
+  | .admitLocal id => id ∉ state.usedSlots
+  | .beginIO id => slotAllows state id .begin
+  | .closeLocal id => slotAllows state id .close
+  | .drainIO id => slotAllows state id .drain
+  | .dropLocal id => slotAllows state id .drop
+
+private theorem foundSlot {state : State} {id : Nat} {slot : Slot}
+    (found : state.slots.find? (fun slot => slot.id == id) = some slot)
+    {action : ProviderSlotAction} (allowed : action.allowed slot) : slotAllows state id action :=
+  ⟨slot, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, allowed⟩
+
+private theorem updateSlot_sound {state next : State} {id : Nat} {change : Slot → Option Slot}
+    {action : ProviderSlotAction} (allowed : ∀ slot, (change slot).isSome → action.allowed slot)
+    (accepted : updateSlot state id change = some next) : slotAllows state id action := by
+  cases found : state.slots.find? (fun slot => slot.id == id) with
+  | none => simp [updateSlot, found] at accepted
+  | some slot =>
+    cases changed : change slot with
+    | none => simp [updateSlot, found, changed] at accepted
+    | some replacement => exact foundSlot found (allowed slot (by simp [changed]))
+
+theorem step_fn_sound {state next : State} {event : Event}
+    (accepted : step state event = some next) : ObservedStep state event := by
+  cases event with
+  | install expected epoch =>
+    simp only [step] at accepted
+    split at accepted
+    · rename_i valid
+      exact ⟨valid.1, fun current h => by simpa [h] using valid.2⟩
+    · contradiction
+  | appendDurable epoch head =>
+    simp only [step] at accepted
+    split at accepted
+    · assumption
+    · contradiction
+  | grant expected epoch head receipt =>
+    simp only [step] at accepted
+    split at accepted
+    · rename_i valid
+      refine ⟨valid.1, valid.2.1, valid.2.2.1, valid.2.2.2.1, ?_⟩
+      intro grant present equal
+      have existing : (state.grants.any fun grant => decide (grant.name = receipt.name)) = true :=
+        List.any_eq_true.mpr ⟨grant, present, by simp [equal]⟩
+      simp [existing] at valid
+    · contradiction
+  | delete receipt => exact delete_uses_committed_grant accepted
+  | settle expected receipt =>
+    simp only [step] at accepted
+    split at accepted
+    · rename_i valid
+      obtain ⟨deleted, present, same⟩ := List.any_eq_true.mp valid.2
+      exact ⟨valid.1, (of_decide_eq_true same).symm ▸ present⟩
+    · contradiction
+  | admitLocal id =>
+    simp only [step] at accepted
+    split at accepted
+    · contradiction
+    · rename_i fresh
+      simpa [ObservedStep] using fresh
+  | beginIO id =>
+    apply updateSlot_sound (accepted := accepted)
+    intro slot changed
+    cases closed : slot.closed <;> simp [closed, ProviderSlotAction.allowed] at changed ⊢
+  | closeLocal id =>
+    exact updateSlot_sound (fun _ _ => trivial) accepted
+  | drainIO id =>
+    apply updateSlot_sound (accepted := accepted)
+    intro slot changed
+    by_cases idle : slot.inFlight = 0
+    · simp [idle] at changed
+    · exact Nat.pos_of_ne_zero idle
+  | dropLocal id =>
+    cases found : state.slots.find? (fun slot => slot.id == id) with
+    | none => simp [step, found] at accepted
+    | some slot =>
+      by_cases drained : slot.closed = true ∧ slot.inFlight = 0
+      · exact foundSlot found drained
+      · have refused : step state (.dropLocal id) = none := by simp [step, found, drained]
+        rw [refused] at accepted
+        contradiction
+
 end Observations
 
 end RTDB.Reclaim.Exec
