@@ -43,13 +43,6 @@ pub struct QuerySource {
     pub at: At,
 }
 
-pub struct FamilyReviewSelection {
-    pub created: Basis,
-    pub group: CustodyGroupId,
-    pub selected: [u8; 32],
-    pub valid_at: Timestamp,
-}
-
 pub struct WorkloadReadCut {
     pub basis: Basis,
     pub custody_groups: Option<BTreeSet<CustodyGroupId>>,
@@ -516,16 +509,6 @@ pub trait ServingDriver: Send + Sync {
     async fn managed_workload(&self, _request: workload::Request,
                               _cancellation: &CancellationToken) -> Result<workload::Reply> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/managed-workload", "The attachment has no managed workload writer"))
-    }
-
-    async fn managed_original_family(&self, _request: workload::Request,
-                                     _cancellation: &CancellationToken) -> Result<workload::Reply> {
-        Err(workload::denied())
-    }
-
-    async fn query_original_family_review(&self, _source: QuerySource, _review: FamilyReviewSelection,
-        _now: Timestamp, _cancellation: &CancellationToken) -> Result<QueryView> {
-        Err(workload::denied())
     }
 
     async fn query_workload_root(

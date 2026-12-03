@@ -18,7 +18,7 @@ use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, FamilyReviewSelection, QuerySource, QueryView, ROW_VISIBILITY,
+    ChangeGroup, ChangeOrder, ChangePage, Changes, QuerySource, QueryView, ROW_VISIBILITY,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
@@ -816,27 +816,6 @@ impl ServingDriver for MultiServing {
                 local
             }).await.ok_or_else(interrupted)?
         }).await
-    }
-
-    async fn managed_original_family(&self, request: workload::Request,
-                                     cancellation: &CancellationToken) -> Result<workload::Reply> {
-        self.require_unmanaged_effects()?;
-        self.serve(async {
-            match &request.operation {
-                workload::Operation::ReadRoot { .. }
-                | workload::Operation::Submit {
-                    authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
-                }
-                | workload::Operation::Status { family: workload::Family::OriginalFamilyWrite, .. } => {}
-                _ => return Err(workload::denied()),
-            }
-            cancellation.run_until_cancelled(self.writes.workload(request)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn query_original_family_review(&self, _source: QuerySource, _review: FamilyReviewSelection,
-        _now: Timestamp, _cancellation: &CancellationToken) -> Result<QueryView> {
-        Err(crate::serving::branches_retired())
     }
 
     async fn transact_scoped(&self, request: Transact, scope: ServingScope,

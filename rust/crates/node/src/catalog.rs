@@ -74,53 +74,22 @@ impl DatabaseCatalog {
         self.with_current_attachment(&attachment, || Ok(()))
     }
 
-    /// Restores into an independently provisioned destination and returns its applied basis.
+    /// Restore into another deployment is retired with backup until EG-W4.
     #[cfg(feature = "multi")]
     pub async fn restore_deployment_checkpoint(
-        &self, source: &str, destination: &str, ticket: Vec<u8>,
-        cancellation: &tokio_util::sync::CancellationToken,
+        &self, _source: &str, _destination: &str, _ticket: Vec<u8>,
+        _cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        let original = self.database(source)?;
-        let restored = self.database(destination)?;
-        self.restore_checkpoint(&original, &restored, ticket, cancellation).await
+        Err(crate::serving::backup_retired())
     }
 
-    /// Pins one ordered source cut and creates its copy in an independently provisioned deployment.
-    /// The source pin retains its supplied lifetime across retries and destination recovery.
+    /// Forking a deployment from a pinned cut is retired with backup until EG-W4.
     #[cfg(feature = "multi")]
     pub async fn fork_deployment_checkpoint(
-        &self, source: &str, destination: &str, pin: uuid::Uuid, basis: rtdb_types::rtdb_v1::Basis,
-        until: Option<rtdb_types::Timestamp>, cancellation: &tokio_util::sync::CancellationToken,
+        &self, _source: &str, _destination: &str, _pin: uuid::Uuid, _basis: rtdb_types::rtdb_v1::Basis,
+        _until: Option<rtdb_types::Timestamp>, _cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        let original = self.database(source)?;
-        let restored = self.database(destination)?;
-        let driver = original.serving_driver().ok_or_else(export_unavailable)?;
-        let target = restored.serving_driver().ok_or_else(export_unavailable)?;
-        if driver.incarnation() == target.incarnation() {
-            return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Fork needs a distinct deployment"));
-        }
-        let ticket = driver.export_checkpoint(pin, basis, until, cancellation).await?;
-        self.restore_checkpoint(&original, &restored, ticket, cancellation).await
-    }
-
-    #[cfg(feature = "multi")]
-    async fn restore_checkpoint(
-        &self, original: &Arc<Database>, restored: &Arc<Database>, ticket: Vec<u8>,
-        cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        let source = original.serving_driver().ok_or_else(export_unavailable)?;
-        let target = restored.serving_driver().ok_or_else(export_unavailable)?;
-        let export = source.open_checkpoint_export(ticket, cancellation).await?;
-        self.with_current_attachment(original, || Ok(()))?;
-        self.with_current_attachment(restored, || Ok(()))?;
-        let cut = target.restore_checkpoint(export, cancellation).await?;
-        self.with_current_attachment(restored, || {
-            if cut.basis.incarnation() == target.incarnation() {
-                Ok(cut.basis)
-            } else {
-                Err(Anomaly::fault("rtdb/deployment-incarnation", "The restored cut differs from the installed deployment"))
-            }
-        })
+        Err(crate::serving::backup_retired())
     }
 
     pub(crate) fn new(membership: Membership) -> Arc<Self> {
