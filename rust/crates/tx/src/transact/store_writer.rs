@@ -40,19 +40,19 @@ impl Transact {
 
 impl TransactState {
     /// Confirm the exact retained receipt while its handoff still governs the writer.
-    pub fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        let request = Transact::handoff_store_writer(self.index.head().basis.incarnation(), handoff);
-        let receipt = self.receipts.get(&Some(receipt_namespace()))
-            .and_then(|receipts| receipts.get(&request.key))
-            .ok_or_else(unknown_receipt)?;
-        if self.index.current_store_writer_handoff() != Some(handoff)
-            || self.index.store_writer_handoff_at(receipt.receipt.basis.position()) != Some(handoff)
-            || !matches!(receipt.receipt.outcome, Outcome::StoreWriterClosed { .. })
+    pub fn store_writer_handoff_receipt(&self, set: &holder::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
+        let request = Transact::handoff_store_writer(self.cut().basis.incarnation(), handoff);
+        let meta = &self.head().meta;
+        let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;
+        let Lookup::Found(receipt) = found else { return Ok(found); };
+        if meta.current_store_writer_handoff() != Some(handoff)
+            || meta.store_writer_handoff_at(receipt.basis.position()) != Some(handoff)
+            || !matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/stale-writer",
                 "The store writer handoff is no longer current"));
         }
-        Ok(replay(&receipt.receipt))
+        Ok(Lookup::Found(receipt))
     }
 }
 
@@ -104,33 +104,33 @@ impl WriterCommand {
     }
 }
 
-pub(super) fn close_outcome(index: &BranchIndex, epoch: u64) -> Outcome {
-    let final_cut = index.head();
-    let previous = index.store_writer_claim_at(final_cut.basis.position());
-    Outcome::StoreWriterClosed { epoch, final_cut, previous }
+pub(super) fn close_outcome(meta: &holder::FoldMeta, head: Cut, epoch: u64) -> Outcome {
+    let previous = meta.store_writer_claim_at(head.basis.position());
+    Outcome::StoreWriterClosed { epoch, final_cut: head, previous }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_change(
-    view: View<'_>, request: &Transact, command: WriterCommand,
+    view: &state::View<'_>, request: &Transact, command: WriterCommand,
     position: u64, now: Timestamp, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
-) -> Result<(Resolution, Option<BranchIndex>)> {
+    prior: Option<&StoredReceipt>,
+) -> Result<decide::Decision> {
     if view.pending { return Err(pending_error()); }
     let WriterCommand { incarnation, change } = command;
-    let head = view.index.head();
+    let head = view.cut;
+    let meta = view.meta();
     let namespace = Some(receipt_namespace());
     let reading_floor = request.store_writer_reading_floor();
     if let Some(floor) = reading_floor
-        && now < view.index.last_store_reading().map_or(floor, |last| last.max(floor))
+        && now < meta.last_store_reading().map_or(floor, |last| last.max(floor))
     {
         return Err(store_time_order());
     }
     let reading = reading_floor.map(|_| now);
-    let receipt = |cut: BranchCut, outcome| Receipt {
+    let receipt = |cut: Cut, outcome| Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome,
         replayed: false, erasure: None, decision_clock: None, store_reading: reading,
     };
-    let prior = view.receipts.get(&namespace).and_then(|receipts| receipts.get(&request.key));
     let (effect, outcome) = match change {
         WriterChange::Claim { fence, attempt } => {
             if attempt == [0; 16] {
@@ -140,24 +140,24 @@ pub(super) fn resolve_change(
                 if reading_floor.is_some_and(|floor| prior.receipt.store_reading.is_none_or(|sample| sample < floor)) {
                     return Err(store_time_order());
                 }
-                view.index.require_store_writer(Some((incarnation, fence, prior.receipt.basis.position(), attempt)))?;
-                return Ok((Resolution::Answer(replay(&prior.receipt)), None));
+                meta.require_store_writer(Some((incarnation, fence, prior.receipt.basis.position(), attempt)))?;
+                return Ok(decide::Decision::Answer(replay(&prior.receipt)));
             }
-            view.index.check_store_writer_claim(incarnation, fence)?;
-            (BranchEffect::ClaimStoreWriter { incarnation, fence, attempt }, Outcome::Then)
+            meta.check_store_writer_claim(incarnation, fence)?;
+            (FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt }, Outcome::Then)
         }
         WriterChange::Close(fence) => {
             if fence.writer.is_some() {
                 return Err(Anomaly::incorrect("rtdb.store/writer-close", "A close command cannot claim the writer"));
             }
-            if !view.index.check_store_writer_fence(incarnation, fence)? {
+            if !meta.check_store_writer_fence(incarnation, fence)? {
                 let owned = prior.filter(|prior| matches!(prior.receipt.outcome,
                     Outcome::StoreWriterClosed { epoch, .. } if epoch == fence.epoch))
                     .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-close-unavailable",
                         "The closed writer has no exact original closure receipt"))?;
-                return Ok((Resolution::Answer(replay(&owned.receipt)), None));
+                return Ok(decide::Decision::Answer(replay(&owned.receipt)));
             }
-            (BranchEffect::StoreWriterFence { incarnation, fence }, close_outcome(view.index, fence.epoch))
+            (FoldMetaEffect::StoreWriterFence { incarnation, fence }, close_outcome(meta, head, fence.epoch))
         }
         WriterChange::Handoff(handoff) => {
             if let Some(prior) = prior {
@@ -165,10 +165,10 @@ pub(super) fn resolve_change(
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-handoff-operation",
                         "The writer handoff operation already names a different request"));
                 }
-                return Ok((Resolution::Answer(replay(&prior.receipt)), None));
+                return Ok(decide::Decision::Answer(replay(&prior.receipt)));
             }
-            let fence = view.index.prepare_store_writer_handoff(incarnation, handoff)?;
-            (BranchEffect::StoreWriterHandoff { incarnation, handoff }, close_outcome(view.index, fence.epoch))
+            let fence = meta.prepare_store_writer_handoff(incarnation, handoff)?;
+            (FoldMetaEffect::StoreWriterHandoff { incarnation, handoff }, close_outcome(meta, head, fence.epoch))
         }
     };
     if position <= head.basis.position() || prior.is_some() {
@@ -179,17 +179,11 @@ pub(super) fn resolve_change(
         (head.basis.position() > 0).then_some(head.system_time.0),
         crate::system_time::TimeReq::Observed(now.0),
     ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
-    let cut = BranchCut { basis: Basis::new(incarnation, position), system_time };
-    let mut after = view.index.clone();
-    after.advance(cut)?;
-    if let Some(reading) = reading {
-        after.record_store_reading(reading)?;
-    }
-    after.apply(effect.clone())?;
-    let record = TransactionRecord::Tx(ResolvedTransact {
-        fingerprint, receipt: receipt(cut, outcome), effects: vec![effect], before: None, receipt_namespace: namespace,
-        admitted_at: now, workload: None, workload_digest: None, request: Some(canonical_request),
-        timed_store: None,
-    });
-    Ok((Resolution::Append(PreparedAppend { position, record }), Some(after)))
+    let cut = Cut { basis: Basis::new(incarnation, position), system_time };
+    let tx = ResolvedTransact {
+        fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
+        receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,
+        request: Some(canonical_request), timed_store: None,
+    };
+    Ok(decide::Decision::Append { position, tx, cut })
 }

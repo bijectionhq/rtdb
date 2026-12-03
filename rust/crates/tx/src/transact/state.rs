@@ -1,0 +1,561 @@
+//! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
+//! (`dev/doc/bounded-holder-cutover.md` §2.7).
+
+use rtdb_types::MemoryBudget;
+use rtdb_index::live::StagedWrite;
+
+use super::holder::{
+    Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
+    Version, head_cut, point, stage, store_point, visible, whole_table,
+};
+use super::*;
+
+/// The outcome of one resolve round.
+pub enum Resolved {
+    /// Reply now: a replayed receipt, or a validation answered at the head. Nothing is written.
+    Answered(Receipt),
+    /// Append the record; `StagedWrite` is what it adds to the live index once it publishes.
+    Decided(PreparedAppend, Arc<StagedWrite>),
+    /// The decision reads keys the read set lacks: prefetch them into the same admission and resolve again.
+    NeedReads(BTreeSet<ReadKey>),
+}
+
+pub struct PreparedAppend {
+    pub(super) position: u64,
+    pub(super) record: TransactionRecord,
+    /// The metadata once the record publishes.
+    pub(super) meta: Arc<FoldMeta>,
+    pub(super) cut: Cut,
+}
+
+impl PreparedAppend {
+    pub fn position(&self) -> u64 { self.position }
+    pub fn record(&self) -> &TransactionRecord { &self.record }
+    pub fn into_record(self) -> TransactionRecord { self.record }
+    /// The cut the record publishes at: its own position, or its terminal slot for a timed write.
+    pub fn cut(&self) -> Cut { self.cut }
+
+    /// Call only after the original append durably acknowledges under this writer.
+    pub fn after_original_ack(&self, clock_upper: Timestamp, terminal_position: u64) -> Option<TransactionRecord> {
+        let TransactionRecord::Tx(tx) = &self.record else { return None; };
+        let before = tx.before?;
+        let tx_lsn = self.position;
+        if clock_upper < before && tx.receipt.system_time < before
+            && terminal_position == tx.receipt.basis.position()
+        {
+            Some(TransactionRecord::Settle { tx_lsn })
+        } else {
+            Some(TransactionRecord::Refuse { tx_lsn })
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Pending {
+    pub(super) position: u64,
+    pub(super) tx: ResolvedTransact,
+}
+
+/// The one erase receipt waiting for durable key retirement.
+#[derive(Clone)]
+pub(super) struct PendingErasure {
+    pub(super) key: TxKey,
+    pub(super) receipt: StoredReceipt,
+}
+
+/// What [`TransactState::apply_staged`] hands the holder: the reply, and the rows to absorb.
+pub struct Applied {
+    pub receipt: Option<Receipt>,
+    pub effects: Vec<Effect>,
+    pub staged: Option<Arc<StagedWrite>>,
+}
+
+/// State folded from a single stream. A caller resolves at its fresh committed prefix.
+#[derive(Clone)]
+pub struct TransactState {
+    head: HeadState,
+    memory: Arc<MemoryBudget>,
+    pub(super) pending: Option<Pending>,
+    pub(super) pending_erasure: Option<PendingErasure>,
+}
+
+/// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
+pub(crate) struct View<'a> {
+    pub(crate) head: &'a HeadState,
+    pub(crate) cut: Cut,
+    pub(crate) reads: &'a Reads<'a>,
+    pub(crate) pending: bool,
+}
+
+impl View<'_> {
+    pub(crate) fn meta(&self) -> &FoldMeta { &self.head.meta }
+
+    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<StoredReceipt>> {
+        self.reads.receipt(namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
+    }
+
+    /// The cut of an applied basis of this incarnation, from `rtdb$batches`.
+    pub(crate) fn exact(&self, basis: Basis) -> Result<Cut> {
+        exact(self.reads, self.cut, basis)
+    }
+}
+
+pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
+    if basis.incarnation() != head.basis.incarnation() || basis.position() > head.basis.position() {
+        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis is not an applied cut of this history"));
+    }
+    if basis == head.basis { return Ok(head); }
+    Ok(Cut { basis, system_time: reads.batch_time(basis.position())? })
+}
+
+/// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
+/// during one, at [`Candidate`] with its own writes on top.
+pub(crate) trait Rows {
+    fn meta(&self) -> &FoldMeta;
+    fn reads(&self) -> &Reads<'_>;
+    fn head(&self) -> Cut;
+    /// Every version of one entity, newest first, in the table's current generation.
+    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>>;
+    /// Every entity of a table, for whole-table predicates.
+    fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>>;
+    /// Entities in `range` visible at `at`, counted beyond `range.n` only as far as needed.
+    fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64>;
+
+    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
+        Ok(visible(&self.history(table, id)?, at).cloned())
+    }
+
+    fn count_at_most(&self, range: &CountRange, default_at: Timestamp) -> Result<bool> {
+        let index = self.meta().table(&range.table).and_then(|table| table.indexes.get(&range.index)).cloned()
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "Count guard names an unknown index"))?;
+        range.check(&index)?;
+        let at = range.valid_at.unwrap_or(default_at);
+        Ok(self.count(range, &index, at)? <= range.n)
+    }
+
+    fn grouped_count_at_most(&self, table: &TableRef, rule: &GroupedCount, default_at: Timestamp) -> Result<bool> {
+        let at = rule.valid_at.unwrap_or(default_at);
+        let mut counts = BTreeMap::<Vec<u8>, u64>::new();
+        for (_, history) in self.entities(table)? {
+            let Some(cells) = visible(&history, at).and_then(|version| version.cells.as_ref()) else { continue; };
+            let Some(key) = rule.group(cells)? else { continue; };
+            let count = counts.entry(key.to_vec()).or_default();
+            if *count == rule.n { return Ok(false); }
+            *count += 1;
+        }
+        Ok(true)
+    }
+}
+
+/// Drops the versions a table drop superseded: they predate the table's current generation.
+pub(crate) fn current_generation(meta: &FoldMeta, table: &TableRef, history: Vec<Version>) -> Vec<Version> {
+    let generation = meta.table(table).map_or(0, |definition| definition.generation);
+    if generation == 0 { return history; }
+    history.into_iter()
+        .filter(|version| version.cells.is_none() || version.written().is_some_and(|basis| basis.position() >= generation))
+        .collect()
+}
+
+impl Rows for View<'_> {
+    fn meta(&self) -> &FoldMeta { &self.head.meta }
+    fn reads(&self) -> &Reads<'_> { self.reads }
+    fn head(&self) -> Cut { self.cut }
+
+    fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+        Ok(current_generation(self.meta(), table, self.reads.history(table, id)?))
+    }
+
+    fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
+        Ok(self.reads.table(table)?.into_iter()
+            .map(|(id, history)| (id, current_generation(self.meta(), table, history))).collect())
+    }
+
+    fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64> {
+        self.reads.count(holder::count_key(range, index, at))
+    }
+}
+
+impl TransactState {
+    pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
+        Self { head, memory, pending: None, pending_erasure: None }
+    }
+
+    pub fn head(&self) -> &HeadState { &self.head }
+
+    /// The last applied cut.
+    pub fn cut(&self) -> Cut { head_cut(&self.head) }
+
+    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+
+    /// Adopts the holder's head once it has absorbed or flushed what this state applied. The
+    /// head must be at exactly the applied cut: only its representation may change.
+    pub fn rebase(&mut self, head: HeadState) -> Result<()> {
+        if head_cut(&head) != self.cut() { return Err(invalid_record()); }
+        self.head = head;
+        Ok(())
+    }
+
+    pub fn pending_effects(&self) -> Option<&[Effect]> {
+        self.pending.as_ref().map(|pending| pending.tx.effects())
+    }
+
+    pub fn pending_receipt_namespace(&self) -> Option<[u8; 32]> {
+        self.pending.as_ref().and_then(|pending| pending.tx.receipt_namespace())
+    }
+
+    /// The keys a first resolve round of `request` reads. Rounds that depend on earlier reads
+    /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
+    /// request passes its authority: its receipt lives in the admitted namespace.
+    pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+        read_keys(&self.head.meta, request, authority)
+    }
+
+    pub fn resolve(
+        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        claims: &dyn ClaimVerifier,
+    ) -> Result<Resolved> {
+        self.resolve_with(request, reads, position, now, features, claims, None)
+    }
+
+    /// The driver binds claims and receipt coordinates to the admitted scope.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_scoped(
+        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        claims: &dyn ClaimVerifier, authority: ScopedTransact<'_>,
+    ) -> Result<Resolved> {
+        self.resolve_with(request, reads, position, now, features, claims, Some(authority))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_with(
+        &self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
+        claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
+    ) -> Result<Resolved> {
+        let input = Input { request, position, now, features, claims, authority, workload: None, funding: None,
+            timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
+        resolve(&self.head, self.pending.is_some(), &self.memory, reads, input)
+    }
+
+    /// A writer recovering the prefix orders refusal before admitting another write.
+    pub fn recover_pending(&self) -> Option<TransactionRecord> {
+        self.pending.as_ref().map(|pending| TransactionRecord::Refuse { tx_lsn: pending.position })
+    }
+
+    pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
+        self.apply_staged(position, record).map(|applied| applied.receipt)
+    }
+
+    /// Folds one committed record. A published record's staged write is applied to this state's
+    /// head and returned for the holder's live index.
+    pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
+        let none = || Applied { receipt: None, effects: Vec::new(), staged: None };
+        match record {
+            TransactionRecord::Tx(tx) => {
+                self.check_record(position, &tx)?;
+                if tx.before.is_some() {
+                    self.pending = Some(Pending { position, tx });
+                    return Ok(none());
+                }
+                self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
+            }
+            TransactionRecord::Settle { tx_lsn } => {
+                let pending = self.pending.as_ref().ok_or_else(invalid_record)?;
+                if !publication::settles(pending.position, tx_lsn, position, pending.tx.receipt.basis.position(),
+                    pending.tx.receipt.system_time.0, pending.tx.before.map(|cutoff| cutoff.0)) {
+                    return Err(invalid_record());
+                }
+                let tx = pending.tx.clone();
+                let applied = self.publish(tx.receipt.clone(), &tx, tx.effects.clone())?;
+                self.pending = None;
+                Ok(applied)
+            }
+            TransactionRecord::Refuse { tx_lsn } => {
+                let pending = self.pending.as_ref().filter(|pending| publication::refuses(pending.position, tx_lsn, position))
+                    .ok_or_else(invalid_record)?;
+                let tx = pending.tx.clone();
+                let receipt = refused_terminal(&tx.receipt, position);
+                let applied = self.publish(receipt, &tx, Vec::new())?;
+                self.pending = None;
+                Ok(applied)
+            }
+        }
+    }
+
+    /// The checks a record must pass at the committed position. A follower holds no read set,
+    /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
+    fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+        let receipt = &tx.receipt;
+        if receipt.decision_clock.is_some() || tx.timed_store.is_some() { tx.validate_admission()?; }
+        if receipt.outcome == Outcome::StoreDenied {
+            let canonical = tx.request.as_ref().ok_or_else(invalid_record)?;
+            let request = canonical.decode().map_err(|_| invalid_record())?;
+            if tx.before.is_some() || tx.timed_store.is_some() || receipt.decision_clock.is_some()
+                || tx.effects.is_empty() || request.key != receipt.key
+                || request.store_append().is_none_or(|append| append.alternative.is_none())
+            {
+                return Err(invalid_record());
+            }
+        }
+        if matches!(&receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE)
+            && !tx.request.as_ref().is_some_and(CanonicalRequest::is_store_close)
+        {
+            return Err(invalid_record());
+        }
+        let expected = publication::receipt_position(position, tx.before.is_some());
+        let head = self.cut();
+        let booking = match receipt.decision_clock {
+            Some(offer) if offer.is_appointment() => offer.appointment_address().is_some(),
+            Some(offer) => offer.booked() || offer.original().incarnation() == head.basis.incarnation(),
+            None => true,
+        };
+        if self.pending.is_some() || position <= head.basis.position()
+            || Some(receipt.basis.position()) != expected
+            || receipt.basis.incarnation() != head.basis.incarnation()
+            || receipt.system_time == Timestamp::MAX
+            || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
+            || receipt.replayed || validate_key(&receipt.key).is_err()
+            || !booking
+            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !tx.effects.is_empty())
+            || matches!(receipt.erasure, Some(Erasure::Armed { .. }))
+            || (receipt.erasure == Some(Erasure::Pending)
+                && (self.pending_erasure.is_some() || !tx.effects.iter().any(Effect::is_erase)))
+        {
+            return Err(invalid_record());
+        }
+        if address_close::has_owned_effects(&tx.effects) && tx.request.is_none() {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
+    /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
+    /// reusing the write the decision staged instead of staging it again.
+    pub(super) fn adopt(&mut self, tx: &ResolvedTransact, write: Arc<StagedWrite>, meta: Arc<FoldMeta>, cut: Cut) -> Result<Receipt> {
+        let position = cut.basis.position();
+        self.check_record(position, tx)?;
+        if tx.before.is_some() || cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
+            return Err(invalid_record());
+        }
+        check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
+        self.head = HeadState {
+            snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
+            catalog: Arc::clone(&self.head.catalog),
+            meta,
+        };
+        if tx.receipt.erasure == Some(Erasure::Pending) {
+            self.pending_erasure = Some(PendingErasure {
+                key: TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() },
+                receipt: StoredReceipt::of(tx.receipt.clone(), tx),
+            });
+        }
+        Ok(tx.receipt.clone())
+    }
+
+    fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
+        check_publication(&self.head.meta, self.cut(), &receipt, tx, &effects)?;
+        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+        let stored = StoredReceipt::of(receipt.clone(), tx);
+        let row = stored.row(tx.receipt_namespace)?;
+        let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory)?;
+        self.head = HeadState {
+            snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
+            catalog: Arc::clone(&self.head.catalog),
+            meta,
+        };
+        if receipt.erasure == Some(Erasure::Pending) {
+            self.pending_erasure = Some(PendingErasure {
+                key: TxKey { namespace: tx.receipt_namespace, key: receipt.key.clone() }, receipt: stored,
+            });
+        }
+        Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
+    }
+}
+
+/// A store append records its raw clock sample as fold metadata, ahead of its row effects.
+pub(super) fn with_store_reading(receipt: &Receipt, effects: &[Effect]) -> Vec<Effect> {
+    receipt.store_reading.map(Effect::StoreReading)
+        .into_iter().chain(effects.iter().cloned()).collect()
+}
+
+pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
+    let mut receipt = original.clone();
+    receipt.basis = Basis::new(receipt.basis.incarnation(), position);
+    receipt.erasure = None;
+    if !matches!(receipt.outcome, Outcome::Refused { .. }) {
+        receipt.outcome = Outcome::Refused {
+            error: Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
+                "The original transaction lacks timely durable acknowledgement"),
+        };
+    }
+    receipt
+}
+
+/// The bindings between a record's receipt and the metadata effects only a dedicated command may carry.
+fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &ResolvedTransact, effects: &[Effect]) -> Result<()> {
+    let namespace = tx.receipt_namespace;
+    let workload = tx.workload;
+    if matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
+        && !matches!(effects, [Effect::Meta(FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. })])
+    {
+        return Err(invalid_record());
+    }
+    for effect in effects {
+        let Effect::Meta(effect) = effect else { continue; };
+        match effect {
+            FoldMetaEffect::StoreWriterFence { incarnation, fence } => {
+                if namespace != Some(store_writer::receipt_namespace())
+                    || receipt.key != Transact::set_store_writer(*incarnation, *fence).key
+                    || fence.writer.is_some() || workload.is_some()
+                    || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
+                    || tx.timed_store.is_some()
+                    || receipt.outcome != store_writer::close_outcome(meta, head, fence.epoch)
+                {
+                    return Err(invalid_record());
+                }
+            }
+            FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => {
+                let fence = meta.prepare_store_writer_handoff(*incarnation, *handoff)?;
+                if namespace != Some(store_writer::receipt_namespace())
+                    || receipt.key != Transact::handoff_store_writer(*incarnation, *handoff).key
+                    || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
+                    || receipt.store_reading.is_some() || tx.timed_store.is_some()
+                    || receipt.outcome != store_writer::close_outcome(meta, head, fence.epoch)
+                {
+                    return Err(invalid_record());
+                }
+            }
+            FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt } => {
+                if namespace != Some(store_writer::receipt_namespace())
+                    || receipt.key != Transact::claim_store_writer(*incarnation, *fence, *attempt).key
+                    || receipt.outcome != Outcome::Then || workload.is_some() || *attempt == [0; 16]
+                {
+                    return Err(invalid_record());
+                }
+            }
+            FoldMetaEffect::NativeDependentCustody(order) => {
+                if namespace != Some(native_checkpoint_namespace())
+                    || receipt.key != dependent_custody_key(order)
+                    || receipt.outcome != Outcome::Then || workload.is_some()
+                {
+                    return Err(invalid_record());
+                }
+            }
+            FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
+            | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
+                if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))
+                    || !occurrence.receipt_key.is_empty() && occurrence.receipt_key != receipt.key
+                {
+                    return Err(invalid_record());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Everything one resolve takes besides the state it reads.
+#[derive(Clone, Copy)]
+pub(super) struct Input<'a> {
+    pub(super) request: &'a Transact,
+    pub(super) position: u64,
+    pub(super) now: Timestamp,
+    pub(super) features: &'a [&'a str],
+    pub(super) claims: &'a dyn ClaimVerifier,
+    pub(super) authority: Option<ScopedTransact<'a>>,
+    pub(super) workload: Option<&'a workload::Admission>,
+    pub(super) funding: Option<FundingInput>,
+    pub(super) timed_store: Option<TimedStoreEvidence>,
+    pub(super) derive_work_capacity: u64,
+}
+
+/// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
+/// key it missed instead of its outcome, whatever that outcome would have been.
+pub(super) fn resolve(
+    head: &HeadState, pending: bool, memory: &Arc<MemoryBudget>, set: &ReadSet, input: Input<'_>,
+) -> Result<Resolved> {
+    let reads = Reads::new(set);
+    let view = View { head, cut: head_cut(head), reads: &reads, pending };
+    let result = super::decide::decide_request(&view, input);
+    let misses = reads.misses();
+    if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {
+        return Ok(Resolved::NeedReads(misses));
+    }
+    match result? {
+        super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
+        super::decide::Decision::Append { position, tx, cut } => {
+            let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
+            let row = stored.row(tx.receipt_namespace)?;
+            let Staged { write, meta } = stage(head, cut, &with_store_reading(&tx.receipt, &tx.effects), Some(row), memory)?;
+            let record = TransactionRecord::Tx(tx);
+            Ok(Resolved::Decided(PreparedAppend { position, record, meta, cut }, write))
+        }
+    }
+}
+
+/// The keys every decision of `request` reads before it can say anything: its receipt, the rows
+/// its guards and writes name, and the tables its whole-table predicates scan.
+pub(super) fn read_keys(meta: &FoldMeta, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+    let mut keys = BTreeSet::new();
+    let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
+    keys.insert(ReceiptRow::read_key(namespace, &request.key));
+    for guard in request.requires.iter().chain(&request.guards) {
+        match guard {
+            Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }
+            Guard::CountAtMost { range, .. } => {
+                if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
+                    keys.insert(holder::count_key(range, index, at));
+                }
+            }
+            Guard::Unwritten { range, .. } => {
+                keys.insert(ReadKey::Range { table: store_table(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default() });
+            }
+            Guard::Unchanged(_) => {}
+            _ => {}
+        }
+    }
+    for op in request.ops.iter().chain(&request.otherwise) {
+        match op {
+            Op::Put { table, rows, .. } => {
+                keys.extend(rows.iter().map(|row| point(table, &row.id)));
+                constrained(meta, table, &mut keys);
+            }
+            Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
+                keys.extend(ids.iter().map(|id| point(table, id)));
+                constrained(meta, table, &mut keys);
+            }
+            Op::PlaceCustodyRow { table, row, .. } => { keys.insert(point(table, &row.id)); }
+            Op::LandCustodyBranch { placements, .. } => {
+                keys.extend(placements.iter().map(|placement| point(&placement.table, &placement.row.id)));
+            }
+            Op::Declare { table, change: Declaration::Schema(_) | Declaration::Index(_) | Declaration::Visibility(_) } => {
+                keys.insert(whole_table(table));
+            }
+            Op::ScopedHold(ScopedHoldCommand::Retain(hold)) => {
+                keys.insert(point(&hold.publication_table, &hold.publication_id));
+            }
+            Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
+            | Op::StoreReadmissionEpochs { append, .. } => {
+                keys.extend(append.writes.iter().map(|write| store_point(&write.key)));
+                keys.extend(append.bounds.iter().map(|bound| store_point(&bound.key)));
+            }
+            _ => {}
+        }
+    }
+    keys
+}
+
+/// A table with grouped constraints is scanned whole after its writes; a range constraint is a count.
+fn constrained(meta: &FoldMeta, table: &TableRef, keys: &mut BTreeSet<ReadKey>) {
+    let Some(definition) = meta.table(table) else { return; };
+    if !definition.grouped_constraints.is_empty() { keys.insert(whole_table(table)); }
+    for range in definition.constraints.values() {
+        if let (Some(at), Some(index)) = (range.valid_at, count_index(meta, range)) {
+            keys.insert(holder::count_key(range, index, at));
+        }
+    }
+}
+
+fn count_index<'m>(meta: &'m FoldMeta, range: &CountRange) -> Option<&'m IndexDefinition> {
+    meta.table(&range.table)?.indexes.get(&range.index)
+}

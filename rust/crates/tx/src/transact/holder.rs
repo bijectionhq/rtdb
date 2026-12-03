@@ -1,0 +1,315 @@
+//! The resolver's one seam onto the bounded holder (`dev/doc/bounded-holder-cutover.md` §2.5–2.7).
+//!
+//! A decision reads only a prefetched [`ReadSet`] and the holder's bounded [`FoldMeta`], and
+//! writes only a [`TransactionBuffer`]. Everything here is synchronous and deterministic: a
+//! read the set does not hold is recorded as a miss, the decision fails with
+//! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
+//! [`super::Resolved::NeedReads`] for the holder to prefetch and re-run.
+
+use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+
+use rtdb_format::data::{StoredEvent, StoredOperation};
+pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
+use rtdb_index::fold_meta::{CountRange, GroupedCount, IndexDefinition};
+pub use rtdb_index::head::{Cut, HeadState};
+use rtdb_index::live::{StagedWrite, TransactionBuffer};
+use rtdb_index::store::{StoreReads, StoreView, store_table};
+pub use rtdb_query::read_set::{ReadKey, ReadSet};
+use rtdb_query::read_set::CountRange as CountKey;
+use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
+pub use rtdb_temporal::time_map::receipts_table;
+use rtdb_types::{
+    Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
+    TransactionKey, TxId, Value,
+    rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
+};
+
+/// A protected row's custody group, as a 16-byte binary cell.
+pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
+/// A protected row's sealed payload: the envelope is already ciphertext.
+pub const CUSTODY_PAYLOAD_COLUMN: &str = "_rtdb_custody_payload";
+
+pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
+
+pub(crate) fn need_reads() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, NEED_READS, "The decision reads beyond its prefetched read set")
+}
+
+pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
+
+pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
+    let position = i64::try_from(cut.basis.position())
+        .map_err(|_| Anomaly::fault("rtdb/transaction-order", "The journal position does not fit a transaction id"))?;
+    Ok(TransactionKey { tx_id: TxId(position), system_time: cut.system_time })
+}
+
+/// The `[lo, hi)` key range covering every entity of a table; an empty `hi` is unbounded.
+pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
+    ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
+}
+
+pub(crate) fn point(table: &TableRef, id: &EntityId) -> ReadKey {
+    ReadKey::Point { table: table.clone(), iid: id.iid() }
+}
+
+pub(crate) fn store_point(key: &[u8]) -> ReadKey {
+    point(&store_table(), &EntityId::Binary(key.to_vec()))
+}
+
+/// The read a count constraint over `index` makes, evaluated at `at`.
+pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timestamp) -> ReadKey {
+    let range_key = if index.is_compound() {
+        CountKey::Present { columns: index.columns().map(str::to_owned).collect(), valid_at: Some(at) }
+    } else {
+        CountKey::Keys { column: index.column.clone(), lower: range.lower.clone(), upper: range.upper.clone(), valid_at: Some(at) }
+    };
+    ReadKey::Count { table: range.table.clone(), range: range_key }
+}
+
+/// The read a grouped count constraint makes: the size of its largest group at `at`.
+pub(crate) fn largest_group_key(table: &TableRef, rule: &GroupedCount, at: Timestamp) -> ReadKey {
+    ReadKey::Count { table: table.clone(), range: CountKey::LargestGroup {
+        column: rule.column.clone(), prefix_bytes: rule.prefix_bytes, equals: rule.equals.clone(), valid_at: Some(at),
+    } }
+}
+
+/// One version of an entity, as the resolver judges it. Expiry is already two intervals and the
+/// written basis is a column, so a version is exactly what the live index and the files hold.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Version {
+    pub(crate) system_from: Timestamp,
+    pub(crate) valid: Interval,
+    /// `None` for a delete; a redacted put also reads as absent.
+    pub(crate) cells: Option<StructFields<Value>>,
+}
+
+impl Version {
+    fn from_event(event: &StoredEvent) -> Option<Self> {
+        let cells = match &event.operation {
+            StoredOperation::Put(cells) => Some(cells.clone()),
+            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Erase => return None,
+        };
+        Some(Self { system_from: event.system_from, valid: event.valid_time, cells })
+    }
+
+    pub(crate) fn written(&self) -> Option<Basis> {
+        match self.cells.as_ref()?.get(WRITTEN_BASIS_COLUMN)? {
+            Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
+            _ => None,
+        }
+    }
+
+    /// The application cells, without the columns the resolver writes for itself.
+    pub(crate) fn clear_cells(&self) -> Option<StructFields<Value>> {
+        let mut cells = self.cells.clone()?;
+        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
+            cells.remove(column);
+        }
+        Some(cells)
+    }
+}
+
+/// Newest first, stopping at the newest erase: nothing before it survives.
+fn versions(events: &[StoredEvent]) -> Vec<Version> {
+    events.iter().map_while(Version::from_event).collect()
+}
+
+fn is_erase_after(event: &StoredEvent, at: Timestamp) -> bool {
+    matches!(event.operation, StoredOperation::Erase) && event.system_from > at
+}
+
+/// The version visible at valid time `at` in a newest-first history.
+pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
+    history.iter().find(|version| version.valid.contains(at)).filter(|version| version.cells.is_some())
+}
+
+/// A decision's reads: the prefetched set, and every key it asked for that the set lacks. The
+/// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
+pub(crate) struct Reads<'a> {
+    set: &'a ReadSet,
+    misses: RefCell<BTreeSet<ReadKey>>,
+}
+
+impl<'a> Reads<'a> {
+    pub(crate) fn new(set: &'a ReadSet) -> Self { Self { set, misses: RefCell::default() } }
+
+    fn held(&self, key: ReadKey) -> Result<()> {
+        if self.set.contains(&key) { return Ok(()); }
+        self.misses.borrow_mut().insert(key);
+        Err(need_reads())
+    }
+
+    pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
+
+    /// The ordered store at `cut`, read through this decision's set.
+    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut) }
+
+    /// Every version of one entity, newest first.
+    pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
+        self.history_iid(table, id.iid())
+    }
+
+    pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {
+        Ok(versions(StoreReads::point(self, table, iid)?))
+    }
+
+    /// Every entity of a table with its versions, newest first. A whole-table predicate's
+    /// cost is this read, bounded by the request's admission.
+    pub(crate) fn table(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
+        let entries = StoreReads::range(self, table, &[], &[])?;
+        Ok(entries.iter().filter_map(|(_, events)| {
+            let id = events.iter().find_map(|event| match &event.operation {
+                StoredOperation::Put(cells) => cells.get("_id")?.entity_id().ok(),
+                _ => None,
+            })?;
+            Some((id, versions(events)))
+        }).collect())
+    }
+
+    /// Whether an erase of `iid` committed after `at`. [`Self::history`] stops at an erase, so
+    /// a claim over erased history asks this instead.
+    pub(crate) fn erased_after(&self, table: &TableRef, iid: Iid, at: Timestamp) -> Result<bool> {
+        Ok(StoreReads::point(self, table, iid)?.iter().any(|event| is_erase_after(event, at)))
+    }
+
+    pub(crate) fn table_erased_after(&self, table: &TableRef, at: Timestamp) -> Result<bool> {
+        Ok(StoreReads::range(self, table, &[], &[])?.iter().flat_map(|(_, events)| events).any(|event| is_erase_after(event, at)))
+    }
+
+    pub(crate) fn count(&self, key: ReadKey) -> Result<u64> {
+        self.held(key.clone())?;
+        self.set.count(&key).ok_or_else(need_reads)
+    }
+
+    /// The encoded receipt under `(namespace, key)`, if one was ever recorded.
+    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        self.held(ReadKey::Receipt { namespace, key: key.to_vec() })?;
+        let Some(cells) = self.set.receipt(namespace.as_ref(), key)? else { return Ok(None); };
+        match cells.get(RECEIPT_BODY) {
+            Some(Value::Binary(body)) => Ok(Some(body.clone())),
+            _ => Err(Anomaly::fault("rtdb/receipt-decoding", "A receipt row has no encoded body")),
+        }
+    }
+
+    /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
+    pub(crate) fn batch_time(&self, position: u64) -> Result<Option<Timestamp>> {
+        self.held(ReadKey::BatchTime { pos: position })?;
+        self.set.batch_time(position)
+    }
+}
+
+impl StoreReads for Reads<'_> {
+    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.held(ReadKey::Point { table: table.clone(), iid })?;
+        self.set.point(table, iid)
+    }
+
+    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.held(ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() })?;
+        self.set.range(table, lo, hi)
+    }
+}
+
+/// One effect of a resolved transaction, as the record carries it. Replaying the list onto a
+/// [`TransactionBuffer`] and [`FoldMeta`] reproduces the leader's staged write exactly.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Effect {
+    Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
+    Delete { table: TableRef, id: EntityId, valid: Interval },
+    Erase { table: TableRef, id: EntityId },
+    Meta(FoldMetaEffect),
+    /// A store append's raw clock sample, folded ahead of its rows.
+    StoreReading(Timestamp),
+}
+
+impl Effect {
+    pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
+        match self {
+            Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.entity_id().ok()?)),
+            Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
+            Self::Meta(_) | Self::StoreReading(_) => None,
+        }
+    }
+
+    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. }) }
+}
+
+/// The staged write of one record and the metadata after it.
+pub(crate) struct Staged {
+    pub(crate) write: Arc<StagedWrite>,
+    pub(crate) meta: Arc<FoldMeta>,
+}
+
+/// Stages `effects` and the receipt row at `cut` over `base`. Both the leader's resolve and a
+/// follower's apply call this, so they cannot disagree about what a record writes.
+pub(crate) fn stage(
+    base: &HeadState, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
+) -> Result<Staged> {
+    let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
+    let before = &*base.meta;
+    let mut meta = before.advance(cut)?;
+    let mut system = super::system_tables::Changes::default();
+    let mut labels = Vec::new();
+    for effect in effects {
+        match effect {
+            Effect::Put { table, valid, cells } => {
+                if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
+                    labels.push(label.to_vec());
+                }
+                buffer.put(table.clone(), cells.clone(), *valid)?;
+            }
+            Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
+            Effect::Erase { table, id } => buffer.erase(table.clone(), id)?,
+            Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
+            Effect::Meta(change) => {
+                if let FoldMetaEffect::Define { table, definition } = change {
+                    buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
+                }
+                system.observe(change);
+                meta = meta.apply(change.clone())?;
+            }
+        }
+    }
+    system.write(before, &meta, cut, &mut buffer)?;
+    if let Some(row) = receipt { row.append(cut, &mut buffer)?; }
+    Ok(Staged { write: Arc::new(buffer.stage()?.with_labels(labels)), meta: Arc::new(meta) })
+}
+
+/// One `rtdb$receipts` row: its IID is `hash(namespace ‖ key)`, so a lookup is a point read.
+pub(crate) struct ReceiptRow {
+    pub(crate) namespace: Option<[u8; 32]>,
+    pub(crate) key: Vec<u8>,
+    pub(crate) encoded: Vec<u8>,
+}
+
+impl ReceiptRow {
+    pub(crate) fn read_key(namespace: Option<[u8; 32]>, key: &[u8]) -> ReadKey {
+        ReadKey::Receipt { namespace, key: key.to_vec() }
+    }
+
+    pub(crate) fn iid(&self) -> Iid { receipt_iid(self.namespace, &self.key) }
+
+    pub(crate) fn cells(self) -> StructFields<Value> {
+        let iid = self.iid();
+        StructFields::from([
+            ("_id".into(), Value::Binary(iid.0.to_vec())),
+            (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
+            (RECEIPT_KEY.into(), Value::Binary(self.key)),
+            (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
+        ])
+    }
+
+    /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
+    fn append(self, cut: Cut, buffer: &mut TransactionBuffer) -> Result<()> {
+        let table = receipts_table();
+        buffer.declare_document_types(&table, receipts_columns().iter())?;
+        let iid = self.iid();
+        buffer.append(table, StoredEvent {
+            position: None, origin: None, entity_key: None, iid, system_from: cut.system_time, commit_position: 0,
+            valid_time: Interval::ALL, operation: StoredOperation::Put(self.cells()), recency: None,
+        })
+    }
+}
+
+pub(crate) use rtdb_index::fold_meta::index_key;

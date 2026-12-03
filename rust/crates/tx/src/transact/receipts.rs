@@ -1,14 +1,12 @@
+//! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-holder-cutover.md` §2.6): written in
+//! the same staged write as their transaction, read back through the decision's read set.
+
+use super::holder::{ReceiptRow, Reads};
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
-
-impl ReceiptFingerprint {
-    pub(super) fn project_retained(self, digest: [u8; 32]) -> Self {
-        Self(self.0.map(|_| digest))
-    }
-}
 
 impl From<[u8; 32]> for ReceiptFingerprint {
     fn from(digest: [u8; 32]) -> Self {
@@ -22,7 +20,7 @@ impl PartialEq<[u8; 32]> for ReceiptFingerprint {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoredReceipt {
     pub(super) receipt: Receipt,
@@ -30,16 +28,39 @@ pub(crate) struct StoredReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) installed: Option<InstalledReceipt>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) workload: Option<WorkloadFamily>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) workload_digest: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) timed_store: Option<TimedStoreEvidence>,
+    /// Set only on the pending erase receipt, once replication installs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) installed: Option<InstalledReceipt>,
 }
 
 impl StoredReceipt {
+    pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Self {
+        Self {
+            receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
+            workload: tx.workload, workload_digest: tx.workload_digest, timed_store: tx.timed_store, installed: None,
+        }
+    }
+
+    /// The row's cell is self-describing CBOR, so absent optional fields are skipped.
+    pub(super) fn encode(&self) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(self, &mut bytes).map_err(|error| Anomaly::fault("rtdb/receipt-encoding", error.to_string()))?;
+        Ok(bytes)
+    }
+
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+        ciborium::from_reader(bytes).map_err(|error| Anomaly::fault("rtdb/receipt-decoding", error.to_string()))
+    }
+
+    pub(super) fn row(&self, namespace: Option<[u8; 32]>) -> Result<ReceiptRow> {
+        Ok(ReceiptRow { namespace, key: self.receipt.key.clone(), encoded: self.encode()? })
+    }
+
     pub(super) fn require_comparable_body(&self) -> Result<()> {
         if self.fingerprint.0.is_none() {
             return Err(crate::bounded_retry::retry_unverifiable(self.receipt.basis.position()));
@@ -48,200 +69,110 @@ impl StoredReceipt {
     }
 
     pub(super) fn matches_workload_digest(&self, digest: [u8; 32]) -> bool {
-        // Older workload receipts used the signed action digest as their fingerprint.
-        self.fingerprint.0.is_some_and(|fingerprint| {
-            self.workload_digest.unwrap_or(fingerprint) == digest
-        })
+        self.fingerprint.0.is_some_and(|fingerprint| self.workload_digest.unwrap_or(fingerprint) == digest)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledReceipt {
-    pub source: SourcePosition,
-    pub replica: ReplicaPosition,
-    pub term: Term,
+    pub source: rtdb_types::SourcePosition,
+    pub replica: rtdb_types::ReplicaPosition,
+    pub term: rtdb_types::Term,
 }
 
-/// Receipts by namespace and key. The per-namespace maps are persistent, so a
-/// writer can capture the whole state for a checkpoint in constant time.
-pub(crate) type Receipts = BTreeMap<Option<[u8; 32]>, NamespaceReceipts>;
-type NamespaceReceipts = imbl::OrdMap<Vec<u8>, StoredReceipt>;
+/// The committed receipt under `(namespace, key)`; a booked funding offer is still pending.
+pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
+    validate_key(key)?;
+    let Some(stored) = reads.receipt(namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()? else {
+        return Ok(None);
+    };
+    if stored.receipt.decision_clock.is_some_and(|offer| offer.booked()) {
+        return Err(pending_error());
+    }
+    Ok(Some(stored))
+}
+
+/// A read-only query's answer, or the keys to prefetch before asking again.
+pub enum Lookup<T> {
+    Found(T),
+    NeedReads(BTreeSet<holder::ReadKey>),
+}
+
+fn lookup<T>(set: &holder::ReadSet, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
+    let reads = Reads::new(set);
+    let result = read(&reads);
+    let misses = reads.misses();
+    if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
+    result.map(Lookup::Found)
+}
 
 impl TransactState {
-    pub fn has_receipts(&self) -> bool {
-        !self.receipts.is_empty()
+    /// The read a `TxStatus` for `key` needs.
+    pub fn receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>) -> holder::ReadKey {
+        ReceiptRow::read_key(namespace, key)
     }
 
-    pub fn install_receipt_position(
-        &mut self,
-        namespace: Option<[u8; 32]>,
-        receipt: &Receipt,
-        position: InstalledReceipt,
-    ) -> Result<()> {
-        let stored = self
-            .receipts
-            .get_mut(&namespace)
-            .and_then(|receipts| receipts.get_mut(&receipt.key))
-            .ok_or_else(invalid_record)?;
-        if stored.receipt != *receipt || stored.installed.is_some() {
-            return Err(invalid_record());
-        }
-        stored.installed = Some(position);
-        Ok(())
-    }
-
-    pub fn installed_receipt(
-        &self,
-        namespace: Option<[u8; 32]>,
-        key: &[u8],
-        basis: Basis,
-    ) -> Option<InstalledReceipt> {
-        let receipt = self.receipts.get(&namespace)?.get(key)?;
-        (receipt.receipt.basis == basis)
-            .then_some(receipt.installed)
-            .flatten()
-    }
-
-    pub fn validate_installed_receipts(
-        &self,
-        source: Option<SourcePosition>,
-        replica: Option<ReplicaPosition>,
-        term: Term,
-    ) -> Result<()> {
-        for position in self
-            .receipts
-            .values()
-            .flat_map(|receipts| receipts.values())
-            .filter_map(|receipt| receipt.installed)
-        {
-            if source.is_none_or(|source| position.source > source)
-                || replica.is_none_or(|replica| position.replica > replica)
-                || position.term > term
-                || position.source.0 < 0
-                || position.replica.0 < 0
-            {
-                return Err(invalid_record());
-            }
-        }
-        Ok(())
-    }
-
-    pub fn normalize_portable_receipts(&mut self) {
-        for receipts in self.receipts.values_mut() {
-            *receipts = receipts
-                .iter()
-                .filter_map(|(key, stored)| {
-                    let mut stored = stored.clone();
-                    if let Some(offer) = stored
-                        .receipt
-                        .decision_clock
-                        .filter(|offer| !offer.is_appointment())
-                        && stored.receipt_namespace.is_none()
-                        && stored.installed.is_none()
-                        && stored.workload.is_none()
-                    {
-                        if offer.booked() {
-                            return None;
-                        }
-                        stored.receipt.decision_clock = None;
-                    }
-                    Some((key.clone(), stored))
-                })
-                .collect();
-        }
-        self.receipts.retain(|_, receipts| !receipts.is_empty());
-    }
-
-    pub(super) fn store_receipt(&mut self, stored: StoredReceipt) -> Option<StoredReceipt> {
-        let key = stored.receipt.key.clone();
-        if let Some(address) = stored
-            .receipt
-            .decision_clock
-            .and_then(FundedReceipt::appointment_address)
-        {
-            self.appointment_addresses.insert(address);
-        }
-        if stored.receipt.erasure == Some(Erasure::Pending) {
-            self.pending_erasure = Some(TxKey {
-                namespace: stored.receipt_namespace,
-                key: key.clone(),
-            });
-        }
-        self.receipts
-            .entry(stored.receipt_namespace)
-            .or_default()
-            .insert(key, stored)
-    }
-
-    pub fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
-        self.tx_status_with_namespace(key, None)
-    }
-
-    pub fn tx_status_scoped(&self, key: &[u8], authority: ScopedTransact<'_>) -> Result<Receipt> {
-        self.tx_status_with_namespace(key, Some(authority.receipt_namespace))
-    }
-
-    /// Compare a retry to an already applied admission without resolving it or recording a new write.
-    pub fn recover_exact(
-        &self,
-        key: &[u8],
-        namespace: Option<[u8; 32]>,
-        fingerprint: [u8; 32],
-    ) -> Result<Receipt> {
-        let stored = self.lookup_receipt(key, namespace)?;
-        stored.require_comparable_body()?;
-        if stored.fingerprint != fingerprint {
-            return Err(conflicting_key());
-        }
-        Ok(replay(&stored.receipt))
-    }
-
-    pub(super) fn tx_status_with_namespace(
-        &self,
-        key: &[u8],
-        namespace: Option<[u8; 32]>,
-    ) -> Result<Receipt> {
-        let stored = self.lookup_receipt(key, namespace)?;
-        Ok(replay(&stored.receipt))
-    }
-
-    pub(super) fn lookup_receipt(
-        &self,
-        key: &[u8],
-        namespace: Option<[u8; 32]>,
-    ) -> Result<&StoredReceipt> {
-        self.find_receipt(key, namespace)?
-            .ok_or_else(unknown_receipt)
-    }
-
-    /// The committed receipt under `key` in this history.
-    /// A key whose transaction is still pending yields a pending error.
-    pub(super) fn find_receipt(
-        &self,
-        key: &[u8],
-        namespace: Option<[u8; 32]>,
-    ) -> Result<Option<&StoredReceipt>> {
-        validate_key(key)?;
+    /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
+    /// pending yields a pending error.
+    pub fn tx_status(&self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
         if self.pending.as_ref().is_some_and(|pending| {
             pending.tx.receipt_namespace == namespace && pending.tx.receipt.key == key
         }) {
             return Err(pending_error());
         }
-        let Some(stored) = self
-            .receipts
-            .get(&namespace)
-            .and_then(|receipts| receipts.get(key))
-        else {
-            return Ok(None);
-        };
-        if stored
-            .receipt
-            .decision_clock
-            .is_some_and(|offer| offer.booked())
-        {
-            return Err(pending_error());
+        lookup(set, |reads| Ok(replay(&find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?.receipt)))
+    }
+
+    /// Compare a retry to an already applied admission without resolving it or recording a new write.
+    pub fn recover_exact(
+        &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, fingerprint: [u8; 32],
+    ) -> Result<Lookup<Receipt>> {
+        lookup(set, |reads| {
+            let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
+            stored.require_comparable_body()?;
+            if stored.fingerprint != fingerprint {
+                return Err(conflicting_key());
+            }
+            Ok(replay(&stored.receipt))
+        })
+    }
+
+    /// The original applied receipt of a custody command, at exactly `basis`.
+    pub fn original_custody_receipt(
+        &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+    ) -> Result<Lookup<Receipt>> {
+        self.original_receipt(set, key, namespace, basis, decide::original_custody_family)
+    }
+
+    pub fn original_writer_receipt(
+        &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+    ) -> Result<Lookup<Receipt>> {
+        self.original_receipt(set, key, namespace, basis, |family| matches!(family,
+            WorkloadFamily::CustodyWrite | WorkloadFamily::ClaimWriter))
+    }
+
+    fn original_receipt(
+        &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+        allows_family: impl Fn(WorkloadFamily) -> bool,
+    ) -> Result<Lookup<Receipt>> {
+        lookup(set, |reads| {
+            let view = state::View { head: self.head(), cut: self.cut(), reads, pending: self.pending.is_some() };
+            decide::exact_original_receipt(&view, key, namespace, basis, allows_family)
+        })
+    }
+
+    /// Records replication's installation of the pending erase receipt.
+    pub fn install_receipt_position(
+        &mut self, namespace: Option<[u8; 32]>, receipt: &Receipt, position: InstalledReceipt,
+    ) -> Result<()> {
+        let pending = self.pending_erasure.as_mut()
+            .filter(|pending| pending.key.namespace == namespace && pending.key.key == receipt.key)
+            .ok_or_else(invalid_record)?;
+        if pending.receipt.receipt != *receipt || pending.receipt.installed.is_some() {
+            return Err(invalid_record());
         }
-        Ok(Some(stored))
+        pending.receipt.installed = Some(position);
+        Ok(())
     }
 }
 
@@ -254,26 +185,16 @@ pub(super) fn unknown_receipt() -> Anomaly {
 }
 
 pub(super) fn conflicting_key() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        "rtdb/idempotency-key",
-        "The key belongs to a different transaction",
-    )
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to a different transaction")
 }
 
 pub(super) fn replay(receipt: &Receipt) -> Receipt {
-    Receipt {
-        replayed: true,
-        ..receipt.clone()
-    }
+    Receipt { replayed: true, ..receipt.clone() }
 }
 
 pub(super) fn validate_key(key: &[u8]) -> Result<()> {
     if !(16..=64).contains(&key.len()) {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-idempotency-key",
-            "An idempotency key must contain 16 to 64 bytes",
-        ));
+        return Err(Anomaly::incorrect("rtdb/invalid-idempotency-key", "An idempotency key must contain 16 to 64 bytes"));
     }
     Ok(())
 }

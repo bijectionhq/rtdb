@@ -1,34 +1,38 @@
 use super::*;
 
+/// The `rtdb$receipts` row an armed erase receipt replaces its pending one with. The holder
+/// writes it as an ordinary update in its next batch; nothing else reads the pending row.
+pub struct ReceiptUpdate {
+    pub table: TableRef,
+    pub iid: rtdb_types::Iid,
+    pub cells: StructFields<Value>,
+}
+
 impl TransactState {
     pub fn pending_erasure(&self) -> Option<Basis> {
-        let key = self.pending_erasure.as_ref()?;
-        self.receipts
-            .get(&key.namespace)?
-            .get(&key.key)
-            .map(|stored| stored.receipt.basis)
+        self.pending_erasure.as_ref().map(|pending| pending.receipt.receipt.basis)
     }
 
     pub fn pending_erasure_installation(&self) -> Option<(Basis, InstalledReceipt)> {
-        let key = self.pending_erasure.as_ref()?;
-        let stored = self.receipts.get(&key.namespace)?.get(&key.key)?;
-        Some((stored.receipt.basis, stored.installed?))
+        let pending = self.pending_erasure.as_ref()?;
+        Some((pending.receipt.receipt.basis, pending.receipt.installed?))
     }
 
-    pub fn arm_erasure(&mut self, basis: Basis, unreadable_by: Timestamp) -> Result<()> {
-        let key = self.pending_erasure.as_ref().ok_or_else(invalid_record)?;
-        let receipt = &mut self
-            .receipts
-            .get_mut(&key.namespace)
-            .and_then(|receipts| receipts.get_mut(&key.key))
-            .ok_or_else(invalid_record)?
-            .receipt;
-        if receipt.basis != basis || receipt.erasure != Some(Erasure::Pending) {
+    pub fn arm_erasure(&mut self, basis: Basis, unreadable_by: Timestamp) -> Result<ReceiptUpdate> {
+        let pending = self.pending_erasure.as_ref().ok_or_else(invalid_record)?;
+        if pending.receipt.receipt.basis != basis || pending.receipt.receipt.erasure != Some(Erasure::Pending) {
             return Err(invalid_record());
         }
-        receipt.erasure = Some(Erasure::Armed { unreadable_by });
+        let mut armed = pending.receipt.clone();
+        armed.receipt.erasure = Some(Erasure::Armed { unreadable_by });
+        let namespace = pending.key.namespace;
+        let iid = rtdb_temporal::time_map::receipt_iid(namespace, &armed.receipt.key);
+        let cells = StructFields::from([
+            ("_id".into(), Value::Binary(iid.0.to_vec())),
+            (holder::RECEIPT_COLUMN.into(), Value::Binary(armed.encode()?)),
+        ]);
         self.pending_erasure = None;
-        Ok(())
+        Ok(ReceiptUpdate { table: receipts_table(), iid, cells })
     }
 }
 

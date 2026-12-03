@@ -1,5 +1,6 @@
 use super::*;
-use rtdb_index::branches::CustodyReleasePhase;
+use super::state::Rows;
+use rtdb_index::fold_meta::CustodyReleasePhase;
 
 pub const CUSTODY_RELEASE_NAMESPACE: [u8; 32] = *b"rtdb/v1/custody-release-receipt\0";
 
@@ -12,35 +13,43 @@ pub struct CustodyWriterFence {
 }
 
 impl CustodyWriterFence {
-    pub fn matches(&self, index: &BranchIndex, now: Timestamp) -> Result<bool> {
-        let current = now.max(index.head().system_time);
-        let view = index.view(
-            MAIN_BRANCH,
-            At::Latest,
-            Layer::Local,
-            current,
-        )?;
-        Ok([self.valid_at, current].into_iter().all(|valid_at| {
-            view.row(&self.table, &self.id, valid_at).is_some_and(|row| row.cut.basis == self.written)
-        }))
+    /// Whether the writer's row still carries the fenced write, at its valid time and now.
+    pub fn matches(&self, state: &TransactState, set: &holder::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
+        let reads = holder::Reads::new(set);
+        let view = state::View { head: state.head(), cut: state.cut(), reads: &reads, pending: false };
+        let result = self.check(&view, now);
+        let misses = reads.misses();
+        if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
+        result.map(Lookup::Found)
     }
 
-    pub(super) fn check_requirement(requirement: &Guard, index: &BranchIndex, now: Timestamp) -> Result<bool> {
-        let Guard::Version { table, id, valid_at: Some(valid_at), expect: Version::Written(written), .. } = requirement else {
+    pub fn read_key(&self) -> holder::ReadKey { holder::point(&self.table, &self.id) }
+
+    fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
+        let current = now.max(rows.head().system_time);
+        for valid_at in [self.valid_at, current] {
+            if rows.row(&self.table, &self.id, valid_at)?.and_then(|row| row.written()) != Some(self.written) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub(super) fn check_requirement(requirement: &Guard, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
+        let Guard::Version { table, id, valid_at: Some(valid_at), expect: Version::Written(written) } = requirement else {
             return Ok(false);
         };
-        Self { table: table.clone(), id: id.clone(), valid_at: *valid_at, written: *written }.matches(index, now)
+        Self { table: table.clone(), id: id.clone(), valid_at: *valid_at, written: *written }.check(rows, now)
     }
 
     pub fn authenticates(&self, requirement: &Guard) -> bool {
-        matches!(requirement, Guard::Version { branch, table, id, valid_at: Some(valid_at), expect: Version::Written(written) }
-            if branch == MAIN_BRANCH && table == &self.table && id == &self.id
+        matches!(requirement, Guard::Version { table, id, valid_at: Some(valid_at), expect: Version::Written(written) }
+            if table == &self.table && id == &self.id
                 && *valid_at == self.valid_at && *written == self.written)
     }
 
     fn requirement(&self) -> Guard {
         Guard::Version {
-            branch: MAIN_BRANCH.into(),
             table: self.table.clone(),
             id: self.id.clone(),
             valid_at: Some(self.valid_at),
