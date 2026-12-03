@@ -1,3 +1,4 @@
+import RTDB.Erase.Forks
 import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
@@ -43,6 +44,33 @@ theorem late_erasure_gate_exact
   have observedDue := Int.le_trans earlierDeadline clockReached
   rw [Erase.Views.withheld_iff]
   simp [cached, observedDue]
+
+/-- Later pulls of the same erasure keep its cached deadline at or before the confirmed deadline. -/
+theorem late_inherited_erasure_gate_exact
+    (shared : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    {sampled committed requested now cut applied eraseAt : Nat} {deadline : Int}
+    {firstObserved : Int} (laterObservations : List Int) {touches inherited : Bool}
+    (anchored : env.wallReading writer sampled + (params.erasureDeadline.microseconds : Int) ≤ deadline)
+    (late : deadline + (params.uncertainty.microseconds : Int) ≤ (now : Int))
+    (sampleBeforeCommit : sampled ≤ committed) (requestBeforeUse : requested ≤ now)
+    (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *
+      Units.partsPerMillion ≤ params.armBudgetScaled)
+    (fresh : env.monotonicReading reader requested ≤ env.monotonicReading reader now ∧
+      env.monotonicReading reader now - env.monotonicReading reader requested < params.servingLease.microseconds)
+    (observesArm : committed < requested → firstObserved ≤ deadline) :
+    Erase.Views.withheld cut applied eraseAt touches
+      (decide (laterObservations.foldl min firstObserved ≤ env.wallReading reader now)) inherited = true ↔
+      touches = true ∧ (inherited = true ∨ cut < eraseAt ∨ applied < eraseAt) := by
+  refine shared.late_erasure_gate_exact writer reader
+    (cachedDeadline := some (laterObservations.foldl min firstObserved))
+    anchored late sampleBeforeCommit requestBeforeUse armMeasured fresh ?_
+  intro afterArm
+  exact ⟨laterObservations.foldl min firstObserved,
+    Erase.Forks.inherited_pulls_keep_refusal laterObservations (observesArm afterArm), rfl⟩
+
+theorem later_pulls_keep_a_due_inherited_read_withheld :
+    Erase.Views.withheld 9 9 9 true (decide (([12, 14] : List Int).foldl min 10 ≤ 11)) true = true := by
+  decide
 
 theorem settled_erasure_receipt_precludes_recovery
     (shared : Assumptions params env crashRestart storage objectStore deterministic) (observedAt : Nat)
