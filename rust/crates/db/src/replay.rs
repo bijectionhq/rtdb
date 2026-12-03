@@ -88,14 +88,15 @@ pub(crate) struct Catalogs {
     pub(crate) lineage_keys: rtdb_types::LineageKeys,
     /// The database these catalogs are read for, which follows the successors scoped to it and to its ancestors.
     pub(crate) database: uuid::Uuid,
-    pub(crate) keyrings: Arc<rtdb_storage::sealing::keyrings::UnitKeyrings>,
+    /// The units the database's objects are sealed as, with the keyrings that record their successors.
+    pub(crate) units: rtdb_storage::sealing::unit_store::UnitStore,
 }
 
 impl Catalogs {
-    /// `head` reading its files through the successors `database` follows.
-    pub(crate) fn following(&self, head: HeadState) -> Result<HeadState> {
-        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(&self.keyrings), self.database, &head.meta);
-        Ok(HeadState { catalog: Arc::new(head.catalog.with_successors(Arc::new(successors))), ..head })
+    /// `head` reading its files, and its stats page, through the successors `database` follows.
+    pub(crate) async fn following(&self, head: HeadState) -> Result<HeadState> {
+        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, &head.meta);
+        head.following(Arc::new(successors)).await
     }
 }
 

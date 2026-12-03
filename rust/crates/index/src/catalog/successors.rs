@@ -16,6 +16,10 @@ pub trait Successors: Send + Sync + fmt::Debug {
 
     /// Whether no successor can apply, so that a file view read without following is already the reader's.
     fn none_apply(&self) -> bool { false }
+
+    /// The bytes that replace, for the reading database, the catalog stats page stored under `page`, following
+    /// successor after successor: `None` where none applies.
+    async fn stats_page(&self, _page: &rtdb_storage::ObjectKey) -> Result<Option<bytes::Bytes>> { Ok(None) }
 }
 
 /// No successor applies: what a catalog follows before its holder names the reading database.

@@ -371,3 +371,29 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
         .await.unwrap();
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
 }
+
+#[tokio::test]
+async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing_after() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let audit = || async { cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().expect("the erase has a ledger entry") };
+
+    let before = audit().await;
+    assert!(before.data_files > 0, "the family's files still hold the erased row: {before:?}");
+    assert!(before.stats_pages > 0, "the child's own stats page still sketches the erased table: {before:?}");
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(audit().await, crate::domain::EraseAudit::default());
+}
+
+#[tokio::test]
+async fn a_descendants_stats_page_loses_the_erased_tables_sketches_and_its_reader_rebuilds_them_from_the_successor() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.stats_pages > 0, "the child's stats page held the erased table's sketches: {outcome:?}");
+
+    let child = cell.reader(CHILD).await;
+    let meta = child.head().catalog.table_catalog().metadata(&table()).cloned().expect("the child counts the table");
+    assert!(meta.hlls.is_empty(), "the child reads its counts from the stats page's successor");
+    assert!(meta.row_count > 0, "the successor keeps the row count, which no value derives");
+}

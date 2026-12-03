@@ -212,6 +212,8 @@ struct MetaImage {
 struct StatsImage {
     bytes: Bytes,
     page: Option<PageRef>,
+    /// Whether the page no longer opens because an erase punctured it: the reader's successors supply its counts.
+    punctured: bool,
 }
 
 /// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
@@ -398,13 +400,17 @@ impl BoundedCatalog {
             None => (Bytes::new(), SchemaPage::default()),
         };
         let stats_ref = top.stats.map(WireRef::into_ref);
-        let (stats_bytes, counted) = match stats_ref {
-            Some(reference) => {
-                let bytes = store.fetch(reference).await?;
-                let page: StatsPage = decode(&bytes)?;
-                (bytes, page)
-            }
-            None => (Bytes::new(), StatsPage::default()),
+        let (stats_bytes, counted, punctured) = match stats_ref {
+            Some(reference) => match store.objects.get_expecting(&store.key(reference)?, &reference.digest).await {
+                Ok(bytes) => {
+                    let page: StatsPage = decode(&bytes)?;
+                    (bytes, page, false)
+                }
+                // An erase punctures a stats page once every database that reads it has a successor for it.
+                Err(rtdb_storage::Error::UnitErased { .. }) => (Bytes::new(), StatsPage::default(), true),
+                Err(error) => return Err(error.into()),
+            },
+            None => (Bytes::new(), StatsPage::default(), false),
         };
         let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
         for table in counted.tables {
@@ -441,7 +447,7 @@ impl BoundedCatalog {
             Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
         let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
-        let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
+        let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref, punctured };
         let fold_meta = match top.fold_meta {
             TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new() },
             TopMeta::Paged(pages) => {
@@ -549,6 +555,55 @@ impl BoundedCatalog {
 
     /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
     pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
+
+    /// The object key of the stats page this image names, if it names one.
+    pub fn stats_page_key(&self) -> Result<Option<ObjectKey>> {
+        self.stats_page.page.map(|page| self.store.key(page)).transpose()
+    }
+
+    /// This catalog counting its tables as the successor of its stats page says, where its successors replace the
+    /// page for the reading database: an erase writes one without the sketches of the tables it erased. The image keeps
+    /// naming the page it installed, so the top digest stays the announced one; the next change of the statistics
+    /// names a page of its own.
+    /// A punctured page that no successor replaces refuses, since its counts are lost to this reader.
+    pub async fn with_successor_stats(self) -> Result<Self> {
+        let Some(key) = self.stats_page_key()? else { return Ok(self) };
+        let Some(bytes) = self.successors.stats_page(&key).await? else {
+            if self.stats_page.punctured {
+                return Err(Anomaly::fault("rtdb.catalog/stats-punctured",
+                    format!("The stats page {key} is punctured and no successor replaces it for this database")));
+            }
+            return Ok(self);
+        };
+        let replaced: StatsPage = decode(&bytes)?;
+        let mut counts: BTreeMap<u32, StatsTable> = replaced.tables.into_iter().map(|table| (table.oid, table)).collect();
+        let mut schema = (*self.schema).clone();
+        for entry in self.schema.entries() {
+            if self.schema.metadata(&entry.table).is_none() { continue; }
+            let StatsTable { row_count, hlls, .. } = counts.remove(&entry.oid).unwrap_or_default();
+            schema = schema.with_counted(&entry.table, row_count, hlls);
+        }
+        Ok(Self { schema: Arc::new(schema), ..self })
+    }
+
+    /// The stats page `bytes` without any column sketch of the tables `oids` name, or `None` where it holds none: the
+    /// successor an erase job writes for a stats page. Row counts stay, since no value derives them.
+    pub fn stats_without_sketches(bytes: &[u8], oids: &BTreeSet<u32>) -> Result<Option<Bytes>> {
+        let mut page: StatsPage = decode(bytes)?;
+        let mut stripped = false;
+        for table in page.tables.iter_mut().filter(|table| oids.contains(&table.oid) && !table.hlls.is_empty()) {
+            table.hlls.clear();
+            stripped = true;
+        }
+        if !stripped { return Ok(None) }
+        encode(&page).map(Some)
+    }
+
+    /// Whether the stats page `bytes` holds a column sketch of a table `oids` names.
+    pub fn stats_hold_sketches(bytes: &[u8], oids: &BTreeSet<u32>) -> Result<bool> {
+        let page: StatsPage = decode(bytes)?;
+        Ok(page.tables.iter().any(|table| oids.contains(&table.oid) && !table.hlls.is_empty()))
+    }
 
     /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window` and
     /// the oldest pin `pin`.

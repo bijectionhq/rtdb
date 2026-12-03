@@ -28,7 +28,7 @@ pub(crate) use tags::TenureTag;
 mod versioned;
 
 pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
-pub use erasure::EraseOutcome;
+pub use erasure::{EraseAudit, EraseOutcome};
 pub(crate) use erasure::LineageSuccessors;
 pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;

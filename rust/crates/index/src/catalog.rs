@@ -246,6 +246,16 @@ impl TableCatalog {
         if let Some(meta) = next.tables.get_mut(table) { meta.hlls.clear(); }
         next
     }
+    /// This registry with `table`'s row count and column sketches as a stats page that replaced the installed one
+    /// counts them: what a reader rebuilds from the successor an erase wrote for that page. Column types stay.
+    pub fn with_counted(&self, table: &TableRef, row_count: i64, hlls: BTreeMap<String, Vec<u8>>) -> Self {
+        let mut next = self.clone();
+        if let Some(meta) = next.tables.get_mut(table) {
+            meta.row_count = row_count;
+            meta.hlls = hlls;
+        }
+        next
+    }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
     /// of those the erase dropped, from files that no longer hold the erased rows.
     pub fn with_sketches_joined(&self, table: &TableRef, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {

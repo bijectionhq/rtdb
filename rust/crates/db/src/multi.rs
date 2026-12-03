@@ -413,7 +413,7 @@ impl MultiDatabase {
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            database: options.database, keyrings: Arc::clone(options.units.keys()),
+            database: options.database, units: options.units.clone(),
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;

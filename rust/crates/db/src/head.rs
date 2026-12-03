@@ -118,7 +118,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
     if head.meta.head().basis.position() > announce.through.0 {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
-    catalogs.following(head)
+    catalogs.following(head).await
 }
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
@@ -152,7 +152,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     catalogs.following(HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
-        catalogs.lineage_keys.clone())?)
+        catalogs.lineage_keys.clone())?).await
 }
 
 /// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
@@ -258,7 +258,8 @@ mod tests {
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
-            database: uuid::Uuid::from_u128(1), keyrings: rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory(),
+            database: uuid::Uuid::from_u128(1),
+            units: rtdb_storage::sealing::unit_store::UnitStore::new(Arc::new(MemoryStore::default()), rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory()),
         }
     }
 

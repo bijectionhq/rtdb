@@ -85,6 +85,16 @@ impl HeadState {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
+    /// This head reading its files, and its stats page, through `successors` for the reading database: the column
+    /// sketches and counts are rebuilt from the stats page's successor where an erase wrote one.
+    pub async fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Result<Self> {
+        let catalog = self.catalog.with_successors(successors).with_successor_stats().await?;
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
+            Arc::clone(self.snapshot.live_ref()), self.snapshot.lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
+    }
+
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
     /// with the defaults.
     pub fn with_limits(&self, limits: FoldMetaLimits) -> Self {
