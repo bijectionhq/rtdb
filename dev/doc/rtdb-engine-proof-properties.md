@@ -26,8 +26,14 @@ Sources include the [time semantics](../../docs/src/content/docs/about/time-in-x
 - **TIME04 · Reference history.** For one entity, the resolver produces exactly the visible history defined by the ordered puts, deletes, and erases through the query's basis (TR3 and TF3).
 - **TIME05 · Correction scope.** A later correction changes visibility only over its effective valid-time overlap and retains earlier system-time versions where the history permits them (TR7).
 - **TIME06 · Delete semantics.** A delete suppresses rows for the applicable valid-time range and system-time basis while preserving the supported historical record (TR8).
-- **TIME07 · Erase semantics.** Once an erase is visible to a newly resolved snapshot, queries at earlier system times within that snapshot do not recover erased history (TR9 and TD1–TD5).
-- **TIME08 · Erase and new writes.** Same-ID events after an erase follow the specified ordering and do not reintroduce pre-erase versions (TR10).
+- **TIME07 · Erase semantics.** A cut that includes an erase masks the targeted events at every system-time cap (TR9).
+  A new admission with `cut < erase ≤ seen` refuses a touching read with `rtdb/erased-under-view` (TD5).
+  A live view admitted before the erase serves its captured answer before the recorded deadline.
+  At and after the deadline, a touching read below the erase or in a descendant with a pending inherited erase refuses.
+  Other reads keep their exact answers. [ER-6 and ER-7](../../verification/kernel/6-erasure.md#3-core-laws-ready-to-become-lean-theorems) · [Temporal erasure laws](../../verification/rtdb/RTDB/Erase/Temporal.lean)
+- **TIME08 · Erase and new writes.** Later same-ID writes are ordered independently of the erased versions (TR10).
+  In a sharing fork, an inherited erase applies to inherited events below `min(β, s+1)`, where `β` is the erase bound and `s` is the fork position.
+  A same-ID write made in the child after the fork survives the inherited erase. [Inherited erase laws](../../verification/rtdb/RTDB/Erase/Forks.lean)
 - **TIME09 · Per-entity isolation.** The visibility state or interval ceiling for one IID has no influence on any other IID (TR11).
 - **TIME10 · Rectangle projection.** The four projected time bounds describe exactly the visible history fragments returned by the interval resolver (TR18 and TF3).
 - **TIME11 · Specialized equivalence.** A point lookup, interval query, or specialized temporal path agrees with the general resolver wherever they describe the same requested slice (TF5a–TF5c).
@@ -197,8 +203,11 @@ Sources include [garbage collection](gc.allium), [offline maintenance contracts]
 - **GC06 · Referenced replica payloads.** Offloaded payloads remain readable for retained replica records and admitted replay, and an unavailable required payload prevents silent advancement.
 - **GC07 · Snapshot export.** A completed export identifies the selected recoverable block and copies its required objects consistently across retries.
 - **GC08 · Compactor reset.** Given the required exclusive window, reset adopts the selected replacement catalog before deletion and preserves recoverability at interruption points covered by the contract.
-- **GC09 · Logical erase and physical disposal.** The erase visibility guarantee and the separate physical deletion or key-destruction guarantees hold at their documented completion points.
-- **GC10 · Receipt completeness.** A successful disposal receipt covers the recorded installation, namespaces, archives, replica journals, and key disposition within its declared inventory and provider assumptions.
+- **GC09 · Logical erase and physical disposal.** The recorded erasure deadline governs disclosure.
+  By that deadline plus the declared physical-erasure bound, the engine custody inventory can no longer yield erased material, including sealed frames, retained object versions, in-domain backups, sharing forks and opened plaintext.
+  The terminal disposal bound covers the whole recorded incarnation. [G11 and G12](rtdb-kernel-guarantees.adoc)
+- **GC10 · Receipt completeness.** Successful terminal disposal is backed by the committed terminal marker, the matching incarnation and ledger, and the declared inventory of copies and keys.
+  Settlement evidence identifies the committed ledger revision for each required key destruction, and completion requires the deadline and drain obligations to be satisfied. [Terminal settlement laws](../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean) · [Inventory and receipt laws](../../verification/rtdb/RTDB/System/Assumptions/ErasureReceipts.lean)
 
 ## 12. Database membership, multi-cell placement, and lineage
 
@@ -235,7 +244,10 @@ Sources include the [storage publication contracts](../../rust/crates/storage/RE
 - **STORE09 · Archive completeness.** An accepted archive corresponds to its captured checkpoint and remains sufficient for restore of that declared basis under the storage and key assumptions.
 - **STORE10 · Restore equivalence.** Restoring an archive plus the required admitted suffix produces the same authorized logical history through the selected basis.
 - **STORE11 · Discovery contract.** The checkpoint path locates required objects using its defined discovery strategy and treats a genuine missing dependency according to the published recovery contract.
-- **STORE12 · Key custody.** A deployment's object and log data use the required key binding across read, restart, move, and authorized destruction, including the specified terminal state after key retirement.
+- **STORE12 · Key custody.** Default mode binds sealed files and log frames to recorded key generations and accounts for them in its ledger-derived retirement inventory.
+  Multi binds sealed objects to publication keyrings and keeper frames to the applicable segment epoch keys.
+  Reads, restart and move preserve these bindings.
+  Retirement accounts for every authorized copy of the retired key material and any plaintext opened from it. [G12](rtdb-kernel-guarantees.adoc)
 
 ## 14. External sources and CDC
 

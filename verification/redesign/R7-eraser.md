@@ -76,14 +76,14 @@ New reads, opens, copies, replays, restores and derivations observe the fence fr
 Admitted readers have at most 120 seconds from the fence through their final release. A Bijection reader has a tighter 90-second cap. These bounds run concurrently.
 The original physical deadline is 30 days from that commit. The engineering target is 24 hours. A covering hold suspends only the physical clock, and the requester sees only the original deadline and logical receipt.
 
-[AssertionDeadline](../../rust/crates/multi/src/keys/assertion_deadline.rs) resumes private obligations from the original custody journal.
+[AssertionDeadline](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/keys/assertion_deadline.rs) resumes private obligations from the original custody journal.
 The irreversible order fences hold placement for that obligation. It precedes dispatch. The worker records independently signed dispositions, receives all release-drain dispositions before dispatching destruction, and persists a signed per-order deadline statement after the exact roster settles.
 The statement includes the original fence, original and effective deadlines, terminal observation, and the roster and settlement digests.
 Its scope includes every recoverable capability and affected recoverable derivative enrolled in the profile. Ciphertext may age out normally after key destruction. Approved metadata residue and independently controlled copies are excluded.
-[The S3 journal](../../rust/crates/multi/src/keys/s3/assertion_deadline.rs) keeps this state in a separate namespace of the current-key vault.
+[The S3 journal](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/keys/s3/assertion_deadline.rs) keeps this state in a separate namespace of the current-key vault.
 Only an installed original authority with bounded scheduling, drain, provider work and recovery can offer the profile.
 
-[AssertionBackup](../../rust/crates/multi/src/keys/assertion.rs) defines the passive Option 2 backup entry.
+[AssertionBackup](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/keys/assertion.rs) defines the passive Option 2 backup entry.
 RTAB version 1 carries the original stage identity and sealed assertion envelope.
 RTAS version 2 authenticates the original realm and incarnation, receiver assertion ID, one-use stage, admitted scope commitment and codec.
 The local and S3 brokers persist the exact first frame with the current capability and return it on an exact staging retry.
