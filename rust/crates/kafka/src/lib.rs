@@ -712,9 +712,12 @@ mod producer_rights_tests {
 
     #[tokio::test]
     async fn topic_config_default_openers_refuse_weak_acks() {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+
         let mut cluster = KafkaClusterConfig::new("127.0.0.1:1");
         cluster.properties_map.insert("acks".into(), "1".into());
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::Builder::new().permissions(Permissions::from_mode(0o700))
+            .tempdir().unwrap();
         let vault = ClassicKeyVault::open(directory.path()).unwrap();
         let mut options = KafkaLogOptions::new("durability-check");
         options.request_timeout = std::time::Duration::from_millis(10);
