@@ -424,3 +424,24 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1);
 }
+
+#[tokio::test]
+async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_folds() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "flushed")).await.unwrap();
+    first.flush().await.unwrap();
+    first.transact(&put(2, 2, "above the root")).await.unwrap();
+
+    // The root object names the flush's `FlushCut`; its `Publish` and `Announce` follow it in the tail.
+    let (mut second, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert!(matches!(won.root.decode().unwrap(), ColdRoot::Root(_)));
+    assert_eq!(super::visible_docs(&second).await, 2);
+    second.transact(&put(3, 3, "the successor's")).await.unwrap();
+    second.flush().await.unwrap();
+
+    let (third, _) = fail_over(&cell, &log, WriterKey([2; 32]), WriterKey([3; 32])).await;
+    assert_eq!(super::visible_docs(&third).await, 3, "the successor's own publication is applied, not skipped");
+}

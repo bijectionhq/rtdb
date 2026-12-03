@@ -130,6 +130,9 @@ pub(crate) struct Committed {
     pub(crate) cut: Option<PendingCut>,
     /// The catalog the newest root names: the base the next cut writes its page delta against.
     pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
+    /// Opened from a flush root object at its `FlushCut`, whose `Announce` has not been applied: the publications
+    /// between the two are already in the root's catalog. Cleared by the next `FlushCut` or `Announce`.
+    opened_before_announce: bool,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -270,6 +273,7 @@ impl Committed {
             announces,
             cut: None,
             root_catalog,
+            opened_before_announce: false,
             tail: None,
         }
     }
@@ -294,6 +298,7 @@ impl Committed {
                 let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
                 state.transactions.rebase(HeadState { catalog, ..head })?;
                 state.require_depth(cold)?;
+                state.opened_before_announce = true;
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -639,6 +644,19 @@ impl Committed {
         self.root.as_ref().is_some_and(|root| lsn <= root.at)
     }
 
+    /// Whether `event` at `lsn` is a publication the root object this state opened from already folds. A flush root's
+    /// object names its `FlushCut`, and the flush's own publications follow that cut before its `Announce`: the catalog
+    /// decides them `AlreadyApplied`, and stepping them again would refuse. A later writer's publication is never
+    /// already applied, so a root object that was never announced skips nothing of its successor's.
+    fn folded_into_opened_root(&self, lsn: Lsn, event: &CatalogEvent) -> Result<bool> {
+        if !self.opened_before_announce {
+            return Ok(false);
+        }
+        let at = Pos(self.coordinates.position(lsn)?);
+        Ok(matches!(self.transactions.head().catalog.step(at, event),
+            Err(rtdb_index::catalog::CatalogRefusal(rtdb_index::catalog::Decision::AlreadyApplied))))
+    }
+
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
     /// An `Announce` of a new root, a catalog-only one or one with an equal image included, names the catalog as
     /// `BoundedCatalog::sealed_under` its generation derives it, whose re-sealing reads pages from the store, so the head
@@ -793,7 +811,7 @@ impl Committed {
                 self.generation
             }
             Record::Publish(publication) => {
-                if !self.rooted_catalog(lsn) {
+                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &CatalogEvent::Publish(publication.clone()))? {
                     if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                         return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
                     }
@@ -808,6 +826,7 @@ impl Committed {
                 self.generation
             }
             Record::FlushCut { tx_lsn } => {
+                self.opened_before_announce = false;
                 if !self.rooted(lsn)? {
                     let hi = self.transactions.head().live().latest_completed_tx()
                         .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.coordinates.position(Lsn(*tx_lsn)).ok())
@@ -822,7 +841,10 @@ impl Committed {
                 self.generation
             }
             Record::Announce(announce) => {
-                if !self.rooted_catalog(lsn) {
+                // The opened flush root's own `Announce` is folded into the state it opened.
+                let own = std::mem::take(&mut self.opened_before_announce)
+                    && self.root.as_ref().is_some_and(|root| root.names_root_of(announce));
+                if !self.rooted_catalog(lsn) && !own {
                     // A re-announcement names the newest root again, whose own announcement the head has since folded.
                     let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.names_root_of(announce));
                     // A data root is the state at its `FlushCut`: the catalog with the cut's publications, and the fold

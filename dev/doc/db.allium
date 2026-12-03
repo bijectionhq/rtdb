@@ -3285,6 +3285,7 @@ value RootObject {
     -- A writer writes the root object before the Announce that names it, so an announced root always has its object.
     -- Collection never lists root objects, so they carry no tenure tag; they leave with their database's disposal.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live tenure stay until a root reaches them.
+    -- A flush root's `through` is its FlushCut, and the flush's publications and its Announce follow it: replay opened from the object skips each publication the root already folds, and that Announce, until the next FlushCut or Announce.
     -- See: db/src/multi/roots.rs
     announce: Announce
     through: trie_cat/Position
