@@ -491,4 +491,55 @@ MemberCoherent == compaction.body # PackAbsent => compaction.body = compaction.i
 CachedPathStable == compaction.cached = PackOriginal => compaction.head # PackReplacement
 NeverReadsCopy == ~(compaction.cached = PackOriginal /\ compaction.body = PackForkCopy)
 NeverReadsOriginal == ~(compaction.cached = PackAbsent /\ compaction.body = PackOriginal)
+
+PublicationVersionInit ==
+    compaction = [latest |-> 0, acknowledged |-> FALSE, checkedBody |-> 0,
+                  matchedAttempt |-> FALSE, catalog |-> 0, retirement |-> 0]
+
+PublicationVersionWrite ==
+    /\ compaction.latest = 0
+    /\ \E acknowledged \in BOOLEAN:
+        compaction' = [compaction EXCEPT !.latest = 1, !.acknowledged = acknowledged]
+
+PublicationVersionReplace ==
+    /\ compaction.latest = 1
+    /\ \E version \in {2, 3}: compaction' = [compaction EXCEPT !.latest = version]
+
+PublicationVersionVerify ==
+    /\ compaction.catalog = 0 /\ compaction.checkedBody = 0
+    /\ compaction.latest \in {1, 3}
+    /\ compaction' = [compaction EXCEPT !.checkedBody = compaction.latest]
+
+PublicationVersionBindAcknowledged ==
+    /\ compaction.catalog = 0 /\ compaction.acknowledged
+    /\ compaction' = [compaction EXCEPT
+           !.catalog = IF Mutation = "head_after_write" THEN compaction.latest ELSE 1]
+
+PublicationVersionBindVerified ==
+    /\ compaction.catalog = 0 /\ compaction.checkedBody # 0
+    /\ compaction' = [compaction EXCEPT
+           !.catalog = IF Mutation = "head_after_read" THEN compaction.latest ELSE compaction.checkedBody]
+
+PublicationVersionRecoverAttempt ==
+    /\ compaction.catalog = 0 /\ ~compaction.acknowledged /\ compaction.latest # 0
+    /\ compaction.latest = 1 \/ Mutation = "ignore_attempt"
+    /\ compaction' = [compaction EXCEPT !.matchedAttempt = (compaction.latest = 1), !.catalog = compaction.latest]
+
+PublicationVersionRetire ==
+    /\ compaction.catalog # 0 /\ compaction.retirement = 0
+    /\ compaction.latest = compaction.catalog \/ Mutation = "ignore_publication"
+    /\ compaction' = [compaction EXCEPT !.retirement = compaction.latest]
+
+PublicationVersionNext ==
+    \/ PublicationVersionWrite \/ PublicationVersionReplace \/ PublicationVersionVerify
+    \/ PublicationVersionBindAcknowledged \/ PublicationVersionBindVerified
+    \/ PublicationVersionRecoverAttempt \/ PublicationVersionRetire
+PublicationVersionSpec == PublicationVersionInit /\ [][PublicationVersionNext]_compaction
+
+VerifiedVersions == {compaction.checkedBody} \cup
+    (IF compaction.acknowledged \/ compaction.matchedAttempt THEN {1} ELSE {})
+BindsCheckedVersion == compaction.catalog = 0 \/ compaction.catalog \in VerifiedVersions
+RetirementMatchesBinding == compaction.retirement = 0 \/ compaction.retirement = compaction.catalog
+LostReplyWitness == ~(compaction.matchedAttempt /\ compaction.retirement = 1)
+VerifiedRetryWitness == ~(compaction.checkedBody = 3 /\ compaction.retirement = 3)
 =============================================================================

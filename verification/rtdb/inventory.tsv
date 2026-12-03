@@ -725,6 +725,13 @@ verification/tla/RTDBCompactionPackEvidence_control_cached.cfg	-	tla	keep	r-w5-c
 verification/tla/RTDBCompactionPackEvidence_control_collection.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionPackEvidence_control_staged.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionPackEvidence_control_witness.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_attempt.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_head_read.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_head_write.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_lost_reply.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_retirement.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionPublicationVersion_control_verified_retry.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionRetirement.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionRetirement_control_archive.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionRetirement_control_fence.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active

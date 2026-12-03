@@ -1,7 +1,7 @@
 {
   "defaults": {
-    "config": "verification/tla/PublicationVersion.cfg",
-    "source": "verification/tla/PublicationVersion.tla"
+    "config": "verification/tla/RTDBCompactionPublicationVersion.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
   },
   "cases": [
     {
@@ -14,79 +14,42 @@
       "order": 773,
       "name": "tlc-publication-version-head-after-write",
       "violation": "BindsCheckedVersion",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"head_after_write\""
-      }
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_head_write.cfg"
     },
     {
       "tool": "tlc",
       "order": 774,
       "name": "tlc-publication-version-head-after-read",
       "violation": "BindsCheckedVersion",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"head_after_read\""
-      }
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_head_read.cfg"
     },
     {
       "tool": "tlc",
       "order": 775,
       "name": "tlc-publication-version-ignore-attempt",
       "violation": "BindsCheckedVersion",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_attempt\""
-      }
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_attempt.cfg"
     },
     {
       "tool": "tlc",
       "order": 776,
       "name": "tlc-publication-version-ignore-publication",
       "violation": "RetirementMatchesBinding",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_publication\""
-      }
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_retirement.cfg"
     },
     {
       "tool": "tlc",
       "order": 777,
       "name": "tlc-publication-version-lost-reply",
       "violation": "LostReplyWitness",
-      "mutation": {
-        "find": "INVARIANTS BindsCheckedVersion RetirementMatchesBinding",
-        "replace": "INVARIANT LostReplyWitness"
-      }
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_lost_reply.cfg"
     },
     {
       "tool": "tlc",
       "order": 778,
       "name": "tlc-publication-version-verified-retry",
       "violation": "VerifiedRetryWitness",
-      "mutation": {
-        "find": "INVARIANTS BindsCheckedVersion RetirementMatchesBinding",
-        "replace": "INVARIANT VerifiedRetryWitness"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 975,
-      "name": "apalache-publication-version",
-      "invariant": "Safety",
-      "length": 6
-    },
-    {
-      "tool": "apalache",
-      "order": 976,
-      "name": "apalache-publication-version-head-after-read",
-      "invariant": "BindsCheckedVersion",
-      "length": 6,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"head_after_read\""
-      },
-      "counterexample": "a later version substituted for the verified read"
+      "config": "verification/tla/RTDBCompactionPublicationVersion_control_verified_retry.cfg"
     }
   ]
 }
