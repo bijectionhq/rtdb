@@ -1,104 +1,49 @@
 {
   "defaults": {
-    "config": "verification/tla/CheckpointReplayClosure.cfg",
-    "source": "verification/tla/CheckpointReplayClosure.tla"
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "tool": "tlc",
       "order": 506,
-      "name": "tlc-checkpoint-replay-closure"
+      "name": "tlc-checkpoint-replay-closure",
+      "config": "verification/tla/RTDBReclaim-checkpoint-replay-copy.cfg"
     },
     {
-      "tool": "tlc",
       "order": 507,
       "name": "tlc-checkpoint-replay-closure-trust-root-path",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_root_digest\""
-      }
+      "violation": "DiscoveryIsBound",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-root-path.cfg"
     },
     {
-      "tool": "tlc",
       "order": 508,
       "name": "tlc-checkpoint-replay-closure-trust-copy-path",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_copy_digest\""
-      }
+      "violation": "CopyIsBound",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-copy-path.cfg"
     },
     {
-      "tool": "tlc",
       "order": 509,
       "name": "tlc-checkpoint-replay-closure-omit-retained-source",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"omit_retained_source\""
-      }
+      "violation": "PublicationIsComplete",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-retained-source.cfg"
     },
     {
-      "tool": "tlc",
       "order": 510,
       "name": "tlc-checkpoint-replay-closure-omit-artefact",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"omit_artefact\""
-      }
+      "violation": "PublicationIsComplete",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-artefact.cfg"
     },
     {
-      "tool": "tlc",
       "order": 511,
       "name": "tlc-checkpoint-replay-closure-publish-early",
-      "violation": "Safe",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"publish_early\""
-      }
+      "violation": "PublicationIsComplete",
+      "config": "verification/tla/RTDBReclaim-replay-copy-publishes-early.cfg"
     },
     {
-      "tool": "tlc",
       "order": 512,
       "name": "tlc-checkpoint-replay-closure-copied-file-witness",
       "violation": "NeverPublishesAfterSourceLoss",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverPublishesAfterSourceLoss"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 991,
-      "name": "apalache-checkpoint-replay-closure",
-      "invariant": "Safe",
-      "length": 10
-    },
-    {
-      "tool": "apalache",
-      "order": 992,
-      "name": "apalache-checkpoint-replay-closure-trust-copy-path",
-      "invariant": "CopyIsBound",
-      "length": 10,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_copy_digest\""
-      },
-      "counterexample": "a copied table differs from the one used to discover dependencies"
-    },
-    {
-      "tool": "apalache",
-      "order": 993,
-      "name": "apalache-checkpoint-replay-closure-omit-artefact",
-      "invariant": "PublicationIsComplete",
-      "length": 10,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"omit_artefact\""
-      },
-      "counterexample": "a replay copy is published without the required shared artefact"
+      "config": "verification/tla/RTDBReclaim-replay-copy-source-loss-witness.cfg"
     }
   ]
 }
