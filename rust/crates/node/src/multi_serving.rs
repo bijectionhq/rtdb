@@ -115,6 +115,14 @@ impl RootLeases for DomainRootLeases {
     async fn end(&self, session: [u8; 16]) -> Result<()> {
         self.storage.end_session(self.inc, session).await
     }
+
+    async fn registered(&self, root: &LeasedRoot) -> Result<bool> {
+        self.storage.root_registered(root.inc, root.through, root.digest).await
+    }
+}
+
+fn root_collected() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/root-collected", "The root this read was built on has been collected; retry at a newer head")
 }
 
 pub struct MultiFollower {
@@ -533,16 +541,12 @@ impl MultiServing {
         }
     }
 
-    /// `WritePipeline::confirmed_head` takes the database lock itself, so its root is read under the lock on either
-    /// side of it: a root unchanged across both is the one the head was built on, since a root never returns.
     async fn confirmed_head(&self) -> Result<HeadReply> {
-        loop {
-            let root = self.newest_root().await;
-            let (head, generation) = self.writes.confirmed_head().await?;
-            if self.newest_root().await == root {
-                return Ok(HeadReply { head, generation, root });
-            }
-        }
+        let (head, generation, root) = self.writes.confirmed_head_with_root().await?;
+        let root = self.root_leases.as_ref()
+            .and(root)
+            .map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest });
+        Ok(HeadReply { head, generation, root })
     }
 
     async fn head_for(&self, at: At) -> Result<HeadReply> {
@@ -555,10 +559,6 @@ impl MultiServing {
     /// Flushed files keep every batch, so a change feed reads from position zero.
     fn change_source<'a>(&'a self, head: &'a HeadState, generation: u64) -> crate::serving::ChangeSource<'a> {
         crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation), recent: crate::serving::batches::Recent::none() }
-    }
-
-    async fn newest_root(&self) -> Option<LeasedRoot> {
-        self.leased_root(&*self.database.lock().await)
     }
 
     fn leased_root(&self, database: &MultiDatabase) -> Option<LeasedRoot> {
@@ -578,7 +578,13 @@ impl MultiServing {
     async fn lease(&self, reply: &HeadReply) -> Result<Option<RootLease>> {
         let Some(leases) = &self.root_leases else { return Ok(None) };
         let keys = BTreeSet::from([KeyName { domain: reply.head.catalog.incarnation(), generation: reply.generation }]);
-        RootLease::acquire(Arc::clone(leases), self.root_lease_length, reply.root.into_iter().collect(), keys).await.map(Some)
+        let lease = RootLease::acquire(Arc::clone(leases), self.root_lease_length, reply.root.into_iter().collect(), keys).await?;
+        if let Some(root) = &reply.root
+            && !leases.registered(root).await?
+        {
+            return Err(root_collected());
+        }
+        Ok(Some(lease))
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {
@@ -1352,6 +1358,50 @@ mod tests {
             self.0.lock().unwrap().push(Recorded::End(session));
             Ok(())
         }
+        async fn registered(&self, _root: &LeasedRoot) -> Result<bool> {
+            Ok(true)
+        }
+    }
+
+    /// Leases like `Recording`, but every root has been collected by the time its lease lands.
+    #[derive(Default)]
+    struct Collected(Recording);
+
+    #[async_trait]
+    impl RootLeases for Collected {
+        async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
+            self.0.lease(session, lease).await
+        }
+        async fn end(&self, session: [u8; 16]) -> Result<()> {
+            self.0.end(session).await
+        }
+        async fn registered(&self, _root: &LeasedRoot) -> Result<bool> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_root_collected_before_its_lease_landed_is_refused_and_its_lease_ended() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let cancellation = CancellationToken::new();
+        let collected = Arc::new(Collected::default());
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
+            .with_root_leases(Arc::clone(&collected) as Arc<dyn RootLeases>);
+        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+
+        let error = writer.query(QuerySource { at: At::Latest, reads: Reads::Unknown }, false, Timestamp(10), &cancellation)
+            .await.err().expect("a collected root is not read");
+        assert_eq!(error.code, "rtdb/root-collected");
+        let session = match collected.0.0.lock().unwrap().first() {
+            Some(Recorded::Lease(session, _)) => *session,
+            other => panic!("expected a lease first: {other:?}"),
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !collected.0.ended(session) { tokio::task::yield_now().await }
+        }).await.expect("the refused read's lease ends");
     }
 
     #[tokio::test]

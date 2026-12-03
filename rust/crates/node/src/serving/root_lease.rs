@@ -15,6 +15,9 @@ pub const DEFAULT_ROOT_LEASE: Duration = Duration::from_secs(120);
 pub trait RootLeases: Send + Sync {
     async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()>;
     async fn end(&self, session: [u8; 16]) -> Result<()>;
+    /// Whether collection still walks from `root`; checked after leasing it, so that a root collected before the
+    /// lease landed is refused rather than read.
+    async fn registered(&self, root: &LeasedRoot) -> Result<bool>;
 }
 
 /// Passive guard over one session's lease: renews it at half its length until its last clone drops, then ends it.
