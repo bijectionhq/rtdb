@@ -12,7 +12,7 @@ import unittest
 PACKAGE = Path(__file__).resolve().parent
 BUILD = PACKAGE / ".lake/build/lib/lean"
 CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
-CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Erase.Timed", "RTDB.Writer.Policy", "RTDB.System.Units"}
+CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Erase.Timed", "RTDB.Writer.Policy"}
 TEMPORAL = "RTDB.Core.Temporal"
 SYSTEM = "RTDB.System"
 TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|clockslot|fund(?:ed|ing)")
@@ -39,8 +39,8 @@ run_cmd do
     let extra := uses.filter fun n => n != `propext && n != `Classical.choice && n != `Quot.sound
     unless extra.isEmpty do
       errors := errors.push s!"{mod}: {decl} depends on forbidden axioms {extra}"
-    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Erase.Timed, `RTDB.Writer.Policy, `RTDB.System.Units].contains mod ||
-      (`RTDB.Liveness).isPrefixOf mod
+    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Erase.Timed, `RTDB.Writer.Policy].contains mod ||
+      (mod != `RTDB.Liveness && (`RTDB.Liveness).isPrefixOf mod)
     for dependency in info.getUsedConstantsAsSet do
       let parts := dependency.toString.splitOn "."
       if !hasClock && parts.any (fun part => ["Micros", "Instant", "Rate", "RealTime"].contains part) then
@@ -177,7 +177,7 @@ def fence_errors(sources):
             forbidden |= {dep for dep in closure if TEMPORAL_TERMS.search(dep.lower().replace("_", ""))}
         violations.extend(f"{module}: forbidden import {dep}" for dep in sorted(forbidden))
         names = {word.removeprefix("«").removesuffix("»") for word in words}
-        if module not in CLOCK_MODULES and not within(module, "RTDB.Liveness"):
+        if module not in CLOCK_MODULES and not module.startswith("RTDB.Liveness."):
             violations.extend(f"{module}: forbidden clock type {name}" for name in sorted(names & CLOCK_TYPES))
         if within(module, TEMPORAL):
             terms = sorted(name for name in names if TEMPORAL_TERMS.search(name.lower().replace("_", "")))
@@ -291,18 +291,23 @@ end StepSoundness
             "RTDB.Core.Temporal.Basis: forbidden temporal dependency archiveHistory",
         ])
 
-    def test_system_is_a_composition_boundary_with_one_clock_bridge(self):
+    def test_system_is_a_composition_boundary_without_clock_types(self):
         sources = {
             "RTDB": "import RTDB.System.Default",
             "RTDB.System.Default": "import RTDB.System.Units",
-            "RTDB.System.Units": "def bridge (m : Micros) := m",
+            "RTDB.System.Units": "import RTDB.Serve.Lease\ndef bridge (m : Micros) := m",
+            "RTDB.Serve.Lease": "abbrev Micros := Nat",
+            "RTDB.Liveness": "def bridge (t : Instant) := t",
+            "RTDB.Liveness.Default": "def sample (t : Instant) := t",
             "RTDB.System.Params": "def sample (t : RealTime) := t",
             "RTDB.Core.Example": "import RTDB",
         }
         self.assertEqual(fence_errors(sources), [
             "RTDB.Core.Example: forbidden import RTDB.System.Default",
             "RTDB.Core.Example: forbidden import RTDB.System.Units",
+            "RTDB.Liveness: forbidden clock type Instant",
             "RTDB.System.Params: forbidden clock type RealTime",
+            "RTDB.System.Units: forbidden clock type Micros",
         ])
 
 
