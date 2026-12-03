@@ -964,7 +964,17 @@ mod tests {
         let empty_effect = store(2, Vec::new());
         assert!(preview(&empty_companion, &effect, 100, cutoff).is_err());
         assert!(preview(&companion, &empty_effect, 100, cutoff).is_err());
-        assert!(preview(&companion, &effect, 114, cutoff).is_err());
+        let (_, Decision::Append { record, .. }) =
+            preview(&companion, &effect, 114, cutoff).unwrap()
+        else {
+            panic!("expected a timed Store effect within the raw cutoff");
+        };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else {
+            panic!("expected a Store transaction");
+        };
+        assert_eq!(tx.receipt.store_reading, Some(Timestamp(114)));
+        assert_eq!(tx.receipt.system_time, Timestamp(115));
+        assert!(preview(&companion, &effect, 115, cutoff).is_err());
         let too_late = TimedJournalCutoff::new(Timestamp(121), [7; 32]).unwrap();
         assert!(preview(&companion, &effect, 100, too_late).is_err());
         assert_eq!(pipeline.next_position(), 1);
