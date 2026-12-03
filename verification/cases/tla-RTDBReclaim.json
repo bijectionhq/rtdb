@@ -784,6 +784,78 @@
     {
       "name": "tlc-rtdb-reclaim-authority-composition",
       "config": "verification/tla/RTDBReclaim-authority-composition.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners",
+      "config": "verification/tla/RTDBReclaim-physical-owners.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-atomic",
+      "config": "verification/tla/RTDBReclaim-physical-owners-atomic.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-accept-one",
+      "config": "verification/tla/RTDBReclaim-physical-owners-accept-one.cfg",
+      "violation": "ReadsRequireEveryOwner"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-ignore-grant",
+      "config": "verification/tla/RTDBReclaim-physical-owners-ignore-grant.cfg",
+      "violation": "HeldVersionsAreRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-release-before-drain",
+      "config": "verification/tla/RTDBReclaim-physical-owners-release-before-drain.cfg",
+      "violation": "ReadsRequireEveryOwner"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-partial-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-partial-witness.cfg",
+      "violation": "NeverHasPartialAcquisition"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-cancel-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-cancel-witness.cfg",
+      "violation": "NeverCancelsAfterRefusal"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-physical-owners-publish-witness",
+      "config": "verification/tla/RTDBReclaim-physical-owners-publish-witness.cfg",
+      "violation": "NeverPublishesOwnerCopy"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-replay-copy",
+      "config": "verification/tla/RTDBReclaim-checkpoint-replay-copy.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-trust-root-path",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-root-path.cfg",
+      "violation": "DiscoveryIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-trust-copy-path",
+      "config": "verification/tla/RTDBReclaim-replay-copy-trust-copy-path.cfg",
+      "violation": "CopyIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-omits-retained-source",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-retained-source.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-omits-artefact",
+      "config": "verification/tla/RTDBReclaim-replay-copy-omits-artefact.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-publishes-early",
+      "config": "verification/tla/RTDBReclaim-replay-copy-publishes-early.cfg",
+      "violation": "PublicationIsComplete"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-copy-source-loss-witness",
+      "config": "verification/tla/RTDBReclaim-replay-copy-source-loss-witness.cfg",
+      "violation": "NeverPublishesAfterSourceLoss"
     }
   ]
 }

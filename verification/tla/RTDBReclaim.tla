@@ -86,6 +86,17 @@ HandoffProfile == Profile \in {"handoff-exact", "handoff-residence"}
 
 RecoveryProfile == Profile = "recovery"
 
+owners == state.owners
+replayCopy == state.replayCopy
+PhysicalOwnersProfile == Profile \in {"physical-owners", "physical-owners-atomic"}
+ReplayCopyProfile == Profile = "checkpoint-replay-copy"
+
+PhysicalOwners == {"serving", "archive"}
+ReplayPrimary == {"data", "metadata"}
+ReplaySource == {"l0-data", "l0-metadata"}
+ReplayArtefact == {"shared-search"}
+ReplayFiles == ReplayPrimary \cup ReplaySource \cup ReplayArtefact
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -102,7 +113,8 @@ MetadataProfile == Profile = "checkpoint-metadata"
 MetadataNames == <<"initial-metadata", "middle-metadata", "current-metadata">>
 MetadataReaders == 1..2
 MetadataIdle == 0
-Names == IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
+Names == IF PhysicalOwnersProfile THEN PhysicalOwners
+    ELSE IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
     ELSE {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
         \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
         \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
@@ -141,7 +153,8 @@ CurrentReaderNeeds == IF state.currentQuery = "open" \/ state.currentIO = "activ
 OldPrefixHold == prefix.readHeld /\ prefix.captureCut = 0
 OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 
-ReachWithoutFork == IF MetadataProfile THEN MetadataReach ELSE
+ReachWithoutFork == IF PhysicalOwnersProfile THEN owners.held
+    ELSE IF MetadataProfile THEN MetadataReach ELSE
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN ReplacementObjects ELSE {}) ELSE {})
     \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
@@ -170,7 +183,8 @@ Reach == ReachWithoutFork \cup
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
-ActualReach == IF MetadataProfile THEN Reach \cup HeldMetadata
+ActualReach == IF PhysicalOwnersProfile THEN owners.held
+    ELSE IF MetadataProfile THEN Reach \cup HeldMetadata
     ELSE Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {})
 Candidates == Names \ (ledger.granted \cup
     (IF CatalogCutProfile /\ catalog.floor = 0 THEN {"old"} ELSE {}) \cup
@@ -198,6 +212,10 @@ Init ==
              handoff |-> [phase |-> "idle", selected |-> 2, hold |-> 2, reading |-> FALSE,
                           cover |-> {}, copied |-> FALSE, durable |-> FALSE, cancelledWithRead |-> FALSE,
                           orphanRemovedDuringRead |-> FALSE],
+             owners |-> [phase |-> "idle", held |-> {}, reading |-> FALSE,
+                         accepted |-> FALSE, partialRefusal |-> FALSE],
+             replayCopy |-> [table |-> 1, hasArtefact |-> TRUE, planned |-> 0,
+                             copiedTable |-> 0, copiedFiles |-> {}, published |-> FALSE],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -1403,6 +1421,107 @@ AuthorityCompositionNext ==
 AuthorityCompositionState == [state EXCEPT !.ledger.version = 0,
     !.prefix.publications = Cardinality(@)]
 
+StartOwnerAcquisition ==
+    /\ owners.phase = "idle"
+    /\ state' = [state EXCEPT !.owners.phase = "acquiring"]
+
+PinOwnersTogether ==
+    /\ Profile = "physical-owners-atomic"
+    /\ owners.phase = "acquiring"
+    /\ owners.held = {}
+    /\ PhysicalOwners \subseteq present \ ledger.granted
+    /\ state' = [state EXCEPT !.owners.held = PhysicalOwners,
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+PinOneOwner(x) ==
+    /\ Profile = "physical-owners"
+    /\ owners.phase = "acquiring"
+    /\ x \in (IF owners.held = {} THEN {"serving"} ELSE PhysicalOwners \ owners.held)
+    /\ x \in present
+    /\ (x \notin ledger.granted \/ Mutation = "owner-ignores-prior-grant")
+    /\ state' = [state EXCEPT !.owners.held = @ \cup {x},
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+BeginOwnerRead ==
+    /\ owners.phase = "acquiring"
+    /\ (owners.held = PhysicalOwners \/ (owners.held # {} /\ Mutation = "read-with-one-owner"))
+    /\ state' = [state EXCEPT !.owners = [owners EXCEPT !.phase = "reading", !.reading = TRUE]]
+
+AcceptOwnerDestination ==
+    /\ owners.phase = "reading"
+    /\ PhysicalOwners \subseteq present
+    /\ state' = [state EXCEPT !.owners = [owners EXCEPT !.phase = "durable", !.reading = FALSE, !.accepted = TRUE]]
+
+PublishOwnerCopy ==
+    /\ owners.phase = "durable"
+    /\ owners.accepted
+    /\ state' = [state EXCEPT !.owners = [owners EXCEPT !.phase = "published", !.held = {}],
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+CancelOwnerCopy ==
+    /\ owners.phase \in {"acquiring", "reading", "durable"}
+    /\ state' = [state EXCEPT !.owners = [owners EXCEPT !.phase = "closing",
+        !.partialRefusal = (owners.phase = "acquiring" /\ owners.held = {"serving"} /\ "archive" \in ledger.granted)]]
+
+DrainOwnerRead ==
+    /\ owners.phase = "closing"
+    /\ owners.reading
+    /\ state' = [state EXCEPT !.owners.reading = FALSE]
+
+ReleaseOwner(x) ==
+    /\ owners.phase = "closing"
+    /\ (~owners.reading \/ Mutation = "owner-releases-before-drain")
+    /\ x \in owners.held
+    /\ state' = [state EXCEPT !.owners.held = @ \ {x},
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+CloseOwnerAcquisition ==
+    /\ owners.phase = "closing" /\ owners.held = {} /\ ~owners.reading
+    /\ state' = [state EXCEPT !.owners.phase = "cancelled"]
+
+PhysicalOwnersNext ==
+    \/ StartOwnerAcquisition \/ PinOwnersTogether \/ BeginOwnerRead \/ AcceptOwnerDestination \/ PublishOwnerCopy
+    \/ CancelOwnerCopy \/ DrainOwnerRead \/ CloseOwnerAcquisition
+    \/ \E x \in PhysicalOwners : PinOneOwner(x) \/ ReleaseOwner(x) \/ Collect(x) \/ Delete(x) \/ Settle(x)
+
+ReplaceReplayTable ==
+    /\ replayCopy.table = 1
+    /\ state' = [state EXCEPT !.replayCopy.table = 2]
+
+LoseReplayArtefact ==
+    /\ replayCopy.hasArtefact
+    /\ state' = [state EXCEPT !.replayCopy.hasArtefact = FALSE]
+
+ObserveReplayTable ==
+    /\ replayCopy.planned = 0
+    /\ (replayCopy.table = 1 \/ Mutation = "replay-ignores-root-digest")
+    /\ state' = [state EXCEPT !.replayCopy.planned = replayCopy.table]
+
+CopyReplayTable ==
+    /\ replayCopy.planned # 0
+    /\ replayCopy.copiedTable = 0
+    /\ (replayCopy.table = replayCopy.planned \/ Mutation = "replay-ignores-copy-digest")
+    /\ state' = [state EXCEPT !.replayCopy.copiedTable = replayCopy.table]
+
+CopyReplayMember(x) ==
+    /\ replayCopy.planned # 0
+    /\ x \in ReplayFiles \ replayCopy.copiedFiles
+    /\ (x \notin ReplayArtefact \/ replayCopy.hasArtefact)
+    /\ state' = [state EXCEPT !.replayCopy.copiedFiles = @ \cup {x}]
+
+PublishReplayCopy ==
+    /\ ~replayCopy.published
+    /\ replayCopy.planned # 0
+    /\ LET expected == ReplayPrimary
+          \cup (IF Mutation = "replay-omits-retained-source" THEN {} ELSE ReplaySource)
+          \cup (IF Mutation = "replay-omits-artefact" THEN {} ELSE ReplayArtefact)
+       IN ((replayCopy.copiedTable # 0 /\ expected \subseteq replayCopy.copiedFiles) \/ Mutation = "replay-publishes-early")
+    /\ state' = [state EXCEPT !.replayCopy.published = TRUE]
+
+ReplayCopyNext ==
+    \/ ReplaceReplayTable \/ LoseReplayArtefact \/ ObserveReplayTable \/ CopyReplayTable \/ PublishReplayCopy
+    \/ \E x \in ReplayFiles : CopyReplayMember(x)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1420,10 +1539,12 @@ Next == CASE Profile = "cache" -> CacheNext
           [] OffloadedProfile -> OffloadedNext
           [] RecoveryProfile -> RecoveryCollectionNext
           [] HandoffProfile -> HandoffNext
+          [] PhysicalOwnersProfile -> PhysicalOwnersNext
+          [] ReplayCopyProfile -> ReplayCopyNext
           [] OTHER -> NextAt(1)
 
 Fair ==
-    /\ (~MetadataProfile => WF_Vars(EndSession))
+    /\ (~MetadataProfile /\ ~PhysicalOwnersProfile => WF_Vars(EndSession))
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
 Spec ==
@@ -1433,7 +1554,7 @@ Spec ==
     /\ (OffloadedProfile => OffloadedFair)
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
-                            "shared-reference-revision", "offloaded-replica"} => Fair)
+                            "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -1461,6 +1582,17 @@ TypeOK ==
     /\ grantEpoch \in 0..term
     /\ grantUnder \in 0..term
     /\ orphanGrantEpoch \in 0..term
+    /\ owners.phase \in {"idle", "acquiring", "reading", "durable", "published", "closing", "cancelled"}
+    /\ owners.held \subseteq PhysicalOwners
+    /\ owners.reading \in BOOLEAN
+    /\ owners.accepted \in BOOLEAN
+    /\ owners.partialRefusal \in BOOLEAN
+    /\ replayCopy.table \in 1..2
+    /\ replayCopy.hasArtefact \in BOOLEAN
+    /\ replayCopy.planned \in 0..2
+    /\ replayCopy.copiedTable \in 0..2
+    /\ replayCopy.copiedFiles \subseteq ReplayFiles
+    /\ replayCopy.published \in BOOLEAN
     /\ catalogFloor.head \in CatalogCuts
     /\ catalogFloor.receipt \in 0..catalogFloor.head
     /\ catalogFloor.floor \in 0..catalogFloor.head
@@ -1654,6 +1786,17 @@ NeverDisposesAfterTrimAndForkCopy ==
     ~(state.residence = "settled" /\ head = 1 /\ ledger.floor = 1
       /\ fork = "live" /\ ForkCut = 1 /\ state.forkCopy = Needs(ForkCut))
 NeverReclaimsWhileCurrentQueryOpen == ~(Serving /\ state.currentQuery = "open" /\ "old" \notin present)
+ReadsRequireEveryOwner == owners.reading => owners.held = PhysicalOwners
+HeldVersionsAreRetained == owners.held \subseteq present \ ledger.granted
+PublicationRequiresDurability == owners.phase = "published" => owners.accepted /\ ~owners.reading
+NeverHasPartialAcquisition == owners.phase = "acquiring" => owners.held = {} \/ owners.held = PhysicalOwners
+NeverCancelsAfterRefusal == ~(owners.phase = "cancelled" /\ owners.partialRefusal /\ "serving" \in ledger.granted)
+NeverPublishesOwnerCopy == owners.phase # "published"
+DiscoveryIsBound == replayCopy.planned # 0 => replayCopy.planned = 1
+CopyIsBound == replayCopy.copiedTable # 0 => replayCopy.copiedTable = replayCopy.planned
+PublicationIsComplete == replayCopy.published => replayCopy.copiedTable = 1 /\ ReplayFiles \subseteq replayCopy.copiedFiles
+NeverPublishesAfterSourceLoss == ~(replayCopy.published /\ ~replayCopy.hasArtefact)
+
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"
 NoNewReaderAfterDeletion == ~(CatalogAdmitted /\ catalog.capture = 1 /\ "old" \notin present)
