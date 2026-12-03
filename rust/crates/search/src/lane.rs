@@ -146,18 +146,15 @@ impl ArtefactBuilder for SearchBuilder {
     }
 
     async fn maintain_independent(&self, snapshots: &dyn rtdb_maintenance::SnapshotSource, publisher: &dyn rtdb_maintenance::ArtefactPublisher,
-        storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
+        _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();
             self.unmergeable.lock().retain_active(before.trie_catalog());
             drop(before);
-            let result = self.refresh_logical(snapshots, publisher, storage, cancellation).await;
+            let result = self.refresh_logical(snapshots, publisher, cancellation).await;
             let after = snapshots.snapshot();
             self.unmergeable.lock().retain_active(after.trie_catalog());
-            match result {
-                Err(error) if error.code == logical::LOGICAL_RUN_UNPUBLISHED => self.runtime.record_serving_gap(),
-                result => result?,
-            }
+            result?;
         }
         Ok(())
     }
