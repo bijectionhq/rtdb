@@ -8,6 +8,10 @@ After a clean Default rotation and the deadline, the writer clips affected roots
 The provider's destruction receipts close the ledger-derived Default inventory, including source frames, in-domain backups and process-local roots.
 Multi records the subjects and deadline, writes replacement descriptors in sealed patches, and records scoped successors in the original keyrings.
 It punctures pages whose copies no database outside the erase scope still uses.
+An erase job records each replacement upload as pending before it writes the object.
+Collection preserves pending replacements until the job's keyring swap names them, even if a different tenure begins.
+The job records named replacements before clearing their pending tags, and failed jobs keep their pending objects until issuer disposal.
+The release case needs the replacement to remain readable across an intervening tenure, collection pass and the original job's swap. [Erase upload protection](https://github.com/bijectionhq/rtdb/commit/2d4c2824ac1090619f73bb205c262c5b06fa9e04)
 The Multi catalog stores a table's sketches in a separate sealed page.
 Puncturing that page can preserve the referring root's digest while the root opens without the erased sketches.
 The root commits to the sealed bytes of the sketch page.

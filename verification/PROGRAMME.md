@@ -556,6 +556,10 @@ The head-register probe refuses a terminal `End`, and a fresh writer query refus
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+Fresh Multi reads share a keeper round only while it is still unsent.
+The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
+A writer confirms the result only when its own segment and applied head cover the returned cut.
+The release case needs two concurrent reads sharing an unsent round, a later read using a newer round, and a writer withdrawing when its round identifies another segment. [Shared fresh-read round](https://github.com/bijectionhq/rtdb/commit/9efb2e0a9964e4e217bae735c8f0749e28058617)
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
 The earlier RTDB pin `82749f98` supplied the checked root and keeper identity interfaces.
@@ -575,7 +579,7 @@ It must check the requested parent origins and the child's new frame against the
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
 On a cache miss the helper reads the parent's current Cold head.
 A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
-RTDB's `dda679a9` pin supplies the newer Logkeeper contract.
+RTDB's `dda679a9` pin first supplied the newer Logkeeper contract, and `5645e66c` adds the staged segment-key interface.
 The contract carries a cap and checks either a named root or a committed, writer-sealed flush at adoption and first wake.
 Checkpoint evidence in successor segment links bounds the anchor's basis walk.
 Proof version 11 extends the inherited chain to the parent root the covering fork names.
