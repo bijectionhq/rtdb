@@ -6,7 +6,8 @@ namespace RTDB.System.Sim
 
 inductive CanaryResult where
   | scanned (plaintext : Bool) (decryptingKey : Option String)
-  | refused
+  | refused (code : String)
+  deriving DecidableEq, Repr
 
 structure CanaryScan where
   medium : String
@@ -28,7 +29,7 @@ private def deadline (observation : ErasureObservation) : Nat :=
 
 private def clearOfCanary : CanaryResult → Prop
   | .scanned plaintext decryptingKey => plaintext = false ∧ decryptingKey = none
-  | .refused => False
+  | .refused _ => False
 
 private instance (result : CanaryResult) : Decidable (clearOfCanary result) := by
   cases result <;> unfold clearOfCanary <;> infer_instance
@@ -81,7 +82,8 @@ theorem plaintext_after_erasure_rejected : erasedCanaries.check
     [{ window with scans := ⟨"object-store", "erased-row", 21, .scanned true none⟩ :: window.scans }] = false := by decide
 
 example : erasedCanaries.check
-    [{ window with scans := ⟨"object-store", "erased-row", 20, .refused⟩ :: window.scans }] = false := by decide
+    [{ window with scans := ⟨"object-store", "erased-row", 20, .refused "rtdb/unavailable"⟩ :: window.scans }]
+    = false := by decide
 
 example : erasedCanaries.check [{ window with canary := "different-row" }] = false := by decide
 
