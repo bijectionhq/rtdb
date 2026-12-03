@@ -256,7 +256,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None,
     };
     if funded_terminal {
-        // The original stays pending until its terminal settles its durability against the journal cutoff.
+        // The original stays pending until its terminal settles its durability against the log cutoff.
         tx.before = Some(tx.funded_before()?.unwrap_or(cut.system_time));
     }
     Ok(Decision::Append { position, tx, cut })

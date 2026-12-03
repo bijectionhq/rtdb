@@ -53,8 +53,8 @@ Require `QueryTrailer.follower_progress` (tag 9) and compare the database, incar
 `FollowerProgress.writer_head` (tag 6) is the opaque Basis of the settled writer head and `FollowerProgress.writer_head_position` (tag 7) is its comparable position.
 Return the selected Basis and position as `applied`, the two writer-head fields as `writer_head`, and the native oldest retained cut and position as `retained_from`.
 The retained floor helps choose a worker and each native open verifies the actual cut.
-Both positions come from the incarnation's recorded transaction cuts and may skip journal positions used for controls or unsettled transactions.
-The writer head is sampled from the authenticated committed journal prefix after the replica takes its local selection, with a live writer lease in that prefix.
+Both positions come from the incarnation's recorded transaction cuts and may skip log positions used for controls or unsettled transactions.
+The writer head is sampled from the authenticated committed log prefix after the replica takes its local selection, with a live writer lease in that prefix.
 Subtract positions only within the verified assignment's incarnation and keep both Basis values opaque.
 The progress reply is authenticated by the live TLS connection to that assignment's endpoint.
 
@@ -75,5 +75,5 @@ The existing Bijection facade can already attach, query and drain against the pu
 
 ## Qualification
 
-The source fixtures cover local lag, settled writer progress across journal controls, election exclusion, exact retention and the Flight call allowlist.
+The source fixtures cover local lag, settled writer progress across log controls, election exclusion, exact retention and the Flight call allowlist.
 Joint runtime qualification needs two Multi members and the cell adapter, including wrong assignment and credentials, proxy-only refusal, empty-effect Transact refusal, tracked empty and paged reads, writer failover and drain with an admitted exact read.

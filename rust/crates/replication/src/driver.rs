@@ -70,7 +70,7 @@ pub const REPLAY_BOUNDED: &str = "rtdb.replication/replay-bounded";
 pub trait ServingSearchBuilder: Send + Sync {
     async fn prepare(&self, snapshot: Snapshot, cancellation: &CancellationToken) -> Result<Option<ServingSearch>>;
 
-    fn journals_deltas(&self) -> bool { false }
+    fn logs_deltas(&self) -> bool { false }
 
     async fn prepare_delta(&self, _snapshot: Snapshot, _write: Arc<StagedWrite>, _cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta>> { Ok(None) }
 
@@ -251,7 +251,7 @@ impl RecoverableExternalToken {
 pub struct TermHandle { handle: ReplicationHandle, term: Term }
 impl TermHandle {
     pub fn term(&self) -> Term { self.term }
-    /// The applied resume token covered by the store and the retained durable journal.
+    /// The applied resume token covered by the store and the retained durable log.
     pub fn recoverable_external_token(&self) -> Option<RecoverableExternalToken> {
         if self.handle.logs.retains_recovery_history() && self.handle.status.borrow().role == Role::Leading(self.term) {
             self.handle.progress.current().external_token.map(RecoverableExternalToken)
@@ -810,7 +810,7 @@ impl ReplicationDriver {
                             let required_bytes = error.context.get("required-bytes").and_then(|value| value.as_u64())
                                 .ok_or_else(|| invalid("Ordinary append refusal has no byte charge"))?;
                             // The refusal is ordered and the rejected append never entered replay.
-                            // Reuse the same journal grant and rebuild the local term from its applied prefix.
+                            // Reuse the same log grant and rebuild the local term from its applied prefix.
                             self.logs.suspend_data(true);
                             self.finish_term_replay().await?;
                             self.required_append_bytes = Some(required_bytes);
@@ -871,7 +871,7 @@ impl ReplicationDriver {
         }
         Ok(true)
     }
-    /// The journal refused an append for capacity; the source stays closed until the provider reports room.
+    /// The log refused an append for capacity; the source stays closed until the provider reports room.
     fn waiting_for_checkpoint(&self) -> bool {
         self.required_append_bytes.is_some()
     }
@@ -881,7 +881,7 @@ impl ReplicationDriver {
     }
 
     /// The upper bound of a signed stamp drawn now, after a funded original was read back: its terminal settles only
-    /// if this precedes the journal cutoff. Without a stamp the original's durability is unproven, so it refuses.
+    /// if this precedes the log cutoff. Without a stamp the original's durability is unproven, so it refuses.
     async fn funded_durable_by(&mut self) -> Result<Timestamp> {
         let Some(clock) = self.resolve.decision_clock.clone() else { return Ok(Timestamp::MAX); };
         let stamp = self.cancellation.run_until_cancelled(clock.durable_by()).await.ok_or_else(stopped)?;
@@ -918,7 +918,7 @@ impl ReplicationDriver {
             self.required_append_bytes = None;
             self.logs.suspend_data(false);
         } else {
-            // A flush cut's publish lets the journal trim, which is what frees the room.
+            // A flush cut's publish lets the log trim, which is what frees the room.
             self.start_flush()?;
         }
         Ok(())
@@ -986,7 +986,7 @@ impl ReplicationDriver {
                 && !barrier.matches_selector(authenticated.header.coordinate)
             {
                 return Err(Anomaly::fault(
-                    "rtdb/journal-regressed",
+                    "rtdb/log-regressed",
                     "The barrier disagrees with the authenticated selector",
                 ));
             }

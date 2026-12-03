@@ -532,7 +532,7 @@ rule InsertTrie_Retired {
 ------------------------------------------------------------
 
 rule FollowerRefreshes {
-    -- A reader that does not fold the journal installs the image a newer published root names (see db.allium: ReaderInstallsPublishedRoot).
+    -- A reader that does not fold the log installs the image a newer published root names (see db.allium: ReaderInstallsPublishedRoot).
     when: FollowerRefreshRequested(through)
 
     ensures:

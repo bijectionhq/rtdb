@@ -1,8 +1,8 @@
-//! The writer's glue around `HeadState` (bounded-writer-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a journal catalog record.
+//! The writer's glue around `HeadState` (bounded-writer-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a log catalog record.
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::{
     LiveIndex,
     catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name},
@@ -73,7 +73,7 @@ impl InstallRefusal {
     }
 }
 
-/// The highest format this node reads: the writer format a journal's `FormatFloor` names, and the page codec an
+/// The highest format this node reads: the writer format a log's `FormatFloor` names, and the page codec an
 /// `RootPublish` names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct FormatFloor {
@@ -85,7 +85,7 @@ impl FormatFloor {
 
     pub(crate) fn admits(self, version: u64) -> bool { version <= self.v }
 
-    /// Refuses a journal or root floor above `FORMAT_VERSION`, and one below the lowest format this build reads,
+    /// Refuses a log or root floor above `FORMAT_VERSION`, and one below the lowest format this build reads,
     /// a root with no recorded floor included; a floor past `u32` is above every build.
     pub(crate) fn require(version: u64) -> Result<()> {
         rtdb_format::require_format(u32::try_from(version).unwrap_or(u32::MAX))
@@ -227,7 +227,7 @@ pub(crate) fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
     ObjectRef { name: root_name(incarnation(database), root_publish.through), digest: root_publish.root }
 }
 
-/// The catalog event a journal record folds, if any.
+/// The catalog event a log record folds, if any.
 pub(crate) fn catalog_event(record: &Record) -> Option<CatalogEvent> {
     match record {
         Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),

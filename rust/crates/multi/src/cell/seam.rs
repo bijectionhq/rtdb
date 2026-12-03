@@ -12,7 +12,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
 use rtdb_db::ParentRoot;
-use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, Lsn, Versioned};
+use rtdb_logkeeper::log::{Head, HeadVersion, Log, Lsn, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
@@ -137,7 +137,7 @@ pub trait Writer: Send + Sync {
     /// `RootBasis::Fork`. `parent` is the Logkeeper root the parent's head continues. Storage refuses `rtdb/fork-depth`
     /// past its limit of 8. The child is born keeping `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, parent: ParentRoot) -> Fut<'_, ForkPoint>;
-    /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a journalled record).
+    /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a logged record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;

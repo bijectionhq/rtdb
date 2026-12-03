@@ -57,7 +57,7 @@ entity Checkpoint {
 -- An explicit JSON selection takes precedence over the shared-layout publication default.
 -- A legacy checkpoint checksum binds the canonical JSON layout published by the writer.
 -- A shared-layout Arrow page can keep a reference to a page originally written in JSON.
--- A runtime-installed journal's serving and exact-snapshot attachments select a distinct ordered-index layout address.
+-- A runtime-installed log's serving and exact-snapshot attachments select a distinct ordered-index layout address.
 -- The runtime-installed layout uses Arrow for every published manifest and reachable page.
 -- Maintenance builds the runtime-installed layout from captured sources when its checkpoint is absent.
 -- A reader validates immutable page size and digest before interpreting the page's format.

@@ -104,10 +104,10 @@ impl OpenTransaction<'_> {
         let owner = self.options.user.as_deref().ok_or_else(no_owned_principal)?;
         let base = Arc::new(self.buffer.base_snapshot());
         let data = source.table(owner);
-        let journal = source.change_journal(owner)?;
+        let db_log = source.change_log(owner)?;
         let captured = base.owned_routing_inventory(owner, source)?;
-        if !(1..=MAX_EVENTS).contains(&captured.data_events) || !(2..=MAX_EVENTS + 1).contains(&captured.journal_events) {
-            return Err(uncovered("The source exceeds its data or journal event bound"));
+        if !(1..=MAX_EVENTS).contains(&captured.data_events) || !(2..=MAX_EVENTS + 1).contains(&captured.log_events) {
+            return Err(uncovered("The source exceeds its data or log event bound"));
         }
         let successor_roles = destination.physical_tables(&data).ok_or_else(|| uncovered("Invalid destination roles"))?;
         if successor_roles.iter().any(|table| base.contains_table(table) || base.trie_catalog().iter_tries(table).next().is_some()) {
@@ -139,14 +139,14 @@ impl OpenTransaction<'_> {
 
         let store = self.context.storage.object_store().as_ref();
         let hold = HeldView::catalog_at(store, base.clone(), base.catalog_cut(), base.catalog_checkpoint()).await?;
-        let (mut data_history, journal_history) = IoRegion::reading(hold, async {
+        let (mut data_history, log_history) = IoRegion::reading(hold, async {
             let mut bytes_left = MAX_FILE_BYTES;
             let mut file_slots = MAX_FILES;
             let data = self.read_adoption_history(&base, &data, captured.data_events as usize, &mut bytes_left, &mut file_slots).await?;
-            let journal = self.read_adoption_history(&base, &journal, captured.journal_events as usize, &mut bytes_left, &mut file_slots).await?;
-            Ok::<_, Anomaly>((data, journal))
+            let db_log = self.read_adoption_history(&base, &db_log, captured.log_events as usize, &mut bytes_left, &mut file_slots).await?;
+            Ok::<_, Anomaly>((data, db_log))
         }).await?;
-        verify_journal(&data_history.events, &journal_history.events, &self.buffer.iids(&data), &self.buffer.iids(&journal), &previous)?;
+        verify_log(&data_history.events, &log_history.events, &self.buffer.iids(&data), &self.buffer.iids(&db_log), &previous)?;
         let mut converted_bytes = MAX_INVENTORY_BYTES;
         for event in &mut data_history.events {
             self.context.check_cancelled()?;
@@ -176,7 +176,7 @@ impl OpenTransaction<'_> {
             successor.validate_row(document)?;
         }
         let key = self.tx_key();
-        if data_history.events.iter().chain(&journal_history.events).any(|event| event.system_from >= key.system_time) {
+        if data_history.events.iter().chain(&log_history.events).any(|event| event.system_from >= key.system_time) {
             return Err(uncovered("Adoption must follow the original SQL history clock"));
         }
         let data = match try_copy_positioned_data(
@@ -189,16 +189,16 @@ impl OpenTransaction<'_> {
             _ => IndexBatch::copy_events(&data_history.events, &StructFields::new(), &self.context.memory)?,
         };
         drop(data_history.durable_pages);
-        let journal = copy_adoption_journal(
-            &journal_history.events,
-            journal_history.durable_pages.iter().flatten()
-                .chain(base.iter_segments(&journal).flat_map(|segment| segment.batches().map(|batch| batch.view()))),
+        let db_log = copy_adoption_log(
+            &log_history.events,
+            log_history.durable_pages.iter().flatten()
+                .chain(base.iter_segments(&db_log).flat_map(|segment| segment.batches().map(|batch| batch.view()))),
             &self.context.memory,
         )?;
-        drop(journal_history.durable_pages);
+        drop(log_history.durable_pages);
         self.retire_owned_relation(source, retain_micros).await?;
         self.buffer.adopt_owned_history(destination.table(owner), data)?;
-        self.buffer.adopt_owned_history(destination.change_journal(owner)?, journal)?;
+        self.buffer.adopt_owned_history(destination.change_log(owner)?, db_log)?;
         let publication = OwnedRelation::new(rtdb_types::OWNED_ROOT_PUBLICATION_RELATION)?;
         let head = StructFields::from([
             ("_id".into(), Value::Utf8(format!("fact_partition_head:{}", destination.name()))),
@@ -271,7 +271,7 @@ impl OpenTransaction<'_> {
             return Err(uncovered("The source exceeds its trie inventory bound"));
         }
         // Compaction can replace the physical files without changing their
-        // positioned events. The authenticated file census and journal check
+        // positioned events. The authenticated file census and log check
         // must still cover every Original event before the successor is staged.
         for trie in catalog.current_tries(table) {
             if trie.fork_cap.is_some() {
@@ -432,16 +432,16 @@ impl History {
     }
 }
 
-fn copy_adoption_journal<'a>(
+fn copy_adoption_log<'a>(
     events: &'a [StoredEvent], pages: impl Iterator<Item = &'a EventBatch>, memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<IndexBatch>> {
-    if let Ok(Some(batch)) = try_copy_positioned_journal(events, pages, memory) {
+    if let Ok(Some(batch)) = try_copy_positioned_log(events, pages, memory) {
         return Ok(batch);
     }
     IndexBatch::copy_events(events, &StructFields::new(), memory)
 }
 
-fn try_copy_positioned_journal<'a>(
+fn try_copy_positioned_log<'a>(
     events: &'a [StoredEvent], pages: impl Iterator<Item = &'a EventBatch>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Arc<IndexBatch>>> {
     const NAMES: [&str; 3] = ["_id", "entry", "through_events"];
@@ -594,15 +594,15 @@ impl EncodedEvent for PositionedAdoptionEvent<'_> {
     }
 }
 
-fn verify_journal(
-    data: &[StoredEvent], journal: &[StoredEvent], data_iids: &TableIids, journal_iids: &TableIids, schema: &OwnedSchema,
+fn verify_log(
+    data: &[StoredEvent], db_log: &[StoredEvent], data_iids: &TableIids, log_iids: &TableIids, schema: &OwnedSchema,
 ) -> Result<()> {
-    let invalid = || uncovered("The source journal does not cover the original positioned population");
+    let invalid = || uncovered("The source log does not cover the original positioned population");
     let mut through = 0;
-    for (revision, entry) in journal.iter().enumerate() {
+    for (revision, entry) in db_log.iter().enumerate() {
         let StoredOperation::Put(document) = &entry.operation else { return Err(invalid()); };
         if entry.valid_time != Interval::ALL || document.get("_id") != Some(&Value::I64(revision as i64))
-            || entry.iid != journal_iids.of(&EntityId::Integer(revision as i64))
+            || entry.iid != log_iids.of(&EntityId::Integer(revision as i64))
             || document.get("fixed_assertion_keys").is_some_and(|value| !matches!(value, Value::Undefined | Value::Null))
         {
             return Err(invalid());
@@ -663,8 +663,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use crate::{Documents, HostedAuthority, HostedControlWrite, SourceTransaction, SubmitOptions, TxOp, bind_installed_authority};
-    use super::{History, copy_adoption_journal, exact_column, intrinsic_orders, history_positions, plain_history_field,
-        try_copy_positioned_data, try_copy_positioned_journal, verify_journal};
+    use super::{History, copy_adoption_log, exact_column, intrinsic_orders, history_positions, plain_history_field,
+        try_copy_positioned_data, try_copy_positioned_log, verify_log};
     use super::super::{OpenTransaction, OwnedPathKind, ResolveContext, TransactionAuthorization, TxResolver, attempt_marker_document};
 
     const PAYLOAD: &str = "c_0123456789abcdef0123456789abcdef";
@@ -709,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn positioned_journal_copy_preserves_canonical_replica_bytes() -> Result<()> {
+    fn positioned_log_copy_preserves_canonical_replica_bytes() -> Result<()> {
         let memory = MemoryBudget::new(32 << 20);
         let touch = |kind| OwnedChange {
             id: EntityId::Binary((0..64 * 1024).map(|index| (index % 251) as u8).collect()),
@@ -740,9 +740,9 @@ mod tests {
         let old = IndexBatch::copy_events(&events[..2], &StructFields::new(), &memory)?;
         let new = IndexBatch::copy_events(&events[2..], &StructFields::new(), &memory)?;
         let expected = IndexBatch::copy_events(&events, &StructFields::new(), &memory)?;
-        let copied = try_copy_positioned_journal(&events, [new.view(), old.view()].into_iter(), &memory)?
-            .expect("exact journal layouts");
-        assert!(try_copy_positioned_journal(&events, [old.view()].into_iter(), &memory)?.is_none());
+        let copied = try_copy_positioned_log(&events, [new.view(), old.view()].into_iter(), &memory)?
+            .expect("exact log layouts");
+        assert!(try_copy_positioned_log(&events, [old.view()].into_iter(), &memory)?.is_none());
         let wire = |batch: &IndexBatch| crate::ipc::encode(batch.arrow().schema_ref(), [batch.arrow()], &memory);
         assert_eq!(copied.arrow(), expected.arrow());
         assert_eq!(wire(&copied)?.as_slice(), wire(&expected)?.as_slice());
@@ -753,12 +753,12 @@ mod tests {
         read_durable_fixture(&mut durable, &new, events.len(), &memory)?;
         read_durable_fixture(&mut durable, &old, events.len(), &memory)?;
         durable.events.sort_unstable_by_key(|event| event.position);
-        let pages = durable.durable_pages.as_ref().expect("the journal row grants cover both files");
+        let pages = durable.durable_pages.as_ref().expect("the log row grants cover both files");
         let mut wrong_origin = durable.events.clone();
         wrong_origin[2].origin = None;
         assert!(history_positions(&wrong_origin, pages.iter())?.is_none());
-        let copied = try_copy_positioned_journal(&durable.events, pages.iter(), &memory)?
-            .expect("exact durable journal layouts");
+        let copied = try_copy_positioned_log(&durable.events, pages.iter(), &memory)?
+            .expect("exact durable log layouts");
         drop(durable);
         assert_eq!(copied.arrow(), expected.arrow());
         assert_eq!(wire(&copied)?.as_slice(), wire(&expected)?.as_slice());
@@ -767,8 +767,8 @@ mod tests {
         document.insert("fixed_assertion_keys".into(), Value::Null);
         let old = IndexBatch::copy_events(&events[..2], &StructFields::new(), &memory)?;
         let live = [new.view(), old.view()];
-        assert!(try_copy_positioned_journal(&events, live.into_iter(), &memory)?.is_none());
-        let copied = copy_adoption_journal(&events, live.into_iter(), &memory)?;
+        assert!(try_copy_positioned_log(&events, live.into_iter(), &memory)?.is_none());
+        let copied = copy_adoption_log(&events, live.into_iter(), &memory)?;
         let expected = IndexBatch::copy_events(&events, &StructFields::new(), &memory)?;
         assert_eq!(wire(&copied)?.as_slice(), wire(&expected)?.as_slice());
         Ok(())
@@ -921,7 +921,7 @@ mod tests {
                 {"name": "membership_until", "type": {"kind": "binary"}, "optional": true, "nullable": false}
             ]
         }"#)?;
-        assert!(schema.has_world_assertion_journal());
+        assert!(schema.has_world_assertion_log());
         let mut address = RootRowCarrier::table_prefix(&[8; 16]).to_vec();
         address.extend_from_slice(&[0, 255, 0, 255]);
         address.extend_from_slice(&[9; 32]);
@@ -932,7 +932,7 @@ mod tests {
         let retirement = EntityId::Binary(carrier.retirement_key());
         let position = |tx, ordinal| EventPosition { transaction: TxId(tx), ordinal };
         let data_iids = LineageKeys::for_tests().table(&TableRef::new("owned", "data"));
-        let journal_iids = LineageKeys::for_tests().table(&TableRef::new("owned", "journal"));
+        let log_iids = LineageKeys::for_tests().table(&TableRef::new("owned", "log"));
         let put = |iids: &rtdb_types::TableIids, id: &EntityId, position, valid_time, commit_position, mut fields: StructFields<Value>| {
             fields.insert("_id".into(), id.as_value());
             StoredEvent {
@@ -952,36 +952,36 @@ mod tests {
             event.entity_key = Some(id.handle_bytes().into());
         }
         let entry = |revision, position, through, value| {
-            put(&journal_iids, &EntityId::Integer(revision), position, Interval::ALL, 0, StructFields::from([
+            put(&log_iids, &EntityId::Integer(revision), position, Interval::ALL, 0, StructFields::from([
                 ("entry".into(), value), ("through_events".into(), Value::I64(through)),
             ]))
         };
         let touch = |id: &EntityId, ordinal| Value::list(vec![OwnedChange {
             id: id.clone(), kind: OwnedChangeKind::Put, valid, assertion_ordinal: NonZeroU32::new(ordinal),
         }.to_value()]);
-        let journal = [
+        let db_log = [
             entry(0, position(10, 3), 0, Value::Null),
             entry(1, position(10, 4), 1, touch(&assertion, 7)),
             entry(2, position(11, 3), 2, touch(&retirement, 8)),
         ];
-        verify_journal(&data, &journal, &data_iids, &journal_iids, &schema)?;
-        assert!(verify_journal(&data, &journal[1..], &data_iids, &journal_iids, &schema).is_err());
-        assert!(verify_journal(&data, &journal[..2], &data_iids, &journal_iids, &schema).is_err());
-        assert!(verify_journal(&data[1..], &journal, &data_iids, &journal_iids, &schema).is_err());
+        verify_log(&data, &db_log, &data_iids, &log_iids, &schema)?;
+        assert!(verify_log(&data, &db_log[1..], &data_iids, &log_iids, &schema).is_err());
+        assert!(verify_log(&data, &db_log[..2], &data_iids, &log_iids, &schema).is_err());
+        assert!(verify_log(&data[1..], &db_log, &data_iids, &log_iids, &schema).is_err());
 
         for wrong in [touch(&assertion, 8), touch(&retirement, 7)] {
-            let mut substituted = journal.clone();
+            let mut substituted = db_log.clone();
             substituted[2] = entry(2, position(11, 3), 2, wrong);
-            assert!(verify_journal(&data, &substituted, &data_iids, &journal_iids, &schema).is_err());
+            assert!(verify_log(&data, &substituted, &data_iids, &log_iids, &schema).is_err());
         }
         let mut substituted = data.clone();
         substituted[1].entity_key = Some(assertion.handle_bytes().into());
-        assert!(verify_journal(&substituted, &journal, &data_iids, &journal_iids, &schema).is_err());
+        assert!(verify_log(&substituted, &db_log, &data_iids, &log_iids, &schema).is_err());
         data[1].valid_time = Interval::new(Timestamp(190), Timestamp::MAX)?;
-        assert!(verify_journal(&data, &journal, &data_iids, &journal_iids, &schema).is_err());
+        assert!(verify_log(&data, &db_log, &data_iids, &log_iids, &schema).is_err());
         data[1].valid_time = valid;
         data[1].position = Some(position(10, 5));
-        assert!(verify_journal(&data, &journal, &data_iids, &journal_iids, &schema).is_err());
+        assert!(verify_log(&data, &db_log, &data_iids, &log_iids, &schema).is_err());
         Ok(())
     }
 
@@ -992,7 +992,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adoption_replays_original_rows_and_extends_the_successor_journal() -> Result<()> {
+    async fn adoption_replays_original_rows_and_extends_the_successor_log() -> Result<()> {
         let owner = "owner";
         let scope = PlacedAttemptScope::new("field-adoption", 1)?;
         let memory = MemoryBudget::new(64 << 20);
@@ -1135,13 +1135,13 @@ mod tests {
         let body = adopted.encode_replica_body(&memory, None)?;
         let ReplicaBody::ResolvedTx(wire) = body.body() else { unreachable!() };
         let mut incomplete = wire.clone();
-        incomplete.table_data.remove(&target.change_journal(owner)?.schema_and_table());
+        incomplete.table_data.remove(&target.change_log(owner)?.schema_and_table());
         assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory, &rtdb_types::LineageKeys::for_tests()).is_err());
         let reopened = crate::decode_replica(wire, base.tx_basis(), &memory, &rtdb_types::LineageKeys::for_tests())?;
         let table = target.table(owner);
         let data = reopened.writes.tables()[&table].batch().expect("adopted data");
-        let journal = reopened.writes.tables()[&target.change_journal(owner)?].batch().expect("adopted journal");
-        assert_eq!((data.len(), journal.len()), (4, 3));
+        let db_log = reopened.writes.tables()[&target.change_log(owner)?].batch().expect("adopted log");
+        assert_eq!((data.len(), db_log.len()), (4, 3));
         let stored = data.view().read_event(0)?;
         assert_eq!(stored.system_from, Timestamp(200));
         assert_eq!(stored.valid_time.lower(), Timestamp(180));

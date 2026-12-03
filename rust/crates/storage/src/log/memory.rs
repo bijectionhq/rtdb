@@ -194,7 +194,7 @@ impl Log for MemoryLog {
     }
 
     async fn enqueue_guarded(&self, payload: Bytes, guard: GuardedAppend<'_>) -> Result<AppendReceipt> {
-        if guard.journal_before().is_some() {
+        if guard.log_before().is_some() {
             return Err(Error::GuardedAppendUnsupported);
         }
         self.enqueue_at(payload.len(), None, || Bytes::copy_from_slice(&payload), |_| guard.sample())
@@ -202,7 +202,7 @@ impl Log for MemoryLog {
 
     async fn enqueue_buffer(&self, buffer: &mut AppendBuffer, mode: AppendMode<'_>) -> Result<AppendReceipt> {
         if let AppendMode::Guarded(guard) = &mode
-            && guard.journal_before().is_some()
+            && guard.log_before().is_some()
         {
             return Err(Error::GuardedAppendUnsupported);
         }
@@ -370,7 +370,7 @@ mod tests {
     async fn a_staging_clock_cannot_certify_an_original_durable_quorum() {
         let log = MemoryLog::new(1024);
         let clock = || Timestamp(10);
-        let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(25), [7; 32]).unwrap();
+        let cutoff = rtdb_types::TimedLogCutoff::new(Timestamp(25), [7; 32]).unwrap();
         let timed = GuardedAppend::new(&clock, Timestamp(10), Timestamp(20), Some(cutoff));
         assert!(log.maximum_guarded_append_bytes().is_some());
         assert!(log.maximum_timed_original_append_bytes().is_none());
@@ -503,7 +503,7 @@ mod retained_capacity_tests {
         log.enqueue(payload.clone(), Timestamp(1)).await.unwrap().durable().await.unwrap();
 
         let error = log.shared().unwrap().trim(&ledger, &writer, CommittedLogTrim::Source {
-            original_journal: [7; 16], source_epoch: StorageEpoch(0), floor: &floor,
+            original_log: [7; 16], source_epoch: StorageEpoch(0), floor: &floor,
         }).await.unwrap_err();
         assert_eq!(error.code, "rtdb.storage/committed-trim-unsupported");
         assert_eq!(log.first_retained(), LogOffset(0));

@@ -122,7 +122,7 @@ fn is_candidate(evidence: Evidence, at: Pos, root_publication: &RootPublish) -> 
 
 fn invalid_publication() -> Anomaly {
     Anomaly::fault(
-        "rtdb/journal-regressed",
+        "rtdb/log-regressed",
         "Kafka returned a different position during publication discovery",
     )
 }

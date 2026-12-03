@@ -12,7 +12,7 @@ def main(lean):
     launcher = Path(__file__).with_name("CertificateMain.lean")
     command = [*lean, "--run", str(launcher)]
     statement = bytes([21, 22])
-    authority = {"stream": "journal", "epoch": 3, "ensemble": [7] * 32, "through": 6,
+    authority = {"stream": "log", "epoch": 3, "ensemble": [7] * 32, "through": 6,
                  "decision": list(sha256(b"rtdb.logkeeper/decision/v1\0" + statement).digest())}
     installed = {"event": "certified-decision", **authority, "statement": list(statement),
                  "predecessor": 2, "prefix_digest": [8] * 32, "predecessor_digest": [9] * 32,

@@ -1686,7 +1686,7 @@ mod model {
         pub digest: [u8; 32],
     }
 
-    /// Call with the batch and stored digest from the same applied journal record.
+    /// Call with the batch and stored digest from the same applied log record.
     pub fn committed_batch_erase<V>(
         incarnation: HistoryIncarnation,
         position: Pos,

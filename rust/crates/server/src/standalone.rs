@@ -42,7 +42,7 @@ use crate::{
 pub const PROTOCOL: u32 = 3;
 const AUTHORITY_FORMAT: u32 = 2;
 const AUTHORITY: &str = "native-authority.json";
-const LOGS: &str = "journal";
+const LOGS: &str = "log";
 const REPLICA: &str = "REPLICA_LOG";
 const OBJECTS: &str = "objects";
 const KEYS: &str = "keys";
@@ -127,7 +127,7 @@ impl Target {
         &self, keys: Arc<dyn KeyService>, apple_sync: AppleSync,
     ) -> NativeResources {
         NativeResources::default()
-            .with_single_journal()
+            .with_single_log()
             .with_apple_sync(apple_sync)
             .with_key_service(Arc::clone(&keys))
             .with_native_serving_authority(
@@ -197,7 +197,7 @@ pub async fn initialize_with_sync(
             .map_err(io_error)?;
     }
 
-    let replica_lineage = initialize_journal(&target.state.join(LOGS).join(REPLICA), apple_sync).await?;
+    let replica_lineage = initialize_log(&target.state.join(LOGS).join(REPLICA), apple_sync).await?;
     let keys = open_keys(&target.state).await?;
     let resources = target.resources(Arc::clone(&keys), apple_sync);
     let (handle, driver) =
@@ -294,7 +294,7 @@ pub async fn serve_with_sync(
     }
 
     let replica = target.state.join(LOGS).join(REPLICA);
-    verify_single_journal(&replica, authority.replica_lineage, apple_sync)?;
+    verify_single_log(&replica, authority.replica_lineage, apple_sync)?;
 
     let password = Zeroizing::new(read_bounded(private_input(&launch.password_file)?, 64)?);
     if password.len() != 64 || !password.iter().all(u8::is_ascii_hexdigit) {
@@ -468,65 +468,65 @@ impl Drop for ReadyFile<'_> {
     }
 }
 
-struct JournalTimestamp;
-impl AppendTimestampSource for JournalTimestamp {
+struct LogTimestamp;
+impl AppendTimestampSource for LogTimestamp {
     fn timestamp(&self, _: &[u8], supplied: Timestamp) -> rtdb_storage::Result<Timestamp> {
         Ok(supplied)
     }
 }
 
-async fn initialize_journal(path: &Path, apple_sync: AppleSync) -> Result<Uuid> {
+async fn initialize_log(path: &Path, apple_sync: AppleSync) -> Result<Uuid> {
     let (log, driver) = rtdb_storage::log::LocalLog::open_replica_with_sync(
         path,
         LocalLogOptions {
             maximum_message_bytes: ReadOnlyLocalLogOptions::default().maximum_message_bytes,
             queue_capacity: 1,
         },
-        Arc::new(JournalTimestamp),
+        Arc::new(LogTimestamp),
         IoRegion::new(),
         None,
         apple_sync,
     )?;
     drop(driver);
     log.close_and_wait().await;
-    log.journal_lineage()
-        .ok_or_else(|| invalid("Native standalone journal did not persist its lineage"))
+    log.log_lineage()
+        .ok_or_else(|| invalid("Native standalone log did not persist its lineage"))
 }
 
-fn verify_journal(path: &Path, lineage: Uuid) -> Result<()> {
+fn verify_log(path: &Path, lineage: Uuid) -> Result<()> {
     if !fs::symlink_metadata(path).map_err(io_error)?.is_file()
-        || ReadOnlyLocalLog::open(path, ReadOnlyLocalLogOptions::default())?.journal_lineage() != Some(lineage)
+        || ReadOnlyLocalLog::open(path, ReadOnlyLocalLogOptions::default())?.log_lineage() != Some(lineage)
     {
-        return Err(invalid("The original standalone journal lineage is missing"));
+        return Err(invalid("The original standalone log lineage is missing"));
     }
     Ok(())
 }
 
-fn verify_single_journal(path: &Path, lineage: Uuid, apple_sync: AppleSync) -> Result<()> {
+fn verify_single_log(path: &Path, lineage: Uuid, apple_sync: AppleSync) -> Result<()> {
     if !fs::symlink_metadata(path).map_err(io_error)?.is_file() {
-        return Err(invalid("The original standalone journal lineage is missing"));
+        return Err(invalid("The original standalone log lineage is missing"));
     }
     let options = ReadOnlyLocalLogOptions::default();
     match ReadOnlyLocalLog::open(path, options.clone()) {
-        Ok(log) if log.journal_lineage() == Some(lineage) => Ok(()),
-        Ok(_) => Err(invalid("The original standalone journal lineage is missing")),
+        Ok(log) if log.log_lineage() == Some(lineage) => Ok(()),
+        Ok(_) => Err(invalid("The original standalone log lineage is missing")),
         Err(rtdb_storage::Error::CorruptLog { .. }) => {
             rtdb_storage::log::LocalLog::recover_incomplete_replica_tail(path, lineage, options.maximum_message_bytes, apple_sync)?;
-            verify_journal(path, lineage)
+            verify_log(path, lineage)
         }
         Err(error) => Err(error.into()),
     }
 }
 
 /// Standalone has no `domainStorage`: its token and checkpoint generations live on the filesystem key medium beside its
-/// journal, durable on that one disk.
+/// log, durable on that one disk.
 async fn open_keys(state: &Path) -> Result<Arc<dyn KeyService>> {
     let domain = StorageDomain::new("standalone")?;
     Ok(Arc::new(BucketKeyService::files(domain, state.join(KEYS)).await?))
 }
 
 fn checkpoint_context(target: &Target) -> String {
-    format!("rtdb/installed-local/single-journal/{}:{}", target.id, target.name)
+    format!("rtdb/installed-local/single-log/{}:{}", target.id, target.name)
 }
 
 fn tls(certificate: &Path, key: &Path) -> Result<Arc<rustls::ServerConfig>> {

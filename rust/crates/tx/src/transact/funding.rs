@@ -1,7 +1,7 @@
 use super::*;
 use super::state::View;
 use crate::{DecisionClock, DecisionObservation, clock_slot_reading};
-use rtdb_types::TimedJournalCutoff;
+use rtdb_types::TimedLogCutoff;
 
 pub(super) mod appointment;
 use appointment::{Appointment, AppointmentCommand, AppointmentSample};
@@ -19,7 +19,7 @@ impl FundingCommand {
     pub fn is_appointment(self) -> bool { matches!(self, Self::Appointment(_)) }
 
     /// Whether the decision's original reserves the adjacent terminal ([`Frame::timed`]): every funded decision
-    /// that spends an offer, whose durability within the journal cutoff its terminal settles.
+    /// that spends an offer, whose durability within the log cutoff its terminal settles.
     pub fn takes_terminal(self) -> bool {
         !matches!(self, Self::Book { .. } | Self::Appointment(AppointmentCommand::Prepare { .. }))
     }
@@ -52,7 +52,7 @@ pub struct OfferClock {
     issued: DecisionObservation,
     reading: Timestamp,
     before: Timestamp,
-    journal_before: Timestamp,
+    log_before: Timestamp,
     certificate: [u8; 32],
 }
 
@@ -166,15 +166,15 @@ impl Transact {
         let before = self.window.before.map_or(end, |before| before.min(end));
         let lower = self.window.not_before.map_or(reading, |start| start.max(reading));
         let cutoff = clock.authorize_offer(predecessor, issued, before).await?;
-        if clock.funded_certificate(predecessor, issued) != Some(cutoff.journal.certificate_sha256())
+        if clock.funded_certificate(predecessor, issued) != Some(cutoff.db_log.certificate_sha256())
             || cutoff.decision_before <= lower || cutoff.decision_before > before
-            || cutoff.journal.before() < cutoff.decision_before || cutoff.journal.before() > before
+            || cutoff.db_log.before() < cutoff.decision_before || cutoff.db_log.before() > before
         {
             return Err(funding_invalid());
         }
         Ok(OfferClock {
             issued, reading, before: cutoff.decision_before,
-            journal_before: cutoff.journal.before(), certificate: cutoff.journal.certificate_sha256(),
+            log_before: cutoff.db_log.before(), certificate: cutoff.db_log.certificate_sha256(),
         })
     }
 }
@@ -236,8 +236,8 @@ impl FundedReceipt {
             || DecisionObservation::decode(&clock.issued.encode()).is_err()
             || clock_slot_reading(clock.issued.instant) != Some(clock.reading)
             || clock.before <= request.window.not_before.unwrap_or(clock.reading).max(clock.reading)
-            || clock.before > clock.journal_before || clock.journal_before > request.window.before.unwrap_or(end).min(end)
-            || TimedJournalCutoff::new(clock.journal_before, clock.certificate).is_err()
+            || clock.before > clock.log_before || clock.log_before > request.window.before.unwrap_or(end).min(end)
+            || TimedLogCutoff::new(clock.log_before, clock.certificate).is_err()
         {
             return Err(invalid_record());
         }
@@ -250,10 +250,10 @@ impl FundedReceipt {
         Ok(())
     }
 
-    pub(super) fn journal_guard(self) -> Result<Option<(Timestamp, Timestamp, TimedJournalCutoff)>> {
+    pub(super) fn log_guard(self) -> Result<Option<(Timestamp, Timestamp, TimedLogCutoff)>> {
         match self.phase {
             Phase::Terminal { observed } if self.acceptance_is_valid() =>
-                Ok(Some((observed.instant, self.clock.before, TimedJournalCutoff::new(self.clock.journal_before, self.clock.certificate)?))),
+                Ok(Some((observed.instant, self.clock.before, TimedLogCutoff::new(self.clock.log_before, self.clock.certificate)?))),
             _ => Ok(None),
         }
     }

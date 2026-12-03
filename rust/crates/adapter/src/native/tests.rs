@@ -12,7 +12,7 @@ const PRINCIPAL: Digest = [8; 32];
 fn writer() -> WriterBinding {
     WriterBinding {
         database: DATABASE,
-        journal: Incarnation(INCARNATION),
+        db_log: Incarnation(INCARNATION),
         epoch: Epoch(1),
     }
 }
@@ -143,7 +143,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
 }
 
 #[test]
-fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_journal() {
+fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_log() {
     let (request, _) = put();
     let mut view = View {
         head: head(4, 87),

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_storage::{Error, ObjectKey, remote::PublicationJournal};
+use rtdb_storage::{Error, ObjectKey, remote::PublicationLog};
 
 use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable, valid_object_version};
 use rtdb_types::PhysicalObjectVersion;
@@ -200,7 +200,7 @@ impl StagingUploads {
         }
     }
 
-    pub async fn begin(&self) -> Result<Option<std::sync::Arc<dyn PublicationJournal>>> {
+    pub async fn begin(&self) -> Result<Option<std::sync::Arc<dyn PublicationLog>>> {
         let owner = Uuid::new_v4();
         if !self.change_owner(Some(owner)).await? {
             return Ok(None);
@@ -366,7 +366,7 @@ impl StagingUploads {
 }
 
 #[async_trait::async_trait]
-impl PublicationJournal for StagingWriter {
+impl PublicationLog for StagingWriter {
     async fn admit(&self, key: &ObjectKey, attempt: Uuid, upload: &str) -> rtdb_storage::Result<()> {
         self.scope.admit(self.owner, Upload { key: key.to_string(), attempt, id: upload.to_owned() }).await
             .map_err(|error| Error::Closed(error.to_string()))

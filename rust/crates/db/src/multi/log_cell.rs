@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use rtdb_stream_journal::{
+use rtdb_stream_log::{
     Epoch, Lsn,
     log::{
         CellId, DbId, Feed, Head, Log, Next, PoolId, Record, Versioned, WriterKey, db_ref,
@@ -26,7 +26,7 @@ use super::{
     roots::{ColdImage, ColdRoot, ForkCut, ForkRoot},
     seat::{checked_head, log_anomaly},
 };
-use crate::{DomainStorage, journal::Seat, replay::Committed};
+use crate::{DomainStorage, db_log::Seat, replay::Committed};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -124,7 +124,7 @@ impl LogCell {
     }
 
     /// Where `db` lives in this cell, as Logkeeper names it.
-    pub fn parent_ref(&self, db: Uuid) -> rtdb_stream_journal::log::DbRef {
+    pub fn parent_ref(&self, db: Uuid) -> rtdb_stream_log::log::DbRef {
         db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
     }
 

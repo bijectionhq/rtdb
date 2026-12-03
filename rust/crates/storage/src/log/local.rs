@@ -1,4 +1,4 @@
-use super::journal_file::JournalFile;
+use super::log_file::LogFile;
 use super::{
     AppendReceipt, AppendTimestampSource, LOG_RECORD_OVERHEAD_BYTES, Log, LogMetadata, LogOffset,
     LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, StoredAppend, SuppliedTimestamp,
@@ -139,7 +139,7 @@ impl FullSyncTurn {
 }
 
 struct Writer {
-    file: JournalFile,
+    file: LogFile,
     end: u64,
     path: Arc<PathBuf>,
     timestamps: Arc<dyn AppendTimestampSource>,
@@ -151,7 +151,7 @@ struct WrittenFrame {
     digest: Option<[u8; 32]>,
 }
 
-enum JournalOpen {
+enum LogOpen {
     Strict,
     BindLineage,
     ClassicReplica,
@@ -251,11 +251,11 @@ impl LocalPositions {
                 header
             } else {
                 if reader.is_none() {
-                    let Some(file) = JournalFile::open(path, lineage)? else { return Ok(None); };
+                    let Some(file) = LogFile::open(path, lineage)? else { return Ok(None); };
                     let length = file.records_len().map_err(|error| Error::io(path, error))?;
                     reader = Some((file, length));
                 }
-                let (file, length) = reader.as_mut().expect("position scan opened the journal");
+                let (file, length) = reader.as_mut().expect("position scan opened the log");
                 let header = read_record_header_at(file, path, maximum, offset, *length)?;
                 inspect_record_body(file, path, header)?;
                 header
@@ -278,18 +278,18 @@ impl LocalPositions {
     }
 }
 
-fn read_record_header(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<RecordHeader> {
+fn read_record_header(file: &mut LogFile, path: &Path, maximum: usize) -> Result<RecordHeader> {
     let offset = file.stream_position().map_err(|error| Error::io(path, error))?;
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     parse_record_header(file, path, maximum, offset, length)
 }
 
-pub(super) fn read_record_header_at(file: &mut JournalFile, path: &Path, maximum: usize, offset: u64, length: u64) -> Result<RecordHeader> {
+pub(super) fn read_record_header_at(file: &mut LogFile, path: &Path, maximum: usize, offset: u64, length: u64) -> Result<RecordHeader> {
     file.seek(SeekFrom::Start(offset)).map_err(|error| Error::io(path, error))?;
     parse_record_header(file, path, maximum, offset, length)
 }
 
-fn parse_record_header(file: &mut JournalFile, path: &Path, maximum: usize, offset: u64, length: u64) -> Result<RecordHeader> {
+fn parse_record_header(file: &mut LogFile, path: &Path, maximum: usize, offset: u64, length: u64) -> Result<RecordHeader> {
     let mut header = [0; HEADER_BYTES as usize];
     file.read_exact(&mut header).map_err(|error| corrupt(path, offset, format!("incomplete record header: {error}")))?;
     let header = decode_record_header(&header, path, maximum, offset)?;
@@ -313,7 +313,7 @@ fn decode_record_header(header: &[u8; HEADER_BYTES as usize], path: &Path, maxim
         payload_size: size as usize, retired: matches!(header[0], RETIRED_SEPARATOR | RETIRED_SEALED_SEPARATOR), sealed })
 }
 
-fn read_record_trailer(file: &mut JournalFile, path: &Path, offset: LogOffset) -> Result<()> {
+fn read_record_trailer(file: &mut LogFile, path: &Path, offset: LogOffset) -> Result<()> {
     let mut trailer = [0; TRAILER_BYTES as usize];
     file.read_exact(&mut trailer).map_err(|error| Error::io(path, error))?;
     validate_record_trailer(trailer, path, offset)
@@ -326,13 +326,13 @@ fn validate_record_trailer(trailer: [u8; TRAILER_BYTES as usize], path: &Path, o
     Ok(())
 }
 
-pub(super) fn read_record(file: &mut JournalFile, path: &Path, maximum: usize, keys: Option<&ClassicObjectKeys>) -> Result<LogRecord> {
+pub(super) fn read_record(file: &mut LogFile, path: &Path, maximum: usize, keys: Option<&ClassicObjectKeys>) -> Result<LogRecord> {
     let header = read_record_header(file, path, maximum)?;
     read_record_body(file, path, header, keys)
 }
 
 pub(super) fn read_record_body(
-    file: &mut JournalFile,
+    file: &mut LogFile,
     path: &Path,
     header: RecordHeader,
     keys: Option<&ClassicObjectKeys>,
@@ -341,7 +341,7 @@ pub(super) fn read_record_body(
 }
 
 pub(super) fn read_stored_record_body<R>(
-    file: &mut JournalFile,
+    file: &mut LogFile,
     path: &Path,
     header: RecordHeader,
     keys: Option<&ClassicObjectKeys>,
@@ -360,12 +360,12 @@ pub(super) fn read_stored_record_body<R>(
     Ok((LogRecord::new(header.metadata, payload), evidence))
 }
 
-pub(super) fn inspect_record(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<LogMetadata> {
+pub(super) fn inspect_record(file: &mut LogFile, path: &Path, maximum: usize) -> Result<LogMetadata> {
     let header = read_record_header(file, path, maximum)?;
     inspect_record_body(file, path, header)
 }
 
-pub(super) fn inspect_record_body(file: &mut JournalFile, path: &Path, header: RecordHeader) -> Result<LogMetadata> {
+pub(super) fn inspect_record_body(file: &mut LogFile, path: &Path, header: RecordHeader) -> Result<LogMetadata> {
     if header.retired {
         file.seek(SeekFrom::Current(header.payload_size as i64)).map_err(|error| Error::io(path, error))?;
         read_record_trailer(file, path, header.metadata.offset)?;
@@ -382,7 +382,7 @@ pub(super) fn inspect_record_body(file: &mut JournalFile, path: &Path, header: R
     Ok(header.metadata)
 }
 
-pub(crate) fn prefix_end(file: &mut JournalFile, path: &Path, maximum: usize, boundary: LogOffset) -> Result<u64> {
+pub(crate) fn prefix_end(file: &mut LogFile, path: &Path, maximum: usize, boundary: LogOffset) -> Result<u64> {
     let mut next = 0;
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     let boundary = u64::try_from(boundary.0).map_err(|_| corrupt(path, 0, "negative checkpoint log boundary"))?;
@@ -397,7 +397,7 @@ pub(crate) fn prefix_end(file: &mut JournalFile, path: &Path, maximum: usize, bo
     Err(corrupt(path, boundary, "the checkpoint boundary does not name a complete record"))
 }
 
-fn inspect(file: &mut JournalFile, path: &Path, maximum: usize, sealed: bool) -> Result<LogOffset> {
+fn inspect(file: &mut LogFile, path: &Path, maximum: usize, sealed: bool) -> Result<LogOffset> {
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
     file.seek(SeekFrom::Start(0)).map_err(|error| Error::io(path, error))?;
@@ -412,7 +412,7 @@ fn inspect(file: &mut JournalFile, path: &Path, maximum: usize, sealed: bool) ->
     Ok(latest)
 }
 
-fn check_incomplete_append(file: &mut JournalFile, path: &Path, maximum: usize, header: RecordHeader, length: u64) -> Result<()> {
+fn check_incomplete_append(file: &mut LogFile, path: &Path, maximum: usize, header: RecordHeader, length: u64) -> Result<()> {
     let offset = header.metadata.offset.0 as u64;
     let trailer_at = header.end() - TRAILER_BYTES;
     if length > trailer_at {
@@ -443,7 +443,7 @@ fn check_incomplete_append(file: &mut JournalFile, path: &Path, maximum: usize, 
             file.read_exact(&mut successor).map_err(|error| Error::io(path, error))?;
             match decode_record_header(&successor, path, maximum, candidate) {
                 Ok(successor) if successor.end() == end => {
-                    return Err(corrupt(path, offset, "inconsistent frame length precedes a complete journal record"));
+                    return Err(corrupt(path, offset, "inconsistent frame length precedes a complete log record"));
                 }
                 Ok(_) | Err(_) => (),
             }
@@ -491,10 +491,10 @@ impl LocalLog {
     pub fn open_with_key_slots_and_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
-        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, JournalOpen::Strict, apple_sync)
+        Self::open_log(path.as_ref(), options, timestamps, reads, keys, LogOpen::Strict, apple_sync)
     }
 
-    /// Initializes a fresh native replica journal's lineage or reopens its existing header.
+    /// Initializes a fresh native replica log's lineage or reopens its existing header.
     /// The returned driver has the same run/cancel/join obligation as [`Self::open`].
     pub fn open_replica(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>,
@@ -505,29 +505,29 @@ impl LocalLog {
     pub fn open_replica_with_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
-        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, JournalOpen::BindLineage, apple_sync)
+        Self::open_log(path.as_ref(), options, timestamps, reads, keys, LogOpen::BindLineage, apple_sync)
     }
 
-    /// Opens a writable Classic replica whose paired source journal has already been opened.
-    /// An incomplete final append in an unbound journal is discarded under the writer lock.
+    /// Opens a writable Classic replica whose paired source log has already been opened.
+    /// An incomplete final append in an unbound log is discarded under the writer lock.
     pub fn open_classic_replica_with_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
-        Self::open_journal(path.as_ref(), options, timestamps, reads, None, JournalOpen::ClassicReplica, apple_sync)
+        Self::open_log(path.as_ref(), options, timestamps, reads, None, LogOpen::ClassicReplica, apple_sync)
     }
 
-    /// Removes a structurally incomplete final append from the original single-journal file.
+    /// Removes a structurally incomplete final append from the original single-log file.
     pub fn recover_incomplete_replica_tail(path: &Path, lineage: Uuid, maximum: usize, apple_sync: AppleSync) -> Result<()> {
         let maximum = physical_maximum(maximum, false)?;
-        let mut file = JournalFile::lock(path, false, apple_sync)?;
+        let mut file = LogFile::lock(path, false, apple_sync)?;
         if file.lineage() != Some(lineage) {
-            return Err(corrupt(path, 0, "replica journal lineage changed before tail recovery"));
+            return Err(corrupt(path, 0, "replica log lineage changed before tail recovery"));
         }
         Self::recover_unsealed_append_tail(&mut file, path, maximum)?;
         Ok(())
     }
 
-    fn recover_unsealed_append_tail(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<LogOffset> {
+    fn recover_unsealed_append_tail(file: &mut LogFile, path: &Path, maximum: usize) -> Result<LogOffset> {
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
         let mut offset = 0;
@@ -538,17 +538,17 @@ impl LocalLog {
             let available = (length - offset).min(HEADER_BYTES) as usize;
             file.read_exact(&mut bytes[..available]).map_err(|error| Error::io(path, error))?;
             if !matches!(bytes[0], RECORD_SEPARATOR | RETIRED_SEPARATOR) {
-                return Err(corrupt(path, offset, "invalid unsealed journal record separator"));
+                return Err(corrupt(path, offset, "invalid unsealed log record separator"));
             }
             let header = decode_record_header(&bytes, path, maximum, offset)?;
             if available < bytes.len() {
                 if header.retired {
-                    return Err(corrupt(path, offset, "incomplete retired journal frame"));
+                    return Err(corrupt(path, offset, "incomplete retired log frame"));
                 }
                 break;
             }
             if header.end() > length {
-                if header.retired { return Err(corrupt(path, offset, "incomplete retired journal frame")); }
+                if header.retired { return Err(corrupt(path, offset, "incomplete retired log frame")); }
                 check_incomplete_append(file, path, maximum, header, length)?;
                 break;
             }
@@ -559,7 +559,7 @@ impl LocalLog {
             file.truncate_records(offset).map_err(|error| Error::io(path, error))?;
             file.sync().map_err(|error| Error::io(path, error))?;
             tracing::warn!(path = %path.display(), offset, discarded_bytes = length - offset,
-                "Discarded an incomplete final replica journal append");
+                "Discarded an incomplete final replica log append");
         }
         Ok(latest)
     }
@@ -567,8 +567,8 @@ impl LocalLog {
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
 
-    fn open_journal(path: &Path, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
-        reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, open: JournalOpen, apple_sync: AppleSync,
+    fn open_log(path: &Path, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
+        reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, open: LogOpen, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
         let path = Arc::new(path.to_path_buf());
         let _operation = reads.admit_read(path.clone(), ())?;
@@ -581,13 +581,13 @@ impl LocalLog {
             return Err(Error::Task("local log requires a positive queue and an i32 payload limit".into()));
         }
         if let Some(parent) = file_path.parent() { fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?; }
-        let mut file = JournalFile::lock(file_path, true, apple_sync)?;
-        let latest = if matches!(open, JournalOpen::ClassicReplica) && file.lineage().is_none() {
+        let mut file = LogFile::lock(file_path, true, apple_sync)?;
+        let latest = if matches!(open, LogOpen::ClassicReplica) && file.lineage().is_none() {
             Self::recover_unsealed_append_tail(&mut file, file_path, maximum)?
         } else {
             inspect(&mut file, file_path, maximum, keys.is_some())?
         };
-        if matches!(open, JournalOpen::BindLineage) && file.lineage().is_none() {
+        if matches!(open, LogOpen::BindLineage) && file.lineage().is_none() {
             file = file.initialize_lineage(file_path)?;
         } else {
             file.sync_open(file_path)?;
@@ -612,7 +612,7 @@ impl LocalLog {
 }
 
 impl Writer {
-    fn new(mut file: JournalFile, path: Arc<PathBuf>, timestamps: Arc<dyn AppendTimestampSource>, keys: Option<Arc<ClassicObjectKeys>>) -> Result<Self> {
+    fn new(mut file: LogFile, path: Arc<PathBuf>, timestamps: Arc<dyn AppendTimestampSource>, keys: Option<Arc<ClassicObjectKeys>>) -> Result<Self> {
         let end = file.seek(SeekFrom::End(0)).map_err(|error| Error::io(path.as_ref(), error))?;
         Ok(Self { file, end, path, timestamps, keys })
     }
@@ -621,7 +621,7 @@ impl Writer {
         let start = self.end;
         #[cfg(feature = "checkpoint-bench")]
         let tracing = records.first().and_then(|record| record.queued_at)
-            .and_then(|_| write_path_trace::journal(&self.path)).map(|(database, role)| (database, role, now_ns()));
+            .and_then(|_| write_path_trace::db_log(&self.path)).map(|(database, role)| (database, role, now_ns()));
         let result = (|| {
             let sealed = self.keys.is_some();
             let separator = if sealed { SEALED_SEPARATOR } else { RECORD_SEPARATOR };
@@ -657,7 +657,7 @@ impl Writer {
                 let durable_at = now_ns();
                 for (record, frame) in records.iter().zip(&written) {
                     if let Some(queued_at) = record.queued_at {
-                        eprintln!("RTDB_WRITE_PATH_JOURNAL {database} {role} {} {queued_at} {writing_at} {syncing_at} {durable_at}",
+                        eprintln!("RTDB_WRITE_PATH_LOG {database} {role} {} {queued_at} {writing_at} {syncing_at} {durable_at}",
                             frame.header.metadata.offset.0);
                     }
                 }
@@ -884,7 +884,7 @@ impl LocalLog {
         self.progress.latest()?;
         #[cfg(feature = "checkpoint-bench")]
         let queued = Queued {
-            queued_at: write_path_trace::journal(&self.path)
+            queued_at: write_path_trace::db_log(&self.path)
                 .and_then(|(database, _)| write_path_trace::start(database)),
             ..queued
         };
@@ -904,7 +904,7 @@ impl LocalLog {
         }
         let held = if after.0 < 0 { None } else {
             Some(self.reads.read(path.clone(), after, move |path, &after| {
-                let mut held = HeldJournal::at(None, path, lineage, after.0 as u64)?;
+                let mut held = HeldLog::at(None, path, lineage, after.0 as u64)?;
                 let header = held.read_header(path, maximum)?;
                 inspect_record_body(&mut held.file, path, header)?;
                 held.position = header.end();
@@ -963,7 +963,7 @@ impl Log for LocalLog {
     fn checkpoint_key_retirement(&self) -> Option<&dyn super::CheckpointKeyRetirement> {
         self.keys.as_ref().map(|_| self as &dyn super::CheckpointKeyRetirement)
     }
-    fn journal_lineage(&self) -> Option<Uuid> { self.lineage }
+    fn log_lineage(&self) -> Option<Uuid> { self.lineage }
     fn shared(&self) -> Option<&dyn super::SharedLog> { Some(self) }
     fn retains_synced_history(&self) -> bool { true }
     fn has_exclusive_file_writer(&self) -> bool { true }
@@ -994,7 +994,7 @@ impl Log for LocalLog {
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
         self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
-            .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
+            .ok_or_else(|| Error::Task("No local log frame occupies the requested position".into()))
     }
 
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
@@ -1038,7 +1038,7 @@ struct LocalTail {
     path: Arc<PathBuf>, lineage: Option<Uuid>, progress: Arc<Progress>, maximum: usize, after: LogOffset, next: u64,
     reads: Arc<IoRegion>,
     keys: Option<Arc<ClassicObjectKeys>>,
-    held: Option<HeldJournal>,
+    held: Option<HeldLog>,
     recent: Arc<RecentFrames>,
 }
 
@@ -1052,7 +1052,7 @@ impl LocalTail {
         let lineage = self.lineage;
         let held = self.held.take();
         let (records, held) = self.reads.read(self.path.clone(), (self.next, tip), move |path, &(next, tip)| {
-            let mut held = HeldJournal::at(held, path, lineage, next)?;
+            let mut held = HeldLog::at(held, path, lineage, next)?;
             let length = held.file.records_len().map_err(|error| Error::io(path, error))?;
             let mut records = Vec::new();
             let mut payload_bytes = 0usize;
@@ -1085,12 +1085,12 @@ impl LogTail for LocalTail {
     }
 }
 
-struct HeldJournal {
-    file: JournalFile,
+struct HeldLog {
+    file: LogFile,
     position: u64,
 }
 
-impl HeldJournal {
+impl HeldLog {
     fn at(held: Option<Self>, path: &Path, lineage: Option<Uuid>, next: u64) -> Result<Self> {
         let Some(mut held) = held.filter(|held| held.file.is_at(path).unwrap_or(false)) else {
             return Ok(Self { file: open_at(path, lineage, next)?, position: next });
@@ -1110,8 +1110,8 @@ impl HeldJournal {
     }
 }
 
-fn open_at(path: &Path, lineage: Option<Uuid>, next: u64) -> Result<JournalFile> {
-    let mut file = JournalFile::open(path, lineage)?.ok_or_else(|| corrupt(path, next, "local log file disappeared"))?;
+fn open_at(path: &Path, lineage: Option<Uuid>, next: u64) -> Result<LogFile> {
+    let mut file = LogFile::open(path, lineage)?.ok_or_else(|| corrupt(path, next, "local log file disappeared"))?;
     file.seek(SeekFrom::Start(next)).map_err(|error| Error::io(path, error))?;
     Ok(file)
 }
@@ -1126,7 +1126,7 @@ fn check_replay_head(path: &Path, header: RecordHeader, head: ReplayHead, reserv
     Ok(())
 }
 
-fn read_recent_plain(file: &mut JournalFile, path: &Path, maximum: usize, expected: RecordHeader) -> Result<LogRecord> {
+fn read_recent_plain(file: &mut LogFile, path: &Path, maximum: usize, expected: RecordHeader) -> Result<LogRecord> {
     let offset = expected.metadata.offset.0 as u64;
     let payload = HEADER_BYTES as usize..HEADER_BYTES as usize + expected.payload_size;
     let mut bytes = vec![0; payload.end + TRAILER_BYTES as usize];
@@ -1155,7 +1155,7 @@ impl LogReplayTail for LocalTail {
         let lineage = self.lineage;
         let held = self.held.take();
         let (head, held) = self.reads.read(self.path.clone(), self.next, move |path, &next| {
-            let mut held = HeldJournal::at(held, path, lineage, next)?;
+            let mut held = HeldLog::at(held, path, lineage, next)?;
             Ok((held.read_header(path, maximum)?.replay_head(), held))
         }).await?;
         self.held = Some(held);
@@ -1210,7 +1210,7 @@ impl LocalTail {
         let (record, evidence, held) = if let Some(frame) = recent_plain {
             self.reads.read_inline(|| {
                 check_replay_head(&self.path, frame, head, &reservation)?;
-                let mut held = HeldJournal::at(held, &self.path, lineage, self.next)?;
+                let mut held = HeldLog::at(held, &self.path, lineage, self.next)?;
                 let record = read_recent_plain(&mut held.file, &self.path, maximum, frame)?.retain(reservation)?;
                 held.position = frame.end();
                 let evidence = inspect(&record.payload);
@@ -1219,7 +1219,7 @@ impl LocalTail {
         } else {
             let keys = self.keys.clone();
             self.reads.read(self.path.clone(), self.next, move |path, &next| {
-                let mut held = HeldJournal::at(held, path, lineage, next)?;
+                let mut held = HeldLog::at(held, path, lineage, next)?;
                 let header = held.read_header(path, maximum)?;
                 check_replay_head(path, header, head, &reservation)?;
                 let (record, evidence) = read_stored_record_body(&mut held.file, path, header, keys.as_deref(), inspect)?;
@@ -1248,7 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn replica_journal_mints_a_header_when_initialization_restarts() -> Result<()> {
+    fn replica_log_mints_a_header_when_initialization_restarts() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
         let staged = path.with_file_name(".REPLICA_LOG.rtdb-lineage-initializing");
@@ -1259,7 +1259,7 @@ mod tests {
         fs::write(&sidecar, stale.as_bytes()).unwrap();
 
         let (log, driver) = open_replica(&path)?;
-        let lineage = log.journal_lineage().unwrap();
+        let lineage = log.log_lineage().unwrap();
         assert_ne!(lineage, stale);
         assert_eq!(log.latest()?, LogOffset(-1));
         assert!(!staged.exists());
@@ -1267,12 +1267,12 @@ mod tests {
         drop((log, driver));
 
         let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
-        assert_eq!(reader.journal_lineage(), Some(lineage));
+        assert_eq!(reader.log_lineage(), Some(lineage));
         Ok(())
     }
 
     #[tokio::test]
-    async fn native_replica_open_refuses_to_upgrade_a_populated_unbound_journal() -> Result<()> {
+    async fn native_replica_open_refuses_to_upgrade_a_populated_unbound_log() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
         let (ordinary, driver) = LocalLog::open(&path, replica_options())?;
@@ -1283,11 +1283,11 @@ mod tests {
         task.await.unwrap()?;
 
         let original = fs::read(&path).unwrap();
-        let error = open_replica(&path).err().expect("initialized a populated journal");
-        assert!(matches!(error, Error::CorruptLog { reason, .. } if reason.contains("requires a fresh journal")));
+        let error = open_replica(&path).err().expect("initialized a populated log");
+        assert!(matches!(error, Error::CorruptLog { reason, .. } if reason.contains("requires a fresh log")));
         assert_eq!(fs::read(&path).unwrap(), original);
         let reader = ReadOnlyLocalLog::open(&path, Default::default())?;
-        assert_eq!(reader.journal_lineage(), None);
+        assert_eq!(reader.log_lineage(), None);
         assert_eq!(reader.latest()?, record.offset);
         Ok(())
     }
@@ -1485,7 +1485,7 @@ mod tests {
 
     #[cfg(target_vendor = "apple")]
     #[tokio::test]
-    async fn local_full_sync_batches_include_writes_queued_while_the_other_journal_owns_the_turn() -> Result<()> {
+    async fn local_full_sync_batches_include_writes_queued_while_the_other_log_owns_the_turn() -> Result<()> {
         struct ObserveTip {
             log: Arc<LocalLog>,
             tips: parking_lot::Mutex<Vec<LogOffset>>,
@@ -1511,7 +1511,7 @@ mod tests {
         let mut writes = std::pin::pin!(source.write_batches(shutdown.clone()));
         tokio::select! {
             biased;
-            result = &mut writes => panic!("writer exited while waiting for the other journal: {result:?}"),
+            result = &mut writes => panic!("writer exited while waiting for the other log: {result:?}"),
             _ = std::future::ready(()) => (),
         }
         assert!(observed.tips.lock().is_empty());
@@ -1544,7 +1544,7 @@ mod tests {
         let mut writes = std::pin::pin!(source.write_batches(shutdown.clone()));
         tokio::select! {
             biased;
-            result = &mut writes => panic!("writer exited while waiting for the other journal: {result:?}"),
+            result = &mut writes => panic!("writer exited while waiting for the other log: {result:?}"),
             _ = std::future::ready(()) => (),
         }
         shutdown.cancel();
@@ -1698,18 +1698,18 @@ mod tests {
     fn classic_replica_reopen_preserves_a_complete_suffix_after_length_corruption() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
-        let mut journal = Vec::new();
-        write_record(&mut journal, RECORD_SEPARATOR, b"prefix", Timestamp(1), 0).unwrap();
-        let bad_offset = journal.len();
-        write_record(&mut journal, RECORD_SEPARATOR, b"damaged", Timestamp(2), bad_offset as u64).unwrap();
-        let last = journal.len();
-        write_record(&mut journal, RECORD_SEPARATOR, b"complete suffix", Timestamp(3), last as u64).unwrap();
-        journal[bad_offset + 1..bad_offset + 5].copy_from_slice(&500_i32.to_be_bytes());
+        let mut db_log = Vec::new();
+        write_record(&mut db_log, RECORD_SEPARATOR, b"prefix", Timestamp(1), 0).unwrap();
+        let bad_offset = db_log.len();
+        write_record(&mut db_log, RECORD_SEPARATOR, b"damaged", Timestamp(2), bad_offset as u64).unwrap();
+        let last = db_log.len();
+        write_record(&mut db_log, RECORD_SEPARATOR, b"complete suffix", Timestamp(3), last as u64).unwrap();
+        db_log[bad_offset + 1..bad_offset + 5].copy_from_slice(&500_i32.to_be_bytes());
         let open = || LocalLog::open_classic_replica_with_sync(
             &path, replica_options(), Arc::new(SuppliedTimestamp), IoRegion::new(), AppleSync::Full,
         );
         for tail in [b"".as_slice(), &[RECORD_SEPARATOR]] {
-            let contents = [journal.as_slice(), tail].concat();
+            let contents = [db_log.as_slice(), tail].concat();
             fs::write(&path, &contents).unwrap();
             assert!(matches!(open(), Err(Error::CorruptLog { offset, .. }) if offset == bad_offset as u64));
             assert_eq!(fs::read(&path).unwrap(), contents);
@@ -1737,12 +1737,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_journal_tail_recovery_truncates_only_an_incomplete_final_frame() -> Result<()> {
+    async fn single_log_tail_recovery_truncates_only_an_incomplete_final_frame() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
         let options = || LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 3 };
         let (log, mut driver) = LocalLog::open_replica(&path, options(), Arc::new(SuppliedTimestamp), IoRegion::new(), None)?;
-        let lineage = log.journal_lineage().unwrap();
+        let lineage = log.log_lineage().unwrap();
         let record = |payload: &'static [u8], time| Queued::new(Bytes::from_static(payload), Timestamp(time), AppendCompletion::Metadata(oneshot::channel().0));
         let frames = driver.writer.append(&[record(b"committed", 1), record(b"partial", 2)])?;
         let final_offset = frames[1].header.metadata.offset.0 as u64;
@@ -1771,12 +1771,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_journal_tail_recovery_preserves_a_complete_suffix_after_length_corruption() -> Result<()> {
+    async fn single_log_tail_recovery_preserves_a_complete_suffix_after_length_corruption() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("REPLICA_LOG");
         let options = LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 3 };
         let (log, mut driver) = LocalLog::open_replica(&path, options, Arc::new(SuppliedTimestamp), IoRegion::new(), None)?;
-        let lineage = log.journal_lineage().unwrap();
+        let lineage = log.log_lineage().unwrap();
         let records = [b"first".as_slice(), b"invalid", b"last"].map(|payload| Queued::new(Bytes::from_static(payload), Timestamp(1), AppendCompletion::Metadata(oneshot::channel().0)));
         let frames = driver.writer.append(&records)?;
         let corrupt_offset = frames[1].header.metadata.offset.0 as u64;
@@ -1806,7 +1806,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tail_prepares_frames_its_writer_just_made_durable_without_reader_io_and_as_the_journal_records_them() -> Result<()> {
+    async fn a_tail_prepares_frames_its_writer_just_made_durable_without_reader_io_and_as_the_log_records_them() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("LOG");
         let options = || LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 4 };
@@ -1854,7 +1854,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tail_delivers_just_written_frames_of_any_size_as_it_delivers_them_from_a_reopened_journal() -> Result<()> {
+    async fn a_tail_delivers_just_written_frames_of_any_size_as_it_delivers_them_from_a_reopened_log() -> Result<()> {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("LOG");
         let options = || LocalLogOptions { maximum_message_bytes: 4 * INLINE_READ_BYTES, queue_capacity: 4 };
@@ -1976,7 +1976,7 @@ mod tests {
     fn plain_local_log_writes_xtdbs_exact_0x1e_framing_and_extensions_fail_0x1e_check() -> Result<()> {
         let scratch = tempfile::tempdir().map_err(|error| Error::Task(error.to_string()))?;
         let plain_path = Arc::new(scratch.path().join("LOG"));
-        let mut writer = Writer::new(JournalFile::lock(&plain_path, true, AppleSync::Full)?,
+        let mut writer = Writer::new(LogFile::lock(&plain_path, true, AppleSync::Full)?,
             Arc::clone(&plain_path), Arc::new(SuppliedTimestamp), None)?;
         let payload = b"xtdb-record";
         let timestamp = Timestamp(1_700_000_000_000_000);
@@ -1995,7 +1995,7 @@ mod tests {
         assert_ne!(SEALED_SEPARATOR, RECORD_SEPARATOR);
         assert_ne!(RETIRED_SEALED_SEPARATOR, RECORD_SEPARATOR);
 
-        // Lineage-bound journals start with 0x1A (`\x1aRTDBJ01`), which XTDB's 0x1E check also rejects.
+        // Lineage-bound logs start with 0x1A (`\x1aRTDBJ01`), which XTDB's 0x1E check also rejects.
         let lineage_path = scratch.path().join("REPLICA_LOG");
         let (_log, driver) = open_replica(&lineage_path)?;
         drop(driver);
@@ -2016,16 +2016,16 @@ mod tests {
 }
 
 #[cfg(test)]
-mod held_journal_tests {
+mod held_log_tests {
     use super::*;
     use std::io::Read;
 
     #[test]
-    fn a_tail_reads_through_its_open_journal_until_the_path_names_another() {
+    fn a_tail_reads_through_its_open_log_until_the_path_names_another() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("LOG");
         fs::write(&path, b"first").unwrap();
-        let mut held = HeldJournal::at(None, &path, None, 1).unwrap();
+        let mut held = HeldLog::at(None, &path, None, 1).unwrap();
         let mut text = String::new();
         held.file.read_to_string(&mut text).unwrap();
         held.position += text.len() as u64;
@@ -2034,14 +2034,14 @@ mod held_journal_tests {
         let replacement = directory.path().join("LOG.next");
         fs::write(&replacement, b"second").unwrap();
         fs::rename(&replacement, &path).unwrap();
-        let mut reopened = HeldJournal::at(Some(held), &path, None, 0).unwrap();
+        let mut reopened = HeldLog::at(Some(held), &path, None, 0).unwrap();
         text.clear();
         reopened.file.read_to_string(&mut text).unwrap();
         reopened.position += text.len() as u64;
         assert_eq!(text, "second");
 
         fs::remove_file(&path).unwrap();
-        assert!(HeldJournal::at(Some(reopened), &path, None, 0).is_err());
+        assert!(HeldLog::at(Some(reopened), &path, None, 0).is_err());
     }
 
     #[tokio::test]

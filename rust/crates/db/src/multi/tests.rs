@@ -30,17 +30,17 @@ impl crate::WitnessSource for Witnesses {
     }
 }
 
-/// The journal's epoch keys over the cell's key home, on the cell's clock, recording each day a key was asked for.
-struct AskedJournalKeys {
-    keys: crate::KeyHomeJournalKeys,
+/// The log's epoch keys over the cell's key home, on the cell's clock, recording each day a key was asked for.
+struct AskedLogKeys {
+    keys: crate::KeyHomeLogKeys,
     asked: std::sync::Mutex<std::collections::BTreeSet<u32>>,
 }
 
-impl AskedJournalKeys {
+impl AskedLogKeys {
     fn take_asked(&self) -> std::collections::BTreeSet<u32> { std::mem::take(&mut self.asked.lock().unwrap()) }
 }
 
-impl crate::JournalKeys for AskedJournalKeys {
+impl crate::LogKeys for AskedLogKeys {
     fn current(&self) -> Result<crate::EpochName> { self.keys.current() }
 
     fn key<'a>(&'a self, epoch: &'a crate::EpochName) -> futures::future::BoxFuture<'a, Result<keyhome::Key32>> {
@@ -57,10 +57,10 @@ struct Cell {
     time: Arc<AtomicI64>,
     keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
-    /// The keepers' epoch keys in the cell's key home `memory`, which the journal seals records under for pool
+    /// The keepers' epoch keys in the cell's key home `memory`, which the log seals records under for pool
     /// `memory` on the cell's day.
     epochs: Arc<keyhome::KeyHomeEpochKeys>,
-    journal_keys: Arc<AskedJournalKeys>,
+    db_log_keys: Arc<AskedLogKeys>,
 }
 
 impl Cell {
@@ -102,8 +102,8 @@ impl Cell {
             .expect("a key home in memory opens");
         let epochs = Arc::new(keyhome::KeyHomeEpochKeys::new(Arc::new(home), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([3; 32])))));
         let day_clock = Arc::clone(&time);
-        let journal_keys = Arc::new(AskedJournalKeys {
-            keys: crate::KeyHomeJournalKeys::new(Arc::clone(&epochs), "memory".into(), "memory".into(),
+        let db_log_keys = Arc::new(AskedLogKeys {
+            keys: crate::KeyHomeLogKeys::new(Arc::clone(&epochs), "memory".into(), "memory".into(),
                 Arc::new(move || Timestamp(day_clock.load(Ordering::SeqCst)))),
             asked: Default::default(),
         });
@@ -121,7 +121,7 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
-            journal_keys: journal_keys.clone(),
+            db_log_keys: db_log_keys.clone(),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
@@ -133,7 +133,7 @@ impl Cell {
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, time, keyrings, storage, epochs, journal_keys }
+        Self { time_witnesses, logs, store, time, keyrings, storage, epochs, db_log_keys }
     }
 
     /// Creates `inc` born `Cold` on the empty root.
@@ -195,7 +195,7 @@ async fn collect_all(cell: &Cell) -> crate::Collected {
 }
 
 #[tokio::test]
-async fn a_batch_over_the_unpublished_budget_is_refused_with_no_journal_record() {
+async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 1, l0_files_per_table: 64 });
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -207,7 +207,7 @@ async fn a_batch_over_the_unpublished_budget_is_refused_with_no_journal_record()
 }
 
 #[tokio::test]
-async fn a_parking_database_refuses_new_batches_with_no_journal_record() {
+async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -299,13 +299,13 @@ async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
 }
 
 #[tokio::test]
-async fn successive_cuts_trim_the_journal_to_two_recovery_roots() {
+async fn successive_cuts_trim_the_log_to_two_recovery_roots() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "a")).await.unwrap();
     let first = writer.flush().await.unwrap().unwrap();
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "one root keeps the whole journal");
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)), "one root keeps the whole log");
     writer.transact(&put(2, 2, "b")).await.unwrap();
     writer.flush().await.unwrap().unwrap();
     assert_eq!(writer.retained_floor(), Some(next(first).unwrap()));
@@ -316,7 +316,7 @@ async fn a_held_position_stops_the_trim_at_the_hold() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.hold_journal([7; 16], Lsn(1), None).await.unwrap();
+    writer.hold_log([7; 16], Lsn(1), None).await.unwrap();
     for key in 1..=3 {
         writer.transact(&put(key, i64::from(key), "held")).await.unwrap();
         writer.flush().await.unwrap().unwrap();
@@ -377,7 +377,7 @@ async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.transact(&put(1, 1, "first")).await.unwrap();
-    writer.hold_journal([11; 16], Lsn(1), None).await.unwrap();
+    writer.hold_log([11; 16], Lsn(1), None).await.unwrap();
     let control = Basis::new(first.basis.incarnation(), writer.state().head.0);
     let second = writer.transact(&put(2, 2, "second")).await.unwrap();
 
@@ -1544,7 +1544,7 @@ async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_
 
     writer.transact(&put(3, 3, "after")).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
-    assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the journal after the root replays onto it");
+    assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the log after the root replays onto it");
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
@@ -1581,7 +1581,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     let tenure = writer.authority().unwrap();
     let mut roots = Vec::new();
     for id in [7u8, 8] {
-        writer.hold_journal([id; 16], Lsn(1), None).await.unwrap();
+        writer.hold_log([id; 16], Lsn(1), None).await.unwrap();
         writer.publish_root(tenure, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
@@ -1651,7 +1651,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     }
     let head = follower.head();
     assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
-        Some(1_000_000), "the definition after the cut folds once, from the journal");
+        Some(1_000_000), "the definition after the cut folds once, from the log");
     assert_eq!(head.image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
@@ -1674,7 +1674,7 @@ async fn a_writer_that_stopped_between_a_cuts_publications_and_its_publish_is_su
     assert!(successor.state().cut.is_none());
     let mut follower = cell.reader(DATABASE).await;
     assert!(follower.tx_status(&[1; 16]).await.is_ok(), "the published row is in the root's files");
-    assert!(follower.tx_status(&[2; 16]).await.is_ok(), "the later row replays from the journal");
+    assert!(follower.tx_status(&[2; 16]).await.is_ok(), "the later row replays from the log");
 }
 
 #[tokio::test]
@@ -2167,7 +2167,7 @@ async fn a_disposed_incarnations_files_go_in_the_next_pass() {
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
 }
 
-/// What is left under `inc`'s own prefixes that disposal sweeps: its registry, catalog pages, journal and database
+/// What is left under `inc`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKey> {
     let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -2381,7 +2381,7 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
-    let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
+    let cutoff = rtdb_types::TimedLogCutoff::new(Timestamp(120), [9; 32]).unwrap();
     let signed = |lower, upper| cell.time_witnesses.sign(&[(lower, upper)]);
 
     signed(95, 100);
@@ -2490,7 +2490,7 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
 }
 
 #[test]
-fn a_journal_format_floor_above_this_node_redirects() {
+fn a_log_format_floor_above_this_node_redirects() {
     let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
     let refusal = crate::FormatFloor::require(above).unwrap_err();
     assert_eq!(crate::InstallRefusal::of(&refusal).map(crate::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
@@ -2746,13 +2746,13 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
 
 
 #[test]
-fn a_committed_head_agrees_with_the_journal_until_a_masking_record_passes_it() {
+fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
     let committed = 7;
     assert!(QuorumHead { head: 7, last_masking: 3 }.agrees_through(committed).unwrap());
     assert!(QuorumHead { head: 12, last_masking: 7 }.agrees_through(committed).unwrap(), "rows written past it");
     assert!(!QuorumHead { head: 12, last_masking: 8 }.agrees_through(committed).unwrap());
     let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
-    assert_eq!(regressed.code, "rtdb/journal-regressed");
+    assert_eq!(regressed.code, "rtdb/log-regressed");
 }
 
 #[tokio::test]
@@ -3030,7 +3030,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
     let book = FundingCommand::Book { predecessor, booking: [7; 16] };
     let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::db_log::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
 }
 
@@ -3172,8 +3172,8 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
 
-const LIMITS: rtdb_stream_journal::log::LogLimits = rtdb_stream_journal::log::LogLimits {
-    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: rtdb_stream_journal::JournalId(1),
+const LIMITS: rtdb_stream_log::log::LogLimits = rtdb_stream_log::log::LogLimits {
+    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_stream_log::LogId(1),
 };
 
 /// A cell whose head register names no cell limits.
@@ -3388,7 +3388,7 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
 
 #[tokio::test]
 async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
-    let day = rtdb_stream_journal::log::DAY_MICROS;
+    let day = rtdb_stream_log::log::DAY_MICROS;
     let cell = Cell::new();
     cell.at(3 * day - 1_000_000);
     cell.create(DATABASE).await;

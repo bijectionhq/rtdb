@@ -28,7 +28,7 @@ The rows apply in input order.
 A null start uses the transaction's assigned time, and a null end leaves validity open.
 
 An interactive standalone `BEGIN READ WRITE` fixes its assigned system time at begin and uses that time for each statement, including assertions.
-A buffered transaction evaluates `ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2027-01-15T00:00:00Z'` against its assigned system time when it resolves in journal order.
+A buffered transaction evaluates `ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2027-01-15T00:00:00Z'` against its assigned system time when it resolves in log order.
 The transaction aborts when the assertion fails.
 In the same transaction, an expression such as `CURRENT_TIMESTAMP + INTERVAL '1' SECOND` can supply a value, part of an encoded key, or a validity endpoint.
 
@@ -110,7 +110,7 @@ The interval starts at the later of the readable floor and the first batch time 
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
 A fork below the root's head carries its cap in the child's genesis `ForkBasis`.
 `Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
-For an older cut, the writer appends `Restored` to the live incarnation's journal under its current tenure.
+For an older cut, the writer appends `Restored` to the live incarnation's log under its current tenure.
 The cap hides undone writes in that incarnation and preserves applied erasures.
 Declared-loss salvage owns the separate successor-incarnation path. link:control-plane-cutover.md[Restore and salvage]
 
@@ -119,7 +119,7 @@ Declared-loss salvage owns the separate successor-incarnation path. link:control
 
 Flight queries requesting a receiver-clock observation return `query.receiver-clock` as unsupported.
 Signed time comes from the keepers: `f + 1` members of the anchor-set ensemble sign a fresh challenge, giving an interval that contains the true time.
-A private timed Store append is admitted only while the upper end of that interval precedes the decision's cutoff, and the decision cutoff does not follow its journal cutoff.
+A private timed Store append is admitted only while the upper end of that interval precedes the decision's cutoff, and the decision cutoff does not follow its log cutoff.
 The placed application opens its timed Store writer with `ServerDriver::open_placed_application_with_witnesses`; without a witness source the timed Store refuses with `rtdb/funding-kernel-unavailable`.
 Live funding uses the Bijection Kernel's `sys.slots` ledger, and stock RTDB listeners return the typed `rtdb/funding-kernel-unavailable` refusal for a fresh legacy funded request.
 
@@ -156,13 +156,13 @@ The node option `search: {enabled: false}` turns off the lane and acceleration.
 `search: {threads: N}` sizes the lane per database.
 `search: {writeFormat: 14}` enables authenticated Arrow search files for newly indexed tries.
 `search: {writeFormat: 15}` also enables snapshot-pinned serving postings and packed Arrow visibility for ranked SQL.
-`search: {writeFormat: 16}` enables independent Arrow text-revision posting runs, journaled token deltas when admitted, and a table-owned event history for SQL point reads and public history-enabled search indexes.
+`search: {writeFormat: 16}` enables independent Arrow text-revision posting runs, logged token deltas when admitted, and a table-owned event history for SQL point reads and public history-enabled search indexes.
 See link:rtdb-fts-logical-postings.md[RTDB logical full-text postings].
 The server defaults to paged Arrow format 13.
 The maintenance lane reads and repairs Arrow search formats 13 through 15.
-Nodes configured for format 16 can repair logical runs from available original L0 inputs or a complete retained local journal.
-The native format 16 writer stores the search lineage in `REPLICA_LOG`, so the journal file carries its identity when moved.
-Use a fresh local replica journal when enabling native history on a database with a populated unbound journal.
+Nodes configured for format 16 can repair logical runs from available original L0 inputs or a complete retained local log.
+The native format 16 writer stores the search lineage in `REPLICA_LOG`, so the log file carries its identity when moved.
+Use a fresh local replica log when enabling native history on a database with a populated unbound log.
 Accelerated queries score against the column values visible at the snapshot.
 The search accelerator can prune a ranked limit over the two-argument score and a `MATCH` on the same column.
 The five-argument score uses the ordinary SQL sort and limit.

@@ -2356,8 +2356,8 @@ async fn classic_local_keeps_its_term_while_idle_and_replays_its_checkpoint_suff
             stop(&node, driver).await;
             drop(node);
 
-            let journal = ReadOnlyLocalLog::open(log.join("REPLICA_LOG"), Default::default()).unwrap();
-            let records = journal.read_range(LogOffset(0), journal.latest().unwrap()).await.unwrap();
+            let db_log = ReadOnlyLocalLog::open(log.join("REPLICA_LOG"), Default::default()).unwrap();
+            let records = db_log.read_range(LogOffset(0), db_log.latest().unwrap()).await.unwrap();
             let frames: Vec<_> = records.iter().map(|record| ReplicaFrame::decode(&record.payload).unwrap()).collect();
             let boundary = frames.iter().find_map(|frame| match &frame.message {
                 Some(ReplicaBody::BlockBoundary(boundary)) => Some(boundary),
@@ -2367,7 +2367,7 @@ async fn classic_local_keeps_its_term_while_idle_and_replays_its_checkpoint_suff
             let claims: Vec<_> = frames.iter().filter(|frame| matches!(frame.message, Some(ReplicaBody::NoOp(_))))
                 .map(|frame| (frame.term, frame.term_sequence)).collect();
             assert_eq!(claims, vec![(term, Some(rtdb_types::TermSequence(0)))]);
-            drop(journal);
+            drop(db_log);
 
             let (node, driver) = running(settings, open_services()).await;
             node.sync_all(Duration::from_secs(10), &CancellationToken::new()).await.unwrap();
@@ -2442,7 +2442,7 @@ async fn follower_compactor_publishes_results_through_the_writer_without_claimin
         fn validate(&self, _: &str, _: &DatabaseConfig) -> Result<()> { Ok(()) }
         async fn open_storage(&self, _: &str, _: &DatabaseConfig) -> Result<DatabaseStorage> {
             Ok(DatabaseStorage {
-                installed_journal: false,
+                installed_log: false,
                 checkpoint_metadata: None, fragment_storage: None,
                 store: self.store.clone(), blocks: Default::default(), storage_epoch: rtdb_types::StorageEpoch(0), storage_version: rtdb_format::keys::CURRENT_STORAGE_VERSION,
                 io: rtdb_storage::IoRegion::new(),
@@ -5254,7 +5254,7 @@ async fn rebuilding_a_missing_ordered_root_preserves_the_incremental_manifest() 
 }
 
 #[tokio::test]
-async fn ordered_index_rebuilds_missing_l0_from_a_reopened_journal_without_resurrecting_erased_keys() {
+async fn ordered_index_rebuilds_missing_l0_from_a_reopened_log_without_resurrecting_erased_keys() {
     use rtdb_format::keys::TrieKey;
     use rtdb_storage::ObjectKey;
 

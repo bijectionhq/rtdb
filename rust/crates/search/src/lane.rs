@@ -84,7 +84,7 @@ impl ArtefactBuilder for SearchBuilder {
 
     fn prepares_serving_search(&self) -> bool { self.runtime.write_format() >= crate::file::PACKED_FORMAT_VERSION }
 
-    fn journals_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
+    fn logs_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
 
     async fn prepare_search_delta(&self, snapshot: rtdb_index::Snapshot, write: Arc<rtdb_index::StagedWrite>,
         cancellation: &CancellationToken) -> Result<Option<rtdb_index::PreparedSearchDelta>> {
@@ -104,7 +104,7 @@ impl ArtefactBuilder for SearchBuilder {
 
     async fn install_search_delta(&self, snapshot: rtdb_index::Snapshot, write: &rtdb_index::StagedWrite,
         delta: Option<rtdb_index::SearchDelta>, cancellation: &CancellationToken) -> Result<Option<rtdb_index::ServingSearch>> {
-        if !self.journals_search_deltas() { return self.prepare_serving_search(snapshot, cancellation).await; }
+        if !self.logs_search_deltas() { return self.prepare_serving_search(snapshot, cancellation).await; }
         let reservation = match &delta {
             Some(rtdb_index::SearchDelta::Prepared(delta)) => self.memory.reserve(delta.encoded.len()).ok(),
             Some(rtdb_index::SearchDelta::Replayed(bytes)) if bytes.len() <= crate::delta::MAX_BYTES => self.memory.reserve(bytes.len()).ok(),

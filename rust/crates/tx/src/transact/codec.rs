@@ -95,7 +95,7 @@ impl TransactionRecord {
         bytes.first() == Some(&TIMED_STORE_RECORD_VERSION)
     }
 
-    pub fn timed_journal_cutoff(bytes: &[u8]) -> Result<Option<TimedJournalCutoff>> {
+    pub fn timed_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
         match bytes.first().copied() {
             Some(RECORD_VERSION | STORE_RECORD_VERSION | ADAPTER_RECORD_VERSION) => return Ok(None),
             Some(
@@ -113,8 +113,8 @@ impl TransactionRecord {
         }
     }
 
-    pub fn funded_journal_cutoff(bytes: &[u8]) -> Result<Option<TimedJournalCutoff>> {
-        Self::timed_journal_cutoff(bytes)
+    pub fn funded_log_cutoff(bytes: &[u8]) -> Result<Option<TimedLogCutoff>> {
+        Self::timed_log_cutoff(bytes)
     }
 }
 
@@ -195,7 +195,7 @@ impl ResolvedTransact {
             .as_ref()
             .is_some_and(address_close::scan::is_scan)
         {
-            return address_close::scan::validate_journal_admission(self);
+            return address_close::scan::validate_log_admission(self);
         }
         // The leading fields of `Transact`, in its declaration order.
         #[derive(Deserialize)]

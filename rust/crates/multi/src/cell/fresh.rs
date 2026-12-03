@@ -13,7 +13,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_db::{FreshProbe, WeakFreshProbe};
 use rtdb_directory::Db;
-use rtdb_journal_logkeeper::log::{Log, Lsn};
+use rtdb_logkeeper::log::{Log, Lsn};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::db_id;

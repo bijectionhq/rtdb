@@ -1180,9 +1180,9 @@ impl StagedWrite {
             if write.adopted_history {
                 let relation = table.owned_effect_relation_name()
                     .filter(|name| rtdb_types::OwnedRelation::new(*name).is_ok_and(|relation| relation.is_root_data()))
-                    .ok_or_else(|| invalid("An adopted history must be a Root data or journal table"))?;
+                    .ok_or_else(|| invalid("An adopted history must be a Root data or log table"))?;
                 let roles = adopted.entry(relation).or_default();
-                let role = if table.is_owned_change_journal() { &mut roles.1 } else { &mut roles.0 };
+                let role = if table.is_owned_change_log() { &mut roles.1 } else { &mut roles.0 };
                 if std::mem::replace(role, true) {
                     return Err(invalid("An adoption repeats a history role"));
                 }
@@ -1197,7 +1197,7 @@ impl StagedWrite {
                         || previous.is_some_and(|prior: EventPosition| position <= prior)
                         || !positions.insert(position)
                         || !matches!(header.op, EventOp::Put | EventOp::Delete)
-                        || (table.is_owned_change_journal() && (header.op != EventOp::Put || header.valid_time != Interval::ALL))
+                        || (table.is_owned_change_log() && (header.op != EventOp::Put || header.valid_time != Interval::ALL))
                     {
                         return Err(invalid("An adopted event is outside the original ordered history"));
                     }
@@ -1216,7 +1216,7 @@ impl StagedWrite {
             }
         }
         if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
-            return Err(invalid("An adoption requires one data and journal pair"));
+            return Err(invalid("An adoption requires one data and log pair"));
         }
         let definitions = definition_events(&tables)?;
         Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), definitions, segments: OnceLock::new() })

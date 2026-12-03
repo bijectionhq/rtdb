@@ -1,7 +1,7 @@
 = Log ownership
 
 `LocalLogDriver` is active and owns append selection, serialization, and durability acknowledgement.
-It runs on a dedicated writer thread for each writable journal.
+It runs on a dedicated writer thread for each writable log.
 Its owner cancels and joins the driver before releasing the log.
 Local log reader offloads belong to an `IoRegion`, which the owner closes after consumers and any local writer join.
 Standalone writable logs expose `close_and_wait`.

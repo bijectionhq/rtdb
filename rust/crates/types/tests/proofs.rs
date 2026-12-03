@@ -4,7 +4,7 @@ const LAST_OFFSET: i64 = (1 << 48) - 1;
 const EPOCHS: [StorageEpoch; 3] = [StorageEpoch(0), StorageEpoch(1), StorageEpoch(32767)];
 
 #[test]
-fn journal_positions_pack_and_sort_by_epoch_then_offset() {
+fn log_positions_pack_and_sort_by_epoch_then_offset() {
     let offsets = [0, 1, LAST_OFFSET - 1, LAST_OFFSET];
     let positions = EPOCHS
         .into_iter()
@@ -27,7 +27,7 @@ fn journal_positions_pack_and_sort_by_epoch_then_offset() {
 }
 
 #[test]
-fn journal_positions_resume_at_the_empty_prefix_for_negative_ids_and_sentinels() {
+fn log_positions_resume_at_the_empty_prefix_for_negative_ids_and_sentinels() {
     for epoch in EPOCHS {
         for raw in [i64::MIN, -2, -1] {
             assert_eq!(SourcePosition(raw).after_offset(epoch), -1);
@@ -49,7 +49,7 @@ fn journal_positions_resume_at_the_empty_prefix_for_negative_ids_and_sentinels()
 }
 
 #[test]
-fn journal_positions_reject_unrepresentable_epochs() {
+fn log_positions_reject_unrepresentable_epochs() {
     for epoch in [i32::MIN, -1, 32768, i32::MAX].map(StorageEpoch) {
         for offset in [-1, 0, LAST_OFFSET] {
             assert_eq!(
@@ -69,7 +69,7 @@ fn journal_positions_reject_unrepresentable_epochs() {
 }
 
 #[test]
-fn journal_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
+fn log_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
     for offset in [0, 1, LAST_OFFSET, i64::MAX] {
         assert_eq!(
             Pos::from_zero_based_offset(offset),
@@ -82,7 +82,7 @@ fn journal_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
 }
 
 #[test]
-fn journal_positions_reject_offsets_outside_the_empty_prefix_and_record_range() {
+fn log_positions_reject_offsets_outside_the_empty_prefix_and_record_range() {
     for epoch in EPOCHS {
         for offset in [i64::MIN, -2, LAST_OFFSET + 1, i64::MAX] {
             assert_eq!(

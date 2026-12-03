@@ -384,12 +384,12 @@ impl TableCatalog {
     /// The tables whose sketches a writer drops before it publishes a root: each holding statistics that an erase in
     /// `erased` another database of the lineage issued names after the table's last drop, with that erase's time.
     /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
-    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
+    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::db_log::DroppedSketches> {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
             let t_e = erased.inherited_t_e(&entry.table)?;
             meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))
-                .then_some(rtdb_format::journal::DroppedSketches { oid: entry.oid, through: t_e.0 })
+                .then_some(rtdb_format::db_log::DroppedSketches { oid: entry.oid, through: t_e.0 })
         }).collect()
     }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
@@ -527,7 +527,7 @@ mod tests {
         let registry = TableCatalog::default().fold(&BTreeMap::from([(docs(), counted)])).unwrap();
         let oid = registry.entry(&docs()).unwrap().oid;
         let drops = |registry: &TableCatalog, t_e| registry.sketch_drops(&inherited(t_e));
-        assert_eq!(drops(&registry, 10), vec![rtdb_format::journal::DroppedSketches { oid, through: 10 }]);
+        assert_eq!(drops(&registry, 10), vec![rtdb_format::db_log::DroppedSketches { oid, through: 10 }]);
 
         let dropped = registry.with_sketches_dropped(&docs(), Pos(7), Timestamp(10));
         let meta = dropped.metadata(&docs()).unwrap();

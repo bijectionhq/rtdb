@@ -15,7 +15,7 @@
 //! prefix so IAM confines a pool's nodes to `name/<pool>/`, `member/<pool>/` and `due/<pool>/` (§5.2).
 //!
 //! Who writes a database is decided by `head/<pool>/<db>` alone, through Logkeeper's seal
-//! (`rtdb_journal_logkeeper::log::Log::seal`); nothing here does. Routes, members and timers are inert (T9): every
+//! (`rtdb_logkeeper::log::Log::seal`); nothing here does. Routes, members and timers are inert (T9): every
 //! theorem holds with their values replaced arbitrarily. A stale route or member costs a redirect; a stale, early or
 //! duplicate timer wakes a database that then owes nothing.
 //!
@@ -53,7 +53,7 @@ pub const FORMAT: u32 = 1;
 /// The number of hashed timer prefixes: two hex digits.
 pub const DUE_PREFIXES: u16 = 256;
 
-/// A database id: one history, never reused. The `DbId` of `rtdb_journal_logkeeper::log`, as text in keys.
+/// A database id: one history, never reused. The `DbId` of `rtdb_logkeeper::log`, as text in keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Db(pub uuid::Uuid);

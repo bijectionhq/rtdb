@@ -55,12 +55,12 @@ The loader selects a usable signing algorithm from the available identities; cer
 `rtdb initialize-standalone --state STAGE --name NAME --id UUID` installs one Default Local database in an empty private staging directory.
 Supply the original database name and a canonical nonzero UUID chosen by the caller.
 Publish the staging directory as the installation authority only after the command succeeds.
-Standalone writes synchronous transaction outcomes to `journal/REPLICA_LOG` and holds pending requests in memory.
+Standalone writes synchronous transaction outcomes to `log/REPLICA_LOG` and holds pending requests in memory.
 Standalone rejects `COMMIT ASYNC` before queuing the request.
 The installation authority uses native format 2.
 Standalone can build a checkpoint from a sealed applied block while writing into the next block.
-The write path waits at memory or journal capacity limits and at operations that require a quiescent checkpoint.
-Keep the whole authority together, including `native-authority.json`, `journal/REPLICA_LOG` and `objects/`.
+The write path waits at memory or log capacity limits and at operations that require a quiescent checkpoint.
+Keep the whole authority together, including `native-authority.json`, `log/REPLICA_LOG` and `objects/`.
 Standalone holds its token and checkpoint generations in a volatile key service, so a later `rtdb standalone` cannot open the witnesses `initialize-standalone` recorded.
 
 `rtdb standalone --state AUTHORITY --name NAME --id UUID --certificate PEM --private-key PEM --password-file FILE --ready-file FILE --parent-stdin` reopens that authority and serves PostgreSQL and native Flight on distinct ephemeral IPv4 loopback ports.
@@ -99,7 +99,7 @@ A `TZ` the JVM does not know gives the host's current `GMT±hh:mm` offset rather
 `defaultLocalErasure` and `defaultKafkaErasure` enroll fresh Default primaries for physical erasure; both default to `false`.
 Without the YAML key, each reads `RTDB_DEFAULT_LOCAL_ERASURE` or `RTDB_DEFAULT_KAFKA_ERASURE`, where exactly `1` enables it, `0` or empty disables it, and any other value is a configuration error.
 `defaultLocalErasure` applies only with `defaultV1Serving`; `defaultKafkaErasure` fails startup without native Kafka, `defaultV1Serving`, the classic key vault and the checkpoint directory.
-Multi application journals build automatic checkpoints off the commit path and store the transaction state in CBOR.
+Multi application logs build automatic checkpoints off the commit path and store the transaction state in CBOR.
 `RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT` are read with the rest of the startup environment into the node configuration's `key_vaults`; backend construction performs no lookup of its own.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup, and `RTDB_V1_CHECKPOINT_KEY_VAULT` refuses without one.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
@@ -108,9 +108,9 @@ Without `domainStorage`, only an in-memory database issues tokens, under a volat
 A node reads members of existing segments whatever the setting.
 With segments enabled, a Classic Local writer can prepare L0 statistics and Arrow pages from applied rows while the block fills.
 Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
-With paired local journals and segmented local storage, the writer can seal an applied block for checkpoint publication and continue writing into the next block.
-The writer can pause at a memory or journal capacity limit while the sealed checkpoint is still pending.
-Paired local journals hold exclusive writer locks and keep the claimed term through idle periods.
+With paired local logs and segmented local storage, the writer can seal an applied block for checkpoint publication and continue writing into the next block.
+The writer can pause at a memory or log capacity limit while the sealed checkpoint is still pending.
+Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
 In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
 In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
 `RTDB_BENCH_SEGMENT_PUBLISHERS` sets the number of concurrent segment publications per process in a `checkpoint-bench` build.
@@ -137,7 +137,7 @@ When the trace marks `worker_pool` true, the worker's call and return timestamps
 The default `slice` mode hashes the finalized IPC buffer in place.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
 `RTDB_TZDB_FILE` names an OpenJDK `tzdb.dat` that replaces the bundled time-zone rules without a rebuild, as replacing a JDK's `lib/tzdb.dat` does for XTDB; the server installs it at startup and it is loaded on the first region-zone lookup, and a file that cannot be read or decoded fails every region-zone lookup (see link:../types/data/tzdb/README.adoc[timezone data]).
-The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and journals; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
+The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and logs; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
 `query.spillLimitBytes`, or `RTDB_QUERY_SPILL_LIMIT_BYTES` when the YAML sets none, caps the bytes one query's spill files may hold at once; zero is a limit like any other and refuses the first spilled byte.
 XTDB has no such setting, so it carries the RTDB prefix; the earlier `XTDB_QUERY_SPILL_LIMIT_BYTES` spelling is no longer read.
 Without either, a query's spill is unlimited, as in XTDB, for server and embedded nodes alike; a configured limit is an opt-in, and a query that passes it fails with SQLSTATE 53400 (`rtdb.query/spill-limit`, `ConfigurationLimitExceeded`), as PostgreSQL's `temp_file_limit` does.

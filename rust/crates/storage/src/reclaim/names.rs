@@ -1,5 +1,5 @@
 use rtdb_format::{
-    journal::{ObjectId, ObjectKind},
+    db_log::{ObjectId, ObjectKind},
     keys::PhysicalObjectName,
 };
 use rtdb_reclaim::{Digest, Grant, Incarnation, Name};

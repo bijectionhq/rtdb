@@ -1,9 +1,9 @@
-use rtdb_format::journal::{Record, StorePurgeClock};
+use rtdb_format::db_log::{Record, StorePurgeClock};
 use rtdb_index::{catalog::pressure::Admission, store::{KeyRange, StoreView, StoreWriterClaim, store_table}};
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
-use super::{Tenure, Lsn, MultiDatabase, journal_error, next, no_writer};
+use super::{Tenure, Lsn, MultiDatabase, db_log_error, next, no_writer};
 
 impl MultiDatabase {
     /// Advisory preflight at the settled Multi writer prefix. Durable
@@ -32,7 +32,7 @@ impl MultiDatabase {
         let tenure = self.settled_store_writer()?;
         let state = self.state();
         let head = state.head;
-        let journal_floor = state.floor;
+        let log_floor = state.floor;
 
         let basis = state.transactions.head();
         let meta = &basis.meta;
@@ -61,14 +61,14 @@ impl MultiDatabase {
             return Ok(None);
         }
         self.refresh().await?;
-        if self.authority()?.epoch != tenure.epoch || self.state().head != head || self.state().floor != journal_floor {
-            return Err(prefix_unsettled("The writer epoch, journal head, or retention floor changed during purge admission"));
+        if self.authority()?.epoch != tenure.epoch || self.state().head != head || self.state().floor != log_floor {
+            return Err(prefix_unsettled("The writer epoch, log head, or retention floor changed during purge admission"));
         }
         self.require_store_writer_prefix(tenure, head).await?;
         self.store_reads.check_floor(keep_from)?;
         self.state().store_holds().check_floor(keep_from, clock.lower_bound_micros)?;
         self.check_pinned_store_floor(keep_from).await?;
-        // The journal compares the next slot and writer fence when the caller appends.
+        // The log compares the next slot and writer fence when the caller appends.
         Ok(Some((tenure, clock)))
     }
 
@@ -84,8 +84,8 @@ impl MultiDatabase {
     }
 
     pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {
-        // A successor can fence the writer without adding any journal record.
-        let view = self.stream.head_lin().await.map_err(journal_error)?;
+        // A successor can fence the writer without adding any log record.
+        let view = self.stream.head_lin().await.map_err(db_log_error)?;
         if !view.holds(tenure.epoch) {
             self.tenure = None;
             self.withdraw_writer();
@@ -94,8 +94,8 @@ impl MultiDatabase {
         let confirmed = view.head;
         if confirmed != head {
             tracing::debug!(database = %self.options.database, epoch = ?tenure.epoch, applied = ?head, ?confirmed,
-                "The quorum-confirmed journal head differs from the writer's applied head");
-            return Err(prefix_unsettled("The quorum-confirmed journal head differs from the writer's applied head"));
+                "The quorum-confirmed log head differs from the writer's applied head");
+            return Err(prefix_unsettled("The quorum-confirmed log head differs from the writer's applied head"));
         }
         self.require_authority(tenure)
     }
@@ -106,13 +106,13 @@ impl MultiDatabase {
         let state = self.state();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         if writer.acknowledged != state.head {
-            return Err(prefix_unsettled("The writer's acknowledged and applied journal positions differ"));
+            return Err(prefix_unsettled("The writer's acknowledged and applied log positions differ"));
         }
         if writer.next != next(state.head)? {
-            return Err(prefix_unsettled("The writer has reserved a journal position beyond the applied prefix"));
+            return Err(prefix_unsettled("The writer has reserved a log position beyond the applied prefix"));
         }
         if state.transactions.recover_pending().is_some() {
-            return Err(prefix_unsettled("A transaction on the applied journal prefix is awaiting settlement"));
+            return Err(prefix_unsettled("A transaction on the applied log prefix is awaiting settlement"));
         }
         Ok(tenure)
     }

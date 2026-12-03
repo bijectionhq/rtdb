@@ -1,7 +1,7 @@
 //! Retained roots and sharing forks (SPEC §5.7, §5.9).
 //!
 //! A child pins its basis by content: its birth root names the parent root, and the child's first record, `Forked`,
-//! repeats it, so the child never needs the parent's journal to have kept `Fork`.
+//! repeats it, so the child never needs the parent's log to have kept `Fork`.
 //! The parent folds each `Fork` into a pin and registers the pinned root with the domain's collector, until a
 //! `ForkReleased` drops it once the child has a registered root of its own or has been disposed.
 //! A child's log continues its parent's history: its head is adopted on Logkeeper's `RootBasis::Fork`, naming a root of
@@ -13,11 +13,11 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::Bytes;
-use rtdb_format::journal::{Hold, Record};
+use rtdb_format::db_log::{Hold, Record};
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, Inc};
 use rtdb_store::ObjectStore;
-use rtdb_stream_journal::log::{
+use rtdb_stream_log::log::{
     DbId, DbRef, ForkFrom as LogForkFrom, Head, HeadVersion, Log, LogResult, Predecessor, RootBasis, RootPrev, Versioned, continues,
     root_digest,
 };
@@ -165,7 +165,7 @@ impl MultiDatabase {
         self.newest_retained(at).map(|(lsn, root_publish)| (lsn, root_publish.through.0, root_publish.root))
     }
 
-    /// The newest retained `RootPublish` at or before `at`, and where it is in the journal.
+    /// The newest retained `RootPublish` at or before `at`, and where it is in the log.
     fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &RootPublish)> {
         let state = self.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
@@ -177,7 +177,7 @@ impl MultiDatabase {
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
             .map(|root_published| (root_published.at, &root_published.root_publish));
         retained.chain(recovery)
-            .filter(|(lsn, root_publish)| *lsn >= state.journal_floor && fits(root_publish.through.0))
+            .filter(|(lsn, root_publish)| *lsn >= state.log_floor && fits(root_publish.through.0))
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 

@@ -120,7 +120,7 @@ jobs:
               ;;
             checkpoint-envelopes)
               DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" cargo_test -p rtdb-format --lib \
-                journal::fuzz::seeded_checkpoint_envelopes -- --exact --ignored --nocapture
+                log::fuzz::seeded_checkpoint_envelopes -- --exact --ignored --nocapture
               ;;
           esac
       - name: Retain schedules, observations and diagnostics

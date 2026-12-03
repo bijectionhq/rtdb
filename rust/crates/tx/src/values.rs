@@ -1823,7 +1823,7 @@ pub enum TxOp {
     OwnedDeclareVectorPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String, dimensions: i64, recall: f64 },
     HostedControl(crate::HostedControlWrite),
     HostedConstraintRefusal,
-    OwnedDeadline { until: Timestamp, recheck_at_staging: bool, journal_before: Option<rtdb_types::TimedJournalCutoff> },
+    OwnedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
     OwnedClockSlot { slot: OwnedClockSlot },
     OwnedFootprintGrant(OwnedFootprintGrantOp),
     OwnedCheckWorldScope { scope: rtdb_types::PlacedAttemptScope, clock: Option<rtdb_types::WorldClockLimit> },
@@ -1879,7 +1879,7 @@ pub enum TxOp {
 
 impl TxOp {
     pub fn owned_deadline(until: Timestamp) -> Self {
-        Self::OwnedDeadline { until, recheck_at_staging: false, journal_before: None }
+        Self::OwnedDeadline { until, recheck_at_staging: false, log_before: None }
     }
 
     pub fn is_single_unbounded_root_document(&self, create_only: bool) -> bool {

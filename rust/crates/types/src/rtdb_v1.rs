@@ -144,7 +144,7 @@ pub struct ManagedCheckpointReservation {
     pub reserved_at: Basis,
 }
 
-/// The original journal's enrollment in a private destination checkpoint.
+/// The original log's enrollment in a private destination checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeCheckpointCustody {

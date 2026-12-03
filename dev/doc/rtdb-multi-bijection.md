@@ -50,70 +50,70 @@ The storage engine, the ordering authority and most of the placement machinery b
 The Kafka append, the Appliers' decision, the pgwire hop to a separate XTDB process and a second fence all leave the commit path.
 The lease key in every read set that the `WorldStore` contract uses for "single writer per world" is no longer needed: the writer's epoch already fences the only writer.
 
-The `CommitHostedStaged.v6` Flight action carries the exclusive journal cutoff and
+The `CommitHostedStaged.v6` Flight action carries the exclusive log cutoff and
 SHA-256 of the exact verified receiver clock certificate envelope. A guarded
-replica provider must retain this pair through original-journal recovery.
-The writer seals the cutoff and digest in the record's acceptance stage and derives the guarded journal frame from that stage.
+replica provider must retain this pair through original-log recovery.
+The writer seals the cutoff and digest in the record's acceptance stage and derives the guarded log frame from that stage.
 The timed acceptance audit requires the frame to repeat the sealed pair and returns the envelope digest with the original voter evidence.
 Archive capture records the original stream's digest of each timed entry before opening its payload, so a resealed checkpoint transfer still names the entry its original voters hold.
 `verification/multi/lean/TimedEvidenceAudit.lean` proves both rules: the audit reports only the sealed clock evidence, and a resealed copy names its exact original voters while an original append cannot carry a digest.
 
-**Proof checked on 2026-11-23.** Verus 0.2026.11.20.9da409b verified six items and rejected all eleven controls at their intended checks. [Sealed journal evidence study](https://github.com/bijectionhq/rtdb/commit/caa85ae0c4495256c4ca03d22839bdcb382622df)
-The checked Rust decisions require both journal fields or neither, a positive journal cutoff at or above the stage cutoff, and a 32-byte digest with at least one nonzero byte.
+**Proof checked on 2026-11-23.** Verus 0.2026.11.20.9da409b verified six items and rejected all eleven controls at their intended checks. [Sealed log evidence study](https://github.com/bijectionhq/rtdb/commit/caa85ae0c4495256c4ca03d22839bdcb382622df)
+The checked Rust decisions require both log fields or neither, a positive log cutoff at or above the stage cutoff, and a 32-byte digest with at least one nonzero byte.
 Audit accepts equal optional pairs, comparing the cutoff and every byte of the digest, and the checked round trip accepts a writer's unchanged timed pair.
 
-**Source inspection.** The resolver writes both fields from one typed cutoff, `enqueue_replica_with` hands the decoded stage's journal evidence to `GuardedAppend`, and Logkeeper derives the journal frame from it.
+**Source inspection.** The resolver writes both fields from one typed cutoff, `enqueue_replica_with` hands the decoded stage's log evidence to `GuardedAppend`, and Logkeeper derives the log frame from it.
 The audit calls the checked comparison on the sealed and framed pairs, then takes its reported cutoff and digest from the sealed pair.
 Logkeeper validates the raw frame's paired fields on append and recovery.
 The Verus correspondence relies on byte preservation in Rust's slice-to-array conversion, Protobuf encoding and deployment sealing, and on exact record selection and digest binding by the certified-range reader.
 Receiver certificate verification, clock bounds, and quorum durability remain premises.
 
 Source inspection places the Logkeeper sample under the writer lock after encryption and payload copying, before advancing the log position or sending a replica request.
-The ordered journal and memory log use the same check under their append locks and support only guards without a journal cutoff.
+The ordered log and memory log use the same check under their append locks and support only guards without a log cutoff.
 The live upper sample is the clock reading plus one microsecond.
 It must be representable, positive, at least the retained staging sample, and strictly below the guarded cutoff.
-A supplied journal cutoff must be at or after the guarded cutoff.
+A supplied log cutoff must be at or after the guarded cutoff.
 The append timestamp is the clock reading itself.
 
-When the optional journal condition holds, the decision on nonnegative inputs agrees with Bijection's `guardedReplicaAppend` in `PhysicalTiming.lean` for a supported provider.
+When the optional log condition holds, the decision on nonnegative inputs agrees with Bijection's `guardedReplicaAppend` in `PhysicalTiming.lean` for a supported provider.
 Bijection's `exclusive_wire_cutoff` Verus law establishes that comparing an integral microsecond sample strictly against the ceiling-converted cutoff preserves the strict comparison in nanoseconds.
 The RTDB check takes both cutoffs in microseconds.
 Physical acceptance still depends on the installed clock bounds and timely original-quorum durability.
 
 For a strict placed acceptance, `rtdb-multi audit-acceptance` reads one replica offset for the exact installation, incarnation and log epoch.
 It requires a matching write quorum, checks the sealed record against that quorum's digest, and exports the original staging sample, cutoff and append timestamp.
-Each journal records its own upper clock sample after syncing the original guarded append.
+Each log records its own upper clock sample after syncing the original guarded append.
 The sample is synced as local metadata before the reply and survives restart and compaction with the exact entry.
-Only a sample strictly below the record's journal cutoff supplies a vote, including after recovery.
+Only a sample strictly below the record's log cutoff supplies a vote, including after recovery.
 Recovery copies carry the entry without creating observations of the original append.
-Recovery keeps a sealed guarded tip on an exact durable commit witness or a timely original quorum from the recorded journal roster.
-Trimmed or non-responding journals and originals missing samples remain possible voters.
+Recovery keeps a sealed guarded tip on an exact durable commit witness or a timely original quorum from the recorded log roster.
+Trimmed or non-responding logs and originals missing samples remain possible voters.
 Recovery drops the tip only when those still capable of supplying a timely original vote cannot form the recorded write quorum.
 The successor stays closed while the outcome is unknown.
 Recovery of a retained guarded tip records its commit on the predecessor quorum before copying the tip to a new ensemble.
 An interrupted copy can therefore recover the predecessor's selected outcome while the directory still names that predecessor.
 On 2026-11-23 Verus 0.2026.11.20.9da409b checked 12 items in the [guarded-tail recovery area](../../verification/verus/guarded_tail_recovery/area.json), and all 16 mutations failed at their declared laws.
-The checked Rust functions classify sealed and exact probe evidence, count each journal slot once, decide the tail, and check the predecessor commit target and threshold.
-Source inspection traced journal identity and digest binding and the await of predecessor recovery before either destination copy path.
-Durable journal acknowledgments, authenticated journal identity, exact digest equality, single-writer epoch ownership, and valid journal clock bounds remain premises.
-The raw timed entry binds the original stream, journal identities and quorum size across moves and archives.
+The checked Rust functions classify sealed and exact probe evidence, count each log slot once, decide the tail, and check the predecessor commit target and threshold.
+Source inspection traced log identity and digest binding and the await of predecessor recovery before either destination copy path.
+Durable log acknowledgments, authenticated log identity, exact digest equality, single-writer epoch ownership, and valid log clock bounds remain premises.
+The raw timed entry binds the original stream, log identities and quorum size across moves and archives.
 The audit reports current quorum agreement separately from the original quorum's sync bound.
-It can read a retained original sample matching the certified entry even when that journal lacks a local commit marker.
-Each journal in the recorded original roster contributes its earliest positive original sample strictly below the stored cutoff.
-The sync bound is the recorded write-quorum-th smallest of those samples and is absent when fewer journals qualify.
+It can read a retained original sample matching the certified entry even when that log lacks a local commit marker.
+Each log in the recorded original roster contributes its earliest positive original sample strictly below the stored cutoff.
+The sync bound is the recorded write-quorum-th smallest of those samples and is absent when fewer logs qualify.
 The audit also reports its process's rounded clock immediately after establishing quorum agreement.
 The audit time includes probe latency and requires bounded clock uncertainty when compared with the writer's sample.
 
 **Proof checked on 2026-11-23.**
 Verus 0.2026.11.20.9da409b checked 11 items in the [original sync audit area](../../verification/verus/original_sync_audit/area.json) over the shipped Logkeeper decisions.
-The bound proof covers arbitrary observations for a valid recorded roster and quorum, including duplicate journal replies and ties between different journals.
+The bound proof covers arbitrary observations for a valid recorded roster and quorum, including duplicate log replies and ties between different logs.
 The lookup proofs check exact reply coordinates, original sample admission, and selection of the carried digest for a resealed entry.
-All 17 controls failed at their expected laws, covering foreign and duplicate votes, equal and late cutoffs, a later sample from the same journal, a weaker quorum, omitted ordering, copy and nonpositive votes, mismatched reply and lookup coordinates, lost carried digest, and missing server sample.
+All 17 controls failed at their expected laws, covering foreign and duplicate votes, equal and late cutoffs, a later sample from the same log, a weaker quorum, omitted ordering, copy and nonpositive votes, mismatched reply and lookup coordinates, lost carried digest, and missing server sample.
 
 **Source inspection.**
-The client supplies the certified entry's roster, quorum and cutoff to the bound calculation and probes original journals using authenticated endpoint identities.
+The client supplies the certified entry's roster, quorum and cutoff to the bound calculation and probes original logs using authenticated endpoint identities.
 The server computes the retained digest from the selected entry in the requested original stream.
-The proof takes journal identity and sample provenance, the retained chain's binding to exact bytes, the validity of the recorded origin, and the installed physical clock bounds as premises.
+The proof takes log identity and sample provenance, the retained chain's binding to exact bytes, the validity of the recorded origin, and the installed physical clock bounds as premises.
 
 #### Hosted writer handoff
 
@@ -122,9 +122,9 @@ Logkeeper's sealed stream epoch and the RTDB lease determine which node can comm
 A successor replays through the sealed head before taking writes.
 Use `rtdb-multi observe-writer` and `rtdb-multi move-observed-writer` when an operator needs to bind a move to an exact writer observation.
 
-#### Journal provenance evidence
+#### Log provenance evidence
 
-On 2026-11-23, TLC 2026.11.19.180144 (`bc1b506`) exhausted 19,954 distinct states of [`JournalProvenance`](../../verification/tla/JournalProvenance.tla) for one journal stream, two retained entries, three writer epochs and two sample values.
+On 2026-11-23, TLC 2026.11.19.180144 (`bc1b506`) exhausted 19,954 distinct states of [`LogProvenance`](../../verification/tla/LogProvenance.tla) for one log stream, two retained entries, three writer epochs and two sample values.
 It checked five safety laws covering original-only sync observation, refusal to replace a local original at the same LSN and entry epoch, preservation through compaction, restoration on replay, and exact reports of local provenance and samples.
 Nine mutations failed their named laws.
 They bypassed overwrite protection, dropped provenance or the sample during compaction or replay, sampled a copy locally, imported its remote sample, resampled a replayed original, or reported a copy as original.
@@ -133,10 +133,10 @@ A fourth reports a later-epoch replacement without the superseded original's sam
 
 Source inspection ties the local marker to `Store::mutate`, which calls `track_sync` for the admitted `AppendObserved` and queues that observation with the append.
 `StreamState::overwrite` checks for the observation slot at the matching LSN and entry epoch, including an empty slot before sampling or after a restart.
-`Journal::flush` writes the origin marker with the append, then persists an observation after the append sync only while the same held entry owns the observation slot.
-`Journal::compact` writes both pieces of evidence to the new base and `Journal::moved` changes payload locations.
+`DbLog::flush` writes the origin marker with the append, then persists an observation after the append sync only while the same held entry owns the observation slot.
+`DbLog::compact` writes both pieces of evidence to the new base and `DbLog::moved` changes payload locations.
 `Replay::segment` restores the slot from the frame's origin marker and fills it from the observation frame, and `Store::digest_page` projects both into the exact reply.
-A transfer into another journal uses the copy path with the receiving journal's own provenance.
+A transfer into another log uses the copy path with the receiving log's own provenance.
 
 The model assumes valid framing, successful durable publication of the modeled writes and bases, exact entry identification, and the surrounding authority and digest-read admission checks.
 It abstracts the first frame sync and the second observation sync as separate transitions and takes filesystem recovery, clock bounds, cutoff enforcement and quorum selection as premises.
@@ -146,23 +146,23 @@ It abstracts the first frame sync and the second observation sync as separate tr
 **Proof checked on 2026-11-24.** Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0 checked 56 items in the [framing decoder area](../../verification/verus/framing_decoders/area.json).
 All 27 mutations failed at their declared laws, including clearing the certification bit on write, on each of the two reads, and at the end of the composed round trip.
 
-The checks cover the shipped source and replica header dispatch, replica frame and envelope mapping, eligible source, replica and journal round trips, and fixed retirement bytes.
+The checks cover the shipped source and replica header dispatch, replica frame and envelope mapping, eligible source, replica and log round trips, and fixed retirement bytes.
 The protobuf wire traversal checks field keys and lengths, progresses across the complete outer envelope, and bounds group nesting at 100.
 Recovery hold detection validates all outer fields before using the presence of a length-delimited field 8.
-The journal reader checks the declared length against the remaining extent before requesting the body, checks the checksum of the exact body, and decodes that body.
+The log reader checks the declared length against the remaining extent before requesting the body, checks the checksum of the exact body, and decodes that body.
 A proper prefix of an encoded frame cannot match a complete record, even when its shorter body could otherwise decode.
 A read at a retained location also requires its whole extent to match the declared frame.
 The frame writer and located decoder round-trip the whole record, including the certification bit, under the Prost contract.
 The sequential reader returns the exact Prost-decoded record on every successful read, including the certification bit.
 
-**Source inspection.** Replay and retained payload lookup call the checked journal functions.
-The activation writer stores the publication mode in protobuf field 17 of the journal record, and replay restores it from that activation or from the compacted snapshot's own mode field.
+**Source inspection.** Replay and retained payload lookup call the checked log functions.
+The activation writer stores the publication mode in protobuf field 17 of the log record, and replay restores it from that activation or from the compacted snapshot's own mode field.
 The mode determines whether publication requires a decision certificate.
-`JournalProvenance` abstracts retained entry origins and sync samples, and `ActiveLogletReadIndex` abstracts decisions and their quorum installation.
+`LogProvenance` abstracts retained entry origins and sync samples, and `ActiveLogletReadIndex` abstracts decisions and their quorum installation.
 The [Prost contract](../../verification/verus/foreign_contracts/prost.md) is a premise for generated-message behavior, including full consumption, unknown fields and round trips within the supported nesting depth.
 Protobuf permits non-minimal varints, valid extra fields and equivalent serializations.
 The legacy source flush marker keeps its historical interpretation.
-The remaining premises are exact reads, byte-buffer and endian operations, CRC calculation, available encoding capacity and journal bodies that fit the u32 length field, and the existing placed-attempt codec and stage validator.
+The remaining premises are exact reads, byte-buffer and endian operations, CRC calculation, available encoding capacity and log bodies that fit the u32 length field, and the existing placed-attempt codec and stage validator.
 Filesystem durability, application of replayed records to stream state, and the recovery decision to truncate the final segment are outside the decoder proof.
 **Authored.** The Prost conformance cases include a wire-tag and reader fixture for both activation modes.
 Native execution of those cases remains unverified.
@@ -184,7 +184,7 @@ This replaces Bijection's separate Flight SQL gateway.
 
 An installed placed writer can discover `rtdb.owned.DecideHostedStream.v1` through Flight `ListActions` and offer it in the `x-rtdb-owned-write` header on `DoExchange`.
 Each `FlightData.data_body` carries one section or one complete Arrow IPC message.
-The upload starts with the existing hosted decision prefix through the deadline and any journal cutoff, then the primary control groups and the packed fact schedule.
+The upload starts with the existing hosted decision prefix through the deadline and any log cutoff, then the primary control groups and the packed fact schedule.
 Each scheduled stream carries its relation and IPC byte length followed by its Arrow messages and IPC end marker.
 An empty Flight frame seals the upload, and the owner requires clean end of input immediately after that seal.
 The upload is limited to 16,384 frames and the existing 64 MiB message limit less 1,024 bytes, including the four-byte fact length accounted for in the unary carrier.
@@ -293,7 +293,7 @@ These are recorded as open questions in `rtdb-multi.allium`, to be folded into i
 
 ## Commissioning
 
-Hosted gateway, node and reaper roles use signed application and activation journal bindings.
+Hosted gateway, node and reaper roles use signed application and activation log bindings.
 The private installation gateway prepares the hosted incarnation in activation and publishes its certified commissioning cut.
 Native backup and recovery use authenticated checkpoint manifests and signed stream history.
 See [Hosted Multi](rtdb-multi-writer-driven.md#412-hosted-multi) for runtime configuration and ownership.

@@ -1,20 +1,20 @@
 //! Restoring a database in place (SPEC §5.9).
 //!
-//! A restore is an operation on the same incarnation: its journal, its vault and its descendants go on, and the
+//! A restore is an operation on the same incarnation: its log, its vault and its descendants go on, and the
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
-use rtdb_format::journal::{KeptFork, Record};
+use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::Digest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use rtdb_stream_journal::log::{DbId, Digest32, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use rtdb_stream_log::log::{DbId, Digest32, Head, Log, Record as LogRecord, Versioned, chain_step, leaf_digest};
 
 use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
-use crate::{journal::next, replay::Committed};
+use crate::{db_log::next, replay::Committed};
 
 /// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the
@@ -158,7 +158,7 @@ impl MultiDatabase {
             let chain = rtdb_fold::digest::chain_link(parked.root_publish.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let log_chain = chain_step(&log_chain, &folded);
-            let tenure = super::Tenure { epoch: rtdb_stream_journal::Epoch(head.version.0) };
+            let tenure = super::Tenure { epoch: rtdb_stream_log::Epoch(head.version.0) };
             let cold = self.cut_root(tenure, at, chain, at).await?;
             let sealed = log.seal(db, head.version, cold.next(log_chain, vec![leaf_digest(&folded)])).await.map_err(log_anomaly)?;
             Ok((sealed, Restored { cap: time, ..unchanged }))

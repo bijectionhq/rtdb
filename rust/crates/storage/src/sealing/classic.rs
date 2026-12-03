@@ -160,7 +160,7 @@ impl ClassicKeyVault {
             None => None,
             Some(&version) if matches!(version, local_erasure::LINEAGE_VERSION | local_erasure::KAFKA_LINEAGE_VERSION) => {
                 let residence = erasure.ok_or_else(|| invalid("The enrolled Local root requires its original erasure custody"))?;
-                if residence.version() != version { return Err(invalid("The Local root has another erasure journal provider")); }
+                if residence.version() != version { return Err(invalid("The Local root has another erasure log provider")); }
                 let path = path.clone();
                 Some(Arc::new(region.run_blocking(move || residence.reopen(path, id, apple_sync)).await?))
             }

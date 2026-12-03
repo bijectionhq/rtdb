@@ -169,18 +169,18 @@ The installed Root line, family vault and receipt must remain reachable.
 The admitted output route covers a registered result with one exact landed Root point as its protected input.
 On a held Original parent, the installed live writer can select an earlier exact Root publication and read its opaque protected carrier through the existing parent point route.
 The earlier selection uses the held parent predecessor and requires matching historical declarations and intact purge coverage.
-For a protected row, the same selected publication scopes both the carrier and the protected row journal.
-The two points must agree on the winning publication, and the journal supplies the assertion ordinal for the original family check.
+For a protected row, the same selected publication scopes both the carrier and the protected row log.
+The two points must agree on the winning publication, and the log supplies the assertion ordinal for the original family check.
 The application keeps the original unit and family admission through response-part release.
 A shared field uses its same-cut Root winner selector and carrier, with its current original unit fence.
 A nested hold also certifies the frozen ancestry edge and relation coverage before an earlier Root parent point.
-At an exact frozen Held publication, the predecessor certifies the same transaction and accepted reading for the opaque carrier and protected journal.
+At an exact frozen Held publication, the predecessor certifies the same transaction and accepted reading for the opaque carrier and protected log.
 Hosted protocol 225 uses `rtdb.owned.ReadHeldWorldPointAt.v2` for these exact earlier effective points.
 For an exact frozen overlay winner on the live installed writer, `rtdb.owned.frozen_world_winner` carries 48 bytes as lowercase hex: authoring world UUID, system micros (i64), original event transaction (i64), original event ordinal (u64), and accepted Held reading micros (i64), in big-endian order.
-RTDB verifies the original event transaction against the authoring world's accepted publication. The application checks that the carrier and its protected journal have distinct events from the same writer and transaction, with the same accepted reading.
-A positive carrier still requires its family assertion ordinal and the original family and response admission. The protected journal uses its retained event position.
-An explicit overlay tombstone returns zero rows and no positive point revision. The application admits a frozen negative only when both the carrier and journal have matching, explicit tombstone evidence. It refuses missing or mismatched evidence.
-A successor archive copy needs a durable route authenticated to the Original deployment, incarnation, ordered journal position and current family authority.
+RTDB verifies the original event transaction against the authoring world's accepted publication. The application checks that the carrier and its protected log have distinct events from the same writer and transaction, with the same accepted reading.
+A positive carrier still requires its family assertion ordinal and the original family and response admission. The protected log uses its retained event position.
+An explicit overlay tombstone returns zero rows and no positive point revision. The application admits a frozen negative only when both the carrier and log have matching, explicit tombstone evidence. It refuses missing or mismatched evidence.
+A successor archive copy needs a durable route authenticated to the Original deployment, incarnation, ordered log position and current family authority.
 A frozen capture proves the historical assertion and bytes. Recall through a new deployment also needs access to the Original ordered marker and release owner through any source retirement.
 Successor replay of a family carrier refuses until that route is available.
 An exact retry succeeds and conflicting reuse of a stage or slot is refused.
@@ -248,15 +248,15 @@ The vault finalizes the first ordered marker and can replace an aborted claim on
 ### Original family response release holds
 
 The original family vault serializes exact response-part holds with the pending claim and fence finalization.
-An installed carrier-journal adapter must authenticate the linked original writer, installation, registry and full response part at a current source barrier.
+An installed carrier-log adapter must authenticate the linked original writer, installation, registry and full response part at a current source barrier.
 Its source installation and transport cell history are separate coordinates.
-This vault slice admits a carrier journal only on the original placed history.
+This vault slice admits a carrier log only on the original placed history.
 An unavailable, restored or separately placed registry refuses until its exact original adapter is available.
 
 Each hold binds the exact member and input, the transport part and its immutable cutoff.
 Only the authenticated live registration can stage or promote, and current marker admission applies before and after a hold mutation and at final release.
 Private cancellation consumes the exact attempt before a promotion can win.
-A promoted hold closes only after positive durable disposal from the original carrier journal.
+A promoted hold closes only after positive durable disposal from the original carrier log.
 The original vault retains a terminal record before acknowledging disposal or removing a hold from the family roster.
 A deadline refuses further release but supplies no disposal evidence.
 A drain checks the current original marker and the exact inventory before declaring all family holds terminal.
@@ -279,7 +279,7 @@ Prepare and Stage require the exact activation, and the registration commits to 
 Promote, Check, Cancel and Dispose keep the same registration encoding and cutoff.
 The RTDB adapter derives the registry commitment from the original placed history, the installed incarnation, and the registry table name.
 It authenticates the exact row creator against the current original `bj_installation` writer and checks the original registry address at the same barrier.
-Registration observation also requires the current Original control view to cover the exact transaction sampled when it opened the carrier journal authority.
+Registration observation also requires the current Original control view to cover the exact transaction sampled when it opened the carrier log authority.
 Flight and archive rank outputs also carry a bounded current marker check through the plaintext handoff.
 The placed Original route checks the archive source fence before opening a Root landing and at family plaintext handoff.
 
@@ -338,11 +338,11 @@ The installed writer uses the registered selector for both first publication and
 This publication contract requires a fresh installation and supported retained cuts with no previous raw family derivative slots.
 A raw projection uses the full Binary address for ordinary protected custody and uses the existing corpus bounds.
 Shared-unit inventories store `unit[32] || relation_length:u8 || relation || address` in `fact_sealed_search_unit_rows_binary`. The scoped `ReadHeldSealedSearchUnitRows.v2` action returns a terminal range witness only after scanning the complete held prefix. Ordered erasure compares that prefix inventory with each exact Binary effect and the text relation markers.
-Before admitting an unshadowed decorated Root projection, the ranker requires absence of the raw projection and reads the Binary address in `fact_protected_row_carriers` and the protected journal at `[1] || address` at the same held valid and system cut.
-The journal belongs to the installed base relation underlying the search relation.
-The journal uses `[0] || address` for removals. The `row/<address hex>` name identifies the durable erasure fence and the assertion-family World ciphertext slot. `ReadHeldRowCarrierExists.v2` checks the entire valid extent of the Binary carrier under the installed Original scope.
-The journal and carrier must share their publication, the derivative must have ordered at or after that publication, and the vault must authenticate the exact accepted binding, the registered physical selector, and the current original fence.
-The Root contributor uses the journal assertion ordinal.
+Before admitting an unshadowed decorated Root projection, the ranker requires absence of the raw projection and reads the Binary address in `fact_protected_row_carriers` and the protected log at `[1] || address` at the same held valid and system cut.
+The log belongs to the installed base relation underlying the search relation.
+The log uses `[0] || address` for removals. The `row/<address hex>` name identifies the durable erasure fence and the assertion-family World ciphertext slot. `ReadHeldRowCarrierExists.v2` checks the entire valid extent of the Binary carrier under the installed Original scope.
+The log and carrier must share their publication, the derivative must have ordered at or after that publication, and the vault must authenticate the exact accepted binding, the registered physical selector, and the current original fence.
+The Root contributor uses the log assertion ordinal.
 A decorated selector with a different carrier or with a visible raw alias refuses.
 Hosted protocol 223 advertises the binary ranked-reply actions via Flight `ListActions`.
 The Root actions are `SearchHeld.v7`, `NearestHeld.v4` and `HybridHeld.v4` in the `rtdb.owned.` namespace.
@@ -354,8 +354,8 @@ The first Flight action result body carries the binary inventory as a big-endian
 Even a zero count has its own result body.
 The Arrow IPC schema, any hit batch frames and the end marker follow in the same reply stream.
 The reply admits the combined encoded Flight result sizes under the existing message limit before sending any frame.
-An entry has a one-byte kind, family UUID (16), member assertion (32), stage (40), Root protected journal publication and ordinal (two u64s) or authored world UUID (16), then two u16-length-prefixed relation and key fields.
-The bounds are 512 entries of at most 1024 bytes, at most 512 decorated Root selectors per rank, with one carrier, journal and raw alias probe per selector.
+An entry has a one-byte kind, family UUID (16), member assertion (32), stage (40), Root protected log publication and ordinal (two u64s) or authored world UUID (16), then two u16-length-prefixed relation and key fields.
+The bounds are 512 entries of at most 1024 bytes, at most 512 decorated Root selectors per rank, with one carrier, log and raw alias probe per selector.
 Missing custody evidence, unsupported carrier shapes, and excess inventory refuse.
 `FamilyResponseRelease.v2` adds exact world-derived input kind 2 and exact Root-derived input kind 3 to the existing response-part hold.
 The consumer retains the inventory in the invocation's original output custody even when it returns only counts, cursors or derived scores.
@@ -435,7 +435,7 @@ The release owner authenticates the applied receipt and its proof, the installed
 A constraint refusal, a stale prepared generation or a missing receipt grants no activation.
 A reservation and sealed frames alone grant no release.
 
-Every Root release path checks the exact activated binding against the current family before opening the outer envelope, including exact history, journal/replay, and derivative backfill.
+Every Root release path checks the exact activated binding against the current family before opening the outer envelope, including exact history, log/replay, and derivative backfill.
 An original reader lease and final release check still apply after opening.
 An unavailable original vault or unproven binding fails closed.
 A fenced winner continues to shadow older assertions.
@@ -516,10 +516,10 @@ From the fence commit:
 * a dependent hosted fork never opens the family at all, since its deployment identity addresses a different vault record and its capabilities name another deployment.
 
 Root derived rows carry no family capability.
-For an indexed first publication the same private prepared switch creates the Root carrier, row journal and physical projection.
+For an indexed first publication the same private prepared switch creates the Root carrier, row log and physical projection.
 It checks their exact absence, the absence of an ordinary projection at that AddressRef, and the absence of the ordered family fence.
-The Proposal's raw-address projection, row carrier and protected journal must be witnessed at the same valid instant and ordered source transaction under the original pin.
-The search relation must be the exact journal relation with `_search` appended.
+The Proposal's raw-address projection, row carrier and protected log must be witnessed at the same valid instant and ordered source transaction under the original pin.
+The search relation must be the exact log relation with `_search` appended.
 The original placed vault authenticates the projection's exact reservation and inventory entry before generation staging.
 The switch may also create missing, exactly checked search-relation aliases used by the existing label-unit erasure path.
 Those aliases must name the co-ordered derived relation.
@@ -614,7 +614,7 @@ and Original copy drain digests. Phase 2 carries only both positive discard
 drains, in the same order. The signature covers
 `SHA256("rtdb.owned/retired-world-rank-state/v1\0" || grant_sha256 || phase_and_fields)`.
 It attests the destination ledger and the copy owners' observations. The
-ordered Original journal and live destination incarnation must still agree
+ordered Original log and live destination incarnation must still agree
 on delivery. The controller acknowledges operation 4 before it withdraws
 installed destination custody. The vault records revocation irreversibly
 and retains positive drains for Original family settlement.
@@ -629,7 +629,7 @@ The separate `WRT2` agreement admits one non-expiring accepted Proposal landing 
 
 A retained child of a Held Root publication can rank a co-ordered `BJFR2` derivative with non-expiring membership while it shares the Original installation.
 The installed Held search and nearest paths carry the retained world and pin, exact registration occurrence, parent transaction receipt, writer epoch, incarnation and storage generation into Root rank admission.
-The rank projection also supplies the original event positions of the carrier, assertion journal and derivative.
+The rank projection also supplies the original event positions of the carrier, assertion log and derivative.
 The serving owner checks those positions against the current winners at the requested valid instant and checks the same active landing in the Original family vault.
 It checks the original applied transactions, exact current world registration, complete Binary-key purge floors and the ordered erasure marker for the rank relation.
 It repeats the checks during the existing plaintext delivery handoff and bounds the response by the retained pin's cutoff.

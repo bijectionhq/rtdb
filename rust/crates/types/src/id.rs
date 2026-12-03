@@ -526,14 +526,14 @@ impl<'a> RootRowCarrier<'a> {
         prefix
     }
 
-    pub fn assertion_key(self) -> Vec<u8> { self.journal_key(1) }
-    pub fn retirement_key(self) -> Vec<u8> { self.journal_key(0) }
+    pub fn assertion_key(self) -> Vec<u8> { self.log_key(1) }
+    pub fn retirement_key(self) -> Vec<u8> { self.log_key(0) }
 
     pub fn is_assertion_key(id: &'a [u8]) -> bool {
         id.strip_prefix(&[1]).and_then(Self::parse).is_some()
     }
 
-    fn journal_key(self, tag: u8) -> Vec<u8> {
+    fn log_key(self, tag: u8) -> Vec<u8> {
         let mut id = Vec::with_capacity(1 + self.0.len());
         id.push(tag);
         id.extend_from_slice(self.0);
@@ -738,7 +738,7 @@ impl OwnedRelation {
     pub fn adopted_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_ADOPTED_CATALOG) }
 
     /// Every physical table this Root relation owns in the namespace of `namespace`, an owned table of the same principal.
-    /// World overlays and their journals stay outside: a world's own retirement reclaims them.
+    /// World overlays and their logs stay outside: a world's own retirement reclaims them.
     pub fn physical_tables(&self, namespace: &TableRef) -> Option<Vec<TableRef>> {
         if !self.is_root_data() || !namespace.supported_owned_name() { return None; }
         let (owner, _) = namespace.table.split_once('-')?;
@@ -759,9 +759,9 @@ impl OwnedRelation {
 
     pub fn world_catalog() -> Self { Self(OWNED_WORLD_CATALOG.into()) }
 
-    /// Physical journal table; the reserved name cannot become an owned relation request.
+    /// Physical log table; the reserved name cannot become an owned relation request.
     #[cfg(feature = "arrow")]
-    pub fn change_journal(&self, owner: &str) -> Result<TableRef> {
+    pub fn change_log(&self, owner: &str) -> Result<TableRef> {
         if self.is_world_catalog() { return Err(crate::OwnedWorld::unavailable()); }
         Self::from_source(self.name().to_owned())?;
         Ok(Self(format!("{OWNED_CHANGE_PREFIX}{}", self.name())).table(owner))
@@ -841,7 +841,7 @@ impl TableRef {
         Some(Self::new(OWNED_SCHEMA_V1, format!("{namespace}-{OWNED_RELATION_CATALOG}")))
     }
 
-    /// Maps logical data and its journal to the exact original relation.
+    /// Maps logical data and its log to the exact original relation.
     pub fn owned_effect_relation_name(&self) -> Option<&str> {
         let name = self.owned_storage_name()?;
         let relation = name.strip_prefix(OWNED_CHANGE_PREFIX).unwrap_or(name);
@@ -864,7 +864,7 @@ impl TableRef {
             .or_else(|| name.strip_prefix(OWNED_PURGE_PREFIX).map(|relation| (relation, false)))
     }
 
-    pub fn is_owned_change_journal(&self) -> bool {
+    pub fn is_owned_change_log(&self) -> bool {
         self.owned_storage_name().is_some_and(|name| name.starts_with(OWNED_CHANGE_PREFIX))
     }
 

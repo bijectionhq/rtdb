@@ -769,18 +769,18 @@ fn funded_frame(frame: &[u8]) -> bool {
     frame.first() == Some(&FUNDED_DECISION_FRAME)
 }
 
-fn record_funded_guard(bytes: &[u8]) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {
+fn record_funded_guard(bytes: &[u8]) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedLogCutoff)>> {
     transaction_funded_guard(&TransactionRecord::decode(bytes)?)
 }
 
-fn transaction_funded_guard(record: &TransactionRecord) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {
+fn transaction_funded_guard(record: &TransactionRecord) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedLogCutoff)>> {
     match record {
         TransactionRecord::Tx(tx) => tx.funded_guard(),
         _ => Ok(None),
     }
 }
 
-pub(crate) fn funded_guard(message: &proto::NoOp) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {
+pub(crate) fn funded_guard(message: &proto::NoOp) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedLogCutoff)>> {
     if !is_funded_original(message) { return Ok(None); }
     let (_, _, record) = decode(message.serving_record.as_deref().ok_or_else(invalid)?)?;
     record_funded_guard(record)?.map(Some).ok_or_else(invalid)

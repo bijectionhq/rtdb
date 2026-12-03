@@ -52,7 +52,7 @@ impl ResetRetirementCut {
     }
 }
 
-pub fn journal_directory(cut: CatalogCut) -> String {
+pub fn log_directory(cut: CatalogCut) -> String {
     format!("{TRIE_RETIREMENT_DIRECTORY}/{}-{}-{}", cut.storage_version.0, cut.storage_epoch.0, cut.replica_epoch.0)
 }
 
@@ -65,7 +65,7 @@ impl RetirementIntent {
         let selected = self.selected;
         if !step::receipt_follows_selection(selected.through.0, selected.replica_epoch.0, through.0, through.epoch().0) {
             return Err(Anomaly::incorrect("rtdb/invalid-trie-retirement",
-                "The trie removal receipt is outside its selection's journal or does not advance it"));
+                "The trie removal receipt is outside its selection's log or does not advance it"));
         }
         Ok(CatalogCut { through, ..selected })
     }
@@ -86,7 +86,7 @@ impl InstalledRetirement {
             .ok_or_else(|| invalid("The trie removal receipt has no installed position"))?;
         let plan: RetirementIntent = serde_json::from_slice(intent)
             .map_err(|_| invalid("The trie removal receipt has a malformed intent"))?;
-        let prefix = journal_directory(plan.selected);
+        let prefix = log_directory(plan.selected);
         if path != format!("{prefix}/installed/{}", intent_digest(intent)) {
             return Err(invalid("The trie removal receipt path names a different intent"));
         }
@@ -125,7 +125,7 @@ mod tests {
             after_reset: None,
         };
         let contents = serde_json::to_vec(&intent).unwrap();
-        let path = format!("{}/installed/{}", journal_directory(selected), intent_digest(&contents));
+        let path = format!("{}/installed/{}", log_directory(selected), intent_digest(&contents));
         let receipt = |position: i64| [position.to_be_bytes().as_slice(), &contents].concat();
         let installed = InstalledRetirement::decode(&path, &receipt(2)).unwrap();
         assert_eq!(installed.cut().through, ReplicaPosition(2));

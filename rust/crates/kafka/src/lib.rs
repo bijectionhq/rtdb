@@ -280,7 +280,7 @@ impl KafkaLog {
                 (None, Some(Arc::new(generation)))
             }
             (None, None) => (None, None),
-            _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the original journal topic")),
+            _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the original log topic")),
         };
         let progress = Arc::new(Progress::new(end - 1));
         let (access, driver) = if let Some(rights) = producer_rights {
@@ -609,11 +609,11 @@ impl rtdb_storage::log::SharedLog for KafkaLog {
         use rtdb_storage::log::CommittedLogTrim;
 
         match through {
-            CommittedLogTrim::Replica { original_journal, floor } => {
-                self.trim_replica_prefix(ledger, writer, original_journal, floor).await
+            CommittedLogTrim::Replica { original_log, floor } => {
+                self.trim_replica_prefix(ledger, writer, original_log, floor).await
             }
-            CommittedLogTrim::Source { original_journal, source_epoch, floor } => {
-                self.trim_source_prefix(ledger, writer, original_journal, source_epoch, floor).await
+            CommittedLogTrim::Source { original_log, source_epoch, floor } => {
+                self.trim_source_prefix(ledger, writer, original_log, source_epoch, floor).await
             }
         }
     }
@@ -796,7 +796,7 @@ mod producer_rights_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn kafka_barrier_refuses_a_source_journal_before_append() {
+    async fn kafka_barrier_refuses_a_source_log_before_append() {
         let cluster = MockCluster::new(1).unwrap();
         cluster.create_topic("barrier-source", 1, 1).unwrap();
         let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());

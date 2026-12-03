@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_crypt::tokens::TokenAuthority;
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::{
     catalog::pressure::{Limits, UnpublishedBudget},
     fold_meta::FoldMetaEffect,
@@ -9,7 +9,7 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterHandoff},
 };
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn, StreamId};
+use rtdb_stream_log::{Epoch, DbLogError, Lsn, StreamId};
 use rtdb_store::{DatabaseKeys, ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
@@ -20,8 +20,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    journal::{Entry, Stream, journal_error, journal_head_regressed, next, retained_charge},
-    replay::{Catalogs, Committed, JournalCoordinates, ReplayError},
+    db_log::{Entry, Stream, db_log_error, log_head_regressed, next, retained_charge},
+    replay::{Catalogs, Committed, LogCoordinates, ReplayError},
 };
 
 mod flush;
@@ -67,7 +67,7 @@ pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
-/// Wakes a waiter when its residence applies a new journal position, or when the journal holds an entry the residence has not applied, such as one another writer appended.
+/// Wakes a waiter when its residence applies a new log position, or when the log holds an entry the residence has not applied, such as one another writer appended.
 /// It never holds the residence, so the waiter reads afresh after each wake.
 pub struct AppliedWatch {
     applied: tokio::sync::watch::Receiver<u64>,
@@ -82,7 +82,7 @@ impl AppliedWatch {
         let _ = self.applied.borrow_and_update();
     }
 
-    /// Returns at `until`, or once the residence applies a position not marked seen, or once the journal holds an entry past the residence's applied position.
+    /// Returns at `until`, or once the residence applies a position not marked seen, or once the log holds an entry past the residence's applied position.
     pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
         let applied = Lsn(*self.applied.borrow());
         tokio::select! {
@@ -94,8 +94,8 @@ impl AppliedWatch {
         }
     }
 
-    /// Waits until this residence applies a local journal position not yet marked seen,
-    /// without starting a journal long poll.
+    /// Waits until this residence applies a local log position not yet marked seen,
+    /// without starting a log long poll.
     pub async fn local_changed(&mut self) -> Result<()> {
         self.applied.changed().await.map_err(|_| Anomaly::new(
             AnomalyCategory::Unavailable, "rtdb/residence-closed", "The database residence closed",
@@ -114,7 +114,7 @@ impl AppliedWatch {
     }
 }
 
-/// Passive handle that checks live journal quorum head without holding `MultiDatabase`.
+/// Passive handle that checks live log quorum head without holding `MultiDatabase`.
 #[derive(Clone)]
 pub struct ExactQuorumHeadProbe {
     stream: Stream,
@@ -126,12 +126,12 @@ impl ExactQuorumHeadProbe {
         if let Some(fresh) = &self.fresh {
             return fresh.quorum_head().await;
         }
-        let head = self.stream.head_lin().await.map_err(journal_error)?;
+        let head = self.stream.head_lin().await.map_err(db_log_error)?;
         Ok(QuorumHead { head: head.head.0, last_masking: head.last_masking.0 })
     }
 }
 
-/// The journal's linearizable head and the last masking record at or below it, from one probe.
+/// The log's linearizable head and the last masking record at or below it, from one probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuorumHead {
     pub head: u64,
@@ -142,7 +142,7 @@ impl QuorumHead {
     /// Whether a head committed through `committed` reads every cut at or below it as this one does.
     pub fn agrees_through(self, committed: u64) -> Result<bool> {
         if self.head < committed {
-            return Err(journal_head_regressed(Lsn(self.head), Lsn(committed)));
+            return Err(log_head_regressed(Lsn(self.head), Lsn(committed)));
         }
         Ok(self.last_masking <= committed)
     }
@@ -176,7 +176,7 @@ pub struct ExactQuorumMirror {
 
 impl ExactQuorumMirror {
     /// The mirrored head, when it covers `basis`.
-    /// Its cuts read as the confirmed path's do only while the journal holds no masking record past `committed_head`.
+    /// Its cuts read as the confirmed path's do only while the log holds no masking record past `committed_head`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
@@ -274,20 +274,20 @@ struct Tenure {
 }
 
 #[derive(Clone, Copy)]
-struct JournalBudget {
+struct LogBudget {
     byte_limit: Option<u64>,
     retained_bytes: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
-enum JournalAppend {
+enum LogAppend {
     Transaction,
     Control,
     Settlement,
     Flush,
 }
 
-impl JournalAppend {
+impl LogAppend {
     fn limit(self, total: u64, reserve: u64) -> u64 {
         match self {
             Self::Transaction => total - total / 4,
@@ -298,19 +298,19 @@ impl JournalAppend {
     }
 }
 
-impl JournalBudget {
-    fn admit(self, bytes: u64, append: JournalAppend) -> Result<()> {
+impl LogBudget {
+    fn admit(self, bytes: u64, append: LogAppend) -> Result<()> {
         let exceeds_bytes = self.byte_limit.is_some_and(|total| {
             let limit = append.limit(total, (total / 16).min(4_096));
             let retained = self.retained_bytes.unwrap_or_else(|| match append {
-                JournalAppend::Transaction => total,
+                LogAppend::Transaction => total,
                 _ => 0,
             });
             bytes > limit.saturating_sub(retained)
         });
         if exceeds_bytes {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/journal-flush-pressure",
-                "The retained journal needs a flush cut before accepting another append"));
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/log-flush-pressure",
+                "The retained log needs a flush cut before accepting another append"));
         }
         Ok(())
     }
@@ -319,7 +319,7 @@ impl JournalBudget {
 struct Writer {
     tenure: Tenure,
     pipeline: TransactPipeline,
-    /// The writer is its journal's sequencer: every record it appends reserves its `Lsn` here.
+    /// The writer is its log's sequencer: every record it appends reserves its `Lsn` here.
     next: Lsn,
     acknowledged: Lsn,
     recovering: bool,
@@ -329,23 +329,23 @@ struct Writer {
 }
 
 impl Writer {
-    /// Reserves the next journal position for a record that is not a decision (`Pin`, `Hold`, …).
+    /// Reserves the next log position for a record that is not a decision (`Pin`, `Hold`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
         self.next = next(at)?;
         Ok(at)
     }
 
-    /// The positions a decision takes from the next journal position, with its terminal record's
+    /// The positions a decision takes from the next log position, with its terminal record's
     /// directly after it for a timed write.
-    /// The journal is dense, so these are taken only once the decision appends ([`Self::took`]).
-    fn frame(&self, coordinates: JournalCoordinates, timed: bool) -> Result<Frame> {
+    /// The log is dense, so these are taken only once the decision appends ([`Self::took`]).
+    fn frame(&self, coordinates: LogCoordinates, timed: bool) -> Result<Frame> {
         let position = coordinates.position(self.next)?;
         if timed { Frame::timed(position) } else { Ok(Frame::at(position)) }
     }
 
     /// Takes `frame`'s positions if `decision` appends at them.
-    fn took(&mut self, coordinates: JournalCoordinates, frame: Frame, decision: &Decision) -> Result<()> {
+    fn took(&mut self, coordinates: LogCoordinates, frame: Frame, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {
             if *position != frame.position {
                 return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the position it was given"));
@@ -398,8 +398,8 @@ pub struct MultiDatabase {
     writer: Option<Writer>,
     assigned_follower: Weak<()>,
     store_reads: store_hold::StoreReads,
-    /// Set once the journal moved backwards (`rtdb/journal-regressed`). Every
-    /// later catch-up refuses with it: nothing rebuilds a rewound journal.
+    /// Set once the log moved backwards (`rtdb/log-regressed`). Every
+    /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
     /// A scratch residence's lease on the root it installed last.
     /// Holds each cut's upload until a test releases a permit.
@@ -479,7 +479,7 @@ impl MultiDatabase {
         self.token_keys.install(&self.options.token_key_service, 1).await.map(|_| ())
     }
 
-    pub fn retained_journal_bytes(&self) -> Option<u64> {
+    pub fn retained_log_bytes(&self) -> Option<u64> {
         self.committed.as_ref().and_then(Committed::retained_bytes)
     }
 
@@ -879,14 +879,14 @@ impl MultiDatabase {
         Ok((cut.basis, state.coordinates.position(state.head)?))
     }
 
-    /// Watches the journal position this residence has applied, and the journal past it.
+    /// Watches the log position this residence has applied, and the log past it.
     pub fn watch_applied(&self) -> AppliedWatch {
         AppliedWatch { applied: self.applied.subscribe(), stream: self.stream.clone() }
     }
 
-    fn journal_budget(&self) -> JournalBudget {
+    fn log_budget(&self) -> LogBudget {
         let state = self.state();
-        JournalBudget {
+        LogBudget {
             byte_limit: self.stream.quota_bytes(),
             retained_bytes: state.retained_bytes(),
         }
@@ -921,8 +921,8 @@ impl MultiDatabase {
         self.publish_exact_mirror();
     }
 
-    /// The journal stream holding this database.
-    pub fn journal_stream(&self) -> StreamId {
+    /// The log stream holding this database.
+    pub fn log_stream(&self) -> StreamId {
         self.stream.id
     }
 
@@ -941,7 +941,7 @@ impl MultiDatabase {
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
         self.require_authority(tenure)?;
-        self.journal_budget().admit(charge, JournalAppend::Settlement)?;
+        self.log_budget().admit(charge, LogAppend::Settlement)?;
         match self.stream.append(tenure.epoch, vec![(at, encoded)]).await {
             Ok(head) if head == at => {}
             Ok(_) => {
@@ -949,7 +949,7 @@ impl MultiDatabase {
                 self.committed = None;
                 self.clear_exact_mirror();
                 return Err(Anomaly::fault(
-                    "rtdb/journal-position",
+                    "rtdb/log-position",
                     "The append acknowledged a different position",
                 ));
             }
@@ -958,7 +958,7 @@ impl MultiDatabase {
         if rtdb_types::dst_trace::enabled()
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
-            rtdb_types::dst_trace::record("journal_terminal", || serde_json::json!({
+            rtdb_types::dst_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.stream.id.0), "epoch": tenure.epoch.0,
                 "position": at.0, "payload_sha256": rtdb_types::dst_trace::hex(&tail),
                 "original_position": original_position, "outcome": outcome,
@@ -1030,16 +1030,16 @@ impl MultiDatabase {
         })
     }
 
-    fn mutation_failed(&mut self, error: JournalError) -> Anomaly {
-        if matches!(error, JournalError::Fenced { .. } | JournalError::Unauthorized | JournalError::Ended { .. }) {
+    fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
+        if matches!(error, DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
             self.tenure = None;
         }
-        if matches!(error, JournalError::Fenced { .. } | JournalError::Unauthorized | JournalError::Ended { .. }
-            | JournalError::Conflict { .. } | JournalError::Unavailable)
+        if matches!(error, DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }
+            | DbLogError::Conflict { .. } | DbLogError::Unavailable)
         {
             self.withdraw_writer();
         }
-        journal_error(error)
+        db_log_error(error)
     }
 
     async fn refresh(&mut self) -> Result<()> {
@@ -1071,7 +1071,7 @@ impl MultiDatabase {
             match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.stream)).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
-                Err(error) if error.code == "rtdb/journal-regressed" => return Err(self.fail_regressed(error)),
+                Err(error) if error.code == "rtdb/log-regressed" => return Err(self.fail_regressed(error)),
                 Err(error) => return Err(error),
             }
         }
@@ -1118,7 +1118,7 @@ impl MultiDatabase {
         }
     }
 
-    /// Records that the journal moved backwards, withdraws the writer and
+    /// Records that the log moved backwards, withdraws the writer and
     /// returns the fault. The fault is sticky.
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code,
@@ -1150,8 +1150,8 @@ impl MultiDatabase {
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
             local_epoch = ?self.writer.as_ref().map(|writer| writer.tenure.epoch),
-            journal_epoch = ?self.committed.as_ref().map(|state| state.epoch),
-            recovering = self.writer.as_ref().is_some_and(|writer| writer.recovering), "Journal writer refused authority");
+            log_epoch = ?self.committed.as_ref().map(|state| state.epoch),
+            recovering = self.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
         Err(no_writer())
     }
 
@@ -1180,7 +1180,7 @@ fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
     }
 }
 
-fn envelope(record: TransactionRecord, coordinates: JournalCoordinates) -> Result<Record> {
+fn envelope(record: TransactionRecord, coordinates: LogCoordinates) -> Result<Record> {
     Ok(match record {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: record.encode()?.to_vec(),

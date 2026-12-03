@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::journal::{ObjectId, ObjectKind, Pin, Record};
+use rtdb_format::db_log::{ObjectId, ObjectKind, Pin, Record};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -1,6 +1,6 @@
 mod guarded_sample;
 mod intake;
-pub(crate) mod journal_file;
+pub(crate) mod log_file;
 pub(crate) mod local;
 mod memory;
 mod read_only;
@@ -34,15 +34,15 @@ pub struct GuardedAppend<'a> {
     clock: &'a (dyn Fn() -> Timestamp + Sync),
     staged_upper: Timestamp,
     cutoff: Timestamp,
-    journal_before: Option<rtdb_types::TimedJournalCutoff>,
+    log_before: Option<rtdb_types::TimedLogCutoff>,
 }
 
 impl<'a> GuardedAppend<'a> {
-    pub fn new(clock: &'a (dyn Fn() -> Timestamp + Sync), staged_upper: Timestamp, cutoff: Timestamp, journal_before: Option<rtdb_types::TimedJournalCutoff>) -> Self {
-        Self { clock, staged_upper, cutoff, journal_before }
+    pub fn new(clock: &'a (dyn Fn() -> Timestamp + Sync), staged_upper: Timestamp, cutoff: Timestamp, log_before: Option<rtdb_types::TimedLogCutoff>) -> Self {
+        Self { clock, staged_upper, cutoff, log_before }
     }
 
-    pub fn journal_before(&self) -> Option<rtdb_types::TimedJournalCutoff> { self.journal_before }
+    pub fn log_before(&self) -> Option<rtdb_types::TimedLogCutoff> { self.log_before }
 
     pub fn sample(self) -> Result<Timestamp> {
         let now = (self.clock)();
@@ -50,7 +50,7 @@ impl<'a> GuardedAppend<'a> {
             now.0,
             self.staged_upper.0,
             self.cutoff.0,
-            self.journal_before.map(|cutoff| cutoff.before().0),
+            self.log_before.map(|cutoff| cutoff.before().0),
         )
         .map(Timestamp)
         .ok_or(Error::GuardedAppendCutoff)
@@ -71,14 +71,14 @@ pub struct LogMetadata {
     pub timestamp: Timestamp,
 }
 
-/// A durable floor for one attached journal, in the coordinates of its original provider.
+/// A durable floor for one attached log, in the coordinates of its original provider.
 pub enum CommittedLogTrim<'a> {
     Replica {
-        original_journal: [u8; 16],
+        original_log: [u8; 16],
         floor: CommittedReplicaTrim,
     },
     Source {
-        original_journal: [u8; 16],
+        original_log: [u8; 16],
         source_epoch: StorageEpoch,
         floor: &'a CommittedSourceTrim,
     },
@@ -128,7 +128,7 @@ pub struct LogRecord {
     pub replica_objects: Option<ReplicaObjectCustody>,
     pub local_attachment: Option<LocalLogAttachment>,
     /// The committed provider frame's timed authority, separate from the payload's claim.
-    pub timed_original: Option<rtdb_types::TimedJournalCutoff>,
+    pub timed_original: Option<rtdb_types::TimedLogCutoff>,
 }
 
 pub struct StoredLogRecord {
@@ -294,7 +294,7 @@ pub trait LogReplayTail: Send {
     fn read_local_attachment(&mut self, _head: ReplayHead) -> Result<Option<LogRecord>> { Ok(None) }
 }
 
-/// An installed journal's current ordinary budget and selected checkpoint.
+/// An installed log's current ordinary budget and selected checkpoint.
 #[derive(Clone, Copy, Debug)]
 pub struct AppendCapacity {
     pub available_bytes: u64,
@@ -329,7 +329,7 @@ pub trait SharedLog: Send + Sync {
     /// Replay reports a missing retained prefix as an error.
     async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>>;
 
-    /// Releases the inclusive committed prefix under the current writer and original journal identity.
+    /// Releases the inclusive committed prefix under the current writer and original log identity.
     async fn trim(
         &self,
         _ledger: &ReclamationLedger,
@@ -486,8 +486,8 @@ pub trait CheckpointKeyRetirement: Send + Sync {
 pub trait Log: Send + Sync {
     /// Supplies the opened provider's authority to retire its own checkpoint-covered keys.
     fn checkpoint_key_retirement(&self) -> Option<&dyn CheckpointKeyRetirement> { None }
-    /// The identity stored in the opened native replica journal, if it has a lineage header.
-    fn journal_lineage(&self) -> Option<uuid::Uuid> { None }
+    /// The identity stored in the opened native replica log, if it has a lineage header.
+    fn log_lineage(&self) -> Option<uuid::Uuid> { None }
     fn shared(&self) -> Option<&dyn SharedLog> { None }
     fn needs_published_recovery_checkpoint(&self) -> bool { false }
     /// This replica log confers offload access only through a delivered payload permit.
@@ -505,9 +505,9 @@ pub trait Log: Send + Sync {
     }
     /// This replica log requires accepted uploads to bind the exact catalog bytes.
     fn requires_checkpoint_digest(&self) -> bool { false }
-    /// The writable local journal holds its exclusive file lock for the lifetime of its writer.
+    /// The writable local log holds its exclusive file lock for the lifetime of its writer.
     fn has_exclusive_file_writer(&self) -> bool { false }
-    /// The reopened journal retains its synced prefix, and reads expose only that durable history.
+    /// The reopened log retains its synced prefix, and reads expose only that durable history.
     fn retains_synced_history(&self) -> bool { false }
     fn is_volatile_intake(&self) -> bool { false }
     /// Establishes an applied source position from the selected checkpoint when intake is volatile.
@@ -535,17 +535,17 @@ pub trait Log: Send + Sync {
     async fn enqueue_maintenance(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
         self.enqueue(payload, timestamp).await
     }
-    /// The ordinary journal bytes currently available, measured using the provider's charge in AppendCapacity.
+    /// The ordinary log bytes currently available, measured using the provider's charge in AppendCapacity.
     async fn available_append_capacity(&self) -> Result<Option<AppendCapacity>> { Ok(None) }
     /// In-process source owners can release bytes through this durably applied position.
     fn record_applied(&self, _through: LogOffset) {}
     /// Fixes append order only if the provider's final admission sample is inside
-    /// the guard. A journal cutoff also requires the timed original quorum.
+    /// the guard. A log cutoff also requires the timed original quorum.
     async fn enqueue_guarded(&self, _payload: Bytes, _guard: GuardedAppend<'_>) -> Result<AppendReceipt> {
         Err(Error::GuardedAppendUnsupported)
     }
     fn latest(&self) -> Result<LogOffset>;
-    /// Resolves a physical record offset to the one-based journal position.
+    /// Resolves a physical record offset to the one-based log position.
     fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
         if offset == LogOffset(-1) {
             return Ok(Pos(0));
@@ -554,13 +554,13 @@ pub trait Log: Send + Sync {
             requested: offset.0, first_retained: 0,
         })
     }
-    /// Resolves a journal position to its provider cursor. Position zero is the empty prefix.
+    /// Resolves a log position to its provider cursor. Position zero is the empty prefix.
     fn offset_at_position(&self, position: Pos) -> Result<LogOffset> {
         if position == Pos(0) {
             return Ok(LogOffset(-1));
         }
         i64::try_from(position.0 - 1).map(LogOffset)
-            .map_err(|_| Error::Task("Journal position exceeds the offset space".into()))
+            .map_err(|_| Error::Task("Log position exceeds the offset space".into()))
     }
     /// Releases the records before `boundary`, which no open replays any more.
     /// A provider that keeps its whole history retains them; a boundary at or below the floor is a no-op.
@@ -577,7 +577,7 @@ pub trait Log: Send + Sync {
     /// Captures record starts in [from, to), bounded by the current durable tip.
     /// A missing start within the captured tip is an error; starts beyond the tip return an empty range.
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn LogRange>>;
-    /// Holds the requested checkpoint and suffix when the journal owns checkpoint custody.
+    /// Holds the requested checkpoint and suffix when the log owns checkpoint custody.
     async fn protect_snapshot(
         &self, from: LogOffset, to: LogOffset, _root: [u8; 32],
     ) -> Result<ProtectedLogSnapshot> {
@@ -586,7 +586,7 @@ pub trait Log: Send + Sync {
     }
     /// Acquires the original retained interval and its erasure protection.
     async fn protect_range(&self, _from: LogOffset, _to: LogOffset) -> Result<ProtectedLogRange> {
-        Err(Error::Closed("The journal does not admit protected exact replay".into()))
+        Err(Error::Closed("The log does not admit protected exact replay".into()))
     }
     /// Reads record starts in [from, to), rejecting a missing retained start position.
     async fn read_range(&self, from: LogOffset, to: LogOffset) -> Result<Vec<LogRecord>>;

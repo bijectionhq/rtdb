@@ -125,9 +125,9 @@ A proof of a candidate is conditional on the explicitly stated contract and work
 | LOG08 · Publication and adoption | Partial | [Checkpoint selection and suffix replay](rtdb-engine-proof-evidence.md#main-evidence) · [Rust position packing and resume](rtdb-engine-proof-evidence.md#multi-evidence) |
 | LOG09 · Follower convergence | Partial | [Checkpoint selection and suffix replay](rtdb-engine-proof-evidence.md#main-evidence) |
 | LOG10 · Failure reporting | Partial | [Prepared cursor admission, refresh and refusal](rtdb-engine-proof-evidence.md#main-evidence) |
-| LOG11 · Stream separation | Partial | [Main Logkeeper reply rank](rtdb-engine-proof-evidence.md#main-evidence) · [Lean model of retained journal slot identity](rtdb-engine-proof-evidence.md#multi-evidence) |
+| LOG11 · Stream separation | Partial | [Main Logkeeper reply rank](rtdb-engine-proof-evidence.md#main-evidence) · [Lean model of retained log slot identity](rtdb-engine-proof-evidence.md#multi-evidence) |
 | LOG12 · Retained-history audit | Partial | [Lean page-chain and quorum certification laws, and online and offline native tests](rtdb-engine-proof-evidence.md#main-evidence) |
-| LOG13 · Terminal stream retirement | Partial | [Lean terminal control and all-replica settlement, Kani admission, and journal restart](rtdb-engine-proof-evidence.md#main-evidence) |
+| LOG13 · Terminal stream retirement | Partial | [Lean terminal control and all-replica settlement, Kani admission, and log restart](rtdb-engine-proof-evidence.md#main-evidence) |
 
 ## Memory trie and live indexing
 

@@ -1,6 +1,6 @@
 //! Restoring a database in place, to a time in its own history.
 //!
-//! A restore keeps the incarnation, its journal, its keys and every piece of monotone or erasure state: erase
+//! A restore keeps the incarnation, its log, its keys and every piece of monotone or erasure state: erase
 //! deadlines, notices, ancestors, holds and pins, custody revocations and transfers, and the Store floors.
 //! It rolls the definitions back to those set by the restore's time, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its

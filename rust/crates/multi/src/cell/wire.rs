@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use rtdb_directory::{Db, Pool};
-use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 

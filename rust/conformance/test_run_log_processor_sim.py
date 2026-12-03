@@ -280,10 +280,10 @@ class LogProcessorReferenceTest(unittest.TestCase):
                 {"event": "execution_finished", "descriptor": case, "status": "SUCCESSFUL"},
                 {"event": "plan_finished"},
             ]
-            journal = lane / "worker.jsonl"
+            log = lane / "worker.jsonl"
 
             def write_frames():
-                journal.write_text("\n".join(json.dumps({"sequence": n, **frame}) for n, frame in enumerate(frames)) + "\n")
+                log.write_text("\n".join(json.dumps({"sequence": n, **frame}) for n, frame in enumerate(frames)) + "\n")
 
             write_frames()
             self.assertEqual(sim.selected_invocation(run)[0], case["unique_id"])

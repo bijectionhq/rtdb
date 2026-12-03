@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn topic_config_provisions_the_default_durability_profile() {
-        let topic = new_topic("ordered-journal");
+        let topic = new_topic("ordered-log");
         assert_eq!(topic.num_partitions, 1);
         assert!(matches!(topic.replication, TopicReplication::Fixed(3)));
         let config: BTreeMap<_, _> = topic.config.into_iter().collect();

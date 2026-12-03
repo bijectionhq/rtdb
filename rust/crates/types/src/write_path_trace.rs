@@ -20,7 +20,7 @@ pub fn replica_read(database: &str, source: i64, offset: i64, started: Option<u6
     }
 }
 
-pub fn journal(path: &Path) -> Option<(&str, &str)> {
+pub fn db_log(path: &Path) -> Option<(&str, &str)> {
     let role = match path.file_name()?.to_str()? {
         "LOG" => "source",
         "REPLICA_LOG" => "replica",
@@ -34,8 +34,8 @@ pub fn journal(path: &Path) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 #[test]
-fn write_path_trace_classifies_paired_journals_at_their_database() {
-    assert_eq!(journal(Path::new("/data/bench_01/log/LOG")), Some(("bench_01", "source")));
-    assert_eq!(journal(Path::new("/data/bench_01/log/REPLICA_LOG")), Some(("bench_01", "replica")));
-    assert_eq!(journal(Path::new("/data/bench_01/storage/LOG")), None);
+fn write_path_trace_classifies_paired_logs_at_their_database() {
+    assert_eq!(db_log(Path::new("/data/bench_01/log/LOG")), Some(("bench_01", "source")));
+    assert_eq!(db_log(Path::new("/data/bench_01/log/REPLICA_LOG")), Some(("bench_01", "replica")));
+    assert_eq!(db_log(Path::new("/data/bench_01/storage/LOG")), None);
 }

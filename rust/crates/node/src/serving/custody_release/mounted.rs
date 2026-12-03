@@ -133,7 +133,7 @@ impl DatabaseCatalog {
     ) -> Result<CustodyProviderMount> {
         let attachment = self.database(database)?;
         let lifetime = attachment.custody_provider_lifetime();
-        let journal = attachment.original_custody_carrier_journal(
+        let db_log = attachment.original_custody_carrier_log(
             installation.authority,
             installation.writer.clone(),
             installation.observations.as_ref(),
@@ -143,7 +143,7 @@ impl DatabaseCatalog {
             .ok_or_else(release_unavailable)?;
         cancellation
             .run_until_cancelled(async {
-                let writer = journal.writer_fence(cancellation).await?;
+                let writer = db_log.writer_fence(cancellation).await?;
                 let head = driver.current_custody(cancellation).await?;
                 if !writer.matches(&head.meta, crate::SystemClock.now())? {
                     return Err(release_unavailable());
@@ -203,7 +203,7 @@ impl CapturedCustodyRank {
 
 pub struct MountedResponseRelease<'a> {
     owner: &'a CustodyResponseOwner,
-    journal: AttachedCustodyCarrierJournal<'a>,
+    db_log: AttachedCustodyCarrierLog<'a>,
     clock: &'a dyn Clock,
     cancellation: &'a CancellationToken,
 }
@@ -335,9 +335,9 @@ impl CustodyResponseOwner {
         cancellation: &'a CancellationToken,
     ) -> Result<MountedResponseRelease<'a>> {
         let installed = &self.provider.installation;
-        let journal = self
+        let db_log = self
             .database
-            .original_custody_carrier_journal(
+            .original_custody_carrier_log(
                 installed.authority,
                 installed.writer.clone(),
                 installed.observations.as_ref(),
@@ -345,7 +345,7 @@ impl CustodyResponseOwner {
             .with_lifetime(&self.provider.lifetime)?;
         Ok(MountedResponseRelease {
             owner: self,
-            journal,
+            db_log,
             clock,
             cancellation,
         })
@@ -369,8 +369,8 @@ impl CustodyResponseOwner {
 impl<'mount> MountedResponseRelease<'mount> {
     pub fn release(&self) -> ResponseRelease<'_> {
         ResponseRelease {
-            driver: self.journal.attachment(),
-            original: &self.journal,
+            driver: self.db_log.attachment(),
+            original: &self.db_log,
             clock: self.clock,
             cancellation: self.cancellation,
         }
@@ -505,7 +505,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let view = self
             .while_mounted(async {
                 release.current_with_writer(authority).await?;
-                self.journal
+                self.db_log
                     .attachment()
                     .query(source, false, self.clock.now(), self.cancellation)
                     .await

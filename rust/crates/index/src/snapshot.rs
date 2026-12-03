@@ -101,10 +101,10 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug)]
 pub struct OwnedRoutingInventory {
     pub data_events: i64,
-    pub journal_events: i64,
+    pub log_events: i64,
     pub mask_events: i64,
     has_data_tries: bool,
-    has_journal_tries: bool,
+    has_log_tries: bool,
 }
 
 impl OwnedRoutingInventory {
@@ -112,8 +112,8 @@ impl OwnedRoutingInventory {
         self.data_events == 0 && self.mask_events == 0 && !self.has_data_tries
     }
 
-    pub fn journal_exhausted(self) -> bool {
-        self.data_exhausted() && self.journal_events == 0 && !self.has_journal_tries
+    pub fn log_exhausted(self) -> bool {
+        self.data_exhausted() && self.log_events == 0 && !self.has_log_tries
     }
 }
 
@@ -349,13 +349,13 @@ impl Snapshot {
     /// and replay all contribute through the same relation event frontiers.
     pub fn owned_routing_inventory(&self, owner: &str, relation: &OwnedRelation) -> Result<OwnedRoutingInventory> {
         let data = relation.table(owner);
-        let journal = relation.change_journal(owner)?;
+        let db_log = relation.change_log(owner)?;
         Ok(OwnedRoutingInventory {
             data_events: self.relation_event_frontier(&data)?,
-            journal_events: self.relation_event_frontier(&journal)?,
+            log_events: self.relation_event_frontier(&db_log)?,
             mask_events: self.relation_event_frontier(&relation.purge_table(owner))?,
             has_data_tries: self.visible.trie_catalog.has_current_tries(&data),
-            has_journal_tries: self.visible.trie_catalog.has_current_tries(&journal),
+            has_log_tries: self.visible.trie_catalog.has_current_tries(&db_log),
         })
     }
 
@@ -459,19 +459,19 @@ mod owned_routing_tests {
     use super::OwnedRoutingInventory;
 
     #[test]
-    fn an_empty_inventory_has_no_data_journal_tries_or_masks() {
+    fn an_empty_inventory_has_no_data_log_tries_or_masks() {
         let empty = OwnedRoutingInventory {
             data_events: 0,
-            journal_events: 0,
+            log_events: 0,
             mask_events: 0,
             has_data_tries: false,
-            has_journal_tries: false,
+            has_log_tries: false,
         };
-        assert!(empty.journal_exhausted());
+        assert!(empty.log_exhausted());
         assert!(!(OwnedRoutingInventory { mask_events: 1, ..empty }).data_exhausted());
         assert!(!(OwnedRoutingInventory { has_data_tries: true, ..empty }).data_exhausted());
-        assert!(!(OwnedRoutingInventory { has_journal_tries: true, ..empty }).journal_exhausted());
-        assert!(!(OwnedRoutingInventory { journal_events: 1, ..empty }).journal_exhausted());
+        assert!(!(OwnedRoutingInventory { has_log_tries: true, ..empty }).log_exhausted());
+        assert!(!(OwnedRoutingInventory { log_events: 1, ..empty }).log_exhausted());
     }
 }
 

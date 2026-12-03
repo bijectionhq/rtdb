@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_directory::{MemberRole, Registers, now_ms};
 use rtdb_identity::Certified;
-use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::agent::Agent;
@@ -49,7 +49,7 @@ impl Handler for NodeHandler {
             )),
             // As a takeover: only a node of this pool claims a handoff here; the claim itself re-reads the head.
             Request::ClaimHandoff { inc, handed, last_writer } if self.pool_node(&peer).await => {
-                let (handed, last_writer) = (rtdb_journal_logkeeper::log::HeadVersion(handed), rtdb_journal_logkeeper::log::WriterKey(last_writer));
+                let (handed, last_writer) = (rtdb_logkeeper::log::HeadVersion(handed), rtdb_logkeeper::log::WriterKey(last_writer));
                 match self.agent.claim_handoff(inc, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),

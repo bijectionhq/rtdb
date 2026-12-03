@@ -70,7 +70,7 @@ impl PreparedBatch {
     }
 }
 
-/// A durable Submit payload. The journal binds its predecessor and payload to the writer's ordered cut.
+/// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
 #[must_use]
 #[derive(Debug)]
 pub struct SubmitFrame(PreparedBatch);
@@ -172,7 +172,7 @@ impl SubmitFrame {
         self.0.outcome()
     }
 
-    /// Reconstruct the receipt at the original applied cut using the verified outer journal record's digest.
+    /// Reconstruct the receipt at the original applied cut using the verified outer log record's digest.
     pub fn retained_receipt(
         &self,
         applied_head: Head,

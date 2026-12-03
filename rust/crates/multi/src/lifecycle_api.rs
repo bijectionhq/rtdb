@@ -51,7 +51,7 @@ use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_directory::{Cell, Db, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
-use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

@@ -500,7 +500,7 @@ Claim counting still consumes its leading delta.
 The ordered resolver checks the new claim against its active slot and strips cached claim segments only when their original close and matching partition retirement fence admit that change.
 The epoch scanner retires each signed record only at its certified Original publication and epoch.
 A funded timed row publication can carry the same certificate in its accepted primary append.
-Journal replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
+Log replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).
 The provider authenticates that exact Original close and the frozen inventory across every requested route at that cut, then reads each publication's serving exclusion and key destruction terminal.
 The provider signs `null` while evidence is pending, or returns `request`, `generation_count`, `inventory_sha256`, `keys` and `exhausted`.
@@ -716,7 +716,7 @@ The RTDB fold compares the native records and carrier digest sets to the pinned 
 The consumer defines the canonical key commitments over its typed key coordinates in the commissioned application scope.
 The owner supplies a stable key and evidence digest for its positive durable receipt.
 Unknown members, extra carriers, unsupported populations and uncertain ownership leave the destination private.
-The source journals each exact enrollment and the managed catalog verifies the complete set before the first ready transition.
+The source logs each exact enrollment and the managed catalog verifies the complete set before the first ready transition.
 An existing native forward with only a copy terminal remains an outstanding obligation after replay.
 
 After the Original orders its group revocation, the selected source writer settles native dependent custody with the exact destination name, reservation, group and `NativeCustodyFence`.
@@ -737,7 +737,7 @@ It waits for the RTDB provider drain and Original key-reader drain before destro
 The distinct destination needs an installed application-key and response-registry authority that can establish a complete destination reverse roster and independently confirm the irreversible close.
 Commission the exact destination installation, application key namespace, reader admission owner and durable response registry, and bind their retained receipts to the same scope.
 The Original retirement worker can continue using its current drain call once the trusted host drives each dependent settlement.
-Upgrade source journal readers and managed catalog publishers before enabling the new ordered records.
+Upgrade source log readers and managed catalog publishers before enabling the new ordered records.
 Carrier delivery requires a paired consumer with independent application family and key-reader authority and ordered Original response admission through disposal.
 
 #### Stock private custody transport
@@ -804,7 +804,7 @@ The source ingress uses the existing mTLS server and the existing bounded JSON r
 Use the selected current Original writer host with its mounted Original custody provider.
 
 An observer with `inherited_reads: true` receives an additional `source_generation` field in the `/observe` enrollment request.
-The witness is `{pinned_source,writer_epoch,key_generation}` for the selected native source journal.
+The witness is `{pinned_source,writer_epoch,key_generation}` for the selected native source log.
 Before retaining that enrollment, read the same witness through the independently pinned source connection at `POST /rtdb/native-dependent-custody/v1/enrollment/source` with `{"version":1,"scope":SCOPE}`.
 The source replies with `kind: "source_generation"` and `source_generation` for the exact copied scope, even before destination publication.
 The destination binds the matching witness and exact metadata roster into its retained enrollment evidence and returns the existing enrollment shape.
@@ -827,7 +827,7 @@ The source calls the commissioned destination `/observe` with `observation.kind:
 The independent destination registry returns `kind: "inherited_registration"` and `registration: {release,receipt}` for the same still-live persisted part, or `kind: "pending"` while evidence is unresolved.
 The `receipt` carries the retained `key` and `evidence_sha256`.
 The source re-derives the complete proof on both sides of the destination registry observation and verifies the exclusive cutoff before returning `kind: "release_checked"` with `receipt` and `expires_at`.
-An Original owner or journal generation move requires a fresh proof and corresponding registered part before any new release check can succeed.
+An Original owner or log generation move requires a fresh proof and corresponding registered part before any new release check can succeed.
 
 For actual delivery, the current Original authority must prepare, stage and promote the same registrations, then order the frame using `MountedResponseRelease::admit_registered_response`.
 The existing Flight action `rtdb.custody.v1.Release` takes `operation: "admit"`, `registrations`, `frame_sha256` and Original Flight `read_proofs`.

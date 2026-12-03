@@ -236,7 +236,7 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2).saturating_add(2 * std::mem::size_of::<Node>() + 256) }
 
 /// Custody a storage owner granted for one read of a captured catalog, carried by the snapshot that read it.
-/// Only a hosted journal's protected snapshot grants any. Local and object-store residences grant none and keep no reader
+/// Only a hosted log's protected snapshot grants any. Local and object-store residences grant none and keep no reader
 /// state: a superseded file stays readable for the garbage-collection window, as in XTDB.
 pub struct CatalogAdmission {
     residence: Arc<()>,

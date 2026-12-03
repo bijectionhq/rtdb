@@ -15,7 +15,7 @@
   ["hold-replica-position", 1, "", -1, "", -1],
   ["hold-replica-position", 2, "", -1, "", -1],
   ["begin-body-upload", -1, "", -1, "", -1],
-  ["lose-historical-journal", -1, "", -1, "", -1],
+  ["lose-historical-log", -1, "", -1, "", -1],
   ["enroll-repair-inventory", -1, "primary", -1, "", -1],
   ["publish-checkpoint", 1, "", -1, "", -1],
   ["install-body-census", 2, "", -1, "", -1],

@@ -36,7 +36,7 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
 }
 
 /// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
-/// passes it by `retention`. The node's clock never decides it, so every replica of the journal agrees.
+/// passes it by `retention`. The node's clock never decides it, so every replica of the log agrees.
 fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
     let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
     witnessed_lo.is_some_and(|lo| lo.0 >= time.0.saturating_add(retention))
@@ -79,7 +79,7 @@ fn entity_id(key: &[u8]) -> EntityId {
 fn head(view: &View<'_>) -> Head {
     let position = view.cut.basis.position();
     Head {
-        cut: KernelCut { incarnation: adapter::journal_incarnation(view.cut.basis.incarnation()), through: Pos(position) },
+        cut: KernelCut { incarnation: adapter::log_incarnation(view.cut.basis.incarnation()), through: Pos(position) },
         time: (position > 0).then_some(view.cut.system_time),
     }
 }
@@ -154,11 +154,11 @@ impl Predecessor for ViewPredecessor {
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
-fn retained(stored: &StoredReceipt, journal: rtdb_types::kernel::Incarnation) -> Result<RetainedReceipt> {
+fn retained(stored: &StoredReceipt, db_log: rtdb_types::kernel::Incarnation) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
     let position = Pos(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
-    let head = Head { cut: KernelCut { incarnation: journal, through: position }, time: Some(receipt.system_time) };
+    let head = Head { cut: KernelCut { incarnation: db_log, through: position }, time: Some(receipt.system_time) };
     let recorded = receipt.adapter.and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
@@ -347,11 +347,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
-    let journal = adapter::journal_incarnation(head.basis.incarnation());
+    let db_log = adapter::log_incarnation(head.basis.incarnation());
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (KernelCut { incarnation: journal, through: Pos(head.basis.position()) })
+        || frame.predecessor().cut != (KernelCut { incarnation: db_log, through: Pos(head.basis.position()) })
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
         || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.timed_store.is_some()
@@ -398,7 +398,7 @@ mod tests {
 
     impl Predecessor for Genesis {
         fn head(&self) -> Head {
-            Head { cut: KernelCut { incarnation: adapter::journal_incarnation(DATABASE), through: Pos(0) }, time: None }
+            Head { cut: KernelCut { incarnation: adapter::log_incarnation(DATABASE), through: Pos(0) }, time: None }
         }
         fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
         fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
@@ -411,7 +411,7 @@ mod tests {
 
     fn submit() -> adapter::Submit {
         adapter::Submit {
-            incarnation: adapter::journal_incarnation(DATABASE).0,
+            incarnation: adapter::log_incarnation(DATABASE).0,
             retry_key: vec![1; 16],
             requested: Timestamp(100),
             guards: Vec::new(),
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn an_adapter_record_carries_its_frame_through_the_journal_and_is_bound_to_it() {
+    fn an_adapter_record_carries_its_frame_through_the_log_and_is_bound_to_it() {
         let encoded = TransactionRecord::Tx(record()).encode().unwrap();
         let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&encoded).unwrap() else { panic!("a transaction record") };
         assert_eq!(decoded.adapter_frame, record().adapter_frame);
@@ -496,8 +496,8 @@ mod tests {
         assert_eq!(refused(|tx| tx.receipt.system_time = Timestamp(101)), invalid, "a time the frame did not assign");
         assert_eq!(refused(|tx| tx.receipt.adapter = None), invalid, "a receipt without the frame's evidence");
         assert_eq!(refused(|tx| tx.adapter_frame = None), invalid, "adapter evidence without a frame");
-        let other_journal = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
-        assert_eq!(other_journal.unwrap_err().code, invalid, "a frame bound to another database's journal");
+        let other_log = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
+        assert_eq!(other_log.unwrap_err().code, invalid, "a frame bound to another database's log");
     }
 
     #[test]

@@ -15,7 +15,7 @@ impl KafkaLog {
         if !self.replica_references {
             return Err(Anomaly::unsupported(
                 "rtdb.kafka/barrier-log-role",
-                "Only a replica journal can append a read barrier",
+                "Only a replica log can append a read barrier",
             ));
         }
         let encoded = barrier.encode();

@@ -14,7 +14,7 @@ use crate::Database;
 pub enum Membership {
     Durable { primary: DatabaseConfig, skipped: BTreeSet<String> },
     Fixed(BTreeMap<String, DatabaseConfig>),
-    /// Catalog membership is ordered by the journal runtime. Local attachment follows that order.
+    /// Catalog membership is ordered by the log runtime. Local attachment follows that order.
     Managed(BTreeMap<String, DatabaseConfig>),
     /// The node holds exactly what a placement authority outside it attaches and detaches locally, and nothing starts open.
     /// Instructions carried by a database's log are refused, as for a fixed catalog.

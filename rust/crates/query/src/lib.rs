@@ -115,5 +115,5 @@ pub use owned_relation::{
     try_owned_lifetime_range_expiry,
 };
 
-mod owned_journal;
-pub use owned_journal::{OwnedJournalHeader, read_owned_journal_header};
+mod owned_log;
+pub use owned_log::{OwnedLogHeader, read_owned_log_header};

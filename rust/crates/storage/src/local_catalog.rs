@@ -83,7 +83,7 @@ impl LocalCatalogLedger {
         if !closed && prior.is_some_and(|prior| {
             !covers(cut, prior) && !(same_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
         }) {
-            return Err(invalid("The local catalog floor belongs to a different storage root or newer journal"));
+            return Err(invalid("The local catalog floor belongs to a different storage root or newer log"));
         }
         Ok(closed)
     }

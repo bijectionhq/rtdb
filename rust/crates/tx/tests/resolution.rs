@@ -1755,10 +1755,10 @@ async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() 
             put("briefly", 8, 400, 500),
         ]), &context).await.unwrap();
     assert!(shadowed.result().committed(), "{:?}", shadowed.result().error());
-    let journal = relation.change_journal("owner").unwrap();
-    let journal_batch = shadowed.writes().tables()[&journal].batch().unwrap();
-    let StoredOperation::Put(entry) = journal_batch.view().read_event(0).unwrap().operation else {
-        panic!("Expected an owned journal entry");
+    let db_log = relation.change_log("owner").unwrap();
+    let log_batch = shadowed.writes().tables()[&db_log].batch().unwrap();
+    let StoredOperation::Put(entry) = log_batch.view().read_event(0).unwrap().operation else {
+        panic!("Expected an owned log entry");
     };
     let key = |key| FixedRangeKey::from_cells(
         &Value::Binary(vec![key]), &rtdb_types::EntityId::String("briefly".into()),
@@ -1857,7 +1857,7 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     assert_eq!(changed.result().error().unwrap().code, "rtdb.hosted/stale-control");
     assert!(!changed.writes().tables().contains_key(&facts.table("owner")));
 
-    let staging_deadline = || TxOp::OwnedDeadline { until: Timestamp(200), recheck_at_staging: true, journal_before: None };
+    let staging_deadline = || TxOp::OwnedDeadline { until: Timestamp(200), recheck_at_staging: true, log_before: None };
     let apply_staged = |resolver: &mut TxResolver| {
         while let Some(staged) = resolver.take_head() { state.apply(staged.writes()).unwrap(); }
     };
@@ -1903,7 +1903,7 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     let physical = TxOp::OwnedDeadline {
         until: Timestamp(200),
         recheck_at_staging: true,
-        journal_before: Some(rtdb_types::TimedJournalCutoff::new(Timestamp(220), [7; 32]).unwrap()),
+        log_before: Some(rtdb_types::TimedLogCutoff::new(Timestamp(220), [7; 32]).unwrap()),
     };
     let refused = staging_only.resolve_source_for_writer(
         state.snapshot(), rtdb_types::kernel::Pos(6), SourcePosition(6), Timestamp(106),

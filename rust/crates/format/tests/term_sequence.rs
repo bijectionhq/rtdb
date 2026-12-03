@@ -161,30 +161,30 @@ fn a_direct_placed_commit_keeps_its_source_and_replica_positions_separate() {
 }
 
 #[test]
-fn a_physical_acceptance_stage_seals_its_journal_cutoff_with_the_clock_certificate() {
+fn a_physical_acceptance_stage_seals_its_log_cutoff_with_the_clock_certificate() {
     let source = SourcePosition(1);
     let placement = PlacedAttemptScope::new("replica", 1).unwrap().issue()
         .identify(source, Some("owner")).unwrap();
-    let stage = |journal_cutoff_micros, clock_certificate_sha256| pb::ResolvedTx {
+    let stage = |log_cutoff_micros, clock_certificate_sha256| pb::ResolvedTx {
         tx_id: Some(source.0), system_time_micros: Some(100), src_msg_id: Some(source.0), committed: Some(true),
         placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placement).into()),
         acceptance_stage: Some(pb::AcceptanceStage {
-            clock_upper_micros: Some(198), cutoff_micros: Some(200), journal_cutoff_micros, clock_certificate_sha256,
+            clock_upper_micros: Some(198), cutoff_micros: Some(200), log_cutoff_micros, clock_certificate_sha256,
         }),
         ..Default::default()
     };
-    let journal = stage(Some(210), Some(vec![7; 32])).checked_acceptance_stage().unwrap().unwrap().journal.unwrap();
-    assert_eq!(journal.before(), Timestamp(210));
-    assert_eq!(journal.certificate_sha256(), [7; 32]);
+    let db_log = stage(Some(210), Some(vec![7; 32])).checked_acceptance_stage().unwrap().unwrap().db_log.unwrap();
+    assert_eq!(db_log.before(), Timestamp(210));
+    assert_eq!(db_log.certificate_sha256(), [7; 32]);
     let equal = stage(Some(200), Some(vec![9; 32]))
         .checked_acceptance_stage()
         .unwrap()
         .unwrap()
-        .journal
+        .db_log
         .unwrap();
     assert_eq!(equal.before(), Timestamp(200));
     assert_eq!(equal.certificate_sha256(), [9; 32]);
-    assert!(stage(None, None).checked_acceptance_stage().unwrap().unwrap().journal.is_none());
+    assert!(stage(None, None).checked_acceptance_stage().unwrap().unwrap().db_log.is_none());
     for (cutoff, certificate) in [
         (Some(210), None), (None, Some(vec![7; 32])), (Some(199), Some(vec![7; 32])),
         (Some(210), Some(vec![0; 32])), (Some(210), Some(vec![7; 31])),

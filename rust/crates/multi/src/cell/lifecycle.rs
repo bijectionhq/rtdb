@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
 use rtdb_db::ParentRoot;
-use rtdb_journal_logkeeper::log::{
+use rtdb_logkeeper::log::{
     CellId, DbRef, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey, db_ref,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -826,7 +826,7 @@ impl CellLifecycle {
     // ---------------------------------------------------------------------------------------------
     // History window (O7)
 
-    /// O7: set `name`'s history window, on its writer. A parked database wakes for it: the window is a journalled
+    /// O7: set `name`'s history window, on its writer. A parked database wakes for it: the window is a logged
     /// record, so a writer appends it. Bounds: `(0, cap]`, the cap being the route's tier's ([`check_window`]): this
     /// node re-reads the route rather than trust the control process's check. Widening applies only going forward;
     /// history the old window already let go stays gone.
@@ -985,8 +985,8 @@ impl CellLifecycle {
             root: None,
             successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
             lost: true,
-            evidence: Some(rtdb_journal_logkeeper::log::LossEvidence {
-                keepers: evidence.keepers.iter().copied().map(rtdb_journal_logkeeper::log::KeeperId).collect(),
+            evidence: Some(rtdb_logkeeper::log::LossEvidence {
+                keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
                 statement: bytes::Bytes::from(evidence.statement.clone()),
             }),
         };

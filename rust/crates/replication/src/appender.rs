@@ -65,7 +65,7 @@ impl PendingWrite {
                 .and_then(|length| length.checked_add(8192))
                 .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending table retirement allocation size overflow")),
             WriteBody::Kernel(ChainedBody::SketchesDropped(tables)) => tables.capacity()
-                .checked_mul(size_of::<rtdb_format::journal::DroppedSketches>())
+                .checked_mul(size_of::<rtdb_format::db_log::DroppedSketches>())
                 .and_then(|length| length.checked_add(8192))
                 .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending sketch drop allocation size overflow")),
             WriteBody::Kernel(_) => Ok(8192),
@@ -427,7 +427,7 @@ impl ReplicaAppender {
                 None
             }
             Ok(None) if chained => Some(Err(Anomaly::fault(
-                "rtdb/journal-regressed", "A chained append has no durable stored digest",
+                "rtdb/log-regressed", "A chained append has no durable stored digest",
             ))),
             Ok(None) => None,
             Err(error) => Some(Err(error)),

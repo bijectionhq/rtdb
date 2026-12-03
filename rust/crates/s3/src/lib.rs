@@ -208,10 +208,10 @@ impl S3Config {
     ) -> Result<Arc<RemoteStore>> {
         let cell = kind == StoreKind::Cell;
         #[cfg(feature = "versioning")]
-        let uploads = (cell && io.publication_journal().is_some())
+        let uploads = (cell && io.publication_log().is_some())
             .then(|| self.authorized_inventory(prefix.clone(), &authorization)).transpose()?;
         #[cfg(not(feature = "versioning"))]
-        if cell && io.publication_journal().is_some() {
+        if cell && io.publication_log().is_some() {
             return Err(Anomaly::incorrect("xtdb.aws/managed-uploads", "Managed cell publications require S3 inventory support"));
         }
         let (endpoint, virtual_hosted) = self.endpoint_addressing()?;

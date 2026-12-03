@@ -207,7 +207,7 @@ pub trait OriginalCarrierObservations: Send + Sync {
     }
 }
 
-pub struct AttachedCustodyCarrierJournal<'a> {
+pub struct AttachedCustodyCarrierLog<'a> {
     attachment: &'a dyn ServingDriver,
     authority: CustodyCarrierAuthority,
     writer: OriginalWriterPoint,
@@ -215,7 +215,7 @@ pub struct AttachedCustodyCarrierJournal<'a> {
     lifetime: Option<&'a CancellationToken>,
 }
 
-impl<'a> AttachedCustodyCarrierJournal<'a> {
+impl<'a> AttachedCustodyCarrierLog<'a> {
     pub(crate) fn new(
         attachment: &'a dyn ServingDriver,
         authority: CustodyCarrierAuthority,
@@ -298,7 +298,7 @@ pub fn original_writer_commitment(installation: [u8; 16], request_key: &[u8]) ->
 }
 
 #[async_trait]
-impl CustodyCarrierJournal for AttachedCustodyCarrierJournal<'_> {
+impl CustodyCarrierLog for AttachedCustodyCarrierLog<'_> {
     fn authority(&self, attachment: &dyn ServingDriver) -> Result<CustodyCarrierAuthority> {
         if self.lifetime.is_some_and(CancellationToken::is_cancelled)
             || !std::ptr::addr_eq(attachment, self.attachment)

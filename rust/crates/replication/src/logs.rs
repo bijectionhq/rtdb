@@ -176,8 +176,8 @@ impl PartitionLogs {
         self.placed_transfer().is_some_and(|transfer| transfer.after < offset && offset <= transfer.through)
     }
 
-    pub(crate) fn source_journal_lineage(&self) -> Option<uuid::Uuid> { self.source.journal_lineage() }
-    pub(crate) fn replica_journal_lineage(&self) -> Option<uuid::Uuid> { self.replica.journal_lineage() }
+    pub(crate) fn source_log_lineage(&self) -> Option<uuid::Uuid> { self.source.log_lineage() }
+    pub(crate) fn replica_log_lineage(&self) -> Option<uuid::Uuid> { self.replica.log_lineage() }
 
     pub fn source_floor(&self) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, -1) }
     pub fn replica_floor(&self) -> Result<ReplicaPosition> { ReplicaPosition::from_epoch_offset(self.replica_epoch, -1) }
@@ -185,7 +185,7 @@ impl PartitionLogs {
         let first_retained = self.replica.retained_floor().await?.unwrap_or(LogOffset(0));
         if first_retained.0 < 0 {
             return Err(Anomaly::fault(
-                "rtdb/journal-regressed",
+                "rtdb/log-regressed",
                 "The provider reported a negative retained replica offset",
             ));
         }
@@ -223,7 +223,7 @@ impl PartitionLogs {
         let barrier = rtdb_format::envelope::barrier::Barrier::new(seen, *uuid::Uuid::new_v4().as_bytes())?;
         let observed = shared.read_back_barrier(barrier).await?;
         if observed.offset.0 < 0 {
-            return Err(Anomaly::fault("rtdb/journal-regressed", "The replica barrier has no position"));
+            return Err(Anomaly::fault("rtdb/log-regressed", "The replica barrier has no position"));
         }
         Ok(ReplicaMetadata {
             position: ReplicaPosition::from_epoch_offset(self.replica_epoch, observed.offset.0)?,
@@ -248,7 +248,7 @@ impl PartitionLogs {
         let allocation = self.memory.reserve(head.allocation_bound)?;
         let record = tail.read_stored_head(head, ReadReservation::new(head.allocation_bound, allocation)).await?;
         if record.record.metadata != head.metadata {
-            return Err(Anomaly::fault("rtdb/journal-regressed", "Kafka replaced the prepared replica frame"));
+            return Err(Anomaly::fault("rtdb/log-regressed", "Kafka replaced the prepared replica frame"));
         }
         Ok(record)
     }
@@ -397,7 +397,7 @@ impl PartitionLogs {
     pub(crate) fn suspend_data(&self, suspend: bool) { self.data_suspended.store(suspend, Ordering::Release); }
     pub(crate) fn require_data_intake(&self) -> Result<()> {
         if self.data_suspended() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, APPEND_CAPACITY, "The replica journal is freeing ordinary write capacity"));
+            return Err(Anomaly::new(AnomalyCategory::Busy, APPEND_CAPACITY, "The replica log is freeing ordinary write capacity"));
         }
         Ok(())
     }
@@ -422,7 +422,7 @@ impl PartitionLogs {
 
     fn encode_replica(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, header: Option<Header>, memory: &Arc<MemoryBudget>) -> Result<AppendBuffer> {
         let chained = header.map(|header| -> Result<_> {
-            let sequence = sequence.ok_or_else(|| Anomaly::fault("rtdb/journal-regressed", "The chained append has no sequence"))?;
+            let sequence = sequence.ok_or_else(|| Anomaly::fault("rtdb/log-regressed", "The chained append has no sequence"))?;
             Ok((header, sequence))
         }).transpose()?;
         let length = match chained {
@@ -450,10 +450,10 @@ impl PartitionLogs {
             ReplicaEnvelope::maximum_encoded_len(body)
         };
         let maximum = self.replica.maximum_append_bytes().ok_or_else(|| Anomaly::unsupported(
-            "rtdb/interactive-inline", "The standalone journal must declare its inline capacity",
+            "rtdb/interactive-inline", "The standalone log must declare its inline capacity",
         ))?;
         if size > maximum {
-            return Err(Anomaly::incorrect("rtdb/interactive-inline", "The prepared transaction exceeds the local journal's inline capacity")
+            return Err(Anomaly::incorrect("rtdb/interactive-inline", "The prepared transaction exceeds the local log's inline capacity")
                 .with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
         }
         let read = size.checked_add(1024).and_then(|bytes| bytes.checked_mul(2)).ok_or_else(size_overflow)?;
@@ -473,15 +473,15 @@ impl PartitionLogs {
         allow_offload: bool, before_enqueue: impl FnOnce(&[u8]) -> Result<()>, memory: &Arc<MemoryBudget>) -> Result<ReplicaReceipt> {
         let stage = match body {
             ReplicaBody::ResolvedTx(tx) => tx.checked_acceptance_stage()?
-                .map(|stage| (stage.clock_upper, stage.cutoff, stage.journal)),
+                .map(|stage| (stage.clock_upper, stage.cutoff, stage.db_log)),
             ReplicaBody::NoOp(message) => crate::serving::funded_guard(message)?
-                .map(|(upper, cutoff, journal)| (upper, cutoff, Some(journal))),
+                .map(|(upper, cutoff, db_log)| (upper, cutoff, Some(db_log))),
             _ => None,
         };
         let mut payload = self.encode_replica(term, sequence, body, header, memory)?;
         before_enqueue(replica_body_bytes(payload.payload(), header.is_some())?)?;
-        if let Some((upper, cutoff, journal)) = stage {
-            let guard = GuardedAppend::new(&clock, upper, cutoff, journal);
+        if let Some((upper, cutoff, db_log)) = stage {
+            let guard = GuardedAppend::new(&clock, upper, cutoff, db_log);
             let receipt = self.replica.enqueue_buffer(&mut payload, AppendMode::Guarded(guard)).await.map_err(|error| match error {
                 error @ StorageError::GuardedAppendCutoff => Anomaly::new(AnomalyCategory::Unavailable, STRICT_DISPATCH_CUTOFF, error.to_string()),
                 error @ StorageError::GuardedAppendUnavailable => Anomaly::new(AnomalyCategory::Unavailable, STRICT_DISPATCH_UNAVAILABLE, error.to_string()),
@@ -572,7 +572,7 @@ impl PartitionLogs {
         let check_selector = |term, sequence| {
             if selector.is_some_and(|selector| !selector.matches_replica(term, sequence)) {
                 return Err(Anomaly::fault(
-                    "rtdb/journal-regressed",
+                    "rtdb/log-regressed",
                     "Replica record disagrees with its authenticated selector",
                 ));
             }
@@ -626,7 +626,7 @@ impl PartitionLogs {
             && record.timed_original != Some(cutoff)
         {
             return Err(Anomaly::fault("rtdb/timed-original-proof",
-                "The replica delivery does not attest the funded record's original journal cutoff"));
+                "The replica delivery does not attest the funded record's original log cutoff"));
         }
         let fingerprint = if Some(term) == own_term && matches!(&envelope.message, ReplicaBody::ResolvedTx(_) | ReplicaBody::OversizedMessage(_)) {
             let bytes = replica_body_bytes(&record.payload, link.is_some())?;
@@ -772,7 +772,7 @@ fn admit_fresh_replica_target(
 
     let target = Pos::from_zero_based_offset(barrier.0).ok_or_else(|| {
         Anomaly::fault(
-            "rtdb/journal-regressed",
+            "rtdb/log-regressed",
             "The replica barrier has no position",
         )
     })?;
@@ -780,7 +780,7 @@ fn admit_fresh_replica_target(
     rtdb_fold::token::admit_fresh_token(applied_at_request.max(requested).0, predecessor).map_err(
         |error| {
             Anomaly::fault(
-                "rtdb/journal-regressed",
+                "rtdb/log-regressed",
                 format!(
                     "Replica barrier at {} is behind required cut {}",
                     error.head, error.requested
@@ -801,7 +801,7 @@ mod fresh_target_tests {
         for (installed, requested) in [(Pos(2), Pos(3)), (Pos(3), Pos(2))] {
             let refused =
                 admit_fresh_replica_target(installed, requested, LogOffset(2)).unwrap_err();
-            assert_eq!(refused.code, "rtdb/journal-regressed");
+            assert_eq!(refused.code, "rtdb/log-regressed");
         }
         assert_eq!(
             admit_fresh_replica_target(Pos(2), Pos(3), LogOffset(3)).unwrap(),

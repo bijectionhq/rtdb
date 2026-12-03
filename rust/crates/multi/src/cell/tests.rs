@@ -12,8 +12,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
-use rtdb_journal_logkeeper::log::memory::MemoryLog;
-use rtdb_journal_logkeeper::log::{
+use rtdb_logkeeper::log::memory::MemoryLog;
+use rtdb_logkeeper::log::{
     Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, ForkFrom as LogForkFrom, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogError,
     LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, SegmentId, SegmentRef, Versioned, WriterKey,
 };
@@ -65,7 +65,7 @@ fn birth_window(window: Duration) -> Result<Duration> {
 
 /// A parent root the fake storage ignores, for a test calling storage directly.
 fn any_parent(db: Db) -> ParentRoot {
-    use rtdb_journal_logkeeper::log::{CellId, EMPTY_CHAIN, PoolId, RootBasis, RootPrev, db_ref};
+    use rtdb_logkeeper::log::{CellId, EMPTY_CHAIN, PoolId, RootBasis, RootPrev, db_ref};
     ParentRoot {
         parent: db_ref(CellId::new("cell").unwrap(), PoolId::new("p").unwrap(), db_id(db)),
         prev: RootPrev { root: [0; 32], through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, leaves: Vec::new() },
@@ -1664,7 +1664,7 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
 
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
-    use rtdb_journal_logkeeper::log::logkeeper::{Condition, RegisterError, RegisterStore};
+    use rtdb_logkeeper::log::logkeeper::{Condition, RegisterError, RegisterStore};
     let heads = super::HeadRegisters(Arc::clone(registers().store()));
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(heads.get(key).await, Ok(None));
@@ -1675,7 +1675,7 @@ async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     assert_eq!(heads.get(key).await, Ok(Some((Bytes::from_static(b"hot"), second))));
 }
 
-const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, journal: rtdb_journal_logkeeper::JournalId(9) };
+const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: rtdb_logkeeper::LogId(9) };
 
 async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::Subject {
@@ -1685,12 +1685,12 @@ async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identi
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
-fn discovery() -> Arc<rtdb_journal_logkeeper::log::logkeeper::HintDiscovery> { Arc::default() }
+fn discovery() -> Arc<rtdb_logkeeper::log::logkeeper::HintDiscovery> { Arc::default() }
 
-fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_journal_logkeeper::log::logkeeper::KeeperHint {
-    rtdb_journal_logkeeper::log::logkeeper::KeeperHint {
-        keeper: rtdb_journal_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
-        formats: vec![rtdb_journal_logkeeper::log::LOG_FORMAT], state: rtdb_journal_logkeeper::log::logkeeper::HintState::Serving,
+fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::logkeeper::KeeperHint {
+    rtdb_logkeeper::log::logkeeper::KeeperHint {
+        keeper: rtdb_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
+        formats: vec![rtdb_logkeeper::log::LOG_FORMAT], state: rtdb_logkeeper::log::logkeeper::HintState::Serving,
         expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, incarnation: 1, forgotten: 0,
     }
 }
@@ -1716,14 +1716,14 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_the_forget_obje
 
 #[tokio::test]
 async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
-    use rtdb_journal_logkeeper::log::{Next, logkeeper::{self, KeeperPort, MemoryKeepers}};
+    use rtdb_logkeeper::log::{Next, logkeeper::{self, KeeperPort, MemoryKeepers}};
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let registers = registers();
     let me = identity.key().digest();
-    let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
+    let cell = rtdb_logkeeper::log::CellId::new("cell").unwrap();
+    let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
     let logs = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
@@ -1740,12 +1740,12 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
 
 #[tokio::test]
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
-    use rtdb_journal_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
+    use rtdb_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
+    let cell = rtdb_logkeeper::log::CellId::new("cell").unwrap();
+    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let discovery = discovery();
     let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
     let refused = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers(), keepers.members(), LIMITS, keepers.identities()).err().unwrap();

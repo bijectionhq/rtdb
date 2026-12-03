@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_stream_journal::log::{
+use rtdb_stream_log::log::{
     DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, RootPrev, root_digest,
 };
 use tokio::runtime::RuntimeFlavor;
@@ -111,7 +111,7 @@ fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Opti
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_stream_journal::log::{CellId, PoolId, RootBasis, WriterKey, db_ref, memory::MemoryLog};
+    use rtdb_stream_log::log::{CellId, PoolId, RootBasis, WriterKey, db_ref, memory::MemoryLog};
 
     use super::*;
 
@@ -162,7 +162,7 @@ mod tests {
     fn a_remembered_root_is_fetched_only_when_its_bytes_are_the_ones_its_basis_names() {
         let roots = ParentRoots::cached();
         let prev = RootPrev {
-            root: root_digest(b"root"), through: rtdb_stream_journal::Lsn(4), chain: [2; 32], basis: RootBasis::Empty, leaves: Vec::new(),
+            root: root_digest(b"root"), through: rtdb_stream_log::Lsn(4), chain: [2; 32], basis: RootBasis::Empty, leaves: Vec::new(),
         };
         roots.remember_root(parent(), &prev, Bytes::from_static(b"other"));
         assert!(roots.fetch_root(&parent(), &prev.root).is_none());

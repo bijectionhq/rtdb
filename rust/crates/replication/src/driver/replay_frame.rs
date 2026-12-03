@@ -49,7 +49,7 @@ impl KafkaReplayFrame {
         let metadata = record.record.metadata;
         let at = Pos::from_zero_based_offset(metadata.offset.0).ok_or_else(|| {
             Anomaly::fault(
-                "rtdb/journal-regressed",
+                "rtdb/log-regressed",
                 "The Kafka replica record has no position",
             )
         })?;
@@ -61,7 +61,7 @@ impl KafkaReplayFrame {
             && !frame.matches_selector(authenticated.header.coordinate)
         {
             return Err(Anomaly::fault(
-                "rtdb/journal-regressed",
+                "rtdb/log-regressed",
                 "Replica record disagrees with its authenticated selector",
             ));
         }
@@ -341,7 +341,7 @@ fn is_database_control<V>(operation: &Op<V>) -> bool {
 
 fn gap(cursor: &Cursor, at: Pos) -> Anomaly {
     Anomaly::fault(
-        "rtdb/journal-gap",
+        "rtdb/log-gap",
         format!(
             "Expected a replica record after {}, received {}",
             cursor.cut(),
@@ -352,8 +352,8 @@ fn gap(cursor: &Cursor, at: Pos) -> Anomaly {
 
 fn regressed() -> Anomaly {
     Anomaly::fault(
-        "rtdb/journal-regressed",
-        "Replica record disagrees with the verified journal prefix",
+        "rtdb/log-regressed",
+        "Replica record disagrees with the verified log prefix",
     )
 }
 
@@ -435,7 +435,7 @@ mod tests {
             assert_eq!(frame.term_record(), term_record);
         }
         let sentinel = KafkaReplayFrame::decode(&record(-1, Bytes::copy_from_slice(&barrier)));
-        assert_eq!(sentinel.err().unwrap().code, "rtdb/journal-regressed");
+        assert_eq!(sentinel.err().unwrap().code, "rtdb/log-regressed");
     }
 
     struct ReplayState;
@@ -671,7 +671,7 @@ mod tests {
                 .err()
                 .unwrap()
                 .code,
-            "rtdb/journal-regressed",
+            "rtdb/log-regressed",
         );
         assert!(matches!(
             replay(2).stage(state.cursor(), &fence, |_| Ok(Entry::Batch(Batch {
@@ -799,7 +799,7 @@ mod tests {
             &fence,
             project,
         );
-        assert_eq!(verdict.err().unwrap().code, "rtdb/journal-regressed");
+        assert_eq!(verdict.err().unwrap().code, "rtdb/log-regressed");
     }
 
     #[test]
@@ -862,7 +862,7 @@ mod tests {
             delivery.authenticated = authenticated(coordinate);
             assert_eq!(
                 KafkaReplayFrame::decode(&delivery).err().unwrap().code,
-                "rtdb/journal-regressed",
+                "rtdb/log-regressed",
             );
         }
 
@@ -877,7 +877,7 @@ mod tests {
         });
         assert_eq!(
             KafkaReplayFrame::decode(&delivery).err().unwrap().code,
-            "rtdb/journal-regressed",
+            "rtdb/log-regressed",
         );
     }
 }

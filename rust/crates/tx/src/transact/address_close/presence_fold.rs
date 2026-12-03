@@ -88,13 +88,13 @@ impl Fold {
         if through.version.0 > basis.position() || self.through >= stamp.encode() {
             return Err(invalid());
         }
-        let stamped_journal = keys::place_journal_at(self.path.place, Stamp { micros: stamp.micros, version: ::store::Version(stamp.version) });
+        let stamped_log = keys::place_journal_at(self.path.place, Stamp { micros: stamp.micros, version: ::store::Version(stamp.version) });
         let base_key = self.path.base_key(&self.through);
         let mut actual = BTreeMap::new();
         for (key, value) in writes {
             if actual.insert(key.as_slice(), value.as_deref()).is_some() { return Err(invalid()); }
         }
-        if actual.remove(stamped_journal.as_slice()) != Some(Some(&[][..])) { return Err(invalid()); }
+        if actual.remove(stamped_log.as_slice()) != Some(Some(&[][..])) { return Err(invalid()); }
         let proposed = actual.remove(base_key.as_slice()).flatten().ok_or_else(invalid)?;
         let proposed = decode_count(proposed)?;
         let mut expected = BTreeSet::new();

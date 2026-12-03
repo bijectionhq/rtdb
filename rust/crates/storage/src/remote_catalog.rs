@@ -17,7 +17,7 @@ struct Ledger {
 /// The retirement floor of a shared object-store root.
 /// Readers register nothing here: a superseded file stays readable for the garbage-collection window, so a retirement
 /// is released as soon as it is recorded. The floor only refuses a retirement from another storage root or an older
-/// journal than one already recorded.
+/// log than one already recorded.
 pub(super) struct CatalogLedger {
     client: Arc<dyn ProviderStore>,
     key: ObjectKey,
@@ -44,7 +44,7 @@ impl CatalogLedger {
             if !closed && state.floor.is_some_and(|prior| {
                 !covers(cut, prior) && !(same_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
             }) {
-                return Err(unavailable("The remote catalog floor belongs to another storage root or a newer journal"));
+                return Err(unavailable("The remote catalog floor belongs to another storage root or a newer log"));
             }
             if !closed { state.floor = Some(cut); }
             Ok((!closed, vec![true; paths.len()]))

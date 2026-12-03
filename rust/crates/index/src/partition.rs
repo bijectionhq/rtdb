@@ -288,7 +288,7 @@ impl PartitionState {
         let mut trie_catalog = value.trie_catalog.as_ref().clone();
         let epoch = trie_catalog.naming_epoch();
         for (table, tries) in additions {
-            // A completed job can reach the replica journal after a compactor reset.
+            // A completed job can reach the replica log after a compactor reset.
             let current = tries.iter().filter(|trie| trie.key.level() == 0 || trie.key.epoch() == epoch);
             trie_catalog = trie_catalog.with_tries(table.clone(), current.cloned(), as_of)?;
         }

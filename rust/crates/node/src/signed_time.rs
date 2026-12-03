@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
-use rtdb_types::{Anomaly, Result, TimedJournalCutoff, Timestamp};
+use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp};
 
 pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
 
@@ -35,12 +35,12 @@ impl CertifiedDecisionClock {
 
     pub fn supports_timed_store(&self, incarnation: [u8; 16]) -> bool { incarnation == self.source }
 
-    /// The decision must close before its journal cutoff; whether witnessed time still precedes it, the writer decides.
+    /// The decision must close before its log cutoff; whether witnessed time still precedes it, the writer decides.
     pub async fn admit_timed_store(
-        &self, incarnation: [u8; 16], decision_before: Timestamp, journal_cutoff: TimedJournalCutoff,
+        &self, incarnation: [u8; 16], decision_before: Timestamp, log_cutoff: TimedLogCutoff,
     ) -> Result<()> {
         if !self.supports_timed_store(incarnation) { return Err(funding_unsupported()); }
-        if decision_before > journal_cutoff.before() { return Err(late()); }
+        if decision_before > log_cutoff.before() { return Err(late()); }
         Ok(())
     }
 }
@@ -53,10 +53,10 @@ fn late() -> Anomaly {
 mod tests {
     use super::*;
 
-    fn cutoff(before: i64) -> TimedJournalCutoff { TimedJournalCutoff::new(Timestamp(before), [9; 32]).unwrap() }
+    fn cutoff(before: i64) -> TimedLogCutoff { TimedLogCutoff::new(Timestamp(before), [9; 32]).unwrap() }
 
     #[tokio::test]
-    async fn a_timed_store_is_admitted_only_for_its_incarnation_and_within_its_journal_cutoff() {
+    async fn a_timed_store_is_admitted_only_for_its_incarnation_and_within_its_log_cutoff() {
         let clock = CertifiedDecisionClock::new([1; 16]);
         assert!(clock.admit_timed_store([1; 16], Timestamp(100), cutoff(120)).await.is_ok());
         assert!(clock.admit_timed_store([1; 16], Timestamp(100), cutoff(80)).await.is_err());

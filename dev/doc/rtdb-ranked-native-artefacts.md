@@ -48,10 +48,10 @@ An empty persisted inventory, a live tail, missing or invalid objects, unmatched
 The Multi writer selects a settled merged-main basis and its ordered IVF declarations.
 Maintenance stages primary level-zero tries and their IVF files with the common Arrow writers.
 Later writes can advance the head while the writer builds the selected cut.
-The writer seals each file into its own allocation at the selected storage key generation and commits the complete manifest under its journal epoch.
+The writer seals each file into its own allocation at the selected storage key generation and commits the complete manifest under its log epoch.
 The publication binds the database incarnation, basis, system clock, declaration generations, primary owners, lengths, IVF locators and provider versions.
-The journal retains that root with its files until trim.
-Reopening an existing incarnation can recover the publication from the journal.
+The log retains that root with its files until trim.
+Reopening an existing incarnation can recover the publication from the log.
 Restore into a fresh incarnation rebuilds the physical catalogue from the restored fold and publishes under the destination's own epoch and key generation.
 
 An unscoped exact merged-main read mounts only a publication for its selected cut and current key generation.

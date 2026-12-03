@@ -2,7 +2,7 @@
 //! (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §3.3 and §5 write them.
 //!
 //! Who writes a database is decided only by its head register, `head/<pool>/<hh>/<db>`, through Logkeeper's seal
-//! (`rtdb_journal_logkeeper::log::Log`). Every lifecycle event here is one seal with a different `next`, plus the
+//! (`rtdb_logkeeper::log::Log`). Every lifecycle event here is one seal with a different `next`, plus the
 //! create-only and CAS writes on the registers of `rtdb_directory::registers` around it:
 //!
 //! | Event | Head | Around it |
@@ -42,7 +42,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
-use rtdb_journal_logkeeper::log::{
+use rtdb_logkeeper::log::{
     BoxFuture, CellId, DbId, IdentityVerifier, Log, LogLimits, Member, PoolId,
     logkeeper::{
         self, Condition, HINT_RESERVED, HintDiscovery, KeeperHint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore,

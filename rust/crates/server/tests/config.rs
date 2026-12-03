@@ -363,7 +363,7 @@ fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
     ] {
         assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
     }
-    assert!(decode("journal: binding.json").is_err());
+    assert!(decode("log: binding.json").is_err());
 }
 
 #[cfg(feature = "multi")]

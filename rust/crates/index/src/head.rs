@@ -200,7 +200,7 @@ impl HeadState {
     /// A publication with a tail moves the rows of `(lo, hi]` into files. The live index absorbs them only once every
     /// table holding live rows at or below `hi` has published that tail: a flush cut appends one `Publish` per table,
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
-    /// Live positions are journal positions, so `hi` is the transaction the cut ends at.
+    /// Live positions are log positions, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
         let catalog = self.with_staged_allocations()?.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
@@ -691,7 +691,7 @@ mod tests {
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
 
         let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
-        let drop = CatalogEvent::DropSketches(vec![rtdb_format::journal::DroppedSketches { oid, through: 5 }]);
+        let drop = CatalogEvent::DropSketches(vec![rtdb_format::db_log::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Pos(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
         assert_eq!(meta.sketches_dropped, Some(crate::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));

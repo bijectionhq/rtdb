@@ -67,7 +67,7 @@ fn adapter_held_read_cut_evidence_certifies_the_exact_control_frame() {
     substituted.stored.digest = stored_frame_digest(b"different frame at position 1");
     assert_eq!(
         held_cut_evidence(&cut, DATABASE, cursor, Some(&Delivery::Admitted(substituted))),
-        Err(HeldCutEvidenceError::JournalRegressed)
+        Err(HeldCutEvidenceError::LogRegressed)
     );
     assert_eq!(
         held_cut_evidence::<()>(&cut, DATABASE, cursor, None),
@@ -109,6 +109,6 @@ fn adapter_held_read_cut_evidence_checks_the_exact_inert_record_digest() {
     };
     assert_eq!(
         held_cut_evidence(&cut, DATABASE, cursor, Some(&swapped)),
-        Err(HeldCutEvidenceError::JournalRegressed)
+        Err(HeldCutEvidenceError::LogRegressed)
     );
 }

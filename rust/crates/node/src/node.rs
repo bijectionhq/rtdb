@@ -583,12 +583,12 @@ impl Node {
             _ => None,
         };
         #[cfg(feature = "multi")]
-        let journal_capture = match &basis.capture {
-            Some(crate::QueryCapture::Journal(capture)) => Some(capture),
+        let log_capture = match &basis.capture {
+            Some(crate::QueryCapture::DbLog(capture)) => Some(capture),
             _ => None,
         };
         #[cfg(feature = "multi")]
-        if let Some(capture) = journal_capture
+        if let Some(capture) = log_capture
             && !held.as_ref().is_some_and(|database| std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database)))
         {
             return Err(lost_placement(database));
@@ -731,7 +731,7 @@ impl Node {
         #[cfg(feature = "checkpoint-bench")]
         let admitted_at = write_path_trace::start(database);
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
-        if self.factory.resources.journal_native_sql() {
+        if self.factory.resources.log_native_sql() {
             return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
         }
         if !self.factory.options.owned_relations
@@ -740,13 +740,13 @@ impl Node {
             return Err(owned_relations_disabled());
         }
         let database = self.attached_database(database, placement)?;
-        if database.journal_native_sql {
+        if database.log_native_sql {
             return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
         }
         if mode == CommitMode::Async && database.logs.uses_volatile_intake()
             && matches!(database.await_authority, AwaitAuthority::SourcePosition)
         {
-            return Err(Anomaly::unsupported("rtdb/single-journal-async", "Asynchronous submission requires durable intake"));
+            return Err(Anomaly::unsupported("rtdb/single-log-async", "Asynchronous submission requires durable intake"));
         }
         let admission = if self.catalog.is_placed() {
             Some(cancellation.run_until_cancelled(database.admit_transaction()).await.ok_or_else(cancelled)??)
@@ -2456,7 +2456,7 @@ impl OwnedReadSession {
         self.relation_release_guard_for([relation], true)?()
     }
 
-    /// Reads a business-valid point at an earlier system time certified by its journal.
+    /// Reads a business-valid point at an earlier system time certified by its log.
     pub async fn open_historical_point(
         &self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
         system: Timestamp, valid: Timestamp,
@@ -4441,7 +4441,7 @@ impl NativeSessionService {
 
     fn interactive_database(&self, name: &str) -> Result<Arc<Database>> {
         let database = self.node.attached_database(name, self.placement.as_ref())?;
-        if self.node.catalog.is_placed() || self.node.factory.resources.journal_native_sql()
+        if self.node.catalog.is_placed() || self.node.factory.resources.log_native_sql()
             || !database.logs.uses_volatile_intake()
             || !database.prepares_local_interactive
             || !matches!(database.await_authority, AwaitAuthority::SourcePosition)
@@ -4509,14 +4509,14 @@ impl NativeSessionService {
         {
             use rtdb_types::rtdb_v1::At;
             let capture = match &basis.capture {
-                Some(crate::QueryCapture::Journal(capture)) => {
+                Some(crate::QueryCapture::DbLog(capture)) => {
                     self.node.attached_database(database, Some(&capture.attachment))?;
                     Some(Arc::clone(capture))
                 }
                 _ => match self.node.catalog().database(database) {
-                    Ok(attachment) if attachment.journal_native_sql => {
+                    Ok(attachment) if attachment.log_native_sql => {
                         let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                        Some(Arc::new(open_journal_sql(&attachment, At::AsOf(time), time, cancellation).await?))
+                        Some(Arc::new(open_log_sql(&attachment, At::AsOf(time), time, cancellation).await?))
                     }
                     _ => None,
                 },
@@ -4569,10 +4569,10 @@ impl NativeSessionService {
 }
 
 #[cfg(feature = "multi")]
-async fn open_journal_sql(
+async fn open_log_sql(
     attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<crate::JournalQueryCapture> {
-    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
+) -> Result<crate::LogQueryCapture> {
+    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a log attachment"))?;
     let read = driver.query_head(at, now, cancellation).await.map_err(|error| {
         if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
@@ -4580,7 +4580,7 @@ async fn open_journal_sql(
             error
         }
     })?;
-    Ok(crate::JournalQueryCapture { attachment: Arc::downgrade(attachment), read })
+    Ok(crate::LogQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
 #[async_trait]
@@ -4624,12 +4624,12 @@ impl SessionService for NativeSessionService {
         self.node.ensure_open()?;
         let database = self.database()?;
         #[cfg(feature = "multi")]
-        if database.journal_native_sql && let Some(clock) = _default_sql_clock {
+        if database.log_native_sql && let Some(clock) = _default_sql_clock {
             let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
             let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
-            let capture = open_journal_sql(&attachment, rtdb_types::rtdb_v1::At::Linearizable, clock.as_micros()?, cancellation).await?;
+            let capture = open_log_sql(&attachment, rtdb_types::rtdb_v1::At::Linearizable, clock.as_micros()?, cancellation).await?;
             self.node.attached_database(&self.database, Some(&capture.attachment))?;
-            return Ok((TimeBasis::default(), Some(crate::QueryCapture::Journal(Arc::new(capture)))));
+            return Ok((TimeBasis::default(), Some(crate::QueryCapture::DbLog(Arc::new(capture)))));
         }
         if !database.has_replica_read_index() { return Ok((self.snapshot_basis()?, None)); }
         let snapshot = database.capture_current_writer_snapshot(cancellation).await?;

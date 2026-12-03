@@ -262,7 +262,7 @@ pub(super) fn verify(
     let mut landed_rows = 0usize;
     let mut landed_positions = BTreeSet::new();
     let mut data = BTreeSet::new();
-    let mut journals = BTreeSet::new();
+    let mut db_logs = BTreeSet::new();
     let mut overlays = BTreeSet::new();
     let mut clocks = BTreeSet::new();
     let mut registrations = BTreeSet::new();
@@ -433,8 +433,8 @@ pub(super) fn verify(
                     })?;
                 }
                 data.insert(relation);
-            } else if table.is_owned_change_journal() {
-                journals.insert(relation);
+            } else if table.is_owned_change_log() {
+                db_logs.insert(relation);
             }
             let allows_delete = is_data && world.is_none()
                 && !matches!(relation, OWNED_ROOT_PUBLICATION_RELATION | OWNED_PUBLIC_ROOT_VERSIONS_RELATION);
@@ -472,7 +472,7 @@ pub(super) fn verify(
         || (landed && (landed_rows == 0 || publication_frontiers.len() > landed_rows
         || !landed_positions.into_iter().eq(1..=landed_rows as u32)))
         || !attempts.is_empty() || root_head != has_root || data != expected_data
-        || !journals.remove(OWNED_ATTEMPT_RELATION) || journals != expected_data
+        || !db_logs.remove(OWNED_ATTEMPT_RELATION) || db_logs != expected_data
         || worlds.iter().any(|(world, kind)| match kind {
             Kind::Root | Kind::ProposalSettlement => false,
             Kind::Overlay | Kind::TimedOverlay | Kind::ProposalOverlay => !overlays.contains(world) || !clocks.contains(world),

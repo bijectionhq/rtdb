@@ -24,7 +24,7 @@ pub(crate) mod tokens;
 type OrderedIndexCycle = watch::Sender<Option<CycleHandle>>;
 
 /// Cell routing coordinates. The directory epoch identifies the placement
-/// session while the application series acquires its own journal writer epoch.
+/// session while the application series acquires its own log writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApplicationPlacement {
     pub installation: uuid::Uuid,
@@ -51,13 +51,13 @@ pub struct Database {
     pub(crate) partition: Arc<PartitionState>,
     pub(crate) storage: Arc<BufferPool>,
     pub(crate) resolve: Arc<ResolveContext>,
-    /// An installed ordered journal serves this database's storage; original custody release is refused on it.
-    installed_journal: bool,
+    /// An installed ordered log serves this database's storage; original custody release is refused on it.
+    installed_log: bool,
     pub(crate) logs: Arc<PartitionLogs>,
     pub(crate) replication: ReplicationHandle,
     pub(crate) prepares_local_interactive: bool,
     serving: Option<Arc<dyn crate::serving::ServingDriver>>,
-    pub(crate) journal_native_sql: bool,
+    pub(crate) log_native_sql: bool,
     application_placement: Option<ApplicationPlacement>,
     pub(crate) native_serving_authority: Option<crate::serving::NativeServingAuthority>,
     pub(crate) default_native_handle: Option<rtdb_replication::NativeServingHandle>,
@@ -79,18 +79,18 @@ impl Database {
     pub fn application_placement(&self) -> Option<ApplicationPlacement> { self.application_placement }
     pub fn serving_driver(&self) -> Option<&dyn crate::serving::ServingDriver> { self.serving.as_deref() }
 
-    pub(crate) fn original_custody_carrier_journal<'a>(
+    pub(crate) fn original_custody_carrier_log<'a>(
         &'a self,
         authority: crate::serving::custody_release::CustodyCarrierAuthority,
         writer: crate::serving::custody_release::OriginalWriterPoint,
         original: &'a dyn crate::serving::custody_release::OriginalCarrierObservations,
-    ) -> Result<crate::serving::custody_release::AttachedCustodyCarrierJournal<'a>> {
-        use crate::serving::custody_release::{AttachedCustodyCarrierJournal, release_unavailable};
-        if self.read_only || self.installed_journal || self.cancellation.is_cancelled() {
+    ) -> Result<crate::serving::custody_release::AttachedCustodyCarrierLog<'a>> {
+        use crate::serving::custody_release::{AttachedCustodyCarrierLog, release_unavailable};
+        if self.read_only || self.installed_log || self.cancellation.is_cancelled() {
             return Err(release_unavailable());
         }
         let driver = self.serving_driver().filter(|driver| driver.features().contains(&"transact")).ok_or_else(release_unavailable)?;
-        AttachedCustodyCarrierJournal::new(driver, authority, writer, original)
+        AttachedCustodyCarrierLog::new(driver, authority, writer, original)
     }
 
     pub async fn wire_incarnation(&self) -> Result<uuid::Uuid> { self.tokens.incarnation().await }
@@ -554,7 +554,7 @@ impl DatabaseFactory {
                 resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory))?
                 .with_placed_transfer(opened_logs.placed_transfer)?;
             let application_placement = placed_serving.as_ref().map(|attachment| attachment.placement);
-            let journal_native_sql = application_placement.is_some() || self.resources.journal_native_sql();
+            let log_native_sql = application_placement.is_some() || self.resources.log_native_sql();
             let mut serving = match placed_serving {
                 Some(attachment) => Some(attachment.driver),
                 None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
@@ -713,7 +713,7 @@ impl DatabaseFactory {
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
             let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage, resolve,
-                installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
+                installed_log: resources.installed_log, logs, replication, prepares_local_interactive, serving, log_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),
@@ -748,7 +748,7 @@ impl rtdb_replication::ServingSearchBuilder for PrepareSearch {
         search.prepare_serving_search(snapshot, cancellation).await
     }
 
-    fn journals_deltas(&self) -> bool { self.search.as_ref().is_some_and(|search| search.journals_search_deltas()) }
+    fn logs_deltas(&self) -> bool { self.search.as_ref().is_some_and(|search| search.logs_search_deltas()) }
 
     async fn prepare_delta(&self, snapshot: rtdb_index::Snapshot, write: Arc<rtdb_index::StagedWrite>, cancellation: &CancellationToken)
         -> Result<Option<rtdb_index::PreparedSearchDelta>> {
@@ -984,5 +984,5 @@ fn not_leading() -> Anomaly {
 const CATALOG_PAGE_BYTES: usize = 64 << 20;
 
 fn local_erasure_unavailable() -> Anomaly {
-    Anomaly::unsupported("rtdb/local-erasure-provider", "Sealed Local erasure requires its original Native serving and journal providers")
+    Anomaly::unsupported("rtdb/local-erasure-provider", "Sealed Local erasure requires its original Native serving and log providers")
 }

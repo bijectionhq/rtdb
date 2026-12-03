@@ -15,12 +15,12 @@ fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {
 async fn ordered_fault_completions_preserve_already_applied_effects() {
     let schedule = FaultSchedule::new(vec![
         rule(Operation::Put, Phase::After, Action::Hold("object".into())),
-        rule(Operation::DurableReceipt, Phase::After, Action::Hold("journal".into())),
+        rule(Operation::DurableReceipt, Phase::After, Action::Hold("log".into())),
     ], 64).unwrap();
     let objects = Arc::new(MemoryStore::default());
-    let journal = Arc::new(MemoryLog::new(1024));
+    let db_log = Arc::new(MemoryLog::new(1024));
     let store = FaultStore::new(objects.clone(), "database".into(), schedule.clone());
-    let log = FaultLog::new(journal.clone(), "database".into(), schedule.clone());
+    let log = FaultLog::new(db_log.clone(), "database".into(), schedule.clone());
     let key = ObjectKey::new("checkpoint").unwrap();
     let object = tokio::spawn({
         let key = key.clone();
@@ -32,13 +32,13 @@ async fn ordered_fault_completions_preserve_already_applied_effects() {
     schedule.wait_for_rule(0).await.unwrap();
     schedule.wait_for_rule(1).await.unwrap();
     assert_eq!(objects.get(&key).await.unwrap(), Bytes::from_static(b"manifest"));
-    let retained = journal.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
+    let retained = db_log.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
     assert_eq!(retained[0].payload, Bytes::from_static(b"commit"));
 
     let decision = GateDecision::Fail("lost commit reply".into());
-    schedule.resolve_gate("journal", decision.clone()).unwrap();
-    schedule.resolve_gate("journal", decision).unwrap();
-    assert!(schedule.release("journal").is_err());
+    schedule.resolve_gate("log", decision.clone()).unwrap();
+    schedule.resolve_gate("log", decision).unwrap();
+    assert!(schedule.release("log").is_err());
     let lost = schedule.wait_for_rule_completion(1).await.unwrap();
     assert_eq!(lost.kind, EventKind::InjectedFailure);
     assert_eq!(lost.detail.as_deref(), Some("lost commit reply"));

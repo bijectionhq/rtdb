@@ -190,7 +190,7 @@ async fn compare_controls(
 }
 
 impl NativeSession {
-    /// Validate an ordinary answer at a new, certified and protected journal cut.
+    /// Validate an ordinary answer at a new, certified and protected log cut.
     pub async fn validate_durable_hosted_read(
         &mut self,
         scope: PlacedAttemptScope,
@@ -276,7 +276,7 @@ impl NativeSession {
 }
 
 impl OwnedReadSession {
-    /// Compare cumulative journal events from a live held Root against a single
+    /// Compare cumulative log events from a live held Root against a single
     /// current placed snapshot. The returned time is coverage, not a new hold.
     pub async fn observe_hosted_dependencies(
         &self,

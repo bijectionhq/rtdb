@@ -45,8 +45,8 @@ pub(super) fn source_replay_after(
 
 fn invalid_source_cursor() -> Anomaly {
     Anomaly::fault(
-        "rtdb/journal-regressed",
-        "The installed source watermark is outside the configured journal",
+        "rtdb/log-regressed",
+        "The installed source watermark is outside the configured log",
     )
 }
 
@@ -72,7 +72,7 @@ mod tests {
             source_replay_after(&watermarks, StorageEpoch(4))
                 .unwrap_err()
                 .code,
-            "rtdb/journal-regressed"
+            "rtdb/log-regressed"
         );
         assert!(source_intake(next_epoch, source).is_err());
     }
@@ -93,7 +93,7 @@ mod tests {
         )]));
         assert_eq!(
             source_replay_after(&exhausted, epoch).unwrap_err().code,
-            "rtdb/journal-regressed"
+            "rtdb/log-regressed"
         );
     }
 }

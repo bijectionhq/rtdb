@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, RouteRecord, Tagged, Tier, now_ms};
-use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::lifecycle::{CellLifecycle, Outcome, millis};

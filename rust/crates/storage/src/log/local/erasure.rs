@@ -65,7 +65,7 @@ impl LocalLog {
     async fn with_retirement_file<T: Send + 'static>(
         &self,
         retirement: CheckpointPrefix,
-        work: impl FnOnce(&Path, &ClassicObjectKeys, (JournalFile, u64)) -> Result<T> + Send + 'static,
+        work: impl FnOnce(&Path, &ClassicObjectKeys, (LogFile, u64)) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let latest = self.progress.latest()?;
         if retirement.through < 0 || retirement.through > latest.0 {

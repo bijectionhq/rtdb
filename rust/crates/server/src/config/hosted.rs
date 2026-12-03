@@ -92,7 +92,7 @@ mod tests {
             "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
-            "journal: !Env JOURNAL",
+            "log: !Env LOG",
             "domainStorage: {keyService: {kmsKeyId: arn}}",
             "domainStorage: {domain: pool, keyService: {files: /keys}}",
             "defaultV1Serving: true",

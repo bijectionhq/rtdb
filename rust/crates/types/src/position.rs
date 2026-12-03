@@ -16,7 +16,7 @@ position!(SourcePosition: i64, ReplicaPosition: i64, TxId: i64,
     StorageEpoch: i32, StorageVersion: i32);
 
 /// The installed replica prefix captured with a physical catalog.
-/// The journal epoch is explicit because its empty prefix is encoded as epoch base minus one.
+/// The log epoch is explicit because its empty prefix is encoded as epoch base minus one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogCut {
     pub storage_version: StorageVersion,
@@ -166,7 +166,7 @@ macro_rules! message_position {
 message_position!(SourcePosition, ReplicaPosition);
 
 impl crate::kernel::Pos {
-    /// Converts the offset of a record in a contiguous zero-based journal to its history position.
+    /// Converts the offset of a record in a contiguous zero-based log to its history position.
     pub fn from_zero_based_offset(offset: i64) -> Option<Self> {
         u64::try_from(offset).ok().map(|offset| Self(offset + 1))
     }

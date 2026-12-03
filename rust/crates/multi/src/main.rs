@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
-use rtdb_journal_logkeeper::JournalId;
-use rtdb_journal_logkeeper::log::LogLimits;
+use rtdb_logkeeper::LogId;
+use rtdb_logkeeper::log::LogLimits;
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_multi::cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_multi::ingress::IngressOptions;
@@ -34,7 +34,7 @@ const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
-                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
+                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--control ADDR]\n\
@@ -52,7 +52,7 @@ REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (nee
 A node places segments on the keepers that advertise themselves under keeper/<cell>/ in REGISTERS; --q-cell-ms is the\n\
 keepers' writer silence q.\n\
 --witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
---quota-bytes, --max-record-bytes and --journal (the application journal, in hex) bound funded and timed Store writes.\n\
+--quota-bytes, --max-record-bytes and --log (the application log, in hex) bound funded and timed Store writes.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
@@ -137,7 +137,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         quiet_ms: arguments.required_number("q-cell-ms")?,
         quota_bytes: arguments.required_number("quota-bytes")?,
         max_record_bytes: arguments.required_number("max-record-bytes")?,
-        journal: journal(arguments.required("journal")?)?,
+        db_log: db_log(arguments.required("log")?)?,
     };
     let logs = LogkeeperLogs::connect(&identity, &registers, limits).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
@@ -384,9 +384,9 @@ async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 
-/// `--journal`: the application journal id, in hex.
-fn journal(hex: &str) -> Result<JournalId> {
-    u128::from_str_radix(hex, 16).map(JournalId).map_err(|_| usage("--journal must be the journal id in hex".into()))
+/// `--log`: the application log id, in hex.
+fn db_log(hex: &str) -> Result<LogId> {
+    u128::from_str_radix(hex, 16).map(LogId).map_err(|_| usage("--log must be the log id in hex".into()))
 }
 
 /// The process's execution memory budget, from the configuration and `--memory-limit`.
@@ -433,7 +433,7 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
+                "log", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
                 "tls-certificate", "tls-private-key", "client-port",

@@ -7,7 +7,7 @@ use crate::{DatabaseId, proto};
 pub enum HeldCutEvidenceError {
     WrongCut,
     FrameUnavailable,
-    JournalRegressed,
+    LogRegressed,
 }
 
 /// Bind an already authenticated held fold cut of `database` to its retained frame digest.
@@ -18,7 +18,7 @@ pub fn held_cut_evidence<V>(
     cursor: &Cursor,
     delivery: Option<&Delivery<V>>,
 ) -> Result<proto::ReadCutEvidence, HeldCutEvidenceError> {
-    use HeldCutEvidenceError::{FrameUnavailable, JournalRegressed, WrongCut};
+    use HeldCutEvidenceError::{FrameUnavailable, LogRegressed, WrongCut};
     use proto::read_cut_evidence::{Anchor, Record};
 
     if cut.database_id.as_ref() != database.0 || cut.position != cursor.cut() {
@@ -45,7 +45,7 @@ pub fn held_cut_evidence<V>(
                 Decision::Skip => Anchor::Record(Record {
                     frame_digest: Bytes::copy_from_slice(&digest),
                 }),
-                Decision::Regressed => return Err(JournalRegressed),
+                Decision::Regressed => return Err(LogRegressed),
                 Decision::Apply | Decision::Gap => return Err(FrameUnavailable),
             }
         }

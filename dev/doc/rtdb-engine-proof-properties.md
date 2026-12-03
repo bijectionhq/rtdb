@@ -125,7 +125,7 @@ Sources include the [live index specification](../../allium/live-index.allium), 
 
 Sources include [classic log and election contracts](../../allium/log-processor-lifecycle.allium), the [database processing model](db.allium), and [Kafka-backed logs](../../docs/src/content/docs/ops/config/log/kafka.md).
 LOG01–LOG10 primarily describe classic mode, and shared contracts need evidence for each implementation.
-The separate [multi-mode recovery inventory](rtdb-recovery-properties.md) covers quorum recovery, and the [multi log service](../../allium/rtdb-multi.allium) supplies the remaining journal contracts below.
+The separate [multi-mode recovery inventory](rtdb-recovery-properties.md) covers quorum recovery, and the [multi log service](../../allium/rtdb-multi.allium) supplies the remaining log contracts below.
 
 - **LOG01 · One durable order.** A valid durable log exposes the same total order to every reader, and a successful append returns the position of its own record.
 - **LOG02 · Read progress.** A prepared read advances only on delivery, delivers in order, and reports a reached tip according to its contract.
@@ -137,9 +137,9 @@ The separate [multi-mode recovery inventory](rtdb-recovery-properties.md) covers
 - **LOG08 · Publication and adoption.** A completed block is adopted only with its matching identity, catalog, and boundary, and recovery resumes from the matching retained log position.
 - **LOG09 · Follower convergence.** Followers at the same admitted replica position have equivalent logical state and recoverable catalog boundaries.
 - **LOG10 · Failure reporting.** A missing required range, fatal decode error, or invalid admission returns the declared failure rather than silently advancing applied progress.
-- **LOG11 · Stream separation.** Shared journals preserve deployment and stream identity through group commit, subscription, repair, and physical segment compaction.
+- **LOG11 · Stream separation.** Shared logs preserve deployment and stream identity through group commit, subscription, repair, and physical segment compaction.
 - **LOG12 · Retained-history audit.** For the same committed interval and stream identity, online and offline verification agree on the defined digest, and a strict audit reports insufficient evidence when coverage is below quorum.
-- **LOG13 · Terminal stream retirement.** Authorized retirement remains terminal through restart and journal compaction, and its completion accounts for every required replica.
+- **LOG13 · Terminal stream retirement.** Authorized retirement remains terminal through restart and log compaction, and its completion accounts for every required replica.
 
 ## 8. Memory trie and live indexing
 

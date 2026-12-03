@@ -1242,7 +1242,7 @@ mod tests {
                 };
                 visit(Pos(source as u64), history)?;
             }
-            Ok(Some(HistoryCoverage::Native { lineage: "native/journal".into(), through: REPLAY_THROUGH }))
+            Ok(Some(HistoryCoverage::Native { lineage: "native/log".into(), through: REPLAY_THROUGH }))
         }
     }
 
@@ -1323,7 +1323,7 @@ mod tests {
         let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
         let builder = replay_builder(&events);
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let prior = SourceReceipt { lineage: Some("native/journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
+        let prior = SourceReceipt { lineage: Some("native/log".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
             source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
         let repaired = SearchRun { source_receipt: Some(prior.clone()), ..recorded_run(&index, 0) };
@@ -1370,7 +1370,7 @@ mod tests {
         let source = Arc::new(RecordedReplay(TableReplay(replay_batches(&events)), Default::default()));
         let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let prior = SourceReceipt { lineage: Some("native/another-journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
+        let prior = SourceReceipt { lineage: Some("native/another-log".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
             source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
         let repaired = SearchRun { source_receipt: Some(prior), ..recorded_run(&index, 0) };
@@ -1401,7 +1401,7 @@ mod tests {
         let mut inputs = (0..=last).map(|block| {
             let mut run = recorded_run(&index, block);
             if block % 2 == 0 {
-                run.source_receipt = Some(SourceReceipt { lineage: Some("native/journal".into()), checkpoint_boundary: Some(-1),
+                run.source_receipt = Some(SourceReceipt { lineage: Some("native/log".into()), checkpoint_boundary: Some(-1),
                     suffix_through: Some(5), table: Some(index.table.schema_and_table()),
                     shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()), source_rows: Some(1),
                     erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![block], ..Default::default() });

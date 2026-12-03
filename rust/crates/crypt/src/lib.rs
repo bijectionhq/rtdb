@@ -1,4 +1,4 @@
-//! Database key generations and authenticated storage and journal envelopes.
+//! Database key generations and authenticated storage and log envelopes.
 
 mod aead;
 pub mod bucket;
@@ -69,7 +69,7 @@ pub enum Context {
         epoch: u64,
         seq: u64,
     },
-    Journal {
+    DbLog {
         lsn: u64,
     },
     CustodyValue {
@@ -138,8 +138,8 @@ impl Context {
                 bytes.extend_from_slice(&epoch.to_be_bytes());
                 bytes.extend_from_slice(&seq.to_be_bytes());
             }
-            Self::Journal { lsn } => {
-                aad::bind_journal(&mut bytes, lsn);
+            Self::DbLog { lsn } => {
+                aad::bind_log(&mut bytes, lsn);
             }
             Self::CustodyValue { binding } => {
                 bytes.push(4);
@@ -168,7 +168,7 @@ impl Context {
     }
 }
 
-/// Seal once and keep the returned bytes for retries of the same journal append or object put.
+/// Seal once and keep the returned bytes for retries of the same log append or object put.
 /// The data key is generated here and wrapped by `keys` under the record's AAD.
 pub async fn seal(
     keys: &dyn KeyService,

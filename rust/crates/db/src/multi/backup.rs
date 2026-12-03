@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, HeldPin};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TableRef, Timestamp,
@@ -151,7 +151,7 @@ impl MultiDatabase {
                 self.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };
-        let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A journalled pin carries its record's position"))?;
+        let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
         let system_time = crate::head::batch_time(&self.head(), &self.buffers, at).await?;
         Ok(rtdb_index::head::Cut { basis: Basis::new(self.incarnation(), at), system_time })
     }

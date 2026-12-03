@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, fmt};
 
-use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_JOURNAL, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
+use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_LOG, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
 
 use super::{Effect, FoldMeta, FoldMetaEffect, state::View};
 use rtdb_types::{Anomaly, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
@@ -91,7 +91,7 @@ pub struct FactClosePolicy {
     #[serde(default)]
     audit: Option<FactCloseAudit>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    journal_erasure: bool,
+    log_erasure: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,7 +114,7 @@ impl FactClosePolicy {
             || self.covering_member_tags.iter().any(String::is_empty)
             || self.covering_member_tags.windows(2).any(|pair| pair[0] >= pair[1])
             || self.audit.as_ref().is_some_and(|audit| audit.id.is_empty())
-            || (self.journal_erasure && self.audit.is_none())
+            || (self.log_erasure && self.audit.is_none())
         {
             return Err(invalid_policy());
         }
@@ -130,7 +130,7 @@ impl FactClosePolicy {
             #[serde(skip_serializing_if = "Option::is_none")]
             audit: Option<&'a FactCloseAudit>,
             #[serde(skip_serializing_if = "std::ops::Not::not")]
-            journal_erasure: bool,
+            log_erasure: bool,
         }
 
         serde_json::to_vec(&Wire {
@@ -138,7 +138,7 @@ impl FactClosePolicy {
             canonical_label: &self.canonical_label,
             covering_member_tags: &self.covering_member_tags,
             audit: self.audit.as_ref(),
-            journal_erasure: self.journal_erasure,
+            log_erasure: self.log_erasure,
         }).expect("The policy contains only strings and integers")
     }
 }
@@ -286,10 +286,10 @@ impl StoreFactClose {
         let routes = routes.into_iter().flat_map(ClosureRoute::queue_source).collect();
         let input = [self.source.queue_source().as_slice(), text].concat();
         let mut writes = vec![(marker, Some(Vec::new())), (policy, Some(self.policy.encode())), (roster, Some(routes))];
-        if self.policy.journal_erasure {
-            let mut journal = self.source.namespace_at_relation(FACT_CLOSE_JOURNAL);
-            append_position(&mut journal, stamp, ordinal);
-            writes.push((journal, Some(text.to_vec())));
+        if self.policy.log_erasure {
+            let mut db_log = self.source.namespace_at_relation(FACT_CLOSE_LOG);
+            append_position(&mut db_log, stamp, ordinal);
+            writes.push((db_log, Some(text.to_vec())));
         }
         writes.extend(queue_writes(&self.routes, stamp, ordinal, &input));
         writes

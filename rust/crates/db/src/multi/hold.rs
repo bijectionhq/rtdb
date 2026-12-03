@@ -1,4 +1,4 @@
-//! Journal holds and the trim rule (RTDB Multi writer-driven design, section 4.4).
+//! Log holds and the trim rule (RTDB Multi writer-driven design, section 4.4).
 //!
 //! A `Hold { id, from, until }` promises that no trim reaches `from` while it is
 //! active. It is active from its record until the `Unhold` with the same `id`, or,
@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::journal::{Hold, Record};
+use rtdb_format::db_log::{Hold, Record};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
 use super::{next, store_watch_trim_busy, Lsn, MultiDatabase};
@@ -32,15 +32,15 @@ fn fault(message: &str) -> Anomaly {
 }
 
 impl Holds {
-    /// Applies a `Hold` record at journal position `at`.
+    /// Applies a `Hold` record at log position `at`.
     pub(crate) fn hold(&mut self, hold: Hold, at: u64) -> Result<()> {
         if hold.id == [0; 16] || hold.from == 0 || hold.from > at {
             return Err(fault(
-                "A journal hold must have an ID and name a position at or before its record",
+                "A log hold must have an ID and name a position at or before its record",
             ));
         }
         if self.0.insert(hold.id, hold).is_some() {
-            return Err(fault("A journal hold repeats an active ID"));
+            return Err(fault("A log hold repeats an active ID"));
         }
         Ok(())
     }
@@ -51,7 +51,7 @@ impl Holds {
         self.0
             .remove(&id)
             .map(drop)
-            .ok_or_else(|| fault("A journal unhold names no active hold"))
+            .ok_or_else(|| fault("A log unhold names no active hold"))
     }
 
     /// Whether an active hold forbids trimming through `through`, judged at the
@@ -80,13 +80,13 @@ impl Holds {
 fn held() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
-        "rtdb/journal-held",
-        "An active journal hold keeps the positions the trim would remove",
+        "rtdb/log-held",
+        "An active log hold keeps the positions the trim would remove",
     )
 }
 
 impl MultiDatabase {
-    /// What forbids trimming the journal through `through` under T2 and T3, if anything.
+    /// What forbids trimming the log through `through` under T2 and T3, if anything.
     pub(super) fn trim_refusal(&self, through: Lsn) -> Result<Option<Anomaly>> {
         if !self.preserves_store_watch_history(through)? {
             return Ok(Some(store_watch_trim_busy()));
@@ -99,8 +99,8 @@ impl MultiDatabase {
         Ok(state.holds.blocks(through.0, self.lower()).then(held))
     }
 
-    /// Appends a hold on the journal positions from `from`, until `until` or its `Unhold`.
-    pub async fn hold_journal(
+    /// Appends a hold on the log positions from `from`, until `until` or its `Unhold`.
+    pub async fn hold_log(
         &mut self,
         id: [u8; 16],
         from: Lsn,
@@ -111,12 +111,12 @@ impl MultiDatabase {
         let state = self.state();
         if id == [0; 16]
             || state.holds.contains(id)
-            || from < state.journal_floor
+            || from < state.log_floor
             || from > next(state.head)?
             || until.is_some_and(|until| until.0 <= self.lower())
         {
             return Err(Anomaly::incorrect(
-                "rtdb/journal-hold",
+                "rtdb/log-hold",
                 "The hold must be new, live and name a retained position",
             ));
         }
@@ -133,28 +133,28 @@ impl MultiDatabase {
 
     /// The IDs of the holds this database has applied and not released. None
     /// before its first replay.
-    pub fn journal_holds(&self) -> Vec<[u8; 16]> {
+    pub fn log_holds(&self) -> Vec<[u8; 16]> {
         self.committed.as_ref().map_or_else(Vec::new, |state| state.holds.ids())
     }
 
     /// Releases the hold `id` if it is active, and reports whether it was.
-    pub async fn release_journal_hold(&mut self, id: [u8; 16]) -> Result<bool> {
+    pub async fn release_log_hold(&mut self, id: [u8; 16]) -> Result<bool> {
         self.refresh().await?;
         if !self.state().holds.contains(id) {
             return Ok(false);
         }
-        self.unhold_journal(id).await.map(|()| true)
+        self.unhold_log(id).await.map(|()| true)
     }
 
     /// Releases the active hold `id`.
-    pub async fn unhold_journal(&mut self, id: [u8; 16]) -> Result<()> {
+    pub async fn unhold_log(&mut self, id: [u8; 16]) -> Result<()> {
         self.refresh().await?;
         let tenure = self.authority()?;
         if !self.state().holds.contains(id) {
             return Err(Anomaly::new(
                 AnomalyCategory::NotFound,
-                "rtdb/journal-hold",
-                "No active journal hold has this ID",
+                "rtdb/log-hold",
+                "No active log hold has this ID",
             ));
         }
         self.append_control(tenure, Record::Unhold { id }).await
@@ -208,7 +208,7 @@ mod tests {
         assert!(!holds.blocks(6, i64::MAX));
     }
 
-    /// A journal with a floor, random holds, releases, clock steps and trims. Every
+    /// A log with a floor, random holds, releases, clock steps and trims. Every
     /// trim the rule accepts leaves each active hold's positions and record retained.
     #[test]
     fn random_holds_and_trims_never_remove_a_held_position() {

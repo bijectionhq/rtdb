@@ -12,7 +12,7 @@ use uuid::Uuid;
 pub type Digest = [u8; 32];
 
 /// One database: one history, never reused, so a stale reference can only end in `Gone`. Its id is the `DbId` of its
-/// head register, and the stream id storage's journal names it by.
+/// head register, and the stream id storage's log names it by.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct Inc(pub Uuid);

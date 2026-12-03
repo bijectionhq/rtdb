@@ -59,7 +59,7 @@ message ResolvedTx {
     bytes placed_attempt = 1000;
 
     // The two coordinates checked by a strict writer before staging this
-    // committed attempt. Both travel with its effect through journal recovery.
+    // committed attempt. Both travel with its effect through log recovery.
     AcceptanceStage acceptance_stage = 1001;
     bytes search_delta = 1002;
 
@@ -74,9 +74,9 @@ message AcceptanceStage {
     sfixed64 clock_upper_micros = 1;
     sfixed64 cutoff_micros = 2;
     // Present together for a physically bounded acceptance: the exclusive
-    // cutoff for original journal syncs and the SHA-256 of the exact receiver
+    // cutoff for original log syncs and the SHA-256 of the exact receiver
     // clock certificate envelope that justified it.
-    sfixed64 journal_cutoff_micros = 3;
+    sfixed64 log_cutoff_micros = 3;
     bytes clock_certificate_sha256 = 4;
 }
 

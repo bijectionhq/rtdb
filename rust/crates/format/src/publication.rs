@@ -201,7 +201,7 @@ pub fn publication_files(wire: &proto::Publication) -> Result<Vec<FileMeta>> {
     wire.outputs.iter().map(file_meta).collect()
 }
 
-/// One table's publication with the full descriptor of each output: the body of a journal `Publish` record and of a
+/// One table's publication with the full descriptor of each output: the body of a log `Publish` record and of a
 /// chained publication frame.
 /// The wire form is the one source of truth; the kernel publication and each output's `FileMeta` are its projections,
 /// computed once when the record is built, so replay hands the catalog the descriptors a kernel output alone cannot give.
@@ -299,7 +299,7 @@ impl From<&Retirement> for publication::DerivedRetirement {
 /// The publication adding `derivations`' derived files to live tries of `table`, planned against the catalog at `base`.
 /// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
 /// stored under fresh object names.
-/// A journal `Publish` record and a chained publication frame both carry it.
+/// A log `Publish` record and a chained publication frame both carry it.
 pub fn derived_publication(table_oid: u32, base: Pos, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
     -> Result<PublishRecord>
 {

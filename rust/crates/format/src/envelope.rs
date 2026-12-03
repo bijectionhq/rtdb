@@ -205,8 +205,8 @@ pub struct AcceptanceStageWitness {
     pub ordered_at: Timestamp,
     pub clock_upper: Timestamp,
     pub cutoff: Timestamp,
-    /// The sealed original-journal cutoff and receiver clock certificate, for a physically bounded acceptance.
-    pub journal: Option<rtdb_types::TimedJournalCutoff>,
+    /// The sealed original-log cutoff and receiver clock certificate, for a physically bounded acceptance.
+    pub db_log: Option<rtdb_types::TimedLogCutoff>,
 }
 
 impl crate::log::proto::ResolvedTx {
@@ -244,13 +244,13 @@ impl crate::log::proto::ResolvedTx {
             .as_deref()
             .ok_or_else(|| invalid("Strict acceptance stage has no placed attempt"))?;
         let attempt = decode_replica_outcome_attempt(attempt)?;
-        let journal = coordinates
+        let db_log = coordinates
             .check_binding(
                 self.committed,
                 self.tx_id,
                 attempt.position().0,
                 self.db_op.is_some(),
-                stage.journal_cutoff_micros,
+                stage.log_cutoff_micros,
                 stage.clock_certificate_sha256.as_deref(),
             )
             .map_err(|error| {
@@ -259,7 +259,7 @@ impl crate::log::proto::ResolvedTx {
                         "Strict acceptance stage does not match a committed placed transaction"
                     }
                     InvalidStageBinding::Incomplete => {
-                        "Strict acceptance stage has an incomplete journal cutoff"
+                        "Strict acceptance stage has an incomplete log cutoff"
                     }
                     InvalidStageBinding::DigestLength => "Invalid clock certificate digest length",
                 })
@@ -268,7 +268,7 @@ impl crate::log::proto::ResolvedTx {
                 let certificate = certificate
                     .try_into()
                     .map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)
+                rtdb_types::TimedLogCutoff::new(Timestamp(before), certificate)
             })
             .transpose()?;
         Ok(Some(AcceptanceStageWitness {
@@ -276,7 +276,7 @@ impl crate::log::proto::ResolvedTx {
             ordered_at: Timestamp(coordinates.ordered_at),
             clock_upper: Timestamp(coordinates.upper),
             cutoff: Timestamp(coordinates.cutoff),
-            journal,
+            db_log,
         }))
     }
 }

@@ -648,7 +648,7 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
 
 #[tokio::test]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
-    use rtdb_format::journal::Record;
+    use rtdb_format::db_log::Record;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");

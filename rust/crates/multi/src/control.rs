@@ -49,7 +49,7 @@ use crate::cell::seam::{Fut, RestorePoints};
 use crate::cell::wire::{Act, Acted};
 use crate::lifecycle_api::{self, Acts, LifecycleApi, LifecycleOptions};
 use crate::peer::{self, Answer, Dialer, Handler, NodeRef, Transport};
-use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_logkeeper::log::WriterKey;
 
 /// How many redirects one act follows before it gives up and the operator retries.
 const HOPS: usize = 4;

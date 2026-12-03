@@ -174,7 +174,7 @@ A watch from below the cap reports no further than the cap.
 
 `rtdb.store.v1.ChangedKeys`:: Pages the effects of a fixed `(after, through]` interval under the session's admitted ranges and incarnation.
 Each page returns the sorted distinct keys of at most one matching commit, including keys deleted by that commit.
-An empty page still reports the journal position it completely inspected.
+An empty page still reports the log position it completely inspected.
 A split group reports coverage through the preceding position and resumes with that position and the last returned key.
 Consumers advance their whole-commit watermark only after the final slice and may read affected values at the returned version.
 A cursor below the retained floor returns `rtdb/cursor-expired`.
@@ -256,7 +256,7 @@ Delivery checks the requested ranges against the current ordered fence, includin
 Exact closure controls remain readable for recovery.
 The primary records each route for the private Multi scanner.
 The writer visits at most one route after each lease tick, rotating past routes that lack evidence or have exhausted their ordered inventory.
-Journal acknowledgement publishes certified marker tombstones and the exact inventory cursor together.
+Log acknowledgement publishes certified marker tombstones and the exact inventory cursor together.
 Retained marker bytes remain subject to the pending fence.
 Both writer capabilities are withheld pending protected derivative generations, verified readiness, and fixed-deadline key retirement.
 
@@ -272,7 +272,7 @@ Its `mode.state` is `rebuilt` with a `survivor_sha256` commitment, or `retired_p
 A terminal for a generation still pending at R requires exclusion by R and a custody destruction receipt at or after R.
 Custody determines destruction eligibility under covering holds.
 The terminal readback leaves the serving fence in place while survivors are pending.
-The stock provider has clear derivative addresses in retained journal and checkpoint bytes and supplies no authenticated sealed residence census.
+The stock provider has clear derivative addresses in retained log and checkpoint bytes and supplies no authenticated sealed residence census.
 Installing a provider requires a separately sealed ordered generation and its recovery copies, autonomous arming at the Original queue, and hold-aware settlement at the fixed cutoff.
 
 === Multi history reclamation
@@ -282,8 +282,8 @@ An advancing request is refused while a scoped hold, surviving native branch anc
 A pin for a freshly verified, self-contained exact export retains its own immutable manifest and can outlive reclamation of the live Store history.
 A successful reclaim authorization closes older cuts to new snapshots, range guards, watches, forks and exports.
 The retained fold preserves the byte value visible at the floor, newer events and exact append receipts.
-The normal checkpoint cycle publishes that fold and trims under the existing journal recovery rules.
-The writer can then collect superseded manifests outside the retained checkpoint, journal and pin closure.
+The normal checkpoint cycle publishes that fold and trims under the existing log recovery rules.
+The writer can then collect superseded manifests outside the retained checkpoint, log and pin closure.
 
 == Ordering ceiling and sharded resolution
 
@@ -326,7 +326,7 @@ The transaction buffer positions every staged event (`EventPosition { transactio
 
 * V9′: `TransactState::resolve_store`'s clock decision equals `judge::admit(head, last, sample, not_before, before, write_free)` with the raw sample and last store reading.
   Control: smoothing the sample past the head must break it.
-* Recovery applies the entire original batch at its journal position and installs the exact prefix fold. link:../../verification/rtdb/RTDB/Recovery/Cursor.lean[`Cursor.replay_exact`], link:../../verification/rtdb/RTDB/Recovery/Install.lean[`Install.install_exact`].
+* Recovery applies the entire original batch at its log position and installs the exact prefix fold. link:../../verification/rtdb/RTDB/Recovery/Cursor.lean[`Cursor.replay_exact`], link:../../verification/rtdb/RTDB/Recovery/Install.lean[`Install.install_exact`].
   Assigned transaction times strictly increase from genesis and across restart, including when observations repeat. link:../../verification/rtdb/RTDB/Core/History/Time.lean[Clock order laws], link:../../verification/rtdb/evidence/W4-temporal-switch-audit.md[Clock controls].
   The earlier model's time-tie witness describes the withdrawn clock rule. link:https://github.com/bijectionhq/rtdb/commit/23a8b3adb58795bf2cd3302b7599c2a911121f31[Historical model and configurations].
 * Clock continuity: a writer waits for a sample at least equal to the last store reading in its inherited prefix.

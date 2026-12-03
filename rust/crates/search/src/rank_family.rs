@@ -58,7 +58,7 @@ impl<'a> RootProjectionId<'a> {
         }
 
         let address = landing.address;
-        let journal_id = EntityId::Binary(RootRowCarrier::parse(address).ok_or_else(unavailable)?.assertion_key());
+        let log_id = EntityId::Binary(RootRowCarrier::parse(address).ok_or_else(unavailable)?.assertion_key());
         let carrier_relation = OwnedRelation::new(ROOT_ROW_CARRIERS)?;
         let carrier = EntityId::Binary(address.to_vec());
         let page = point(context, owner, &carrier_relation, &carrier, valid).await?;
@@ -76,11 +76,11 @@ impl<'a> RootProjectionId<'a> {
             return Err(unavailable());
         }
 
-        let journal = OwnedRelation::new(relation.name().strip_suffix("_search").ok_or_else(unavailable)?)?;
-        let position = point(context, owner, &journal, &journal_id, valid).await?;
+        let db_log = OwnedRelation::new(relation.name().strip_suffix("_search").ok_or_else(unavailable)?)?;
+        let position = point(context, owner, &db_log, &log_id, valid).await?;
         let membership_until = ArrowCell::named(position.batch(), "membership_until", 0).and_then(ArrowCell::binary)
             .filter(|bytes| bytes.len() == size_of::<i64>()).ok_or_else(unavailable)?;
-        let publication = owned_row_revision(position.batch(), 0, &journal_id, &context.memory)?;
+        let publication = owned_row_revision(position.batch(), 0, &log_id, &context.memory)?;
         let carrier_revision = owned_row_revision(page.batch(), 0, &carrier, &context.memory)?;
         let derivative_revision = owned_row_revision_for(projection, row, EntityIdRef::Binary(self.physical), &context.memory)?;
         if publication != carrier_revision || derivative_revision < publication || publication.0 <= 0 {
@@ -97,7 +97,7 @@ impl<'a> RootProjectionId<'a> {
                 carrier: OwnedPointVersion {
                     history: carrier_revision, position: rtdb_query::owned_row_event_position(page.batch(), 0)?,
                 },
-                journal: OwnedPointVersion {
+                db_log: OwnedPointVersion {
                     history: publication, position: rtdb_query::owned_row_event_position(position.batch(), 0)?,
                 },
                 rank: OwnedPointVersion {

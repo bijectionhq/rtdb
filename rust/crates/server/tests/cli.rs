@@ -64,7 +64,7 @@ async fn dev_restart() {
 fn the_in_process_multi_runtime_is_gone_from_dev_and_node() {
     let removed: &[&[&str]] = &[
         &["dev", "--multi"],
-        &["dev", "--multi-journal", "journal.json"],
+        &["dev", "--multi-log", "log.json"],
         &["dev", "--multi-tls-dir", "tls"],
         &["dev", "--incarnation", "01234567-89ab-4def-8000-000000000001"],
         &["dev", "--custody-provider-config", "provider.yaml"],
@@ -150,7 +150,7 @@ fn installed_standalone_requires_the_canonical_uuid_and_rejects_legacy_action_fl
     let Command::InitializeStandalone { target, .. } = parse(&init) else { panic!("expected standalone initialization") };
     assert_eq!(target.name, "team.dev");
     assert_eq!(target.id.to_string(), id);
-    let retired_flag = "--classic-journals";
+    let retired_flag = "--classic-logs";
     assert!(!cli::HELP.contains(retired_flag));
     assert!(cli::parse(init.into_iter().chain([retired_flag]).map(str::to_owned), &|_| None).is_err());
     for invalid_id in ["00000000-0000-0000-0000-000000000000", "01234567-89AB-4DEF-8000-000000000001"] {

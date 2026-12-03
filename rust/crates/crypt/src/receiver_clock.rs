@@ -1,5 +1,5 @@
 use ring::signature::{ED25519, UnparsedPublicKey};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedLogCutoff, Timestamp};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -33,7 +33,7 @@ struct Statement {
     rtdb_image: String,
     service_scope: String,
     max_stage_to_durable_lag_ns: u64,
-    max_journal_clock_error_ns: u64,
+    max_log_clock_error_ns: u64,
     expires_at_ns: u64,
     evidence_sha256: String,
 }
@@ -42,7 +42,7 @@ pub struct VerifiedReceiverCertificate {
     source: [u8; 16],
     digest: [u8; 32],
     lag_ns: u64,
-    journal_error_ns: u64,
+    log_error_ns: u64,
     expires_ns: u64,
 }
 
@@ -67,8 +67,8 @@ impl VerifiedReceiverCertificate {
             || statement.rtdb_image != installed.image
             || statement.service_scope != installed.service_scope
             || decode_hex::<32>(&statement.evidence_sha256).is_none_or(|hash| hash == [0; 32])
-            || statement.max_journal_clock_error_ns == 0
-            || statement.max_journal_clock_error_ns > statement.max_stage_to_durable_lag_ns
+            || statement.max_log_clock_error_ns == 0
+            || statement.max_log_clock_error_ns > statement.max_stage_to_durable_lag_ns
             || statement.max_stage_to_durable_lag_ns >= statement.expires_at_ns
             || statement.expires_at_ns > i64::MAX as u64
         {
@@ -78,7 +78,7 @@ impl VerifiedReceiverCertificate {
             source: *installed.source.as_bytes(),
             digest: Sha256::digest(certificate).into(),
             lag_ns: statement.max_stage_to_durable_lag_ns,
-            journal_error_ns: statement.max_journal_clock_error_ns,
+            log_error_ns: statement.max_log_clock_error_ns,
             expires_ns: statement.expires_at_ns,
         })
     }
@@ -91,34 +91,34 @@ impl VerifiedReceiverCertificate {
     }
 
     pub fn admit_timed_store(
-        &self, observed: Timestamp, decision_before: Timestamp, journal_cutoff: TimedJournalCutoff,
+        &self, observed: Timestamp, decision_before: Timestamp, log_cutoff: TimedLogCutoff,
     ) -> Result<()> {
         let latest_decision = ((self.expires_ns - self.lag_ns) / 1000) as i64;
-        let latest_journal = ((self.expires_ns - self.journal_error_ns) / 1000) as i64;
-        let minimum_separation = ((self.lag_ns - self.journal_error_ns) / 1000) as i64;
-        let journal_before = journal_cutoff.before().0;
-        if journal_cutoff.certificate_sha256() != self.digest
+        let latest_log = ((self.expires_ns - self.log_error_ns) / 1000) as i64;
+        let minimum_separation = ((self.lag_ns - self.log_error_ns) / 1000) as i64;
+        let log_before = log_cutoff.before().0;
+        if log_cutoff.certificate_sha256() != self.digest
             || !self.live_at(observed)
             || observed.0 <= 0
             || observed >= decision_before
             || decision_before.0 > latest_decision
-            || journal_before > latest_journal
-            || decision_before.0 > journal_before - minimum_separation
+            || log_before > latest_log
+            || decision_before.0 > log_before - minimum_separation
         {
             return Err(invalid());
         }
         Ok(())
     }
 
-    pub fn cutoffs(&self, observed: Timestamp, before: Timestamp) -> Result<(Timestamp, TimedJournalCutoff)> {
+    pub fn cutoffs(&self, observed: Timestamp, before: Timestamp) -> Result<(Timestamp, TimedLogCutoff)> {
         let limit = micros_to_nanos(before).ok_or_else(invalid)?.min(self.expires_ns);
         let decision = limit.checked_sub(self.lag_ns).ok_or_else(invalid)?;
-        let journal = limit.checked_sub(self.journal_error_ns).ok_or_else(invalid)?;
+        let db_log = limit.checked_sub(self.log_error_ns).ok_or_else(invalid)?;
         // Flooring preserves both exclusive bounds when the signed margins are sub-microsecond.
         let decision = Timestamp((decision / 1000) as i64);
-        let journal = Timestamp((journal / 1000) as i64);
+        let db_log = Timestamp((db_log / 1000) as i64);
         if observed >= decision || !self.live_at(observed) || decision.0 <= 0 { return Err(invalid()); }
-        Ok((decision, TimedJournalCutoff::new(journal, self.digest)?))
+        Ok((decision, TimedLogCutoff::new(db_log, self.digest)?))
     }
 }
 
@@ -161,7 +161,7 @@ mod tests {
         let statement = serde_json::json!({
             "purpose": "clock-evidence", "source": source, "deployment": deployment,
             "serviceScope": service_scope.clone(), "cell": "cell", "rtdbImage": "image",
-            "maxStageToDurableLagNs": 1501, "maxJournalClockErrorNs": 999,
+            "maxStageToDurableLagNs": 1501, "maxLogClockErrorNs": 999,
             "expiresAtNs": 2_000_000_500u64, "evidenceSha256": "cd".repeat(32),
         }).to_string();
         let signature: String = signer.sign(statement.as_bytes()).as_ref().iter()
@@ -170,18 +170,18 @@ mod tests {
         let verified = VerifiedReceiverCertificate::verify(&envelope, binding(source)).unwrap();
         assert!(VerifiedReceiverCertificate::verify(&envelope, binding(Uuid::from_u128(3))).is_err());
         let digest: [u8; 32] = Sha256::digest(&envelope).into();
-        let (decision, journal) = verified.cutoffs(Timestamp(1_000_000), Timestamp(2_500_000)).unwrap();
+        let (decision, db_log) = verified.cutoffs(Timestamp(1_000_000), Timestamp(2_500_000)).unwrap();
         assert_eq!(decision, Timestamp(1_999_998));
-        assert_eq!(journal.before(), Timestamp(1_999_999));
-        assert_eq!(journal.certificate_sha256(), digest);
+        assert_eq!(db_log.before(), Timestamp(1_999_999));
+        assert_eq!(db_log.certificate_sha256(), digest);
         let observed = Timestamp(1_000_000);
-        verified.admit_timed_store(observed, decision, journal).unwrap();
-        assert!(verified.admit_timed_store(decision, decision, journal).is_err());
-        assert!(verified.admit_timed_store(observed, Timestamp(decision.0 + 1), journal).is_err());
+        verified.admit_timed_store(observed, decision, db_log).unwrap();
+        assert!(verified.admit_timed_store(decision, decision, db_log).is_err());
+        assert!(verified.admit_timed_store(observed, Timestamp(decision.0 + 1), db_log).is_err());
         for invalid_cutoff in [
-            TimedJournalCutoff::new(Timestamp(journal.before().0 + 1), digest).unwrap(),
-            TimedJournalCutoff::new(Timestamp(decision.0 - 1), digest).unwrap(),
-            TimedJournalCutoff::new(journal.before(), [9; 32]).unwrap(),
+            TimedLogCutoff::new(Timestamp(db_log.before().0 + 1), digest).unwrap(),
+            TimedLogCutoff::new(Timestamp(decision.0 - 1), digest).unwrap(),
+            TimedLogCutoff::new(db_log.before(), [9; 32]).unwrap(),
         ] {
             assert!(verified.admit_timed_store(observed, decision, invalid_cutoff).is_err());
         }

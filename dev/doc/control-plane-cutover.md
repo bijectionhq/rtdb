@@ -22,7 +22,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 
 | Spec part | Where it landed |
 | --- | --- |
-| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-journal-logkeeper` (`Keepers`, `HeadLin`, the `log::Log` head register) and `rtdb-tenure` (session, `plan` classification) |
+| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-logkeeper` (`Keepers`, `HeadLin`, the `log::Log` head register) and `rtdb-tenure` (session, `plan` classification) |
 | P3 location as a function | `multi/src/candidates.rs` (`rank`, standby, drain successor) |
 | P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
@@ -46,7 +46,7 @@ The integration pass made these changes:
 - **Simulation.** `rtdb-simulation` uses the new `Session`/`Router` API and no longer uses the directory.
 - **Deletions:**
   - `rtdb-keystore-file`, the leftover `server/src/multi/activation/held.rs` and `multi/src/deployment.rs`;
-  - the `rtdb multi-activation` and `rtdb multi-journal init` commands;
+  - the `rtdb multi-activation` and `rtdb multi-log init` commands;
   - the workspace `aws-sdk-dynamodbstreams` dependency;
   - the unused dependencies of `rtdb-multi`;
   - the `FileKms` token test in `rtdb-crypt`.
@@ -157,7 +157,7 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 - **The incarnation id covers the basis.** `incarnation(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
   - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
 - **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first residence builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
-- **Renewal in place (SPEC P6).** `rtdb_journal_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
+- **Renewal in place (SPEC P6).** `rtdb_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
   `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
   A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
   `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Writers therefore never release because of a renewal. `Standing::Release` before expiry stays only as the fallback when renewal, or its install, has failed until `release_lead` before the presented chain expires.
@@ -167,7 +167,7 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 
 Restore no longer forks a successor incarnation, ends the old one and moves the name.
 That design broke erasure: an erase in the successor never reached the ended predecessor's files and keys before δ_e.
-A restore now happens in place, on the same incarnation, journal, keys and name (SPEC §5.9).
+A restore now happens in place, on the same incarnation, log, keys and name (SPEC §5.9).
 
 - **Requests.** `Request::RestoreAt{name, as_of, keep_undone}` and `Request::Restore{name, cut, keep_undone}` (`keep_undone` is serde default `false` and omitted when false).
   Both resolve the name item, which must be `Live(inc)`, activate `inc`'s writer, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
@@ -178,7 +178,7 @@ A restore now happens in place, on the same incarnation, journal, keys and name 
 - **Writer side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the writer:
   1. answers the head's last `Restored` when it is already at `as_of`, and changes nothing (idempotent repeat);
   2. seals its tenure: the view closes and the writer stops (`take`), so no write lands between the seal and `Restored`;
-  3. calls storage's `MultiDatabase::restore_to`, which appends `Restored{cap, at, root}` on the same journal;
+  3. calls storage's `MultiDatabase::restore_to`, which appends `Restored{cap, at, root}` on the same log;
   4. arms what the restored head owes, then releases to nobody, so the next activation installs the restored head.
   The storage calls sit in two functions behind one `TODO(storage round 32): confirm signature` in `agent.rs`, so adopting the landed API is a one-spot change. If `restore_to` fences the tenure itself, step 2 stays as the view close.
 - **Masking.** A `Restored` record changes answers at older cuts, so it is appended with the masking bit (CONTRACT §5a). Storage sets it; the control plane only calls `restore_to`.
@@ -289,7 +289,7 @@ A database that commits an `Erase` and then scales to zero must still meet its l
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
 - **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<inc>#<reason>`.
-  - `through` is the journal position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
+  - `through` is the log position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, tenure end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
   - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
@@ -344,7 +344,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 ### Draft 4, phase 3: the control plane on the head register
 
 Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifecycle event is one seal through
-`rtdb_journal_logkeeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
+`rtdb_logkeeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
 writes no seal of its own.
 
 **Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/<name>`, `name/<pool>/<name>`
@@ -439,7 +439,7 @@ are back as acts.
   each as an act (`Act::SetHistoryWindow`, `Act::RestorePoints`) to a ranked node of the database's pool, which follows
   a `Redirect` to the writer.
 - The node runs it on the writer (`CellLifecycle::{set_history_window, restore_points}`), waking a parked database
-  first: the window is a journalled record, and the range needs the folded head. Waking to read restore points is
+  first: the window is a logged record, and the range needs the folded head. Waking to read restore points is
   accepted.
 - Set goes through `MultiDatabase::set_history_window`, and appends nothing when `history_window()` already equals the
   window. Widening applies only going forward: history the old window let go stays gone.
@@ -495,25 +495,25 @@ process writes.
 - The old ingress walk and `candidates.rs`; `RosterWorkers`; the table-backed format gate, waker and zone peers.
 - The P4 `Table` trait, `FileTable` (`directory/src/file.rs`), the DynamoDB backend (`dynamo.rs`, feature `dynamodb`,
   in `rtdb-directory` and `rtdb-multi`), `--table`, `--domain`, `--history-window` and the P4 member item writes.
-- In `journal-logkeeper`: the `FencedLog`/`TerminalLog` port (`port.rs`), `LogHandle::claim_serving`,
+- In `logkeeper`: the `FencedLog`/`TerminalLog` port (`port.rs`), `LogHandle::claim_serving`,
   `HeadLin::{view, classify}` and the `Classification`/`HeadView` re-exports; the system trace's steward client and
   its custody scenario.
 - In the test-cell pass: `LogHandle` with its claim and release, `Keepers::{create, log}`, and storage's claim-based
   hooks (`DomainStorage::{claimed_residence, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
   `begin_fork`, `Stream`'s keepers log). Every test cell runs on `MemoryLog` through `rtdb_db::LogCell` (feature
   `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
-- In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers journal connection and renewal hook
-  (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--journal` and the
+- In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers log connection and renewal hook
+  (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--log` and the
   cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperWitnesses`/`NoWitnesses` left
   `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `WitnessSource`
   trait stays for flight-sql.
 
 **Closed by Logkeeper phase 2** (Logkeeper `b14c9c1d` deleted the rev-3 kernel, claims, tenures, steward, custody,
-stamps, archive and journal contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `confirm_serving`, `CellLimits`,
+stamps, archive and log contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `confirm_serving`, `CellLimits`,
 `LogSpec`, the history proofs (`proof.rs`), the stream and genesis text forms, the system trace with its fixture and
 scenarios, the W9 `gate.sh` and the legacy `60294046` pin.
-RTDB's journal readers and writers keep their own `JournalError`/`Page` vocabulary (`rtdb_journal_logkeeper::journal`),
-and the Flight DST effect queue is RTDB's (`rtdb_journal_logkeeper::testing::dst`).
+RTDB's log readers and writers keep their own `DbLogError`/`Page` vocabulary (`rtdb_logkeeper::log`),
+and the Flight DST effect queue is RTDB's (`rtdb_logkeeper::testing::dst`).
 
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
@@ -619,7 +619,7 @@ The control role already reads `name/` and `member/` and writes `route/`. Nodes 
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
 | `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
 | `rtdb-tenure` | The writer session Kafka replication's writer driver runs | none |
-| `rtdb-journal-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
+| `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
 | `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API, the adapter's lifecycle actions | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
@@ -672,7 +672,7 @@ pub async fn shutdown_writer(&self) -> Result<()>;                              
 pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()>;   // refuses unless writer
 ```
 
-`Won` carries the head register `rtdb_journal_logkeeper::log::Log` the writer won its seal on.
+`Won` carries the head register `rtdb_logkeeper::log::Log` the writer won its seal on.
 Install refusals must carry `rtdb.fold/install-refused` (deterministic, quarantines) or `rtdb.fold/format-unsupported` (redirects).
 The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 
@@ -688,8 +688,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
 - **rtdb-db:**
   - `placement.rs` (`WriterAssignment`, `Rendezvous`, `Assigned`) and its re-export in `lib.rs`;
-  - in `multi.rs`: `tick` and `next_deadline` over `&dyn WriterAssignment`, the `Lease`/`candidate` fields, and `MultiDatabase::new(Arc<dyn Journal>, Kms)`;
-  - `change_writer_grant`/`GrantChange` in `multi/ordered_writer.rs` and `journal.rs`;
+  - in `multi.rs`: `tick` and `next_deadline` over `&dyn WriterAssignment`, the `Lease`/`candidate` fields, and `MultiDatabase::new(Arc<dyn Log>, Kms)`;
+  - `change_writer_grant`/`GrantChange` in `multi/ordered_writer.rs` and `log.rs`;
   - the `Repointed` assignment in `multi/tests.rs`;
   - `rtdb_lineage::{ApplicationStream, SignedApplicationCut, HandoffFence, SignedInstallationAnchor}` in `multi.rs`, `multi/handoff.rs`, `multi/retirement.rs`, `replay.rs`, `backup*`;
   - the old `Directory`/`MemoryDirectory` in `multi/tests/dst/checkpoint_handoff.rs`.
@@ -698,8 +698,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
   - `driver/kafka_fold.rs` tests use `Guard::None`, `Plan::Claim{guard, expect}` and `Effect::Claim{epoch, guard}`. They should become `Plan::Claim` and `Effect::Claim{epoch}`.
   - `driver/writer_session.rs` must adopt the tenure port: `release(epoch, to)`, `head_lin -> HeadView`, and `Plan::{Claim, Release{to, retire}}`.
 - **rtdb-server (storage paths):**
-  - `multi.rs`: the development Multi runtime, which still uses `WriterAssignment`, `FileKms`, `rtdb_stream_journal::{Identity, reference}` and `admin_client`;
-  - `config/journal.rs`: `JournalBinding`, `JournalTrustAnchor` and the root-stream text;
+  - `multi.rs`: the development Multi runtime, which still uses `WriterAssignment`, `FileKms`, `rtdb_stream_log::{Identity, reference}` and `admin_client`;
+  - `config/log.rs`: `LogBinding`, `LogTrustAnchor` and the root-stream text;
   - `FileKms` in `resources.rs`, `standalone.rs` and `main.rs`;
   - `portable_backup/*`;
   - the receiver clock in `config/receiver_clock*` and `runtime.rs`. Signed time is now `Keepers::stamp`.
@@ -710,14 +710,14 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
 1. **Logkeeper pin.** `journal-contract`, `journal-history` and `logkeeper` are pinned to `branch = "main"`. Logkeeper `origin/main` does not yet carry `CONTRACT.md` revision 2:
    - `NodeId`, `View.{writer_node, released, released_to, writer_scope}`;
-   - `Placement`/`extend`, `end(dispose)`, `release(to)` and `JournalError::Unauthorized`;
+   - `Placement`/`extend`, `end(dispose)`, `release(to)` and `DbLogError::Unauthorized`;
    - `GenesisSpec` scopes.
 
    Revision 2 exists only in the local Logkeeper worktree, so the adapter does not compile until it is pushed.
 2. **Logkeeper names the adapter assumes:**
    - `stream::writer::Keepers::{connect, stamp}`;
    - `stream::transport::NodeIdentity::new(chain, key, RootCertStore)`;
-   - `stream::testing::next::{Cluster, Options, Call, Fault, FaultJournal}` and `stream::testing::dst`;
+   - `stream::testing::next::{Cluster, Options, Call, Fault, FaultLog}` and `stream::testing::dst`;
    - `journal_history::stamp::*`.
 
    `RootCertStore` must be the same `rustls` 0.23 that RTDB patches in from `vendor/rustls`.

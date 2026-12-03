@@ -60,12 +60,12 @@ impl SealHeader {
     }
 
     pub fn decode(expected_stream: [u8; 32], bytes: &[u8]) -> Result<(Self, &[u8])> {
-        let invalid = || super::invalid("Invalid sealed journal frame header");
+        let invalid = || super::invalid("Invalid sealed log frame header");
         let rest = bytes.strip_prefix(VERSION).ok_or_else(invalid)?;
         let (stream, rest) = rest.split_first_chunk::<32>().ok_or_else(invalid)?;
         if *stream != expected_stream {
             return Err(super::invalid(
-                "Sealed journal frame names a different stream",
+                "Sealed log frame names a different stream",
             ));
         }
         let (&kind, rest) = rest.split_first().ok_or_else(invalid)?;
@@ -120,7 +120,7 @@ impl SealHeader {
         let (authenticated, payload) = Self::decode(self.stream, plaintext)?;
         if authenticated != self {
             return Err(super::invalid(
-                "Sealed journal coordinate differs from its authenticated value",
+                "Sealed log coordinate differs from its authenticated value",
             ));
         }
         Ok(payload)

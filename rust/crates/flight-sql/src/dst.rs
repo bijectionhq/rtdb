@@ -19,8 +19,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_format::journal::ObjectId;
-use rtdb_journal_logkeeper::{
+use rtdb_format::db_log::ObjectId;
+use rtdb_logkeeper::{
     Lsn,
     log::{LogError, memory::{FaultLog, LogCall}},
     testing::dst::{Effect, Io, Owner},
@@ -57,9 +57,9 @@ const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
 const WITNESS_DRIFT_MICROS: i64 = 1;
 const MEMORY: usize = 64 << 20;
 
-/// The bytes chosen at one journal position.
+/// The bytes chosen at one log position.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct JournalWitness {
+pub struct LogWitness {
     pub position: u64,
     pub payload_sha256: [u8; 32],
 }
@@ -198,7 +198,7 @@ impl Fixture {
     }
 
     /// The position of the log's last committed record.
-    pub async fn journal_head(&self) -> Result<u64> {
+    pub async fn log_head(&self) -> Result<u64> {
         Ok(self.cell.logs().committed(self.database).await?.0)
     }
 
@@ -231,11 +231,11 @@ impl Fixture {
     }
 
     /// The payload at `position`, which must still be above the log's floor.
-    pub async fn witness(&self, position: u64) -> Result<JournalWitness> {
+    pub async fn witness(&self, position: u64) -> Result<LogWitness> {
         let Some(record) = self.cell.logs().record(self.database, Lsn(position)).await? else {
-            anyhow::bail!("the journal payload is unavailable at {position}");
+            anyhow::bail!("the log payload is unavailable at {position}");
         };
-        Ok(JournalWitness {
+        Ok(LogWitness {
             position,
             payload_sha256: Sha256::digest(&record.bytes).into(),
         })
@@ -592,7 +592,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_journal_logkeeper::testing::dst::{Outcome, Quiescence, Scheduler};
+    use rtdb_logkeeper::testing::dst::{Outcome, Quiescence, Scheduler};
 
     #[test]
     fn scheduled_flight_loses_requests_before_and_replies_after_service() {

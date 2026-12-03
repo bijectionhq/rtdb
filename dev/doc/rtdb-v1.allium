@@ -1,11 +1,11 @@
 -- allium: 3
 -- The consumer boundary for a database served by the default or Multi driver.
--- Multi deployment registration uses an internal journal stream. Its writer reserves the name and incarnation before provisioning the data stream.
+-- Multi deployment registration uses an internal log stream. Its writer reserves the name and incarnation before provisioning the data stream.
 -- The writer orders readiness after observing the selected data stream and key authority. Nodes attach the ready incarnation and recover it on restart.
 -- Flight administration requires a verified credential and an authority for the action and resources it names.
 -- The installed administrative authorizer sees both resources for restore and fork.
 -- Multi deletion first orders a terminal in the settled deployment stream. The catalog retains the incarnation, terminal, key generation and immutable retirement cutoff.
--- Key destruction and permanent journal deletion complete before the catalog records and authenticates erasure evidence.
+-- Key destruction and permanent log deletion complete before the catalog records and authenticates erasure evidence.
 -- A retirement with live dependent pins or unverified independent custody keys cannot close the deployment.
 -- A private Multi custody transfer selects one source pin, source cut, destination incarnation and ordered reservation.
 -- The source pin has no deadline and the destination stays private until its original authority confirms the installed backing and both copy drains.
@@ -15,7 +15,7 @@
 -- The source orders one forward enrollment for the exact copy and includes it in every contributing group's revocation inventory and drain.
 -- The destination checkpoint retains the reciprocal enrollment and the source orders its drain after observing that readable backing.
 -- Inherited native custody stays behind the original group authority and the original response admission.
--- A separately authenticated source observation can bind the pinned source cut, current writer epoch and current journal generation into the destination enrollment receipt.
+-- A separately authenticated source observation can bind the pinned source cut, current writer epoch and current log generation into the destination enrollment receipt.
 -- The commissioned destination metadata selector returns the held generation, physical branch creation and exact native member winning a supplied valid instant at the restore and current cuts.
 -- A private inherited point proof binds the exact destination restore and generation, physical branch creation, placement, selected application key and Original receipt.
 -- Its release check observes the independently retained destination part and freshly verifies both attachments and the current Original writer fence.
@@ -149,9 +149,9 @@ surface StatelessDatabase {
     @guarantee AssignedFollowerQuery
         -- The cell binds a private TLS listener to one exact local plain Multi replica under its deployment incarnation, placement epoch and assignment identity.
         -- A verified client presents the exact database and incarnation selector to use Capabilities and native Query on the assigned listener.
-        -- The assigned residence follows the authenticated journal for the life of the listener.
+        -- The assigned residence follows the authenticated log for the life of the listener.
         -- An installed follower node attaches the one prepared replica whose ready catalog registration matches the assignment.
-        -- Its local copy follows the authenticated journal without entering writer election or recovery for the life of the process.
+        -- Its local copy follows the authenticated log without entering writer election or recovery for the life of the process.
         -- Latest and AtLeast select the replica's locally applied head on merged main.
         -- Exactly selects a retained applied cut on merged main and echoes its opaque basis.
         -- A cut ahead of local apply, a missing retained cut and a different incarnation have distinct refusals.
@@ -201,7 +201,7 @@ surface StatelessDatabase {
         -- The gateway acknowledges a fresh handshake when the writer serves the fresh reader route.
         -- Read, Watch, ChangedKeys and Rank are the Store actions admitted on a reader route after agreement.
         -- An assigned follower selects byte-store read and rank pages from its locally applied prefix.
-        -- An assigned follower confirms each materialized Store Read or Rank range page against the ordered floor through a current journal observation.
+        -- An assigned follower confirms each materialized Store Read or Rank range page against the ordered floor through a current log observation.
         -- Before returning the encoded Read, Rank, Watch or ChangedKeys reply, it confirms that the oldest consulted version remains above or at the floor.
         -- A follower Watch retains its original resume basis across every page consulted for the reply.
         -- If the follower cannot authenticate that suffix within its admission bound, it must catch up before it can confirm the floor.
@@ -274,8 +274,8 @@ surface StatelessDatabase {
         -- Ordinary writes and untagged records cannot supply receiver-owned address state.
         -- Each affected partition gets durable pending coverage in the same primary decision.
         -- While coverage is pending, Store Read, Rank, Watch and ChangedKeys at that partition refuse rtdb.store/derivative-building even for retained byte cuts.
-        -- A follower checks its authenticated journal suffix for pending coverage before delivering a reply from an older applied prefix.
-        -- Exact closure controls, Root receipts, place journals, and catalog declarations remain readable for custody and recovery.
+        -- A follower checks its authenticated log suffix for pending coverage before delivering a reply from an older applied prefix.
+        -- Exact closure controls, Root receipts, place logs, and catalog declarations remain readable for custody and recovery.
         -- Native ordered guards, bounds and unique claims refuse pending partitions before trusting their derivative state.
         -- Pending records carry the original incarnation and ordered close position.
         -- Serving settlement selects a written partition and authenticates all and only its route completion receipts.
@@ -458,7 +458,7 @@ surface StatelessDatabase {
 
     @guarantee PhysicalErasure
         -- A route that supports physical erasure advertises erasure.
-        -- An applied erase removes row values from the clean checkpoint and orders retirement of the preceding journal and checkpoint generation.
+        -- An applied erase removes row values from the clean checkpoint and orders retirement of the preceding log and checkpoint generation.
         -- Default requires evidence for the source prefix, replica prefix and every prior recovery dependency.
         -- An enrolled Kafka route requires the original writable Local residence, both original sealed topics and a recoverable suffix.
         -- The writer verifies the retained offset and replica reference evidence before a new Kafka erase decision.
@@ -503,7 +503,7 @@ surface StatelessDatabase {
         -- Scoped readers receive custody evidence as an opaque read handle.
 
     @guarantee ProtectedResponseRelease
-        -- The installed original carrier journal authenticates the exact attachment, original writer, response part, admitted occurrence and immutable cutoff.
+        -- The installed original carrier log authenticates the exact attachment, original writer, response part, admitted occurrence and immutable cutoff.
         -- The original writer and carrier receipt are observed independently and verified by exact request key, basis and system time on the original attachment.
         -- Default verifies receipt installation in the canonical v1 fold and validates the exact generation held by the protected view.
         -- The carrier receipt selects the admitted occurrence and its commitment is retained in the release registration.

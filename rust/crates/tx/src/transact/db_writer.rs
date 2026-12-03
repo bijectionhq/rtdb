@@ -37,7 +37,7 @@ pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
 
 pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
     let position = i64::try_from(cut.basis.position())
-        .map_err(|_| Anomaly::fault("rtdb/transaction-order", "The journal position does not fit a transaction id"))?;
+        .map_err(|_| Anomaly::fault("rtdb/transaction-order", "The log position does not fit a transaction id"))?;
     Ok(TransactionKey { tx_id: TxId(position), system_time: cut.system_time })
 }
 

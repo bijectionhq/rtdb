@@ -42,7 +42,7 @@ fn name_hex(value: &str, width: usize) -> bool {
     value.len() == width && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
-fn row_journal_relation(name: &str) -> bool {
+fn row_log_relation(name: &str) -> bool {
     let Some(name) = name.strip_prefix("fact_") else { return false; };
     name_hex(name, 64) || name.split_once("_t_").is_some_and(|(tablet, label)| name_hex(tablet, 32) && name_hex(label, 32))
 }
@@ -121,7 +121,7 @@ impl<'a> RetiredFamilyFence<'a> {
                 "fact_attempts" => write.create_only && write.documents.rows().all(|row| only_columns(&row, &["_id", "fingerprint"])),
                 "fact_publications" | "fact_public_root_versions" | "fact_row_probe_floors" | "fact_row_publications" =>
                     !write.create_only && write.documents.rows().all(|row| only_columns(&row, &["_id"])),
-                _ if !row_marker_seen && row_journal_relation(name) => {
+                _ if !row_marker_seen && row_log_relation(name) => {
                     row_marker_seen = true;
                     write.create_only && write.documents.row_count() == 1
                         && write.documents.rows().all(|row| only_columns(&row, &["_id"]) && row.binary_id() == Some(marker.as_slice()))

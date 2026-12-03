@@ -15,7 +15,7 @@ use rtdb_query::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
-pub use rtdb_db::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+pub use rtdb_db::{LogId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use rtdb_replication::{NativeCheckpointAuthority, NativeServingAuthority};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp, Value,
@@ -444,7 +444,7 @@ pub use rtdb_db::AppliedWatch;
 #[cfg(feature = "multi")]
 pub use rtdb_db::{StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
-/// Without `multi` no attachment applies a journal, so there is no position to watch.
+/// Without `multi` no attachment applies a log, so there is no position to watch.
 #[cfg(not(feature = "multi"))]
 pub enum AppliedWatch {}
 
@@ -545,7 +545,7 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
     }
 
-    /// The writer an adapter exchange binds: the journal and tenure epoch this residence appends under.
+    /// The writer an adapter exchange binds: the log and tenure epoch this residence appends under.
     #[cfg(feature = "multi")]
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
@@ -650,7 +650,7 @@ pub trait ServingDriver: Send + Sync {
         Err(workload::denied())
     }
 
-    /// Watches the journal position this attachment has applied, and the journal past it; a long
+    /// Watches the log position this attachment has applied, and the log past it; a long
     /// poll over `changes_workload_root` waits on it between pages.
     async fn watch_applied(&self) -> Option<AppliedWatch> {
         None
@@ -741,14 +741,14 @@ pub trait ServingDriver: Send + Sync {
 
     #[cfg(feature = "multi")]
     async fn enter_held_store_read(
-        &self, _at: At, _retention_window: bool, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::journal::StoreWatchReceiver, _cancellation: &CancellationToken,
+        &self, _at: At, _retention_window: bool, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store read"))
     }
 
     #[cfg(feature = "multi")]
     async fn enter_held_store_watch(
-        &self, _after: Basis, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::journal::StoreWatchReceiver, _cancellation: &CancellationToken,
+        &self, _after: Basis, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store watch"))
     }

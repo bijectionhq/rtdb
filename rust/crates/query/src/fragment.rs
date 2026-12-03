@@ -81,7 +81,7 @@ impl FragmentDepth {
     }
 }
 
-/// The physical storage and replica journal used by the captured view.
+/// The physical storage and replica log used by the captured view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FragmentResidence {
     pub storage: Arc<str>,

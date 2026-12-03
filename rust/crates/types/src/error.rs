@@ -169,7 +169,7 @@ impl AnomalyKind {
             | "rtdb.pgwire/history-label-bound" | "rtdb.plan/aggregate-size" | "rtdb.plan/catalog-size" | "rtdb.plan/qualifier-size"
             | "rtdb.plan/regex-metadata-size" | "rtdb.plan/settings-size" | "rtdb.temporal/ceiling-size" | "rtdb.temporal/history-row-size"
             | "rtdb.tx/allocation-overflow" | "rtdb.types/clojure-index-size" | "rtdb.types/java-text-size" | "rtdb/allocation-bound"
-            | "rtdb/classic-projection-size" | "rtdb/column-size" | "rtdb/decision-clock-record-size" | "rtdb/journal-record-too-large"
+            | "rtdb/classic-projection-size" | "rtdb/column-size" | "rtdb/decision-clock-record-size" | "rtdb/log-record-too-large"
             | "rtdb/reservation-size" | "rtdb/run-end-overflow" | "rtdb/run-end-selection-width" | "rtdb/trie-row-overflow" | "rtdb/trie-size"
             | "rtdb/type-size" | "rtdb/value-size-overflow" => Some(Self::ProgramLimitExceeded),
             "rtdb/decimal-precision" | "rtdb.pgwire/integer-out-of-range" | "rtdb/time-overflow" => Some(Self::NumericValueOutOfRange),

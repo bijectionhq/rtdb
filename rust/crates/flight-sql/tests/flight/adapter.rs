@@ -32,8 +32,8 @@ impl AdapterRoute for SurvivingRead {
         assert_eq!(call.database.name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
         assert_eq!(request.at, Some(11));
-        Err(proto::refusal::Reason::JournalRegressed(
-            proto::refusal::JournalRegressed {
+        Err(proto::refusal::Reason::LogRegressed(
+            proto::refusal::LogRegressed {
                 head: Some(proto::Cut {
                     database_id: TENANT.to_wire(),
                     position: 7,
@@ -110,8 +110,8 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
     let Some(proto::read_reply::Outcome::Refusal(refusal)) = reply.outcome else {
         panic!("expected a typed Read refusal");
     };
-    let Some(proto::refusal::Reason::JournalRegressed(regressed)) = refusal.reason else {
-        panic!("expected a surviving journal cut");
+    let Some(proto::refusal::Reason::LogRegressed(regressed)) = refusal.reason else {
+        panic!("expected a surviving log cut");
     };
     let head = regressed.head.unwrap();
     assert_eq!(head.database_id.as_ref(), &[17; 16]);
@@ -239,7 +239,7 @@ impl AdapterSubmitRoute for OrderedSubmit {
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
             database: TENANT,
-            journal: Incarnation([17; 32]),
+            db_log: Incarnation([17; 32]),
             epoch: Epoch(9),
         })
     }

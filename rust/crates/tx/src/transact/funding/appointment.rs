@@ -14,7 +14,7 @@ pub enum AppointmentCommand {
 pub struct AppointmentSample {
     observation: DecisionObservation,
     decision_before: Timestamp,
-    journal_before: Timestamp,
+    log_before: Timestamp,
     certificate: [u8; 32],
 }
 
@@ -240,7 +240,7 @@ impl AppointmentCommand {
                 if !self.admits(owner, offer, state) { return None; }
                 let before = match (self, state.stage) {
                     (Self::Activate { .. }, AppointmentStage::Prepared) => offer.reading().min(offer.before()),
-                    (Self::Consume { .. }, AppointmentStage::Activated(_)) => offer.clock.journal_before,
+                    (Self::Consume { .. }, AppointmentStage::Activated(_)) => offer.clock.log_before,
                     _ => return None,
                 };
                 let observation = clock.observe().await.ok()?;
@@ -255,7 +255,7 @@ impl AppointmentCommand {
                 ) {
                     return Some(AppointmentSample {
                         observation, decision_before: offer.before(),
-                        journal_before: before, certificate: offer.clock.certificate,
+                        log_before: before, certificate: offer.clock.certificate,
                     });
                 }
                 let bound = before.min(request.window.before.unwrap_or(Timestamp::MAX))
@@ -271,15 +271,15 @@ async fn authorize(
     clock: &dyn DecisionClock, predecessor: Basis, observation: DecisionObservation, before: Timestamp,
 ) -> Option<AppointmentSample> {
     let cutoff = clock.authorize_offer(predecessor, observation, before).await.ok()?;
-    if clock.funded_certificate(predecessor, observation) != Some(cutoff.journal.certificate_sha256())
-        || cutoff.decision_before <= observation.instant || cutoff.journal.before() < cutoff.decision_before
-        || cutoff.journal.before() > before
+    if clock.funded_certificate(predecessor, observation) != Some(cutoff.db_log.certificate_sha256())
+        || cutoff.decision_before <= observation.instant || cutoff.db_log.before() < cutoff.decision_before
+        || cutoff.db_log.before() > before
     {
         return None;
     }
     Some(AppointmentSample {
-        observation, decision_before: cutoff.decision_before, journal_before: cutoff.journal.before(),
-        certificate: cutoff.journal.certificate_sha256(),
+        observation, decision_before: cutoff.decision_before, log_before: cutoff.db_log.before(),
+        certificate: cutoff.db_log.certificate_sha256(),
     })
 }
 
@@ -290,14 +290,14 @@ impl AppointmentSample {
             && self.certificate == offer.clock.certificate
     }
 
-    fn valid(self, offer: FundedReceipt, latest_decision: Timestamp, latest_journal: Timestamp) -> bool {
+    fn valid(self, offer: FundedReceipt, latest_decision: Timestamp, latest_log: Timestamp) -> bool {
         self.covers(offer) && self.observation.instant < self.decision_before
-            && self.decision_before <= latest_decision && self.decision_before <= self.journal_before
-            && self.journal_before <= latest_journal
+            && self.decision_before <= latest_decision && self.decision_before <= self.log_before
+            && self.log_before <= latest_log
     }
 
-    fn journal_guard(self) -> Result<(Timestamp, Timestamp, TimedJournalCutoff)> {
-        Ok((self.observation.instant, self.decision_before, TimedJournalCutoff::new(self.journal_before, self.certificate)?))
+    fn log_guard(self) -> Result<(Timestamp, Timestamp, TimedLogCutoff)> {
+        Ok((self.observation.instant, self.decision_before, TimedLogCutoff::new(self.log_before, self.certificate)?))
     }
 }
 
@@ -333,20 +333,20 @@ impl FundedReceipt {
         })
     }
 
-    pub fn appointment_journal_cutoff(self) -> Option<TimedJournalCutoff> {
-        self.is_appointment().then(|| TimedJournalCutoff::new(self.clock.journal_before, self.clock.certificate).ok()).flatten()
+    pub fn appointment_log_cutoff(self) -> Option<TimedLogCutoff> {
+        self.is_appointment().then(|| TimedLogCutoff::new(self.clock.log_before, self.clock.certificate).ok()).flatten()
     }
 
     pub(in crate::transact) fn appointment_address(self) -> Option<[u8; 32]> {
         match self.phase { Phase::Appointment(state) => Some(state.address), _ => None }
     }
 
-    pub(in crate::transact) fn appointment_guard(self) -> Result<Option<(Timestamp, Timestamp, TimedJournalCutoff)>> {
+    pub(in crate::transact) fn appointment_guard(self) -> Result<Option<(Timestamp, Timestamp, TimedLogCutoff)>> {
         let Phase::Appointment(state) = self.phase else { return Err(invalid_record()); };
         match state.stage {
             AppointmentStage::Prepared => Ok(None),
-            AppointmentStage::Activated(activation) => activation.sample.journal_guard().map(Some),
-            AppointmentStage::Consumed { sample, .. } => sample.journal_guard().map(Some),
+            AppointmentStage::Activated(activation) => activation.sample.log_guard().map(Some),
+            AppointmentStage::Consumed { sample, .. } => sample.log_guard().map(Some),
         }
     }
 
@@ -384,16 +384,16 @@ impl FundedReceipt {
         let point = request.appointment_point(state.address).map_err(|_| invalid_record())?;
         match state.stage {
             AppointmentStage::Prepared if receipt.outcome == Outcome::Then && tx.effects.is_empty()
-                && request.window.before.is_some_and(|before| self.clock.journal_before <= before) => Ok(()),
+                && request.window.before.is_some_and(|before| self.clock.log_before <= before) => Ok(()),
             AppointmentStage::Activated(activation) if receipt.outcome == Outcome::Then && !tx.effects.is_empty()
-                && request.window.before.is_none_or(|before| activation.sample.journal_before <= before)
+                && request.window.before.is_none_or(|before| activation.sample.log_before <= before)
                 && request.window.not_before.is_none_or(|start| activation.sample.observation.instant >= start) => {
                 point.check_ops(&request.ops, false)
                     .and_then(|()| point.check_effects(&tx.effects, false))
                     .and_then(|()| request.check_activation_writes(&tx.effects))
                     .map_err(|_| invalid_record())
             }
-            AppointmentStage::Consumed { activation, sample } if request.window.before.is_none_or(|before| sample.journal_before <= before)
+            AppointmentStage::Consumed { activation, sample } if request.window.before.is_none_or(|before| sample.log_before <= before)
                 && request.window.not_before.is_none_or(|start| sample.observation.instant >= start) => {
                 request.check_activation_fences(activation.order.cut.basis).map_err(|_| invalid_record())?;
                 let ops = match receipt.outcome {
@@ -417,9 +417,9 @@ impl FundedReceipt {
             || original != self.predecessor || !ordered(original, prepared.basis)
             || DecisionObservation::decode(&clock.issued.encode()).is_err()
             || clock_slot_reading(clock.issued.instant) != Some(clock.reading)
-            || clock.reading >= clock.before || clock.before > clock.journal_before
-            || clock.reading.0.checked_add(1_000_000).is_none_or(|end| clock.journal_before.0 > end)
-            || TimedJournalCutoff::new(clock.journal_before, clock.certificate).is_err()
+            || clock.reading >= clock.before || clock.before > clock.log_before
+            || clock.reading.0.checked_add(1_000_000).is_none_or(|end| clock.log_before.0 > end)
+            || TimedLogCutoff::new(clock.log_before, clock.certificate).is_err()
         {
             return false;
         }
@@ -436,7 +436,7 @@ impl FundedReceipt {
                 && activation.order.cut.system_time <= cut.system_time
                 && sample.observation.covers(activation.sample.observation)
                 && sample.observation.instant >= clock.reading
-                && sample.valid(self, clock.before, clock.journal_before),
+                && sample.valid(self, clock.before, clock.log_before),
         }
     }
 
@@ -564,7 +564,7 @@ pub(in crate::transact) fn resolve_appointment(
                 if sample.observation.instant >= decision_before {
                     return Err(appointment_conflict("The funded window is closed; resolve the Original receipt point"));
                 }
-                if !sample.valid(offer, offer.before(), offer.clock.journal_before)
+                if !sample.valid(offer, offer.before(), offer.clock.log_before)
                     || !sample.observation.covers(activation.sample.observation)
                 {
                     return Err(appointment_unavailable());
@@ -592,7 +592,7 @@ pub(in crate::transact) fn resolve_appointment(
         let reading = clock_slot_reading(sample.observation.instant).ok_or_else(appointment_invalid)?;
         let clock = OfferClock {
             issued: sample.observation, reading, before: sample.decision_before,
-            journal_before: sample.journal_before, certificate: sample.certificate,
+            log_before: sample.log_before, certificate: sample.certificate,
         };
         let state = Appointment { intent, address, prepared: order, stage: AppointmentStage::Prepared };
         let offer = FundedReceipt { booking, owner, predecessor, original, clock, phase: Phase::Appointment(state) };

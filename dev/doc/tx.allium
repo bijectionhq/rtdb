@@ -404,8 +404,8 @@
 -- The minimum expiry bounds the range witness and release.
 -- An uncertified batch falls back to point verification in page order.
 -- Retained, archived and other read routes without lifetime coverage refuse the affected relation.
--- A placed held expiry candidate page returns complete tagged identities as Arrow Binary in journal order.
--- A pending page leaves the journal boundary before the candidate group so replay can skip identities with durable purges.
+-- A placed held expiry candidate page returns complete tagged identities as Arrow Binary in log order.
+-- A pending page leaves the log boundary before the candidate group so replay can skip identities with durable purges.
 -- A version 1 expiry nomination authenticates the held scope, owner, relation and complete tagged identity.
 -- The nomination digest frames the tag and payload together as one length-prefixed field.
 -- An acceptance-valid root declaration requires every create, replacement and deletion to begin at its original receiver decision reading and have no valid end.
@@ -475,7 +475,7 @@
 -- Fresh Flight readers can batch the Root selectors admitted by their route.
 -- An ordinary Flight caller can opt into Arrow IPC message framing for a raw owned reply.
 -- A historical point uses the held catalog and the same identity registry within the admitted cut and its requested system-time cap.
--- The relation journal certifies historical point coverage, and incomplete coverage refuses the read.
+-- The relation log certifies historical point coverage, and incomplete coverage refuses the read.
 -- A held Root identity page selects complete Utf8 or Binary keys visible at its valid instant and system cut in ascending order after its exclusive bound.
 -- A page that stops at its row or byte limit reports more when another key is available, and refuses a first key that exceeds the byte bound.
 -- At the held head or an admitted historical cut the Flight reply can retain a funded typed Arrow identity column for both valid-instant and all-valid pages.
@@ -537,9 +537,9 @@
 -- The system-time bound is checked against the latest completed transaction at the precision supplied in the token.
 -- A database is read by name at the token's times: a missing database propagates `xtdb/unknown-db`, a time after a partition's latest completed transaction refuses with `xtdb/unindexed-tx`, a token that does not decode refuses with `xtdb.basis/invalid-basis` (incorrect), and erased rows stay erased.
 -- Issuing or redeeming a snapshot token for a view with world overlays refuses with `rtdb/snapshot-token-overlay` (unsupported).
--- RTDB-only: a placed database seals the token (`rtdb-sealed-snapshot-v4:`), binding it to the issuing principal, journal history and storage generation.
+-- RTDB-only: a placed database seals the token (`rtdb-sealed-snapshot-v4:`), binding it to the issuing principal, log history and storage generation.
 -- A sealed token read on another storage generation or by another principal refuses with `xtdb.basis/invalid-basis` (incorrect), as does an XTDB node reading it.
--- Ordered readmission protects the selected published checkpoint and its exact suffix in one journal decision.
+-- Ordered readmission protects the selected published checkpoint and its exact suffix in one log decision.
 -- It opens the checkpoint's sealed manifest under that hold and admits physical suffix files from applicable replayed records.
 -- An inaccessible checkpoint member cannot be replaced by a similarly named object.
 -- Suffix replay retains custody through answer release and refuses a missing interval or a different installed data head.
@@ -594,8 +594,8 @@
 -- Historical ordered pages check the purge floor using complete identities from the selected Arrow rows.
 -- Historical index coverage includes ordered erasures, and historical pages and counts carry no commit evidence.
 
--- A declared fixed-valid Binary and Utf8 identity path journals both old and new covered keys for each assertion at the authored instant, including assertions shadowed later in the same commit.
--- A held full-span fixed witness permits intervening relation writes only when every covered journal side lies outside its bounds.
+-- A declared fixed-valid Binary and Utf8 identity path logs both old and new covered keys for each assertion at the authored instant, including assertions shadowed later in the same commit.
+-- A held full-span fixed witness permits intervening relation writes only when every covered log side lies outside its bounds.
 -- Missing exact evidence leaves relation-frontier validation in force.
 -- A placed scoped point read binds its complete entity, original basis, scope and deadline, including on absence.
 -- The ordered check certifies every group after the held basis and refuses a write when any assertion intersects that identity and valid interval.
@@ -606,9 +606,9 @@
 -- Exact control identities and expected revisions are checked at the ordered base before either set of writes.
 -- A failed control or fact operation publishes neither set of effects.
 -- A hosted clear Root field adoption checks the installed writer, Root and relation declaration stamps, and the two held partition heads and data frontiers against the durable predecessor.
--- The receiver derives the source data and journal populations from that predecessor and matches each positioned put and delete to its ordered journal touch.
+-- The receiver derives the source data and log populations from that predecessor and matches each positioned put and delete to its ordered log touch.
 -- A positioned copy uses the complete census and holds funded backing for each authenticated durable page through the successor copy.
--- The successor's change journal retains the complete verified predecessor entries, including the floor, ordered touches, coverage counts and original event provenance.
+-- The successor's change log retains the complete verified predecessor entries, including the floor, ordered touches, coverage counts and original event provenance.
 -- A native Decimal inside an adopted compound cell uses its signed Decimal128 coefficient and canonical Int8 scale under the exact declared struct.
 -- Adopted compound records keep canonical field order including the empty first field, and native Date and Instant cells must remain inside hosted years 0001 through 9999.
 -- The virgin successor receives the original coordinates, assertion ordinals, origin, valid intervals and SQL history times with its changed field carrier and intrinsic order roles.
@@ -635,10 +635,10 @@
 -- Each create checks its own original absence in the parent and overlay.
 -- The transaction checks a Root absence and original Proposal winner for each insert and rejects an identity with retained history or a purge floor.
 -- Fully covered range counts and completed head valid windows can issue relation-frontier evidence under the same placed lease as range pages.
--- Held system versions seek both window edges in the relation's ordered change journal and verify its event frontier.
+-- Held system versions seek both window edges in the relation's ordered change log and verify its event frontier.
 -- Both directions advance past every scanned source group, including groups with no change to the requested identity.
 -- A placed read can receive a conservative relation witness after rendering the complete version page.
--- A historical hold uses the original journal to certify version pages through its selected cut and issues no commit evidence.
+-- A historical hold uses the original log to certify version pages through its selected cut and issues no commit evidence.
 -- Each admitted version resolves the complete valid timeline at that revision on the same pinned physical catalog.
 -- An owned path declaration is maintained from the ordered owner's private catalog.
 -- An owned unique declaration starts before any relation data and admits one Binary key per row.
@@ -749,7 +749,7 @@
 -- An interactive query observes the same private view; an executing pgwire portal retains the private view it opened until it completes.
 -- Interactive rollback or statement failure releases the private effects.
 -- Interactive commit carries the charged staged effects as a process-local attachment in source order.
--- The writer validates the captured predecessor and generation before those effects can be journaled.
+-- The writer validates the captured predecessor and generation before those effects can be logged.
 -- Interactive admission funds an independent rejection before accepting a workspace.
 -- An interactive writer initializes its receipt clock before admission and preserves it across checkpoint adoption.
 -- A funded rejection derives its receipt time from that cached clock.
@@ -760,7 +760,7 @@
 -- A checkpoint closes before interactive preparation begins, and a later cut waits for the interactive publication.
 -- Interactive commits above the inline size limit publish a rejection.
 -- An intervening transaction or generation change makes the ordered outcome SQLSTATE 40001, with no application effects.
--- Success journals the staged effects, their original system time, and the assigned ordered identity together, then acknowledges after publication.
+-- Success logs the staged effects, their original system time, and the assigned ordered identity together, then acknowledges after publication.
 -- Above: the Frontend (pgwire / ADBC / Flight SQL client) that decodes the wire protocol and feeds SQL strings and transaction API calls into the Connection.
 -- A trusted frontend may supply a private replay permit for the synchronous commit of exactly one buffered write operation.
 -- The permit names the command's effective key and exclusive submission cutoff.
@@ -862,7 +862,7 @@ value ExactSnapshotToken {
 
 value ReadBasis {
     -- The first query of a transaction pins an exact applied cut and its evaluation context.
-    -- A fresh admission satisfies the effective causal prerequisite, waits for apply, and admits the captured catalog with its storage owner where a hosted journal grants per-read custody.
+    -- A fresh admission satisfies the effective causal prerequisite, waits for apply, and admits the captured catalog with its storage owner where a hosted log grants per-read custody.
     -- The system-time cap filters events only inside that cut.
     -- A token re-admission decodes the time basis, then caps the current catalog at it under the session's clock and zone.
     -- A conflicting selector or a causal requirement beyond that cut refuses.
@@ -1367,7 +1367,7 @@ rule SetTransactionIsolationOnly {
 rule FirstQueryPinsReadBasis {
     -- First query in a Pending tx pins the read basis and opens Reading. The pin awaits the
     -- effective causal prerequisite before capture or verifies that the exact basis already covers it.
-    -- Admission confirms current scope and, where a hosted journal grants per-read custody, admits the captured catalog before opening storage.
+    -- Admission confirms current scope and, where a hosted log grants per-read custody, admits the captured catalog before opening storage.
     -- A placed database's fresh query clock is no earlier than the system time of the latest transaction it has applied.
     when: ExecuteStatement(frontend, connection, kind, statement)
     requires: connection.tx != null
@@ -2146,14 +2146,14 @@ surface ConnectionLifecycle {
 -- A request for a database whose name is now bound to another refuses Gone with cause REBOUND, rescoped to the database the name now names.
 -- Gone means the database was dropped, moved to another pool, declared lost or rebound; an in-place restore keeps the database id and is never Gone.
 -- One adapter submit session resolves batches in submission order.
--- An admitted submit exchange fixes its database, writer journal and epoch for its lifetime.
+-- An admitted submit exchange fixes its database, writer log and epoch for its lifetime.
 -- A handoff reply at a cut fences every already opened submit exchange from applying a batch above that cut.
 -- Each batch carries its guards and requested history time into the same ordered resolution as its effects.
 -- A fallback can test a group of distinct bounded counters or a group of assertions at the same predecessor.
 -- A group with a false condition selects the alternative effects and discards all tentative counter deltas.
 -- Unavailable or retired group evidence refuses the full submission.
 -- The session reaches an applied or definite refused outcome for the current batch before dispatching its successor.
--- An ambiguous outcome, writer fence, journal regression or declared history loss ends the session after the typed refusal.
+-- An ambiguous outcome, writer fence, log regression or declared history loss ends the session after the typed refusal.
 -- An identical retry uses the original body and retry key under the same authenticated principal.
 -- The ordered Submit frame holds the selected effects or recorded refusal together with the principal, retry key, and request fingerprint.
 -- Applied receipt reconstruction uses the original assigned cut and the digest of the authenticated outer frame after application.
@@ -2164,8 +2164,8 @@ surface ConnectionLifecycle {
 -- A recorded feed hold retains the suffix following the requested cursor until the folded keeper-witnessed lower bound on now reaches its deadline.
 -- A hold without a deadline, or with one beyond the maximum history window, refuses OutOfWindow.
 -- A database holds at most 64 pins; one more refuses Overloaded with dimension pins.
--- Its retry identity includes the authenticated principal, the journal and the client's hold id.
--- The hold record in that journal carries the cursor, deadline, authenticated principal and client hold id together under its ordered identity.
+-- Its retry identity includes the authenticated principal, the log and the client's hold id.
+-- The hold record in that log carries the cursor, deadline, authenticated principal and client hold id together under its ordered identity.
 -- A successful feed hold reports its recorded position after the requested cursor in the same database.
 -- A repeated hold with the same retry identity and cursor reports the position of its original record and records nothing.
 -- The same retry identity with another cursor refuses HoldConflict.
@@ -2175,10 +2175,10 @@ surface ConnectionLifecycle {
 -- The successor's claim is the cell lifecycle's planned-move seal of the head register at the departing writer's version, which installs that following epoch; a seal expecting any other version fails.
 -- An exhausted handoff epoch returns a typed terminal refusal.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
--- An admitted read encountering declared journal regression returns its surviving head in the same exchange.
--- Requested read evidence identifies the exact authenticated journal position and stays fixed on every chunk.
--- When the retained journal reports the exact cut frame unavailable, an evidence-required Read refuses IncompleteHistory.
--- A loss refusal during a streamed read reports a surviving cut in the same journal as its admitted pages.
+-- An admitted read encountering declared log regression returns its surviving head in the same exchange.
+-- Requested read evidence identifies the exact authenticated log position and stays fixed on every chunk.
+-- When the retained log reports the exact cut frame unavailable, an evidence-required Read refuses IncompleteHistory.
+-- A loss refusal during a streamed read reports a surviving cut in the same log as its admitted pages.
 -- Requested original write positions follow Arrow row order and carry the ancestor's database id, from the fork edge, for ancestor writes.
 -- The admitted cut meets the logical position and history time floors of every selected table.
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
@@ -2255,7 +2255,7 @@ surface ConnectionLifecycle {
 -- Authenticated release phase effects use the same order as revocation and hold their own receipt namespace.
 -- Default source intake authenticates the internal command and private namespace before reconstructing its canonical request.
 -- Both writers evaluate the observed original writer's exact version as an ordered release requirement.
--- A promoted release requires positive durable disposal from the original carrier journal, while a private release can be durably cancelled.
+-- A promoted release requires positive durable disposal from the original carrier log, while a private release can be durably cancelled.
 -- The terminal retains the original registration and evidence after checkpoint and trim.
 -- The original ordered revocation time fixes the key retirement deadline and destruction waits for the admitted release holds to drain.
 
@@ -2309,7 +2309,7 @@ invariant TimedEffectsFollowSettle {
 -- A funded scoped validation resolves against the projected history at the advertised reading.
 
 -- An Original funded appointment reserves an exact receipt point and intent digest before the final request exists.
--- The prepared stage retains its owner, key, predecessor, authenticated reading, certificate and exclusive decision and journal bounds.
+-- The prepared stage retains its owner, key, predecessor, authenticated reading, certificate and exclusive decision and log bounds.
 -- Activating the appointment orders the guarded control writes before the advertised reading while the receipt point remains absent.
 -- Consuming an active appointment resolves the complete canonical final request against its live guards and advertised reading.
 -- Its selected arm creates the exact receipt point alongside the business effects and settlement.

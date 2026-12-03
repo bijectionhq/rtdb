@@ -41,33 +41,33 @@ impl Directory {
 #[serde(deny_unknown_fields)]
 pub struct LocalErasureResidence {
     payload: Directory,
-    journal: Option<Directory>,
+    db_log: Option<Directory>,
     checkpoint_vault: Directory,
     log_epoch: i32,
 }
 
 impl LocalErasureResidence {
-    pub fn open(payload: &Path, journal: &Path, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
-        Self::open_residence(payload, Some(journal), checkpoint_vault, log_epoch)
+    pub fn open(payload: &Path, db_log: &Path, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
+        Self::open_residence(payload, Some(db_log), checkpoint_vault, log_epoch)
     }
 
     pub fn open_kafka(payload: &Path, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
         Self::open_residence(payload, None, checkpoint_vault, log_epoch)
     }
 
-    fn open_residence(payload: &Path, journal: Option<&Path>, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
+    fn open_residence(payload: &Path, db_log: Option<&Path>, checkpoint_vault: &Path, log_epoch: i32) -> Result<Self> {
         let payload = Directory::open(payload)?;
-        let journal = journal.map(Directory::open).transpose()?;
+        let db_log = db_log.map(Directory::open).transpose()?;
         let checkpoint_vault = Directory::open(checkpoint_vault)?;
-        let paths: Vec<_> = [&payload, &checkpoint_vault].into_iter().chain(journal.iter()).map(|dir| &dir.path).collect();
+        let paths: Vec<_> = [&payload, &checkpoint_vault].into_iter().chain(db_log.iter()).map(|dir| &dir.path).collect();
         if log_epoch < 0 || paths.iter().enumerate().any(|(i, path)| {
             paths.iter().skip(i + 1).any(|other| path.starts_with(other) || other.starts_with(path))
         }) { return Err(invalid()); }
-        Ok(Self { payload, journal, checkpoint_vault, log_epoch })
+        Ok(Self { payload, db_log, checkpoint_vault, log_epoch })
     }
 
     pub(super) fn version(&self) -> u8 {
-        if self.journal.is_some() { LINEAGE_VERSION } else { KAFKA_LINEAGE_VERSION }
+        if self.db_log.is_some() { LINEAGE_VERSION } else { KAFKA_LINEAGE_VERSION }
     }
 
     pub(super) fn enroll_if_pristine(&self, scope: &Path, apple_sync: AppleSync) -> Result<bool> {
@@ -78,7 +78,7 @@ impl LocalErasureResidence {
             let file = entry.map_err(io(parent))?.file_name();
             if file != payload_name && file != boot_name { return Ok(false); }
         }
-        if !empty(&self.payload.path)? || self.journal.as_ref().map(|journal| empty(&journal.path)).transpose()? == Some(false) {
+        if !empty(&self.payload.path)? || self.db_log.as_ref().map(|db_log| empty(&db_log.path)).transpose()? == Some(false) {
             return Ok(false);
         }
         persist(scope, "local-erasure-residence", &serde_json::to_vec(self).map_err(|_| invalid())?, apple_sync)?;
@@ -89,7 +89,7 @@ impl LocalErasureResidence {
         let expected = read(&scope.join("local-erasure-residence"), 16 << 10)?.ok_or_else(invalid)?;
         let enrolled: Self = serde_json::from_slice(&expected).map_err(|_| invalid())?;
         if enrolled != self { return Err(invalid()); }
-        Ok(LocalErasureCustody { scope, journal: self.journal.map(|journal| journal.path), owner, apple_sync })
+        Ok(LocalErasureCustody { scope, db_log: self.db_log.map(|db_log| db_log.path), owner, apple_sync })
     }
 }
 
@@ -113,18 +113,18 @@ pub fn open_local_residence(parent: &Path, exclusive: bool, apple_sync: AppleSyn
 /// Durable admission and drain under the original Classic object vault.
 pub struct LocalErasureCustody {
     scope: PathBuf,
-    journal: Option<PathBuf>,
+    db_log: Option<PathBuf>,
     owner: Uuid,
     apple_sync: AppleSync,
 }
 
 impl LocalErasureCustody {
-    pub fn kafka_owner(&self) -> Option<Uuid> { self.journal.is_none().then_some(self.owner) }
+    pub fn kafka_owner(&self) -> Option<Uuid> { self.db_log.is_none().then_some(self.owner) }
 
     pub fn bound_kafka_topics(&self) -> Result<Option<[Uuid; 2]>> {
         if self.kafka_owner().is_none() { return Err(invalid()); }
         let _gate = self.gate()?;
-        let Some(bytes) = read(&self.scope.join("local-erasure-journals"), 32)? else { return Ok(None); };
+        let Some(bytes) = read(&self.scope.join("local-erasure-logs"), 32)? else { return Ok(None); };
         let (source, replica) = bytes.split_at_checked(16).ok_or_else(invalid)?;
         Ok(Some([Uuid::from_slice(source).map_err(|_| invalid())?, Uuid::from_slice(replica).map_err(|_| invalid())?]))
     }
@@ -134,9 +134,9 @@ impl LocalErasureCustody {
         if source.is_nil() || replica.is_nil() || source == replica { return Err(invalid()); }
         let mut identities = Vec::with_capacity(64);
         let vault = self.scope.parent().ok_or_else(invalid)?;
-        if let Some(journal) = &self.journal {
+        if let Some(db_log) = &self.db_log {
             for log in ["LOG", "REPLICA_LOG"] {
-                let marker = journal.join(log).with_extension("key-lineage");
+                let marker = db_log.join(log).with_extension("key-lineage");
                 let bytes = read(&marker, 16)?.ok_or_else(invalid)?;
                 let lineage = Uuid::from_slice(&bytes).map_err(|_| invalid())?;
                 if !vault.join(lineage.simple().to_string()).is_dir() { return Err(invalid()); }
@@ -150,7 +150,7 @@ impl LocalErasureCustody {
         }
         identities.extend_from_slice(source.as_bytes());
         identities.extend_from_slice(replica.as_bytes());
-        persist(&self.scope, "local-erasure-journals", &identities, self.apple_sync)?;
+        persist(&self.scope, "local-erasure-logs", &identities, self.apple_sync)?;
         persist(&self.scope, "local-erasure-database", database.as_bytes(), self.apple_sync)
     }
 
@@ -270,18 +270,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_prior_journal_or_payload_root_prevents_sealed_from_birth_enrollment() {
+    fn a_prior_log_or_payload_root_prevents_sealed_from_birth_enrollment() {
         let base = tempfile::tempdir().unwrap();
         let vault = tempfile::tempdir().unwrap();
         let object_root = base.path().join("objects");
         let payload = object_root.join("v06");
-        let journal = base.path().join("journal");
+        let db_log = base.path().join("log");
         fs::create_dir_all(&payload).unwrap();
-        fs::create_dir(&journal).unwrap();
-        let residence = LocalErasureResidence::open(&payload, &journal, vault.path(), 0).unwrap();
-        fs::write(journal.join("LOG"), b"prior plaintext").unwrap();
+        fs::create_dir(&db_log).unwrap();
+        let residence = LocalErasureResidence::open(&payload, &db_log, vault.path(), 0).unwrap();
+        fs::write(db_log.join("LOG"), b"prior plaintext").unwrap();
         assert!(!residence.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
-        fs::remove_file(journal.join("LOG")).unwrap();
+        fs::remove_file(db_log.join("LOG")).unwrap();
         fs::create_dir(object_root.join("v05")).unwrap();
         assert!(!residence.enroll_if_pristine(vault.path(), AppleSync::Full).unwrap());
         fs::remove_dir(object_root.join("v05")).unwrap();
@@ -299,7 +299,7 @@ mod tests {
             fs::create_dir(directory.path().join(id.simple().to_string())).unwrap();
             fs::write(directory.path().join(name).with_extension("key-lineage"), id.as_bytes()).unwrap();
         }
-        let owner = || LocalErasureCustody { scope: scope.clone(), journal: Some(directory.path().to_owned()), owner: Uuid::nil(), apple_sync: AppleSync::Full };
+        let owner = || LocalErasureCustody { scope: scope.clone(), db_log: Some(directory.path().to_owned()), owner: Uuid::nil(), apple_sync: AppleSync::Full };
         let database = Uuid::new_v4();
         let cut = [42; 32];
         owner().bind(database, Uuid::new_v4(), Uuid::new_v4()).unwrap();

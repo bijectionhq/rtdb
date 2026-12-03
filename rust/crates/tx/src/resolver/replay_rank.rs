@@ -88,8 +88,8 @@ impl OpenTransaction<'_> {
                 let _fence = self.context.memory.reserve(2 * key.len() + 4)?;
                 if let Some(row) = RootRowCarrier::parse(key)
                     && fences.contains(row.fence_name().as_str())
-                    && retirements.iter().any(|&(journal, address, from, to)| {
-                        journal == base && address == key && to == Some(Timestamp::MAX)
+                    && retirements.iter().any(|&(db_log, address, from, to)| {
+                        db_log == base && address == key && to == Some(Timestamp::MAX)
                             && from.is_some_and(|from| Timestamp(0) < from && from <= replay.source_time())
                     })
                 {

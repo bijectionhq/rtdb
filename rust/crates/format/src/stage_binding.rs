@@ -87,7 +87,7 @@ impl StageCoordinates {
         if !self.binds_outcome(committed, tx_id, attempt_source, has_control) {
             return Err(InvalidStageBinding::OutcomeMismatch);
         }
-        checked_journal_fields(self.cutoff, before, certificate)
+        checked_log_fields(self.cutoff, before, certificate)
     }
 }
 
@@ -106,7 +106,7 @@ pub(crate) enum InvalidStageBinding {
         _ => Err(InvalidStageBinding::Incomplete),
     },
 ))]
-fn checked_journal_fields(
+fn checked_log_fields(
     stage_cutoff: i64,
     before: Option<i64>,
     certificate: Option<&[u8]>,

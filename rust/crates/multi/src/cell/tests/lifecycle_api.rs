@@ -10,8 +10,8 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope};
 use rtdb_directory::{Cell, Db, NameRecord, NamedRecord, Pool, Registers, RetryId, Tier, now_ms};
-use rtdb_journal_logkeeper::log::memory::MemoryLog;
-use rtdb_journal_logkeeper::log::{Log, WriterKey};
+use rtdb_logkeeper::log::memory::MemoryLog;
+use rtdb_logkeeper::log::{Log, WriterKey};
 
 use super::{FakeStorage, Node, RESTORED, key, node, pool, registers};
 use crate::cell::edge::Control;

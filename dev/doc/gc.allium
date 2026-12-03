@@ -836,7 +836,7 @@ rule RetireDueTables {
     -- A relation is due once its retirement time plus retention is at or before that present, and no selectable world with an earlier basis in the same principal's catalog names it in its schemas.
     -- A world remains selectable strictly before its expiry and while it has not been dropped.
     -- Admitted hosted holds keep already admitted dependencies through drain.
-    -- Its tables are its data, change journal, unique, capacity, fixed-range, purge, purge-floor and lifetime tables that the table catalog holds and that are not retired yet.
+    -- Its tables are its data, change log, unique, capacity, fixed-range, purge, purge-floor and lifetime tables that the table catalog holds and that are not retired yet.
     -- World overlays of the relation stay outside: they go with their world.
     -- The collector publishes the due tables in chunks of tries_deleted_chunk_size, each with the applied present as its retirement time, and awaits each record's application.
     -- The cycle that publishes still collects from the catalog it captured before, so the newly garbage tries wait for a later cycle.

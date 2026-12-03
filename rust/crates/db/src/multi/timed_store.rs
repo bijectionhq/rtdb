@@ -1,15 +1,15 @@
 //! Order a Kernel-owned authorization before its exact timed Store effect, admitted by signed time.
 //!
 //! The effect is admitted while the keepers' signed upper bound precedes `decision_before`, and `decision_before`
-//! is within the journal cutoff. A witness taken after the effect is acknowledged bounds when it became durable.
+//! is within the log cutoff. A witness taken after the effect is acknowledged bounds when it became durable.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_query::{ReadSet, prefetch};
-use rtdb_stream_journal::{BoxFuture, JournalId};
+use rtdb_stream_log::{BoxFuture, LogId};
 use rtdb_tx::transact::{Decision, Outcome, Receipt, Transact, TransactionRecord};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedLogCutoff, Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -17,10 +17,10 @@ use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
 use super::{MultiDatabase, next, no_writer};
 use crate::SignedTime;
 
-/// What the Kernel authorizes: the exact effect record, at its position in this incarnation's journal.
+/// What the Kernel authorizes: the exact effect record, at its position in this incarnation's log.
 #[derive(Clone, Copy, Debug)]
 pub struct TimedStoreCommitment {
-    pub journal: JournalId,
+    pub db_log: LogId,
     pub incarnation: Uuid,
     pub position: u64,
     /// SHA-256 of the effect's transaction record.
@@ -34,12 +34,12 @@ pub type TimedStoreAuthorizer =
 
 pub struct TimedStoreAppend {
     /// The Kernel's stable authorization key and prospective writes, using a placeholder commitment. This request
-    /// never reaches the journal.
+    /// never reaches the log.
     pub preview: Transact,
     pub effect: Transact,
-    pub application_journal: JournalId,
+    pub application_log: LogId,
     pub decision_before: Timestamp,
-    pub journal_cutoff: TimedJournalCutoff,
+    pub log_cutoff: TimedLogCutoff,
     pub authorize: TimedStoreAuthorizer,
 }
 
@@ -66,7 +66,7 @@ impl MultiDatabase {
 
     /// Refuses a decision before `decision_before` that witnessed time already shows late: the newest witnessed lower
     /// bound has reached it. Whether it is in time is the `hi` witnessed at its own append.
-    pub(super) async fn admit_timed(&self, decision_before: Timestamp, cutoff: TimedJournalCutoff) -> Result<SignedTime> {
+    pub(super) async fn admit_timed(&self, decision_before: Timestamp, cutoff: TimedLogCutoff) -> Result<SignedTime> {
         if decision_before > cutoff.before() {
             return Err(late());
         }
@@ -80,7 +80,7 @@ impl MultiDatabase {
     /// Decides the authorization and its effect at the durable head, prefetching both requests' reads.
     async fn preview_pair(
         &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
-        claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedJournalCutoff,
+        claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
         admission: &mut rtdb_index::catalog::pressure::Admission,
     ) -> Result<(Append, Append)> {
         let tenure = self.authority()?;
@@ -108,18 +108,18 @@ impl MultiDatabase {
     }
 
     async fn order_timed_store(&mut self, request: TimedStoreAppend) -> Result<TimedStoreReceipt> {
-        let TimedStoreAppend { preview, effect, application_journal, decision_before, journal_cutoff, authorize } = request;
+        let TimedStoreAppend { preview, effect, application_log, decision_before, log_cutoff, authorize } = request;
         if decision_before.0 <= 0 {
-            return Err(invalid("The dispatch deadline must be within the certified journal cutoff"));
+            return Err(invalid("The dispatch deadline must be within the certified log cutoff"));
         }
-        let journal = self.stream.cell_limits()?.journal;
-        if journal != application_journal {
-            return Err(invalid("The writer serves a different application journal"));
+        let db_log = self.stream.cell_limits()?.db_log;
+        if db_log != application_log {
+            return Err(invalid("The writer serves a different application log"));
         }
         self.refresh().await?;
         self.require_armed_erasure()?;
         let tenure = self.authority()?;
-        let admitted = self.admit_timed(decision_before, journal_cutoff).await?;
+        let admitted = self.admit_timed(decision_before, log_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
         let local_deadline = tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
             .ok_or_else(authorization_expired)?;
@@ -134,9 +134,9 @@ impl MultiDatabase {
         let buffers = Arc::clone(&self.buffers);
         let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
 
-        let (_, candidate) = self.preview_pair(&preview, &effect, &mut reads, now, &claims, journal_cutoff, &mut admission).await?;
+        let (_, candidate) = self.preview_pair(&preview, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
         let commitment = TimedStoreCommitment {
-            journal,
+            db_log,
             incarnation: self.options.database,
             position: self.state().coordinates.position(candidate.at)?,
             effect: record_digest(&candidate)?,
@@ -147,10 +147,10 @@ impl MultiDatabase {
             return Err(invalid("The Kernel changed its original authorization key"));
         }
         let (confirmed_companion, confirmed_effect) =
-            self.preview_pair(&confirmed, &effect, &mut reads, now, &claims, journal_cutoff, &mut admission).await?;
+            self.preview_pair(&confirmed, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
         require_same_append(&candidate, &confirmed_effect)?;
         require_separate_writes(&confirmed_companion, &confirmed_effect)?;
-        self.admit_timed(decision_before, journal_cutoff).await?;
+        self.admit_timed(decision_before, log_cutoff).await?;
 
         let features = self.write_features();
         let coordinates = self.state().coordinates;
@@ -171,11 +171,11 @@ impl MultiDatabase {
         }
 
         // The effect goes only once its authorization is durable; no other command holds either position.
-        let admitted = self.admit_timed(decision_before, journal_cutoff).await?;
+        let admitted = self.admit_timed(decision_before, log_cutoff).await?;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         // The effect is a before-T write, so it reserves its terminal.
         let frame = writer.frame(coordinates, true)?;
-        let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, journal_cutoff)?;
+        let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, log_cutoff)?;
         writer.took(coordinates, frame, &decision)?;
         let mut write = plan(decision, tenure, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;

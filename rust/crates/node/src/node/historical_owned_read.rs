@@ -9,7 +9,7 @@ use super::OwnedReadSession;
 pub(super) struct Scope {
     pub(super) publication: TransactionKey,
     pub(super) relations: BTreeSet<OwnedRelation>,
-    // Erasure floors and journal coverage use the original generation's head.
+    // Erasure floors and log coverage use the original generation's head.
     pub(super) root_context: Arc<rtdb_query::QueryContext>,
 }
 

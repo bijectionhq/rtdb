@@ -163,7 +163,7 @@ fn standalone_reopens_the_exact_private_authority_and_drains_on_parent_eof() {
         .unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("belongs to another installation"));
-    fs::remove_file(state.path().join("journal/REPLICA_LOG")).unwrap();
+    fs::remove_file(state.path().join("log/REPLICA_LOG")).unwrap();
     assert!(
         !launch(state.path(), session.path(), UUID)
             .output()
@@ -171,7 +171,7 @@ fn standalone_reopens_the_exact_private_authority_and_drains_on_parent_eof() {
             .status
             .success()
     );
-    assert!(!state.path().join("journal/REPLICA_LOG").exists());
+    assert!(!state.path().join("log/REPLICA_LOG").exists());
     assert!(!session.path().join("ready.json").exists());
 }
 
@@ -258,7 +258,7 @@ async fn rows(client: &Client, sql: &str) -> Vec<Vec<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
+async fn standalone_single_log_recovers_a_multi_table_commit_after_kill() {
     let state = private_dir();
     assert!(
         command("initialize-standalone", state.path(), UUID)
@@ -271,8 +271,8 @@ async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
             .unwrap();
     assert_eq!(authority["format"], 2);
     assert!(authority.get("source_lineage").is_none());
-    assert!(state.path().join("journal/REPLICA_LOG").is_file());
-    assert!(!state.path().join("journal/LOG").exists());
+    assert!(state.path().join("log/REPLICA_LOG").is_file());
+    assert!(!state.path().join("log/LOG").exists());
 
     let current = "SELECT o.total, i.quantity FROM orders o JOIN inventory i ON o._id = i._id";
     for reopening in [false, true] {
@@ -298,7 +298,7 @@ async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
                 assert_eq!(error.code(), Some(&tokio_postgres::error::SqlState::FEATURE_NOT_SUPPORTED));
             }
         }).await.unwrap();
-        assert!(!state.path().join("journal/LOG").exists());
+        assert!(!state.path().join("log/LOG").exists());
         if reopening {
             drop(child.0.stdin.take().unwrap());
             assert!(child.exit().success());
@@ -307,7 +307,7 @@ async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
             assert!(!child.0.wait().unwrap().success());
             OpenOptions::new()
                 .append(true)
-                .open(state.path().join("journal/REPLICA_LOG"))
+                .open(state.path().join("log/REPLICA_LOG"))
                 .unwrap()
                 .write_all(&[0x1e, 0, 0])
                 .unwrap();
@@ -316,7 +316,7 @@ async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
 }
 
 #[test]
-fn standalone_rejects_the_two_journal_native_authority() {
+fn standalone_rejects_the_two_log_native_authority() {
     let state = private_dir();
     assert!(
         command("initialize-standalone", state.path(), UUID)

@@ -65,9 +65,9 @@ A target submission or apply failure ends the source instead of reopening the up
 
 The resume token is taken from admitted applied progress.
 An adopted block supplies a durable token after the initial import completes.
-A target backed by synced local storage and retained local journals can also confirm completed tokens it has applied, including before the first block.
+A target backed by synced local storage and retained local logs can also confirm completed tokens it has applied, including before the first block.
 Restarting with the same files recovers those transactions by replay.
-Other storage and journal combinations rely on the adopted block for confirmation.
+Other storage and log combinations rely on the adopted block for confirmation.
 When the adopted block covers all held progress, received WAL may advance confirmation across unrelated WAL.
 Neither a connection reopen nor an incoming keepalive automatically advances the flush/apply positions sent to PostgreSQL.
 An explicit standby-status message is sent before the first stream read, at status deadlines, on requested keepalive replies, and when the confirmable bound advances.

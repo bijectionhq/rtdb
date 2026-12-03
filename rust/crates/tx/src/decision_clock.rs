@@ -1,5 +1,5 @@
 //! The live receiver's independently ordered clock, separate from history time and source append time.
-use rtdb_types::{Anomaly, Result, TimedJournalCutoff, Timestamp, TxId, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp, TxId, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::OwnedClockSlot;
@@ -104,7 +104,7 @@ pub trait DecisionClock: Send + Sync {
     fn funded_certificate(&self, _predecessor: Basis, _receiver: DecisionObservation) -> Option<[u8; 32]> { None }
 
     /// The upper bound of a signed witness over a fresh challenge, drawn once a funded original is durable: its terminal
-    /// settles only if this precedes the journal cutoff.
+    /// settles only if this precedes the log cutoff.
     async fn durable_by(&self) -> Result<Timestamp> { Err(crate::transact::funding_unsupported()) }
 
     /// An installed verifier supplies the original receiver certificate's cutoffs.
@@ -118,7 +118,7 @@ pub trait DecisionClock: Send + Sync {
 #[derive(Clone, Copy, Debug)]
 pub struct FundedCutoff {
     pub decision_before: Timestamp,
-    pub journal: TimedJournalCutoff,
+    pub db_log: TimedLogCutoff,
 }
 
 /// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
@@ -202,7 +202,7 @@ impl DecisionClock for WitnessDecisionClock {
         if self.signed(certificate).await?.upper >= before {
             return Err(Anomaly::incorrect("rtdb.clock/decision-late", "The funded decision window has closed by signed time"));
         }
-        Ok(FundedCutoff { decision_before: before, journal: TimedJournalCutoff::new(before, certificate)? })
+        Ok(FundedCutoff { decision_before: before, db_log: TimedLogCutoff::new(before, certificate)? })
     }
 }
 
@@ -252,8 +252,8 @@ mod tests {
         assert!(clock.funded_offers_for([5; 16]).await && !clock.funded_offers_for([6; 16]).await);
         let predecessor = Basis::new([5; 16], 7);
         let cutoff = clock.authorize_offer(predecessor, first, Timestamp(100)).await.unwrap();
-        assert_eq!(clock.funded_certificate(predecessor, first), Some(cutoff.journal.certificate_sha256()),
-            "the journal cutoff carries the challenge that binds the decision");
+        assert_eq!(clock.funded_certificate(predecessor, first), Some(cutoff.db_log.certificate_sha256()),
+            "the log cutoff carries the challenge that binds the decision");
         assert_ne!(clock.funded_certificate(Basis::new([5; 16], 8), first), clock.funded_certificate(predecessor, first));
         assert_eq!(clock.authorize_offer(predecessor, first, Timestamp(99)).await.unwrap_err().code, "rtdb.clock/decision-late");
         let foreign = WitnessDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);

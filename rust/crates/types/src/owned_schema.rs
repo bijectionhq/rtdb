@@ -548,7 +548,7 @@ impl OwnedSchema {
         })
     }
 
-    pub fn has_world_assertion_journal(&self) -> bool {
+    pub fn has_world_assertion_log(&self) -> bool {
         self.path_column_type("membership_until") == Some(ScalarType::Binary)
     }
 
@@ -625,7 +625,7 @@ impl OwnedSchema {
         if !self.is_v2() || !successor.is_v2() || !self.has_acceptance_validity()
             || self.0.validity != successor.0.validity || self.lifetime_micros().is_some()
             || successor.lifetime_micros().is_some() || self.0.fields.len() != successor.0.fields.len()
-            || self.has_world_assertion_journal() || successor.has_world_assertion_journal()
+            || self.has_world_assertion_log() || successor.has_world_assertion_log()
             || self.0.fields.iter().any(|field| field.kind.is_opaque() || matches!(field.kind, Kind::Label {}))
         {
             return Err(refused());

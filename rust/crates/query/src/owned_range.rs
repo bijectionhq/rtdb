@@ -25,8 +25,8 @@ pub async fn verify_owned_fixed_range(
     head_frontier: i64,
     evidence: &FixedRangeEvidence,
 ) -> Result<bool> {
-    let journal_frontier = base.relation_event_frontier(&relation.change_journal(owner)?)?;
-    let Some(head) = journal_frontier.checked_sub(1) else {
+    let log_frontier = base.relation_event_frontier(&relation.change_log(owner)?)?;
+    let Some(head) = log_frontier.checked_sub(1) else {
         return Ok(false);
     };
     if evidence.revision < 0
@@ -146,8 +146,8 @@ pub async fn verify_owned_entity_region(
     anchor: i64,
     region: &OwnedEntityRegion,
 ) -> Result<bool> {
-    let journal = relation.change_journal(owner)?;
-    let head = base.relation_event_frontier(&journal)?.saturating_sub(1);
+    let db_log = relation.change_log(owner)?;
+    let head = base.relation_event_frontier(&db_log)?.saturating_sub(1);
     if region.valid.is_empty()
         || anchor < 0
         || anchor >= head
@@ -207,12 +207,12 @@ pub async fn verify_owned_revealed_range(
     head_frontier: i64,
     revealed: &OwnedRevealed,
 ) -> Result<bool> {
-    let journal = relation.change_journal(owner)?;
-    let head = base.relation_event_frontier(&journal)?.saturating_sub(1);
+    let db_log = relation.change_log(owner)?;
+    let head = base.relation_event_frontier(&db_log)?.saturating_sub(1);
     let Some(head_publication) = base.tx_basis() else {
         return Ok(false);
     };
-    // The newest journal entry at the reader's frontier anchors the walk.
+    // The newest log entry at the reader's frontier anchors the walk.
     let mut anchor = None;
     for revision in (head.saturating_sub(OWNED_CHANGE_PAGE_GROUPS as i64).max(0)..=head).rev() {
         context.check_cancelled()?;

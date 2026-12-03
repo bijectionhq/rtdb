@@ -46,15 +46,15 @@ pub enum Error {
     LogReadLimit { maximum_records: usize, maximum_payload_bytes: usize },
     #[error("message has {size} bytes; maximum is {maximum}")]
     MessageTooLarge { size: usize, maximum: usize },
-    #[error("the journal has no ordinary capacity for {required_bytes} charged bytes")]
+    #[error("the log has no ordinary capacity for {required_bytes} charged bytes")]
     AppendCapacity { required_bytes: u64 },
-    #[error("the journal writer cannot enqueue the staged record inside its guarded cutoff")]
+    #[error("the log writer cannot enqueue the staged record inside its guarded cutoff")]
     GuardedAppendCutoff,
-    #[error("the journal writer cannot enqueue the staged record without an idle prefix on a live write quorum")]
+    #[error("the log writer cannot enqueue the staged record without an idle prefix on a live write quorum")]
     GuardedAppendUnavailable,
-    #[error("the journal provider does not implement guarded append")]
+    #[error("the log provider does not implement guarded append")]
     GuardedAppendUnsupported,
-    #[error("the journal provider cannot retain a process-local attachment")]
+    #[error("the log provider cannot retain a process-local attachment")]
     LocalAttachmentUnsupported,
     #[error("cache requires {requested} bytes; limit is {limit} with {retained} retained")]
     MemoryLimit { requested: usize, limit: usize, retained: usize },

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_columnar::{EntityIdRef, MemoryReservation};
 use rtdb_index::Snapshot;
 use rtdb_plan::Catalog;
-use rtdb_query::{OwnedJournalHeader, read_owned_change_entry, read_owned_journal_header};
+use rtdb_query::{OwnedLogHeader, read_owned_change_entry, read_owned_log_header};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, ListValue, OWNED_CHANGE_GROUP_BYTES,
     OWNED_CHANGE_PAGE_BYTES, OWNED_CHANGE_PAGE_GROUPS, OwnedChange, OwnedChangeGroup,
@@ -60,7 +60,7 @@ impl OwnedChangeEdge {
     }
 }
 
-/// Selector in one admitted relation's publication journal.
+/// Selector in one admitted relation's publication log.
 #[derive(Clone, Copy)]
 pub enum OwnedPublicationLookup {
     Latest,
@@ -200,23 +200,23 @@ pub struct OwnedRelationChanges {
     pub touches: Vec<OwnedChange>,
 }
 
-struct CoveredJournal {
-    floor: OwnedJournalHeader,
-    first: OwnedJournalHeader,
-    head: OwnedJournalHeader,
+struct CoveredLog {
+    floor: OwnedLogHeader,
+    first: OwnedLogHeader,
+    head: OwnedLogHeader,
     head_revision: i64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChangeScan { Forward, RetainedStart, Reverse }
 
-struct Journal<'a> {
+struct DbLog<'a> {
     relation: &'a OwnedRelation,
     revision: i64,
     head: i64,
     head_through: i64,
     previous_through: i64,
-    next: OwnedJournalHeader,
+    next: OwnedLogHeader,
 }
 
 /// One exact admitted local revision of one held-world identity.
@@ -304,7 +304,7 @@ impl OwnedReadSession {
         page.into_relation_page()
     }
 
-    /// Filters a covered journal page by complete identity and valid-time overlap.
+    /// Filters a covered log page by complete identity and valid-time overlap.
     /// The cursor advances over examined source groups even when all their touches are outside the region.
     pub async fn changes_in_region(
         &self, relation: &OwnedRelation, after: Timestamp, limit: usize,
@@ -346,7 +346,7 @@ impl OwnedReadSession {
         }
         let policy = self.lifetime_point_policy(relation).await?.ok_or_else(change_feed_uncovered)?;
         let cutoff = rtdb_types::OwnedLifetimeFloor::expiry_replay_cutoff(self.present.system_time);
-        let context = self.journal_context(relation)?;
+        let context = self.log_context(relation)?;
         let mut candidates = Vec::new();
         let mut charges = Vec::new();
         let mut through = after;
@@ -355,7 +355,7 @@ impl OwnedReadSession {
         for _ in 0..groups {
             // Decode one accepted group. Its successors are unnecessary
             // while it still has a candidate or needs a later held present.
-            let mut page = self.merged_change_journals(
+            let mut page = self.merged_change_logs(
                 std::slice::from_ref(relation), through.into(), self.present.system_time.into(), 1, if through == Timestamp::MIN { ChangeScan::RetainedStart } else { ChangeScan::Forward },
             ).await?;
             let Some(group) = page.commits.first_mut() else {
@@ -410,7 +410,7 @@ impl OwnedReadSession {
     }
 
     /// Reads exact local overlay commits. The archived parent is immutable;
-    /// changes on the root after the fork are outside this world's journal.
+    /// changes on the root after the fork are outside this world's log.
     pub async fn world_merged_changes(
         &self, world: rtdb_types::Iid, relations: &[OwnedRelation],
         after: Timestamp, through: Timestamp, limit: usize,
@@ -445,7 +445,7 @@ impl OwnedReadSession {
             relation.in_world(world)
         }).collect::<Result<Vec<_>>>()?;
         let scan = if descending { ChangeScan::Reverse } else { ChangeScan::Forward };
-        let mut page = self.merged_change_journals(&scoped, after, through, limit, scan).await?;
+        let mut page = self.merged_change_logs(&scoped, after, through, limit, scan).await?;
         for commit in &mut page.commits {
             for group in &mut commit.changes {
                 group.relation = group.relation.root_relation().ok_or_else(change_feed_uncovered)?;
@@ -481,7 +481,7 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         }
         let scan = if descending { ChangeScan::Reverse } else { ChangeScan::Forward };
-        self.merged_change_journals(relations, after, through, limit, scan).await
+        self.merged_change_logs(relations, after, through, limit, scan).await
     }
 
     /// Read a clear point on one side of an exact publication in the held Root.
@@ -514,7 +514,7 @@ impl OwnedReadSession {
         context.with_owned_transaction_cut(cut, &context.cancellation)
     }
 
-    /// Admits a touched Root address on both sides of the exact journal publication.
+    /// Admits a touched Root address on both sides of the exact log publication.
     pub async fn path_touch_columns(
         &self, relation: &OwnedRelation, path: &OwnedRelation, id: &EntityId,
         publication: TransactionKey, valid: Timestamp,
@@ -576,13 +576,13 @@ impl OwnedReadSession {
         }) {
             return Err(change_feed_uncovered());
         }
-        // The exact branch journal also certifies the selected window floor,
-        // including a journal with a nonzero retained starting frontier.
+        // The exact branch log also certifies the selected window floor,
+        // including a log with a nonzero retained starting frontier.
         self.world_merged_changes(world, std::slice::from_ref(relation), from, from, 1).await?;
         Ok(OwnedWorldVersionRead { held: self, world, relation, id, publication: commit.publication })
     }
 
-    /// Read the scoped journal sequence together with the exact publication
+    /// Read the scoped log sequence together with the exact publication
     /// that assigned it. Reading the header consumes no touch payloads.
     pub async fn table_publication_sequence(
         &self, relation: &OwnedRelation, publication: TransactionKey,
@@ -596,48 +596,48 @@ impl OwnedReadSession {
         let [snapshot] = database.partitions.as_slice() else {
             return Err(change_feed_uncovered());
         };
-        let journal = self.covered_journal(snapshot, relation, self.present.system_time)
+        let db_log = self.covered_log(snapshot, relation, self.present.system_time)
             .await?.ok_or_else(change_feed_uncovered)?;
-        if journal.head.publication != publication {
+        if db_log.head.publication != publication {
             return Err(change_feed_uncovered());
         }
         self.check_live_change_relations(std::slice::from_ref(relation))?;
-        u64::try_from(journal.head_revision).map_err(|_| change_feed_uncovered())
+        u64::try_from(db_log.head_revision).map_err(|_| change_feed_uncovered())
     }
 
-    /// Resolve a relation-local version on the same held journal in either direction.
+    /// Resolve a relation-local version on the same held log in either direction.
     pub async fn lookup_publication(
         &self, relation: &OwnedRelation, lookup: OwnedPublicationLookup,
     ) -> Result<Option<(u64, TransactionKey)>> {
         self.admit_access().await?;
         self.require_scoped_relation(relation)?;
         if relation.world().is_some() || relation.is_world_catalog() { return Err(change_feed_uncovered()); }
-        let context = self.journal_context(relation)?;
+        let context = self.log_context(relation)?;
         let database = context.catalog.database(&self.database)?;
         let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
-        let Some(journal) = self.covered_journal(snapshot, relation, self.present.system_time).await?
+        let Some(db_log) = self.covered_log(snapshot, relation, self.present.system_time).await?
         else { return Ok(None); };
         let position_limit = self.historical_publication().unwrap_or(self.present);
         let sequence = match lookup {
-            OwnedPublicationLookup::Latest => journal_boundary_for(
-                &context, &self.owner, relation, &journal,
+            OwnedPublicationLookup::Latest => log_boundary_for(
+                &context, &self.owner, relation, &db_log,
                 |entry| entry.publication.at_or_before(position_limit),
             ).await? - 1,
-            OwnedPublicationLookup::AtOrBefore(time) => journal_boundary_for(
-                &context, &self.owner, relation, &journal,
+            OwnedPublicationLookup::AtOrBefore(time) => log_boundary_for(
+                &context, &self.owner, relation, &db_log,
                 |entry| entry.publication.system_time <= time && entry.publication.at_or_before(position_limit),
             ).await? - 1,
             OwnedPublicationLookup::Sequence(sequence) =>
                 i64::try_from(sequence).map_err(|_| change_feed_uncovered())?,
             OwnedPublicationLookup::Position(position) => {
-                journal_boundary_for(&context, &self.owner, relation, &journal,
+                log_boundary_for(&context, &self.owner, relation, &db_log,
                     |entry| entry.publication.tx_id < position.tx_id).await?
             }
         };
-        if !(1..=journal.head_revision).contains(&sequence) { return Ok(None); }
-        let header = self.journal_header(relation, sequence).await?;
-        if !ordered_or_same(journal.head_revision, sequence, journal.head, header)
-            || !ordered_or_same(sequence, 1, header, journal.first)
+        if !(1..=db_log.head_revision).contains(&sequence) { return Ok(None); }
+        let header = self.log_header(relation, sequence).await?;
+        if !ordered_or_same(db_log.head_revision, sequence, db_log.head, header)
+            || !ordered_or_same(sequence, 1, header, db_log.first)
         {
             return Err(change_feed_uncovered());
         }
@@ -661,7 +661,7 @@ impl OwnedReadSession {
         Ok(())
     }
 
-    async fn merged_change_journals(
+    async fn merged_change_logs(
         &self, relations: &[OwnedRelation], after: OwnedChangeEdge, upper: OwnedChangeEdge,
         limit: usize, scan: ChangeScan,
     ) -> Result<OwnedMergedChanges> {
@@ -700,18 +700,18 @@ impl OwnedReadSession {
             ));
         }
         let reverse = scan == ChangeScan::Reverse;
-        let mut journals = Vec::with_capacity(relations.len());
+        let mut db_logs = Vec::with_capacity(relations.len());
         for relation in names {
             guarded.check_cancelled()?;
-            let journal = if reverse {
+            let db_log = if reverse {
                 self.seek_changes_reverse(snapshot, relation, after, upper).await?
             } else {
                 self.seek_changes(snapshot, relation, after, scan == ChangeScan::RetainedStart).await?
             };
-            if let Some(journal) = journal { journals.push(journal); }
+            if let Some(db_log) = db_log { db_logs.push(db_log); }
         }
-        let in_window = |journal: &Journal<'_>| journal.active()
-            && if reverse { OwnedChangeEdge::from(journal.next.publication) > after } else { OwnedChangeEdge::from(journal.next.publication) <= upper };
+        let in_window = |db_log: &DbLog<'_>| db_log.active()
+            && if reverse { OwnedChangeEdge::from(db_log.next.publication) > after } else { OwnedChangeEdge::from(db_log.next.publication) <= upper };
 
         let mut page = OwnedMergedChanges {
             commits: Vec::with_capacity(limit),
@@ -721,32 +721,32 @@ impl OwnedReadSession {
             complete_boundary: if reverse { after } else { upper },
             tied_continuation: false,
         };
-        let mut positions = Vec::with_capacity(journals.len());
-        let select_next = |positions: &mut Vec<_>, journals: &[Journal<'_>]| {
+        let mut positions = Vec::with_capacity(db_logs.len());
+        let select_next = |positions: &mut Vec<_>, db_logs: &[DbLog<'_>]| {
             positions.clear();
-            positions.extend(journals.iter().map(|journal| {
-                in_window(journal).then_some(journal.next.publication.tx_id.0)
+            positions.extend(db_logs.iter().map(|db_log| {
+                in_window(db_log).then_some(db_log.next.publication.tx_id.0)
             }));
             group::next_group(positions, reverse)
         };
         while page.commits.len() < limit {
             guarded.check_cancelled()?;
-            let Some(selected) = select_next(&mut positions, &journals) else {
+            let Some(selected) = select_next(&mut positions, &db_logs) else {
                 break;
             };
-            let publication = journals[selected].next.publication;
+            let publication = db_logs[selected].next.publication;
             let mut changes = Vec::new();
             let mut charges = Vec::new();
             let mut bytes = 0;
-            for journal in journals
+            for db_log in db_logs
                 .iter_mut()
-                .filter(|journal| journal.active() && journal.next.publication.tx_id == publication.tx_id)
+                .filter(|db_log| db_log.active() && db_log.next.publication.tx_id == publication.tx_id)
             {
                 let entry = read_owned_change_entry(
                     Arc::clone(&guarded),
                     &self.owner,
-                    journal.relation,
-                    journal.revision,
+                    db_log.relation,
+                    db_log.revision,
                 )
                 .await?;
                 let Value::List(touches) = entry.value else {
@@ -758,16 +758,16 @@ impl OwnedReadSession {
                     publication.tx_id.0,
                     publication.system_time.0,
                     group::Fragment {
-                        position: journal.next.publication.tx_id.0,
-                        history_time: journal.next.publication.system_time.0,
-                        through_events: journal.next.through_events,
+                        position: db_log.next.publication.tx_id.0,
+                        history_time: db_log.next.publication.system_time.0,
+                        through_events: db_log.next.through_events,
                     },
                     group::Fragment {
                         position: entry.publication.tx_id.0,
                         history_time: entry.publication.system_time.0,
                         through_events: through,
                     },
-                    journal.previous_through,
+                    db_log.previous_through,
                     events,
                 ) {
                     return Err(change_feed_uncovered());
@@ -798,17 +798,17 @@ impl OwnedReadSession {
                 let charge = self.context.memory.reserve(retained)?;
                 let touches = decode_touches(touches)?;
                 let sequence =
-                    u64::try_from(journal.revision).map_err(|_| change_feed_uncovered())?;
+                    u64::try_from(db_log.revision).map_err(|_| change_feed_uncovered())?;
                 changes.push(OwnedRelationChanges {
-                    relation: journal.relation.clone(),
+                    relation: db_log.relation.clone(),
                     sequence,
                     touches,
                 });
                 charges.push(charge);
                 if reverse {
-                    journal.retreat(self).await?;
+                    db_log.retreat(self).await?;
                 } else {
-                    journal.advance(self).await?;
+                    db_log.advance(self).await?;
                 }
             }
             page.retained_bytes += bytes;
@@ -816,10 +816,10 @@ impl OwnedReadSession {
             page.commits.push(OwnedChangeCommit { publication, changes });
         }
         guarded.check_cancelled()?;
-        page.complete = select_next(&mut positions, &journals).is_none();
+        page.complete = select_next(&mut positions, &db_logs).is_none();
         if !page.complete && let Some(last) = page.commits.last() {
-            page.tied_continuation = journals.iter().any(|journal|
-                in_window(journal) && journal.next.publication.system_time == last.publication.system_time);
+            page.tied_continuation = db_logs.iter().any(|db_log|
+                in_window(db_log) && db_log.next.publication.system_time == last.publication.system_time);
         }
         Ok(page)
     }
@@ -836,7 +836,7 @@ impl OwnedReadSession {
         {
             return Err(historical_owned_read::below_floor(activation.system_time));
         }
-        if let Some(covered) = self.covered_journal(snapshot, relation, self.present.system_time).await?
+        if let Some(covered) = self.covered_log(snapshot, relation, self.present.system_time).await?
             && covered.floor.through_events != 0
             && !covered.floor.publication.at_or_before(cut)
         {
@@ -863,7 +863,7 @@ impl OwnedReadSession {
         if let Some(floor) = activation.filter(|floor| at < *floor) {
             return Err(historical_owned_read::below_floor(floor));
         }
-        let Some(covered) = self.covered_journal(snapshot, relation, self.present.system_time).await? else {
+        let Some(covered) = self.covered_log(snapshot, relation, self.present.system_time).await? else {
             self.check_relation(relation)?;
             return Ok(None);
         };
@@ -871,7 +871,7 @@ impl OwnedReadSession {
         if let Some(floor) = floor.filter(|floor| at < *floor) {
             return Err(historical_owned_read::below_floor(floor));
         }
-        self.require_journal_head(relation, covered.head_revision, covered.head)
+        self.require_log_head(relation, covered.head_revision, covered.head)
             .await?;
         self.check_relation(relation)?;
         Ok(floor)
@@ -887,7 +887,7 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         };
         let Some(covered) = self
-            .covered_journal(snapshot, relation, self.present.system_time)
+            .covered_log(snapshot, relation, self.present.system_time)
             .await?
         else {
             return if frontier == 0 {
@@ -899,7 +899,7 @@ impl OwnedReadSession {
         if covered.head.through_events != frontier {
             return Err(change_feed_uncovered());
         }
-        self.require_journal_head(relation, covered.head_revision, covered.head)
+        self.require_log_head(relation, covered.head_revision, covered.head)
             .await?;
         Ok(covered.head_revision)
     }
@@ -914,7 +914,7 @@ impl OwnedReadSession {
         self.admit_access().await?;
         self.require_scoped_relation(relation)?;
         let mut page = read_versions_at_cut(
-            self.journal_context(relation)?, &self.owner, relation, id,
+            self.log_context(relation)?, &self.owner, relation, id,
             self.system_time(), self.historical_publication().map(|cut| cut.tx_id),
             request, || self.relation_context(relation),
         ).await?;
@@ -922,11 +922,11 @@ impl OwnedReadSession {
         Ok(page)
     }
 
-    async fn covered_journal(
+    async fn covered_log(
         &self, snapshot: &Snapshot, relation: &OwnedRelation, after: Timestamp,
-    ) -> Result<Option<CoveredJournal>> {
+    ) -> Result<Option<CoveredLog>> {
         if snapshot.tx_basis() != Some(self.present) { return Err(change_feed_uncovered()); }
-        cover_journal(&self.journal_context(relation)?, snapshot, &self.owner, relation, self.present.system_time, after.into()).await
+        cover_log(&self.log_context(relation)?, snapshot, &self.owner, relation, self.present.system_time, after.into()).await
     }
 
     async fn seek_changes<'a>(
@@ -935,13 +935,13 @@ impl OwnedReadSession {
         relation: &'a OwnedRelation,
         after: OwnedChangeEdge,
         from_retained_start: bool,
-    ) -> Result<Option<Journal<'a>>> {
-        let Some(CoveredJournal {
+    ) -> Result<Option<DbLog<'a>>> {
+        let Some(CoveredLog {
             floor,
             first,
             head,
             head_revision,
-        }) = self.covered_journal(snapshot, relation, if from_retained_start { self.present.system_time } else { after.time }).await?
+        }) = self.covered_log(snapshot, relation, if from_retained_start { self.present.system_time } else { after.time }).await?
         else {
             return Ok(None);
         };
@@ -949,13 +949,13 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         }
         if from_retained_start {
-            return Ok(Some(Journal {
+            return Ok(Some(DbLog {
                 relation, revision: 1, head: head_revision, head_through: head.through_events,
                 previous_through: floor.through_events, next: first,
             }));
         }
         if after >= OwnedChangeEdge::from(head.publication) {
-            self.require_journal_head(relation, head_revision, head)
+            self.require_log_head(relation, head_revision, head)
                 .await?;
             return Ok(None);
         }
@@ -964,7 +964,7 @@ impl OwnedReadSession {
         while low < high {
             self.check()?;
             let mid = low + (high - low) / 2;
-            let point = self.journal_header(relation, mid).await?;
+            let point = self.log_header(relation, mid).await?;
             if !ordered_or_same(mid, 1, point, first)
                 || !ordered_or_same(head_revision, mid, head, point)
             {
@@ -976,11 +976,11 @@ impl OwnedReadSession {
                 low = mid + 1;
             }
         }
-        let next = self.journal_header(relation, low).await?;
+        let next = self.log_header(relation, low).await?;
         let previous = if low == 1 {
             floor
         } else {
-            self.journal_header(relation, low - 1).await?
+            self.log_header(relation, low - 1).await?
         };
         if OwnedChangeEdge::from(next.publication) <= after
             || next.through_events <= previous.through_events
@@ -990,7 +990,7 @@ impl OwnedReadSession {
         {
             return Err(change_feed_uncovered());
         }
-        Ok(Some(Journal {
+        Ok(Some(DbLog {
             relation,
             revision: low,
             head: head_revision,
@@ -1002,8 +1002,8 @@ impl OwnedReadSession {
 
     async fn seek_changes_reverse<'a>(
         &self, snapshot: &Snapshot, relation: &'a OwnedRelation, after: OwnedChangeEdge, upper: OwnedChangeEdge,
-    ) -> Result<Option<Journal<'a>>> {
-        let Some(covered) = self.covered_journal(snapshot, relation, after.time).await? else { return Ok(None); };
+    ) -> Result<Option<DbLog<'a>>> {
+        let Some(covered) = self.covered_log(snapshot, relation, after.time).await? else { return Ok(None); };
         if covered.floor.through_events != 0 && after < covered.floor.publication.into() {
             return Err(change_feed_uncovered());
         }
@@ -1015,11 +1015,11 @@ impl OwnedReadSession {
         let revision = if upper >= OwnedChangeEdge::from(covered.head.publication) {
             covered.head_revision
         } else {
-            journal_boundary_for(&self.journal_context(relation)?, &self.owner, relation, &covered,
+            log_boundary_for(&self.log_context(relation)?, &self.owner, relation, &covered,
                 |header| OwnedChangeEdge::from(header.publication) <= upper).await? - 1
         };
         if revision < 1 { return Err(change_feed_uncovered()); }
-        let next = self.journal_header(relation, revision).await?;
+        let next = self.log_header(relation, revision).await?;
         if OwnedChangeEdge::from(next.publication) > upper
             || !ordered_or_same(covered.head_revision, revision, covered.head, next)
         {
@@ -1027,37 +1027,37 @@ impl OwnedReadSession {
         }
         if OwnedChangeEdge::from(next.publication) <= after { return Ok(None); }
         let previous = if revision == 1 { covered.floor }
-            else { self.journal_header(relation, revision - 1).await? };
+            else { self.log_header(relation, revision - 1).await? };
         if previous.through_events >= next.through_events
             || (revision > 1 && !ordered_or_same(revision, revision - 1, next, previous))
         {
             return Err(change_feed_uncovered());
         }
-        Ok(Some(Journal {
+        Ok(Some(DbLog {
             relation, revision, head: covered.head_revision, head_through: covered.head.through_events,
             previous_through: previous.through_events, next,
         }))
     }
 
-    async fn require_journal_head(
-        &self, relation: &OwnedRelation, revision: i64, head: OwnedJournalHeader,
+    async fn require_log_head(
+        &self, relation: &OwnedRelation, revision: i64, head: OwnedLogHeader,
     ) -> Result<()> {
-        validate_journal_head(&self.journal_context(relation)?, &self.owner, relation, revision, head).await
+        validate_log_head(&self.log_context(relation)?, &self.owner, relation, revision, head).await
     }
 
-    fn journal_context(&self, relation: &OwnedRelation) -> Result<Arc<rtdb_query::QueryContext>> {
-        // Only the journal projects lifetime history here. The guarded data
+    fn log_context(&self, relation: &OwnedRelation) -> Result<Arc<rtdb_query::QueryContext>> {
+        // Only the log projects lifetime history here. The guarded data
         // and version readers still require their independent validity scope.
         let guard = self.relation_release_guard_for([relation], true)?;
         Ok(Arc::clone(self.retained_root_context()).with_owned_read_guard(guard))
     }
 
-    async fn journal_header(
+    async fn log_header(
         &self,
         relation: &OwnedRelation,
         revision: i64,
-    ) -> Result<OwnedJournalHeader> {
-        read_owned_journal_header(self.journal_context(relation)?, &self.owner, relation, revision).await
+    ) -> Result<OwnedLogHeader> {
+        read_owned_log_header(self.log_context(relation)?, &self.owner, relation, revision).await
     }
 }
 
@@ -1090,13 +1090,13 @@ pub async fn archived_changes_at_cut(
         complete_boundary: if reverse { after } else { through },
         tied_continuation: false,
     };
-    let Some(journal) = cover_journal(&context, snapshot, owner, relation, present, after).await? else {
+    let Some(db_log) = cover_log(&context, snapshot, owner, relation, present, after).await? else {
         context.check_cancelled()?;
         return Ok(page);
     };
-    let first = journal_boundary_for(&context, owner, relation, &journal,
+    let first = log_boundary_for(&context, owner, relation, &db_log,
         |header| OwnedChangeEdge::from(header.publication) <= after).await?;
-    let end = journal_boundary_for(&context, owner, relation, &journal,
+    let end = log_boundary_for(&context, owner, relation, &db_log,
         |header| OwnedChangeEdge::from(header.publication) <= through).await?;
     if first > end { return Err(change_feed_uncovered()); }
     let count = usize::try_from(end - first).map_err(|_| change_feed_uncovered())?;
@@ -1104,9 +1104,9 @@ pub async fn archived_changes_at_cut(
         context.check_cancelled()?;
         let offset = i64::try_from(offset).map_err(|_| change_feed_uncovered())?;
         let seq = if reverse { end - 1 - offset } else { first + offset };
-        let header = read_owned_journal_header(Arc::clone(&context), owner, relation, seq).await?;
-        let previous = if seq == 1 { journal.floor } else {
-            read_owned_journal_header(Arc::clone(&context), owner, relation, seq - 1).await?
+        let header = read_owned_log_header(Arc::clone(&context), owner, relation, seq).await?;
+        let previous = if seq == 1 { db_log.floor } else {
+            read_owned_log_header(Arc::clone(&context), owner, relation, seq - 1).await?
         };
         let entry = read_owned_change_entry(Arc::clone(&context), owner, relation, seq).await?;
         let Value::List(touches) = entry.value else { return Err(change_feed_uncovered()); };
@@ -1115,7 +1115,7 @@ pub async fn archived_changes_at_cut(
             || previous.through_events.checked_add(events) != Some(header.through_events)
             || (seq == 1 && previous.publication != header.publication)
             || (seq > 1 && !ordered_or_same(seq, seq - 1, header, previous))
-            || !ordered_or_same(journal.head_revision, seq, journal.head, header)
+            || !ordered_or_same(db_log.head_revision, seq, db_log.head, header)
             || OwnedChangeEdge::from(header.publication) <= after || OwnedChangeEdge::from(header.publication) > through
         {
             return Err(change_feed_uncovered());
@@ -1145,7 +1145,7 @@ pub async fn archived_changes_at_cut(
     if page.commits.len() < count && let Some(last) = page.commits.last() {
         let offset = i64::try_from(page.commits.len()).map_err(|_| change_feed_uncovered())?;
         let next = if reverse { end - 1 - offset } else { first + offset };
-        let next = read_owned_journal_header(Arc::clone(&context), owner, relation, next).await?;
+        let next = read_owned_log_header(Arc::clone(&context), owner, relation, next).await?;
         page.tied_continuation = next.publication.system_time == last.publication.system_time;
     }
     page.complete = page.commits.len() == count;
@@ -1183,7 +1183,7 @@ pub async fn archived_versions_at_cut(
 }
 
 async fn read_versions_at_cut(
-    journal_context: Arc<rtdb_query::QueryContext>, owner: &str, relation: &OwnedRelation, id: &EntityId,
+    log_context: Arc<rtdb_query::QueryContext>, owner: &str, relation: &OwnedRelation, id: &EntityId,
     selected: Timestamp, selected_position: Option<TxId>, request: OwnedVersionRequest,
     timeline_context: impl Fn() -> Result<Arc<rtdb_query::QueryContext>>,
 ) -> Result<OwnedVersionPage> {
@@ -1205,9 +1205,9 @@ async fn read_versions_at_cut(
             "Versions require a system window at or before the held cut and up to 128 groups",
         ));
     }
-    let database = journal_context.catalog.database(journal_context.catalog.default_database())?;
+    let database = log_context.catalog.database(log_context.catalog.default_database())?;
     let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
-    let present = journal_context.owned_held_cut().ok_or_else(change_feed_uncovered)?;
+    let present = log_context.owned_held_cut().ok_or_else(change_feed_uncovered)?;
     if selected > present { return Err(change_feed_uncovered()); }
     let mut page = OwnedVersionPage {
         floor: Timestamp::MIN,
@@ -1216,7 +1216,7 @@ async fn read_versions_at_cut(
         scanned: 0,
         witness: None,
         versions: Vec::with_capacity(result_limit),
-        _reservation: journal_context.memory.reserve(result_limit * 512)?,
+        _reservation: log_context.memory.reserve(result_limit * 512)?,
     };
     if system.is_empty() {
         if after != 0 {
@@ -1226,12 +1226,12 @@ async fn read_versions_at_cut(
     }
 
     let purge_floor = rtdb_query::owned_purge_floor(
-        Arc::clone(&journal_context), owner, relation, id,
+        Arc::clone(&log_context), owner, relation, id,
     ).await?;
-    let journal = cover_journal(&journal_context, snapshot, owner, relation, present, present.into()).await?;
-    let history_floor = journal.as_ref()
-        .filter(|journal| journal.floor.through_events != 0)
-        .map(|journal| journal.floor.publication.system_time);
+    let db_log = cover_log(&log_context, snapshot, owner, relation, present, present.into()).await?;
+    let history_floor = db_log.as_ref()
+        .filter(|db_log| db_log.floor.through_events != 0)
+        .map(|db_log| db_log.floor.publication.system_time);
     page.floor = purge_floor.max(history_floor).unwrap_or(Timestamp::MIN);
     if system.lower() < page.floor {
         return Err(Anomaly::new(
@@ -1240,14 +1240,14 @@ async fn read_versions_at_cut(
             "The requested system window precedes the certified owned history floor",
         ).with_context("history-floor-micros", page.floor.0.into()));
     }
-    if let Some(journal) = journal {
-        validate_journal_head(&journal_context, owner, relation, journal.head_revision, journal.head)
+    if let Some(db_log) = db_log {
+        validate_log_head(&log_context, owner, relation, db_log.head_revision, db_log.head)
             .await?;
-        let first = journal_boundary_for(&journal_context, owner, relation, &journal, |header| {
+        let first = log_boundary_for(&log_context, owner, relation, &db_log, |header| {
             header.publication.system_time < system.lower()
                 && selected_position.is_none_or(|through| header.publication.tx_id <= through)
         }).await?;
-        let end = journal_boundary_for(&journal_context, owner, relation, &journal, |header| {
+        let end = log_boundary_for(&log_context, owner, relation, &db_log, |header| {
             header.publication.system_time < system.upper()
                 && selected_position.is_none_or(|through| header.publication.tx_id <= through)
         }).await?;
@@ -1267,9 +1267,9 @@ async fn read_versions_at_cut(
             && page.versions.len() < result_limit
             && revisions.contains(&current)
         {
-            journal_context.check_cancelled()?;
+            log_context.check_cancelled()?;
             let entry = read_owned_change_entry(
-                Arc::clone(&journal_context),
+                Arc::clone(&log_context),
                 owner,
                 relation,
                 current,
@@ -1279,20 +1279,20 @@ async fn read_versions_at_cut(
                 return Err(change_feed_uncovered());
             };
             let count = i64::try_from(touches.len()).map_err(|_| change_feed_uncovered())?;
-            let header = OwnedJournalHeader {
+            let header = OwnedLogHeader {
                 publication: entry.publication,
                 through_events: entry.through_events,
             };
             let previous = if current == 1 {
-                journal.floor
+                db_log.floor
             } else {
-                read_owned_journal_header(Arc::clone(&journal_context), owner, relation, current - 1).await?
+                read_owned_log_header(Arc::clone(&log_context), owner, relation, current - 1).await?
             };
             if count == 0
                 || previous.through_events.checked_add(count) != Some(header.through_events)
                 || (current > 1 && !ordered_or_same(current, current - 1, header, previous))
-                || !ordered_or_same(current, 1, header, journal.first)
-                || !ordered_or_same(journal.head_revision, current, journal.head, header)
+                || !ordered_or_same(current, 1, header, db_log.first)
+                || !ordered_or_same(db_log.head_revision, current, db_log.head, header)
                 || !system.contains(header.publication.system_time)
             {
                 return Err(change_feed_uncovered());
@@ -1332,24 +1332,24 @@ async fn read_versions_at_cut(
     Ok(page)
 }
 
-async fn journal_boundary_for(
+async fn log_boundary_for(
     context: &Arc<rtdb_query::QueryContext>, owner: &str, relation: &OwnedRelation,
-    journal: &CoveredJournal, consumed: impl Fn(OwnedJournalHeader) -> bool,
+    db_log: &CoveredLog, consumed: impl Fn(OwnedLogHeader) -> bool,
 ) -> Result<i64> {
-    let end = journal.head_revision + 1;
-    if !consumed(journal.first) {
+    let end = db_log.head_revision + 1;
+    if !consumed(db_log.first) {
         return Ok(1);
     }
-    if consumed(journal.head) {
+    if consumed(db_log.head) {
         return Ok(end);
     }
-    let (mut low, mut high) = (2, journal.head_revision);
+    let (mut low, mut high) = (2, db_log.head_revision);
     while low < high {
         context.check_cancelled()?;
         let mid = low + (high - low) / 2;
-        let header = read_owned_journal_header(Arc::clone(context), owner, relation, mid).await?;
-        if !ordered_or_same(mid, 1, header, journal.first)
-            || !ordered_or_same(journal.head_revision, mid, journal.head, header)
+        let header = read_owned_log_header(Arc::clone(context), owner, relation, mid).await?;
+        if !ordered_or_same(mid, 1, header, db_log.first)
+            || !ordered_or_same(db_log.head_revision, mid, db_log.head, header)
         {
             return Err(change_feed_uncovered());
         }
@@ -1359,36 +1359,36 @@ async fn journal_boundary_for(
             high = mid;
         }
     }
-    if low > 1 && !consumed(read_owned_journal_header(Arc::clone(context), owner, relation, low - 1).await?) {
+    if low > 1 && !consumed(read_owned_log_header(Arc::clone(context), owner, relation, low - 1).await?) {
         return Err(change_feed_uncovered());
     }
-    if low < end && consumed(read_owned_journal_header(Arc::clone(context), owner, relation, low).await?) {
+    if low < end && consumed(read_owned_log_header(Arc::clone(context), owner, relation, low).await?) {
         return Err(change_feed_uncovered());
     }
     Ok(low)
 }
 
-async fn cover_journal(
+async fn cover_log(
     context: &Arc<rtdb_query::QueryContext>, snapshot: &Snapshot, owner: &str, relation: &OwnedRelation,
     present: Timestamp, after: OwnedChangeEdge,
-) -> Result<Option<CoveredJournal>> {
+) -> Result<Option<CoveredLog>> {
     let head_cut = snapshot.tx_basis().filter(|basis| basis.system_time == present)
         .ok_or_else(change_feed_uncovered)?;
     if after.time > present { return Err(change_feed_uncovered()); }
     let inventory = snapshot.owned_routing_inventory(owner, relation)?;
-    if inventory.journal_exhausted() {
+    if inventory.log_exhausted() {
         return Ok(None);
     }
     let root_frontier = inventory.data_events;
-    let journal_frontier = inventory.journal_events;
-    if journal_frontier < 2 {
+    let log_frontier = inventory.log_events;
+    if log_frontier < 2 {
         return Err(change_feed_uncovered());
     }
 
-    let floor = read_owned_journal_header(Arc::clone(context), owner, relation, 0).await?;
-    let first = read_owned_journal_header(Arc::clone(context), owner, relation, 1).await?;
-    let head_revision = journal_frontier - 1;
-    let head = read_owned_journal_header(Arc::clone(context), owner, relation, head_revision).await?;
+    let floor = read_owned_log_header(Arc::clone(context), owner, relation, 0).await?;
+    let first = read_owned_log_header(Arc::clone(context), owner, relation, 1).await?;
+    let head_revision = log_frontier - 1;
+    let head = read_owned_log_header(Arc::clone(context), owner, relation, head_revision).await?;
     if floor.publication != first.publication
         || floor.through_events >= first.through_events
         || !ordered_or_same(head_revision, 1, head, first)
@@ -1406,7 +1406,7 @@ async fn cover_journal(
     {
         return Err(change_feed_uncovered());
     }
-    Ok(Some(CoveredJournal {
+    Ok(Some(CoveredLog {
         floor,
         first,
         head,
@@ -1414,9 +1414,9 @@ async fn cover_journal(
     }))
 }
 
-async fn validate_journal_head(
+async fn validate_log_head(
     context: &Arc<rtdb_query::QueryContext>, owner: &str, relation: &OwnedRelation,
-    revision: i64, head: OwnedJournalHeader,
+    revision: i64, head: OwnedLogHeader,
 ) -> Result<()> {
     let entry =
         read_owned_change_entry(Arc::clone(context), owner, relation, revision)
@@ -1452,7 +1452,7 @@ fn require_path_touch(
     Ok(())
 }
 
-impl Journal<'_> {
+impl DbLog<'_> {
     fn active(&self) -> bool {
         (1..=self.head).contains(&self.revision)
     }
@@ -1460,8 +1460,8 @@ impl Journal<'_> {
     async fn retreat(&mut self, held: &OwnedReadSession) -> Result<()> {
         self.revision -= 1;
         if !self.active() { return Ok(()); }
-        let next = held.journal_header(self.relation, self.revision).await?;
-        let previous = held.journal_header(self.relation, self.revision - 1).await?;
+        let next = held.log_header(self.relation, self.revision).await?;
+        let previous = held.log_header(self.relation, self.revision - 1).await?;
         if next.through_events != self.previous_through
             || !ordered_or_same(self.revision + 1, self.revision, self.next, next)
             || previous.through_events >= next.through_events
@@ -1481,7 +1481,7 @@ impl Journal<'_> {
         if !self.active() {
             return Ok(());
         }
-        let next = held.journal_header(self.relation, self.revision).await?;
+        let next = held.log_header(self.relation, self.revision).await?;
         if !ordered_or_same(self.revision, self.revision - 1, next, self.next)
             || next.through_events <= self.previous_through
             || !next.publication.at_or_before(held.present)
@@ -1495,7 +1495,7 @@ impl Journal<'_> {
     }
 }
 
-fn ordered_or_same(higher: i64, lower: i64, a: OwnedJournalHeader, b: OwnedJournalHeader) -> bool {
+fn ordered_or_same(higher: i64, lower: i64, a: OwnedLogHeader, b: OwnedLogHeader) -> bool {
     if higher == lower {
         a == b
     } else {
@@ -1532,7 +1532,7 @@ fn expiry_candidates_charge_the_legacy_cloned_value_footprint() {
     let field = rtdb_columnar::to_field("entry", &logical).unwrap();
     let column = rtdb_columnar::copy_array(&logical, &[entry]).unwrap();
     let Value::List(decoded) = rtdb_columnar::read_value(&field, column.as_ref(), 0).unwrap() else {
-        panic!("Expected the journal touch list");
+        panic!("Expected the log touch list");
     };
     let decoded = decode_touches(decoded).unwrap();
     assert_eq!(decoded.len(), ids.len());
@@ -1544,12 +1544,12 @@ fn expiry_candidates_charge_the_legacy_cloned_value_footprint() {
 
 #[cfg(test)]
 #[test]
-fn journal_order_distinguishes_tied_transaction_positions() {
-    let first = OwnedJournalHeader {
+fn log_order_distinguishes_tied_transaction_positions() {
+    let first = OwnedLogHeader {
         publication: TransactionKey { tx_id: rtdb_types::TxId(7), system_time: Timestamp(10) },
         through_events: 1,
     };
-    let second = OwnedJournalHeader {
+    let second = OwnedLogHeader {
         publication: TransactionKey { tx_id: rtdb_types::TxId(8), system_time: Timestamp(10) },
         through_events: 2,
     };

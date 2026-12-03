@@ -602,7 +602,7 @@ impl VersionedInventory {
         }
     }
 
-    /// Retires one exact journaled upload rather than looking for a current
+    /// Retires one exact logged upload rather than looking for a current
     /// object. A successful result proves that its upload ID no longer exists.
     pub async fn abort_publication(&self, key: &ObjectKey, upload: &str) -> Result<()> {
         let path = Path::from(format!("{}/{key}", self.root));

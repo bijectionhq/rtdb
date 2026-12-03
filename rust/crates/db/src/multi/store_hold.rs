@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak}, time::{Duration, Instant, SystemTime}};
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
-use rtdb_format::journal::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
+use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
 use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect, StoreHeld};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{Lookup, ReadKey};

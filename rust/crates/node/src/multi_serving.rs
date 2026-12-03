@@ -365,14 +365,14 @@ impl MultiServing {
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
 
-    /// The journal holds this database has applied and not released.
-    pub async fn active_journal_holds(&self) -> Vec<[u8; 16]> {
-        self.database.lock().await.journal_holds()
+    /// The log holds this database has applied and not released.
+    pub async fn active_log_holds(&self) -> Vec<[u8; 16]> {
+        self.database.lock().await.log_holds()
     }
 
-    /// Releases the journal hold `id` as one writer turn, and reports whether it was active.
-    pub async fn release_journal_hold(&self, id: [u8; 16]) -> Result<bool> {
-        self.writes.release_journal_hold(id).await
+    /// Releases the log hold `id` as one writer turn, and reports whether it was active.
+    pub async fn release_log_hold(&self, id: [u8; 16]) -> Result<bool> {
+        self.writes.release_log_hold(id).await
     }
 
     pub fn with_placement_cpu_limit(mut self, millis_per_second: u64) -> Result<Self> {
@@ -390,7 +390,7 @@ impl MultiServing {
 
     pub fn placement_usage(&self) -> (u64, u64, u64) {
         let cpu = self.placement_cpu.as_ref().map_or(0, |cpu| cpu.recent_millis());
-        let replay = self.database.try_lock().ok().and_then(|database| database.retained_journal_bytes()).unwrap_or_default();
+        let replay = self.database.try_lock().ok().and_then(|database| database.retained_log_bytes()).unwrap_or_default();
         (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
@@ -458,12 +458,12 @@ impl MultiServing {
         self
     }
 
-    /// The writer's journal-confirmed head; without a writer lease, this residence's head replayed to the journal.
+    /// The writer's log-confirmed head; without a writer lease, this residence's head replayed to the log.
     async fn current_head(&self) -> Result<HeadState> {
         match self.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
                 let mut database = self.database.lock().await;
-                // `head_at` replays the journal before it answers; the uncapped head is what is wanted.
+                // `head_at` replays the log before it answers; the uncapped head is what is wanted.
                 let applied = database.head().cut();
                 database.head_at(applied).await?;
                 Ok(database.head())
@@ -703,10 +703,10 @@ impl MultiServing {
         }
     }
 
-    /// The journal stream number of this database when this node is its writer.
+    /// The log stream number of this database when this node is its writer.
     pub async fn written_stream(&self) -> Option<u128> {
         let database = self.database.lock().await;
-        matches!(database.role(), Role::Writer(_)).then(|| database.journal_stream().0)
+        matches!(database.role(), Role::Writer(_)).then(|| database.log_stream().0)
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {
@@ -961,14 +961,14 @@ impl ServingDriver for MultiServing {
     }
 
     async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 
     async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
@@ -2308,14 +2308,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_journal_runs_ahead_with_row_writes() {
+    async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_runs_ahead_with_row_writes() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         for key in 2..6 {
             successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
         }
 
         let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
-        assert!(mirrored.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        assert!(mirrored.cut().basis < successor.head().cut().basis, "the log ran ahead of the mirror");
         let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2333,7 +2333,7 @@ mod tests {
         let source = notes_at(At::Exactly(written));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap()
             .expect("floor raises past the mirror leave it serving");
-        assert!(reply.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        assert!(reply.cut().basis < successor.head().cut().basis, "the log ran ahead of the mirror");
         let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2432,7 +2432,7 @@ mod tests {
         async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             let requested = Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10);
             let submit = adapter::Submit {
-                incarnation: adapter::journal_incarnation(writer.incarnation()).0,
+                incarnation: adapter::log_incarnation(writer.incarnation()).0,
                 retry_key: vec![retry; 16],
                 requested,
                 guards: vec![],

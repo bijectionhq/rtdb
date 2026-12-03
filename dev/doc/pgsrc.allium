@@ -21,7 +21,7 @@ given {
 external entity XtdbTarget {
     -- A completed import token from an adopted checkpoint.
     durable_lsn: Integer?
-    -- A completed import token covered by the retained durable journal and its storage.
+    -- A completed import token covered by the retained durable log and its storage.
     replay_lsn: Integer?
 }
 
@@ -88,8 +88,8 @@ contract TargetDurability {
         -- - A retreat would make an already-confirmed position unrecoverable.
 
     @invariant ReplayExtentRecoversUnaided
-        -- The target can reopen the same storage and replay its durable journal through replay_lsn.
-        -- The journal retains the required prefix through process restart.
+        -- The target can reopen the same storage and replay its durable log through replay_lsn.
+        -- The log retains the required prefix through process restart.
 }
 
 contract ConfirmablePosition {
@@ -310,13 +310,13 @@ surface UpstreamReplication {
     @guarantee ConfirmationFollowsRecoverableExtent
         -- Flushes and applied replay evidence can advance confirmation.
         -- The feedback writer takes a permit derived by the confirmation state from the recoverable extent and its previously confirmed position.
-        -- Hosted feedback waits for the exact adopted checkpoint root and boundary to be installed by the directory or ordered journal recovery authority.
+        -- Hosted feedback waits for the exact adopted checkpoint root and boundary to be installed by the directory or ordered log recovery authority.
 
     @guarantee QuietPublicationDoesNotPinUnrelatedWal
         -- When an adopted checkpoint covers held progress, a quiet source confirms received WAL across gaps in its publication.
 
     @guarantee SlotAdvancesBeforeFirstBlock
-        -- An applied token covered by a retained durable journal can advance the slot before the first block.
+        -- An applied token covered by a retained durable log can advance the slot before the first block.
 
     @guarantee NoGapOnFailure
         -- No failure path advances the confirmed position past a transaction the

@@ -34,17 +34,17 @@ impl From<Timestamp> for Instant {
     }
 }
 
-/// Exclusive journal cutoff bound to the exact clock certificate that authorized it.
+/// Exclusive log cutoff bound to the exact clock certificate that authorized it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimedJournalCutoff {
+pub struct TimedLogCutoff {
     before: Timestamp,
     certificate_sha256: [u8; 32],
 }
 
-impl TimedJournalCutoff {
+impl TimedLogCutoff {
     pub fn new(before: Timestamp, certificate_sha256: [u8; 32]) -> Result<Self> {
         if before.0 <= 0 || certificate_sha256 == [0; 32] {
-            return Err(Anomaly::incorrect("rtdb.owned/timed-journal-cutoff", "A timed journal cutoff needs a positive time and exact certificate digest"));
+            return Err(Anomaly::incorrect("rtdb.owned/timed-log-cutoff", "A timed log cutoff needs a positive time and exact certificate digest"));
         }
         Ok(Self { before, certificate_sha256 })
     }
@@ -324,18 +324,18 @@ impl EventOrigin {
 }
 
 #[cfg(test)]
-mod timed_journal_cutoff_tests {
+mod timed_log_cutoff_tests {
     use super::*;
 
     #[test]
-    fn timed_journal_cutoff_requires_positive_time_and_nonzero_certificate() {
+    fn timed_log_cutoff_requires_positive_time_and_nonzero_certificate() {
         let before = Timestamp(1);
         let certificate = [7; 32];
-        let cutoff = TimedJournalCutoff::new(before, certificate).unwrap();
+        let cutoff = TimedLogCutoff::new(before, certificate).unwrap();
         assert_eq!(cutoff.before(), before);
         assert_eq!(cutoff.certificate_sha256(), certificate);
-        assert!(TimedJournalCutoff::new(Timestamp(0), certificate).is_err());
-        assert!(TimedJournalCutoff::new(Timestamp(-1), certificate).is_err());
-        assert!(TimedJournalCutoff::new(before, [0; 32]).is_err());
+        assert!(TimedLogCutoff::new(Timestamp(0), certificate).is_err());
+        assert!(TimedLogCutoff::new(Timestamp(-1), certificate).is_err());
+        assert!(TimedLogCutoff::new(before, [0; 32]).is_err());
     }
 }

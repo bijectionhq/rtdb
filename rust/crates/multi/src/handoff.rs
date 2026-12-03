@@ -71,7 +71,7 @@ mod tests {
     use rtdb_adapter::DatabaseId;
     use rtdb_directory::{FileStore, MemberRecord};
     use rtdb_identity::Certified;
-    use rtdb_journal_logkeeper::log::WriterKey;
+    use rtdb_logkeeper::log::WriterKey;
     use tokio_util::sync::CancellationToken;
 
     use super::*;

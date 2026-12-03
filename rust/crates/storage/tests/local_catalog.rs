@@ -2,7 +2,7 @@ use rtdb_storage::{LocalStore, ObjectStore};
 use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
 #[tokio::test]
-async fn a_newer_local_journal_retires_without_waiting_for_the_prior_journal() -> rtdb_types::Result<()> {
+async fn a_newer_local_log_retires_without_waiting_for_the_prior_log() -> rtdb_types::Result<()> {
     let location = tempfile::tempdir().unwrap();
     let open = |epoch| LocalStore::open(location.path()).unwrap().with_catalog_ledger(epoch);
     let old = CatalogCut {
@@ -17,7 +17,7 @@ async fn a_newer_local_journal_retires_without_waiting_for_the_prior_journal() -
     assert!(predecessor.advance_catalog_floor(old).await?);
     let successor = open(replica_epoch);
     assert!(successor.advance_catalog_floor(current).await?);
-    assert!(predecessor.advance_catalog_floor(current).await.is_err(), "a ledger refuses a cut of another journal");
+    assert!(predecessor.advance_catalog_floor(current).await.is_err(), "a ledger refuses a cut of another log");
     Ok(())
 }
 

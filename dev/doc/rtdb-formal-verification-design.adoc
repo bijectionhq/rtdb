@@ -103,7 +103,7 @@ Then select the last surviving event for that entity that covers the valid point
 A winning PUT supplies the row and a winning DELETE supplies absence.
 A prior ERASE can leave a subsequent PUT visible only under the normal time and ordering rules.
 The kernel's precedence coordinate is the pair of the recorded batch system time and the operation ordinal.
-Batch system time strictly increases in journal order, and the ordinal orders operations within a batch.
+Batch system time strictly increases in log order, and the ordinal orders operations within a batch.
 The selected prefix is bounded by the last batch time at or below its cut.
 The system-time cap bounds the ordinary events in the prefix, and erasures in the prefix apply at every cap.
 For a new admission, a query that touches an erasure between its selected cut and observed head receives the specified refusal (TD1–TD5).
@@ -238,7 +238,7 @@ Subsequent reinsertion is visible only in its admitted system and valid ranges.
 |A successful placed append receipt names an exact decision installed on a quorum.
 A successful synchronous commit acknowledgement also names the admitted and applied outcome.
 A certified checkpoint and contiguous suffix reconstruct the same covered history by applying receiver-resolved effects at their original slots.
-Replay preserves exact control, world and journal effects and retained terminal outcomes within their authorized horizon.
+Replay preserves exact control, world and log effects and retained terminal outcomes within their authorized horizon.
 Installation runs without semantic regeneration, clock sampling, guest execution or dispatch.
 |Interrupt before and after append, delivery, apply, and acknowledgement.
 On restart, validate returned receipts against the recovered history and compare exact rows and positions.
@@ -807,14 +807,14 @@ TLC compares those three observations with an atomic capture of the installed ca
 Using the received position, reading the installed position after capture, or reusing the transaction basis each admits a view with a dependency still needed at an older cut.
 The model's successful variant refuses the stale capture and admits a replacement after collection.
 That result assumes a monotone retirement floor certified at publication by the collector's authority.
-The Rust partition stores the storage version, storage epoch, journal epoch and conservative installed position beside the trie catalog.
+The Rust partition stores the storage version, storage epoch, log epoch and conservative installed position beside the trie catalog.
 Captures with a cached live index use the cut of the same partition value that supplies their physical catalog.
-Ordinary startup seeds the cut at the empty journal prefix or a checkpoint boundary in the opened journal epoch, after the driver opens the replay tail.
+Ordinary startup seeds the cut at the empty log prefix or a checkpoint boundary in the opened log epoch, after the driver opens the replay tail.
 After a record or a completed resolution, the driver advances the cut only when the pending block and deferred application queues have drained.
 An unrecognized replica body freezes the last cut.
-Exact and restored startup, or an ordinary checkpoint without a matching journal boundary, leave the cut unavailable.
+Exact and restored startup, or an ordinary checkpoint without a matching log boundary, leave the cut unavailable.
 A direct compactor reset suspends cuts for the open partition.
-The hosted Rust store registers a held capture against the open storage owner, physical residence and journal epoch in one versioned directory update.
+The hosted Rust store registers a held capture against the open storage owner, physical residence and log epoch in one versioned directory update.
 A capture without a cut registers an opaque dependency.
 The capture and its admitted provider operations share the lifetime of the registration.
 Owner teardown can discard the registration once storage has drained or process death is established.
@@ -831,7 +831,7 @@ A Multi read using a root lease acquires it for the captured head and refuses if
 
 A request to retire an object and an installed catalog that excludes it are distinct states.
 The certificate must follow installation of the final exclusion.
-Publishing the certificate advances the admission floor for that residence and journal in the same directory change.
+Publishing the certificate advances the admission floor for that residence and log in the same directory change.
 Readers already registered below that floor keep their holds until they drain.
 An opaque reader registered before the floor advances blocks generation-based authorization until it drains.
 After the floor advances, serving an opaque capture requires a separate retention authority.
@@ -850,7 +850,7 @@ The reaper still uses timed garbage records.
 The complete production certificate must cover recovery roots and fork references, and the storage provider must consume the exact authorized identity. link:../../verification/tla/HostedTrieRelease.tla[Hosted release handoff model]
 Crash detection, provider copy and pack sharing remain separate implementation obligations. link:../../verification/tla/RTDBReclaim-retirement-publication.cfg[Retirement publication configuration] · link:../../rust/crates/maintenance/src/gc.rs[Trie collection]
 
-The production certificate must bind the installation, storage namespace, root, journal epoch, terminal catalog cut and immutable physical identity.
+The production certificate must bind the installation, storage namespace, root, log epoch, terminal catalog cut and immutable physical identity.
 A content digest attests to bytes and can repeat across separate publications.
 A provider version must identify one publication, or publication must allocate an object name that the namespace cannot reuse.
 An adapter that lacks either capability cannot execute a certified deletion.
@@ -859,7 +859,7 @@ Keep retirement intent durable before recording the catalog transition so a repl
 The installed prefix proves which transition took effect.
 The post-transition catalog must exclude the same immutable identity, including every member reference to a shared artefact.
 The native collector now stages content-addressed intent metadata for each trie batch before its file releases and replica submission when it has an installed catalog cut.
-The metadata is scoped to the opened storage root and replica journal, separate from checkpoint packing and fork inheritance.
+The metadata is scoped to the opened storage root and replica log, separate from checkpoint packing and fork inheritance.
 After a writer stops, a successor can re-confirm a pending intent whose trie keys are absent from the installed catalog and checkpoint.
 If a key still appears, ordinary collection reevaluates its eligibility.
 An unreadable or invalid pending record stops that collection pass and is reported for retry on a later pass.
@@ -876,7 +876,7 @@ A provider observation identifies one object version at observation time.
 For new hosted compaction outputs, the catalog now preserves the version returned by the immutable put that published each data or metadata file.
 An idempotent retry takes the version from the same provider response that returned the matching bytes.
 An uncertain multipart completion takes the version only from a provider response bearing that exact attempt's witness.
-The retirement journal records a publication match only for an observed version equal to the selected catalog's recorded version.
+The retirement log records a publication match only for an observed version equal to the selected catalog's recorded version.
 The search builder preserves the exact provider version when its upload supplies one.
 The former trie collector bound a group artefact only when a retained catalog record existed and every retained record naming the same group file carried the observed version.
 The retained Lean study checks that agreement for arbitrary lists of held records. link:../../verification/lean/GroupPublication.lean[Group publication proof]
@@ -899,7 +899,7 @@ This reply is evidence of logical exclusion for the requested trie keys.
 The retirement protocol still needs to connect publication identities to the catalog and install the certificate and admission floor together. link:../../verification/verus/reclaim_kernel/area.json[Native receipt and retirement intent controls]
 Multi already coordinates its reader registrations with a monotone admission floor on the same directory version.
 The current writer proposes the installed cut from a durable receipt.
-Every older or opaque registration in that root and journal blocks the advance.
+Every older or opaque registration in that root and log blocks the advance.
 If the floor cannot yet advance, the pending marker remains available so the next collector can retry from the receipt without re-submitting the removal.
 The floor persists through leader replacement and DynamoDB parking.
 A new capture that precedes the floor, or lacks a cut after a floor exists, fails with a retryable `rtdb.node/catalog-not-current`.
@@ -907,7 +907,7 @@ A new read at the floor is admissible.
 These rules constrain reader admission while serving object erasure continues to use timed releases.
 Publishing the deletion certificate and its admission floor belongs in one directory CAS for that residence.
 The effect can be retried against the same certified identity after loss of a provider reply.
-A checkpoint can retain the intent or its completion through a journal trim only when the new recovery anchor supplies the same evidence.
+A checkpoint can retain the intent or its completion through a log trim only when the new recovery anchor supplies the same evidence.
 
 Recovery, inspection and fork readers also supply retention obligations.
 A currently installed serving catalog can exclude an object that a still-admissible checkpoint needs before replay.
@@ -930,9 +930,9 @@ The runtime replay must cover restart before and after publication, a reader tha
 
 The vault installs one current key per deployment, checkpoint or stage identity.
 A serving residence opens with its existing key.
-A missing key can be enrolled only by the current writer of an original residence with no durable evidence of earlier storage or journal use.
+A missing key can be enrolled only by the current writer of an original residence with no durable evidence of earlier storage or log use.
 The writer checks the directory again after observing the missing key.
-Journal reservation precedes durable journal writes, so a writer arriving after that reservation cannot create a replacement key.
+Log reservation precedes durable log writes, so a writer arriving after that reservation cannot create a replacement key.
 A conditional creation may succeed only while the object is absent.
 Withdrawal replaces the current value with a tombstone conditional on the observed state.
 The vault confirms withdrawal from the tombstone and requires the bucket to have never enabled versioning.
@@ -952,11 +952,11 @@ A delegated prefix scan is an optimization of a query the coordinator already ad
 The worker must answer from a capture of the same transaction head, including the system timestamp, within the same database history.
 It checks the snapshot it actually captured after any catch-up wait.
 The coordinator evaluates the fragment against its own held snapshot if the worker cannot supply that capture.
-The request carries the storage namespace and deployment prefix from the coordinator's opened store, plus the epoch of its opened replica journal.
+The request carries the storage namespace and deployment prefix from the coordinator's opened store, plus the epoch of its opened replica log.
 The router consults the directory to place this capture and falls back if the directory now names a different residence or epoch.
 A worker validates the same receipt against the opened database handle it will query, independently of the routing observation.
 The scoped wire operation has its own tag so a worker without the scope check refuses the request and the coordinator can fall back.
-The namespace and journal epochs identify their storage histories under the directory and storage-provider identity contracts.
+The namespace and log epochs identify their storage histories under the directory and storage-provider identity contracts.
 A scan with private transaction overlays uses local execution.
 
 An earlier upper bound on system time does not recreate an earlier admission horizon.
@@ -1473,7 +1473,7 @@ Native runs verify both cases using the block collector, and Verus checks the st
 For providers that support recovery cursor admission, the database admits the cursor before installing an ordinary checkpoint.
 A trimmed first required offset triggers strictly newer checkpoint discovery.
 The replication driver uses that same cursor after checking the log and checkpoint boundary.
-Ordinary hosted discovery validates the block and journal boundary captured in the directory admission.
+Ordinary hosted discovery validates the block and log boundary captured in the directory admission.
 A retry following prefix collection checks the successor against the last accepted checkpoint.
 Verus checks the coordinate decision. Lean proves preservation across successive replacements, and native replays exercise refusal and successful recovery.
 New Rust roots commit to every table block by OID and SHA-256 of its stored bytes.

@@ -1,4 +1,4 @@
-//! Resolves adapter submissions against one authenticated journal predecessor.
+//! Resolves adapter submissions against one authenticated log predecessor.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -341,10 +341,10 @@ pub fn receipt_key(principal: &Digest, retry_key: &[u8]) -> Vec<u8> {
     digest.finalize().to_vec()
 }
 
-/// The journal identity a submission binds: one per database, so a submission bound to another database's writer never resolves here.
-pub fn journal_incarnation(database: [u8; 16]) -> Incarnation {
+/// The log identity a submission binds: one per database, so a submission bound to another database's writer never resolves here.
+pub fn log_incarnation(database: [u8; 16]) -> Incarnation {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1.journal\0");
+    digest.update(b"rtdb.adapter.v1.log\0");
     digest.update(database);
     Incarnation(digest.finalize().into())
 }
@@ -602,7 +602,7 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 }
 
 /// Resolve without applying state or sampling a clock.
-/// The journal driver must confirm the same predecessor before appending, and publish an applied receipt only after read-back and application.
+/// The log driver must confirm the same predecessor before appending, and publish an applied receipt only after read-back and application.
 /// A validation answers at this head and leaves its retry key available for revalidation.
 pub fn resolve(
     view: &impl Predecessor,

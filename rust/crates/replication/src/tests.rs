@@ -249,7 +249,7 @@ fn admission_kernel_readback_uses_the_providers_stored_digest() {
         .decode_readback(record.clone(), attest(3), None, None, None)
         .err()
         .unwrap();
-    assert_eq!(error.code, "rtdb/journal-regressed");
+    assert_eq!(error.code, "rtdb/log-regressed");
     assert!(logs.decode_replica(record.clone()).unwrap().is_none());
     let error = logs
         .decode_readback(record, None, None, None, None)
@@ -279,7 +279,7 @@ async fn admission_checks_the_ordinary_selector_even_on_the_prepared_transaction
     assert!(matches!(decoded, DecodedReplica::Known(record) if record.fingerprint == Some(fingerprint)));
     for pending in [Some(&expected as &dyn Fn(_) -> _), None] {
         let refused = fixture.logs.decode_readback(record.clone(), attest(2), None, Some(Term(2)), pending).err().unwrap();
-        assert_eq!(refused.code, "rtdb/journal-regressed");
+        assert_eq!(refused.code, "rtdb/log-regressed");
     }
 }
 
@@ -349,7 +349,7 @@ async fn admission_links_an_ordinary_transaction_before_the_following_kernel_fra
         ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION },
     );
     let refused = fixture.driver.consume_record(floor, attest([0x32; 32]), None).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/journal-regressed");
+    assert_eq!(refused.code, "rtdb/log-regressed");
     assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(1));
 }
 
@@ -384,7 +384,7 @@ async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
     assert!(fixture.driver.partition.value().live().latest_completed_tx().is_none());
 
     let refused = fixture.driver.consume_record(record(1), attest([0x74; 16]), None).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/journal-regressed");
+    assert_eq!(refused.code, "rtdb/log-regressed");
     assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(0));
 }
 
@@ -612,7 +612,7 @@ async fn admission_sketch_drop_reserves_and_appends_the_full_table_list() {
     use crate::appender::{PendingWrite, WriteBody};
     use rtdb_format::{
         envelope::chained::{ChainedBody, ChainedReplicaFrame},
-        journal::DroppedSketches,
+        db_log::DroppedSketches,
     };
 
     let tables: Vec<_> = (u32::MAX - 1499..=u32::MAX)

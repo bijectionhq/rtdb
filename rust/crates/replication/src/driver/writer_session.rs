@@ -183,7 +183,7 @@ pub(super) async fn append_claim(
     let stored = logs.append_replica_claim(header, term, nonce, now).await?;
     let raw = Pos::from_zero_based_offset(stored.metadata.offset.0).ok_or_else(|| {
         Anomaly::fault(
-            "rtdb/journal-regressed",
+            "rtdb/log-regressed",
             "Kafka claim has no assigned position",
         )
     })?;

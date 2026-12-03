@@ -97,7 +97,7 @@ Each process presents a node identity: `--trust FILE` with either `--certificate
 The certificate names `{node, cell, pool}`, never a role or a database; the control process's certificate names the cell's reserved pool `control`, and ingress holds none.
 Renewal installs a new chain over the same key, so writers never release because of it.
 `--table` selects the cell's table (names, route hints, members, workers and due items), `dynamodb:NAME` in the image.
-A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, its client certificate and key (`--tls-certificate`, `--tls-private-key`) and client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).
+A node also takes its log ID (`--log HEX`), its storage domain (`--domain`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, its client certificate and key (`--tls-certificate`, `--tls-private-key`) and client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).
 `--history-window SECONDS` (7 days by default, at most 35) is the history window a create or fork uses when its request names none, and `--fork-depth N` (`D_fork`, 8 by default) bounds a fork's lineage depth.
 The node's own pgwire and Flight listeners bind loopback; clients reach them through `rtdb-multi ingress`, a layer-4 splice that reads the TLS SNI and never terminates TLS, and the node's client port, where the node terminates client TLS.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
@@ -109,7 +109,7 @@ It also passes `RTDB_CONFIGURATION` as `--config` and, under ECS, the task's own
 Each variable is optional, and a flag given on the command line overrides the one it derives.
 `ingress` holds no identity and no TLS key: it takes `--cell` and `--registers` and passes through unchanged.
 Supply a node's client TLS certificate and key as files through `--tls-certificate` and `--tls-private-key`.
-Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the journal: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
+Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 Use the link:../conformance/README.adoc[packaged client runner] against the produced image and manifest.

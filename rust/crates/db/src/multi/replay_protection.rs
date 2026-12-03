@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_format::journal::{ObjectId, Record};
+use rtdb_format::db_log::{ObjectId, Record};
 use rtdb_replication::flush::object_key;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::Result;

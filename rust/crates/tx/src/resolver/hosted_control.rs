@@ -334,12 +334,12 @@ impl OpenTransaction<'_> {
         }
         if unit.is_none() && creates.is_none() && witness == 0 {
             for (relation, keys) in &erases {
-                let journal = relation.strip_suffix("_search").ok_or_else(invalid)?;
+                let db_log = relation.strip_suffix("_search").ok_or_else(invalid)?;
                 for &key in keys {
                     let _name = self.context.memory.reserve(2 * key.len() + 4)?;
                     let fence = RootRowCarrier::parse(key).ok_or_else(invalid)?.fence_name();
                     if !row_checks.contains(fence.as_str()) || !row_fences.contains(fence.as_str())
-                        || !row_retirements.contains(&(journal, key))
+                        || !row_retirements.contains(&(db_log, key))
                     { return Err(invalid()); }
                 }
             }

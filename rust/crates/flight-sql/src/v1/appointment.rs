@@ -80,14 +80,14 @@ fn evidence(owner: Option<[u8; 32]>, receipt: &Receipt) -> Result<FundedReceipt,
 
 fn wire(offer: FundedReceipt) -> Result<proto::FundedAppointment, Status> {
     let cut = offer.appointment_cut().ok_or_else(|| error::unsupported(FUNDED_APPOINTMENT))?;
-    let journal = offer.appointment_journal_cutoff().ok_or_else(|| error::unsupported(FUNDED_APPOINTMENT))?;
+    let db_log = offer.appointment_log_cutoff().ok_or_else(|| error::unsupported(FUNDED_APPOINTMENT))?;
     Ok(proto::FundedAppointment {
         booking: offer.booking().to_vec(),
         basis: Some(cut.basis.into()),
         reading_micros: offer.reading().0,
         decision_before_micros: offer.before().0,
-        journal_before_micros: journal.before().0,
-        certificate_sha256: journal.certificate_sha256().to_vec(),
+        log_before_micros: db_log.before().0,
+        certificate_sha256: db_log.certificate_sha256().to_vec(),
     })
 }
 

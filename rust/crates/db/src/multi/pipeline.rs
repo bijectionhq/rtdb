@@ -6,9 +6,9 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn};
+use rtdb_stream_log::{Epoch, DbLogError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
-use rtdb_format::{PublishRecord, journal::{Record, StoreWatchReceiver}};
+use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
@@ -23,20 +23,20 @@ use rtdb_index::{
 use rtdb_maintenance::CapRewrite;
 use rtdb_query::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
-use rtdb_stream_journal::Lsn as JournalPosition;
+use rtdb_stream_log::Lsn as LogPosition;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,
 };
 
-use crate::replay::JournalCoordinates;
+use crate::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
-use crate::journal::retained_charge;
+use crate::db_log::retained_charge;
 
 use super::flush::UploadedCut;
 use super::{
-    Entry, JournalAppend, JournalBudget, Tenure, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
+    Entry, LogAppend, LogBudget, Tenure, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, Writer, missing_receipt, next, no_writer,
     store_hold::{StoreReadPoint, StoreWatchDrain},
 };
@@ -96,7 +96,7 @@ enum Command {
         reader: [u8; 32],
         receiver: StoreWatchReceiver,
     },
-    Flush(Reply<Option<JournalPosition>>),
+    Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
@@ -235,7 +235,7 @@ impl WritePipeline {
     }
 
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
-    pub async fn flush(&self) -> Result<Option<JournalPosition>> {
+    pub async fn flush(&self) -> Result<Option<LogPosition>> {
         self.request(Command::Flush).await
     }
 
@@ -249,9 +249,9 @@ impl WritePipeline {
         self.request(|reply| Command::TimedStore(Box::new(request), reply)).await
     }
 
-    /// Releases the journal hold `id` between ordered writes, and reports whether
+    /// Releases the log hold `id` between ordered writes, and reports whether
     /// it was active.
-    pub async fn release_journal_hold(&self, id: [u8; 16]) -> Result<bool> {
+    pub async fn release_log_hold(&self, id: [u8; 16]) -> Result<bool> {
         self.request(|reply| Command::ReleaseHold { id, reply }).await
     }
 
@@ -352,7 +352,7 @@ impl WritePipeline {
         probe.cut().await
     }
 
-    /// The applied head, under the same settled append boundary that the journal confirms.
+    /// The applied head, under the same settled append boundary that the log confirms.
     pub async fn confirmed_head(&self) -> Result<HeadState> {
         let cut = self.fresh_cut().await?;
         let _settlement = self.append_settlement.lock().await;
@@ -434,7 +434,7 @@ pub(super) struct Authority {
     drift_micros: i64,
     pub(super) tenure: Tenure,
     next: Lsn,
-    budget: JournalBudget,
+    budget: LogBudget,
 }
 
 pub(super) struct Appended {
@@ -487,17 +487,17 @@ impl Authority {
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
-            JournalAppend::Transaction
+            LogAppend::Transaction
         } else {
-            use rtdb_format::journal::StoreHoldChange;
+            use rtdb_format::db_log::StoreHoldChange;
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
-                | Record::SketchesDropped { .. } => JournalAppend::Flush,
+                | Record::SketchesDropped { .. } => LogAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
-                    => JournalAppend::Settlement,
-                _ => JournalAppend::Control,
+                    => LogAppend::Settlement,
+                _ => LogAppend::Control,
             }
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
@@ -508,11 +508,11 @@ impl Authority {
                 let fields = match &write.entry.record {
                     Record::Tx { payload, .. } => {
                         let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                        ("journal_chosen", serde_json::json!({"key_sha256": dst_trace::digest(tx.admission().0)}))
+                        ("log_chosen", serde_json::json!({"key_sha256": dst_trace::digest(tx.admission().0)}))
                     }
                     record => {
                         let (original_position, outcome) = super::terminal_outcome(record)?;
-                        ("journal_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
+                        ("log_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
                     }
                 };
                 Some((*at, dst_trace::digest(&record.bytes), fields))
@@ -540,11 +540,11 @@ impl Authority {
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
-        let (head, witnessed) = self.stream.append_witnessed(self.tenure.epoch, records).await.map_err(AttemptError::Journal)?;
+        let (head, witnessed) = self.stream.append_witnessed(self.tenure.epoch, records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
         let cut = acknowledged::Cut { stream: self.stream.id.0, epoch: self.tenure.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)
-            .ok_or_else(|| AttemptError::Local(order_error("The journal acknowledged a different group head")))?;
+            .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
                 dst_trace::record(event, || {
@@ -561,14 +561,14 @@ impl Authority {
         if let (Some(hook), Some(fields)) = (reply_hook, store_fields)
             && let dst_trace::StoreReplyDecision::Lose = hook(fields).await
         {
-            return Err(AttemptError::Journal(JournalError::Unavailable));
+            return Err(AttemptError::DbLog(DbLogError::Unavailable));
         }
         Ok(Appended { upper, accepted })
     }
 }
 
 // Ordinary Store requests carry their window inside Op::Store. Their single
-// journal acknowledgement decides the write and its original Store receipt.
+// log acknowledgement decides the write and its original Store receipt.
 async fn hold_store_gate(gate: Option<(&str, &std::path::Path)>, fields: Option<&serde_json::Value>, stage: &str) {
     if let (Some((selected, path)), Some(fields)) = (gate, fields) && selected == stage {
         dst_trace::record("store_gate_held", || fields.clone());
@@ -581,7 +581,7 @@ async fn hold_store_gate(gate: Option<(&str, &std::path::Path)>, fields: Option<
 
 pub(super) enum AttemptError {
     Local(Anomaly),
-    Journal(JournalError),
+    DbLog(DbLogError),
 }
 
 async fn run(
@@ -628,7 +628,7 @@ async fn run(
         };
         match &command {
             Command::Shutdown { .. } => {
-                // The `FlushCut` stays in the journal, and the next writer resumes the cut.
+                // The `FlushCut` stays in the log, and the next writer resumes the cut.
                 if let Some(handle) = upload.take() {
                     handle.abort();
                 }
@@ -719,7 +719,7 @@ async fn run(
                 }
             }
             Command::ReleaseHold { id, reply } => {
-                let result = database.lock().await.release_journal_hold(id).await;
+                let result = database.lock().await.release_log_hold(id).await;
                 let _ = reply.send(result);
             }
             Command::Flush(reply) => {
@@ -917,7 +917,7 @@ async fn burst(
     let mut input_open = true;
     let mut controls_open = true;
     while let Some(front) = staged.front() {
-        // The journal can acknowledge this append while the database lock is free.
+        // The log can acknowledge this append while the database lock is free.
         // A Store reply certifies the prefix only after the group has been applied.
         let _settlement = append_settlement.lock().await;
         let authority = database
@@ -1141,10 +1141,10 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
     let position = receipt.basis.position();
     dst_trace::record("store_receipt", || serde_json::json!({
         "key_sha256": dst_trace::digest(&receipt.key),
-        "stream_id": format!("{:032x}", database.journal_stream().0),
+        "stream_id": format!("{:032x}", database.log_stream().0),
         "epoch": epoch.0,
         "position": position,
-        "journal_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
+        "log_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
         "replayed": receipt.replayed,
         "refusal_code": match &receipt.outcome {
             rtdb_tx::transact::Outcome::Refused { error } => Some(error.code.as_str()),
@@ -1214,11 +1214,11 @@ async fn resolve_rounds(
     }
 }
 
-/// Decides at the writer's next journal positions, and takes them if the decision appends.
+/// Decides at the writer's next log positions, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
     writer: &mut Writer,
-    coordinates: JournalCoordinates,
+    coordinates: LogCoordinates,
     timed: bool,
     buffers: &Arc<BufferPool>,
     request: &Transact,
@@ -1316,7 +1316,7 @@ impl MultiDatabase {
         };
         let result = match plan(decision, tenure, coordinates) {
             Ok(Planned::Append(write)) => self.commit_one(tenure, write).await.map(|_| ()),
-            Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a journal record")),
+            Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a log record")),
             Err(error) => Err(error),
         };
         let Err(mut error) = result else { return Ok(()); };
@@ -1356,7 +1356,7 @@ impl MultiDatabase {
             let validate = |pipeline: &mut TransactPipeline, reads: &ReadSet| decide(pipeline, Frame::at(0), reads);
             return match resolve_rounds(pipeline, &buffers, request, scope, &mut admission, validate).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
-                Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a journal record")),
+                Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a log record")),
             };
         }
         let tenure = self.authority()?;
@@ -1524,7 +1524,7 @@ impl MultiDatabase {
             settled,
         } = writer.pipeline.terminal(coordinates.position(at)?, upper)?;
         let at = coordinates.lsn(position)?;
-        let record = journal_record(record, coordinates)?;
+        let record = log_record(record, coordinates)?;
         if matches!(record, Record::Refuse { .. }) {
             // The pipeline dropped every decision after the slot; none was appended, so their positions are free again.
             writer.next = next(at)?;
@@ -1558,7 +1558,7 @@ impl MultiDatabase {
             drift_micros: self.options.drift_micros,
             tenure,
             next: next(writer.acknowledged)?,
-            budget: self.journal_budget(),
+            budget: self.log_budget(),
         })
     }
 
@@ -1637,19 +1637,19 @@ impl MultiDatabase {
 
     pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         let anomaly = match error {
-            AttemptError::Journal(
-                error @ (JournalError::Fenced { .. } | JournalError::Unauthorized | JournalError::Ended { .. }),
+            AttemptError::DbLog(
+                error @ (DbLogError::Fenced { .. } | DbLogError::Unauthorized | DbLogError::Ended { .. }),
             ) => self.mutation_failed(error),
-            AttemptError::Journal(error) => super::journal_error(error),
+            AttemptError::DbLog(error) => super::db_log_error(error),
             AttemptError::Local(error) => error,
         };
-        let pressure = anomaly.code == "rtdb/journal-flush-pressure";
-        if pressure || self.stream.quota_bytes().is_some() && anomaly.code == "rtdb/journal-full" {
+        let pressure = anomaly.code == "rtdb/log-flush-pressure";
+        if pressure || self.stream.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
             self.note_flush_pressure();
         }
         if let Some(writer) = &mut self.writer {
             tracing::debug!(database = %self.options.database, epoch = ?writer.tenure.epoch,
-                refusal = %anomaly.code, "Recovering the journal writer after an interrupted write");
+                refusal = %anomaly.code, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
             writer.recovering = true;
         }
@@ -1674,7 +1674,7 @@ impl MultiDatabase {
         let acknowledged = writer.acknowledged;
         self.require_authority(tenure)?;
         // A recovering writer reads the head under its own tenure: a fenced or ended log refuses it.
-        let head = self.stream.head_lin().await.map_err(super::journal_error)?;
+        let head = self.stream.head_lin().await.map_err(super::db_log_error)?;
         if !head.holds(tenure.epoch) {
             self.tenure = None;
             self.withdraw_writer();
@@ -1685,9 +1685,9 @@ impl MultiDatabase {
         self.require_authority(tenure)?;
         let state = self.committed.as_ref().ok_or_else(no_writer)?;
         if head < acknowledged {
-            // The writer acknowledged commits the journal no longer holds.
+            // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
-            return Err(crate::journal::journal_head_regressed(head, acknowledged));
+            return Err(crate::db_log::log_head_regressed(head, acknowledged));
         }
         if state.epoch > tenure.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
             self.withdraw_writer();
@@ -1743,7 +1743,7 @@ impl MultiDatabase {
             writer.pipeline.fold_control(FoldMetaEffect::Witnessed { lo })?;
         }
         writer.pipeline.resume()?;
-        // A durable timed write keeps its terminal slot, which may lie past the journal's end.
+        // A durable timed write keeps its terminal slot, which may lie past the log's end.
         writer.next = next(head)?.max(next(coordinates.lsn(writer.pipeline.decided_through())?)?);
         if writer.pipeline.durable().cut() == state.transactions.cut() {
             writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
@@ -1817,7 +1817,7 @@ impl Appended {
     }
 }
 
-pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: JournalCoordinates) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: LogCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
@@ -1828,7 +1828,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: JournalCoord
             settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
-                record: journal_record(record, coordinates)?,
+                record: log_record(record, coordinates)?,
                 witnessed: Vec::new(),
             },
         }),
@@ -1839,7 +1839,7 @@ fn reload_writer_fold(record: &Record) -> bool {
     matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
 }
 
-fn journal_record(payload: Bytes, coordinates: JournalCoordinates) -> Result<Record> {
+fn log_record(payload: Bytes, coordinates: LogCoordinates) -> Result<Record> {
     Ok(match TransactionRecord::decode(&payload)? {
         TransactionRecord::Tx(_) => Record::Tx {
             payload: payload.to_vec(),

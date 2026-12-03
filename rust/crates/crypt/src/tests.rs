@@ -27,7 +27,7 @@ async fn envelopes_authenticate_domain_purpose_position_and_bytes() {
     })
     .await
     .unwrap();
-    let context = Context::Journal { lsn: 7 };
+    let context = Context::DbLog { lsn: 7 };
     let bytes = seal(&keys, generation, context, b"secret").await.unwrap();
 
     assert_ne!(
@@ -42,7 +42,7 @@ async fn envelopes_authenticate_domain_purpose_position_and_bytes() {
         b"secret"
     );
     for context in [
-        Context::Journal { lsn: 6 },
+        Context::DbLog { lsn: 6 },
         Context::File { epoch: 0, seq: 7 },
     ] {
         assert!(

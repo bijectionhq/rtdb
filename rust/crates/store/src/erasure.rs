@@ -8,7 +8,7 @@ use rtdb_types::{
 };
 
 /// A generation change at the LSN of the `RootPublish` re-appended under the next generation.
-/// That root covers the preceding LSN, so the journal trims through it once the rotation commits.
+/// That root covers the preceding LSN, so the log trims through it once the rotation commits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ErasurePlan {
     old: KeyName,

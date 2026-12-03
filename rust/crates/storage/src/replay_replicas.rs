@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{StreamExt, future::join_all, stream::FuturesUnordered};
 use ring::digest::{SHA256, digest};
-use rtdb_format::journal::ObjectId;
+use rtdb_format::db_log::ObjectId;
 use uuid::Uuid;
 
 use crate::{CELL_STORAGE_NAMESPACE_MARKER, Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject};
@@ -231,7 +231,7 @@ fn quorum_unavailable(key: &ObjectKey) -> Error {
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use rtdb_format::journal::ObjectKind;
+    use rtdb_format::db_log::ObjectKind;
 
     use crate::{IoRegion, LocalStore};
 

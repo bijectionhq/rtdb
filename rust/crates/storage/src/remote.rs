@@ -48,7 +48,7 @@ fn copy_outcome_unknown(mut error: &(dyn std::error::Error + 'static)) -> bool {
 /// The storage-region owner records an empty provider upload before bytes
 /// may be submitted. The identity is retained until completion or abort.
 #[async_trait]
-pub trait PublicationJournal: Send + Sync {
+pub trait PublicationLog: Send + Sync {
     async fn allocate_unit(&self, _key: &ObjectKey, _logical: &ObjectKey, _unit: rtdb_types::ServingPublication) -> Result<()> {
         Ok(())
     }
@@ -222,7 +222,7 @@ impl RemoteStore {
         }
     }
 
-    /// Opens a cell store with abortable, journaled publication.
+    /// Opens a cell store with abortable, logged publication.
     pub fn new_managed(
         client: Arc<dyn ProviderStore>,
         prefix: ObjectKey,
@@ -532,7 +532,7 @@ impl ObjectStore for RemoteStore {
     ) -> Result<()> {
         if self.cell {
             return Err(Error::Closed(
-                "Cell storage requires its publication journal".into(),
+                "Cell storage requires its publication log".into(),
             ));
         }
         let key = revision.key().clone();
@@ -559,7 +559,7 @@ impl ObjectStore for RemoteStore {
     ) -> Result<Option<PhysicalObjectPublication>> {
         if self.cell {
             return Err(Error::Closed(
-                "Cell storage requires its publication journal".into(),
+                "Cell storage requires its publication log".into(),
             ));
         }
         let key = ObjectKey::new(allocation.name().to_string())?;
@@ -978,8 +978,8 @@ impl RemoteObjects {
         bytes: Bytes,
         authority: Option<&IoRegion>,
     ) -> Result<ProviderPublication> {
-        if let Some(journal) = authority.and_then(IoRegion::publication_journal) {
-            return self.put_journaled(key, bytes, journal).await;
+        if let Some(db_log) = authority.and_then(IoRegion::publication_log) {
+            return self.put_logged(key, bytes, db_log).await;
         }
         match self.create(key, bytes.clone()).await {
             Err(Error::ConflictingObject(_)) => self.compare_existing(key, bytes).await,
@@ -998,28 +998,28 @@ impl RemoteObjects {
         }
     }
 
-    async fn put_journaled(&self, key: &ObjectKey, bytes: Bytes, journal: &dyn PublicationJournal) -> Result<ProviderPublication> {
+    async fn put_logged(&self, key: &ObjectKey, bytes: Bytes, db_log: &dyn PublicationLog) -> Result<ProviderPublication> {
         let uploads = self.uploads.as_ref().ok_or_else(|| Error::Remote {
             key: key.to_string(), message: "The cell store has no abortable publication capability".into(),
         })?;
-        let unit = journal.unit_attempt(key, &bytes).await?;
+        let unit = db_log.unit_attempt(key, &bytes).await?;
         let attempt = unit.unwrap_or_else(uuid::Uuid::new_v4);
         let path = self.path(key)?;
         if let Some(unit) = unit
-            && let Some(chosen) = journal.active_unit_upload(key, unit).await?
+            && let Some(chosen) = db_log.active_unit_upload(key, unit).await?
         {
             return match self.publication_confirmed(key, unit).await? {
                 PublicationResult::Published { version, etag } => {
-                    journal.unit_outcome(key, unit, &chosen, true).await?;
+                    db_log.unit_outcome(key, unit, &chosen, true).await?;
                     Ok(ProviderPublication { version, etag })
                 }
                 PublicationResult::Conflict => Err(Error::Closed("The original serving upload still owns this attempt".into())),
             };
         }
         let upload = uploads.reserve(&path, attempt).await?;
-        if let Err(error) = journal.admit(key, attempt, &upload).await {
+        if let Err(error) = db_log.admit(key, attempt, &upload).await {
             uploads.abort(&path, &upload).await?;
-            journal.settle(key, attempt, &upload, false).await?;
+            db_log.settle(key, attempt, &upload, false).await?;
             return Err(error);
         }
 
@@ -1043,13 +1043,13 @@ impl RemoteObjects {
         if let Some(unit) = unit {
             if selected.is_ok() || rejected {
                 if matches!(self.publication_confirmed(key, unit).await?, PublicationResult::Published { .. }) {
-                    journal.unit_outcome(key, unit, &upload, true).await?;
+                    db_log.unit_outcome(key, unit, &upload, true).await?;
                 } else if rejected {
-                    journal.unit_outcome(key, unit, &upload, false).await?;
+                    db_log.unit_outcome(key, unit, &upload, false).await?;
                 }
             }
         } else {
-            journal.settle(key, attempt, &upload, true).await?;
+            db_log.settle(key, attempt, &upload, true).await?;
         }
         selected
     }

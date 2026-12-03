@@ -87,7 +87,7 @@ pub struct IoRegion {
     lifetime: Option<Arc<dyn Send + Sync>>,
     lane: Option<ProviderLane>,
     #[cfg(feature = "remote")]
-    publication_journal: Option<Arc<dyn crate::remote::PublicationJournal>>,
+    publication_log: Option<Arc<dyn crate::remote::PublicationLog>>,
 }
 #[derive(Clone)]
 struct ProviderLane {
@@ -220,22 +220,22 @@ impl IoRegion {
         Arc::new(Self {
             closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime, lane,
             #[cfg(feature = "remote")]
-            publication_journal: None,
+            publication_log: None,
         })
     }
     /// Gives an unused region a durable owner for its provider writes.
     #[cfg(feature = "remote")]
-    pub fn track_publications(&mut self, journal: Arc<dyn crate::remote::PublicationJournal>) {
-        assert!(self.publication_journal.is_none(), "a region has one publication journal");
-        self.publication_journal = Some(journal);
+    pub fn track_publications(&mut self, db_log: Arc<dyn crate::remote::PublicationLog>) {
+        assert!(self.publication_log.is_none(), "a region has one publication log");
+        self.publication_log = Some(db_log);
     }
     #[cfg(feature = "remote")]
-    pub fn publication_journal_owner(&self) -> Option<Arc<dyn crate::remote::PublicationJournal>> {
-        self.publication_journal.clone()
+    pub fn publication_log_owner(&self) -> Option<Arc<dyn crate::remote::PublicationLog>> {
+        self.publication_log.clone()
     }
     #[cfg(feature = "remote")]
-    pub fn publication_journal(&self) -> Option<&dyn crate::remote::PublicationJournal> {
-        self.publication_journal.as_deref()
+    pub fn publication_log(&self) -> Option<&dyn crate::remote::PublicationLog> {
+        self.publication_log.as_deref()
     }
     pub(crate) fn admit(&self) -> Result<IoAdmission> {
         let closed = self.closed.lock();

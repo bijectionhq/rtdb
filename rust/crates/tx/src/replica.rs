@@ -33,7 +33,7 @@ pub fn decode_replica(
     decode(message, predecessor, memory, lineage_keys, false)
 }
 
-/// The held-world writer calls this after authenticating the original journal
+/// The held-world writer calls this after authenticating the original log
 /// frame. Validate all its effects, then keep the original business table
 /// bytes and omit retry state, including the placed lookup witness.
 pub fn project_held_replica(
@@ -45,7 +45,7 @@ pub fn project_held_replica(
     message.placed_slot_terminal = None;
     message.placed_direct_admission = None;
     // The strict acceptance witness is bound to that same placed attempt.
-    // Original journal admission checked it before this projection.
+    // Original log admission checked it before this projection.
     message.acceptance_stage = None;
     Ok(())
 }

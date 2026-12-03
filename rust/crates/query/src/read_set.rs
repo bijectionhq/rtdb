@@ -245,7 +245,7 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn new(head: &HeadState, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
         let position = i64::try_from(cut.basis.position())
-            .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this journal position"))?;
+            .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
         let at_head = head.snapshot.tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
         let snapshot = if at_head { head.snapshot.clone() } else { head.snapshot.clone().with_system_time_cap(Some(cut.system_time))? };
         Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })

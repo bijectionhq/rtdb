@@ -14,7 +14,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::future::{BoxFuture, FutureExt, Shared};
-use rtdb_stream_journal::{
+use rtdb_stream_log::{
     Lsn,
     log::{DbId, Fresh, Head, Log, LogError, SegmentId},
 };
@@ -211,7 +211,7 @@ pub(super) fn unprobed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_stream_journal::log::{HeadVersion, Next, Record, SegmentRef, WriterKey, memory::MemoryLog};
+    use rtdb_stream_log::log::{HeadVersion, Next, Record, SegmentRef, WriterKey, memory::MemoryLog};
 
     use super::*;
 
@@ -253,7 +253,7 @@ mod tests {
         let handle = log.as_writer(KEY);
         let probe = FreshProbe::new(Arc::new(handle.clone()), db());
         assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
-        let chain = rtdb_stream_journal::log::chain_base(segment.id);
+        let chain = rtdb_stream_log::log::chain_base(segment.id);
         handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), chain, leaves: Vec::new(), last_masking: Lsn(0) })
             .await.unwrap();
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
@@ -261,52 +261,52 @@ mod tests {
 
     /// Counts `fresh` rounds, and holds each one until the test releases it.
     struct Gated {
-        inner: rtdb_stream_journal::log::memory::MemoryLogHandle,
+        inner: rtdb_stream_log::log::memory::MemoryLogHandle,
         rounds: std::sync::atomic::AtomicUsize,
         gate: tokio::sync::Semaphore,
     }
 
     impl Log for Gated {
-        fn fresh(&self, db: DbId) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<Fresh>> {
+        fn fresh(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<Fresh>> {
             Box::pin(async move {
                 self.rounds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 self.gate.acquire().await.expect("the gate stays open").forget();
                 self.inner.fresh(db).await
             })
         }
-        fn head(&self, db: DbId) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Versioned>> { self.inner.head(db) }
-        fn create(&self, db: DbId, root: Bytes) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Versioned>> { self.inner.create(db, root) }
+        fn head(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> { self.inner.head(db) }
+        fn create(&self, db: DbId, root: Bytes) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> { self.inner.create(db, root) }
         #[allow(clippy::too_many_arguments)]
-        fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: rtdb_stream_journal::log::Digest32, basis: rtdb_stream_journal::log::RootBasis,
-            last_masking: Lsn, after: HeadVersion) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Versioned>>
+        fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: rtdb_stream_log::log::Digest32, basis: rtdb_stream_log::log::RootBasis,
+            last_masking: Lsn, after: HeadVersion) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>>
         {
             self.inner.adopt(db, root, through, chain, basis, last_masking, after)
         }
-        fn verifier(&self) -> &dyn rtdb_stream_journal::log::IdentityVerifier { self.inner.verifier() }
-        fn seal_floor(&self, db: DbId) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<()>> { self.inner.seal_floor(db) }
-        fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Versioned>> {
+        fn verifier(&self) -> &dyn rtdb_stream_log::log::IdentityVerifier { self.inner.verifier() }
+        fn seal_floor(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<()>> { self.inner.seal_floor(db) }
+        fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> {
             self.inner.seal(db, expected, next)
         }
-        fn reseal(&self, db: DbId) -> rtdb_stream_journal::log::BoxFuture<'_, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Versioned>> { self.inner.reseal(db) }
-        fn limits(&self) -> Option<rtdb_stream_journal::log::LogLimits> { self.inner.limits() }
+        fn reseal(&self, db: DbId) -> rtdb_stream_log::log::BoxFuture<'_, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Versioned>> { self.inner.reseal(db) }
+        fn limits(&self) -> Option<rtdb_stream_log::log::LogLimits> { self.inner.limits() }
         fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
         fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
-        fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Appended>> {
+        fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Appended>> {
             self.inner.append(segment, at, records)
         }
-        fn query<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Query>> { self.inner.query(segment) }
-        fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [rtdb_stream_journal::log::Member]) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<SegmentRef>> {
+        fn query<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Query>> { self.inner.query(segment) }
+        fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [rtdb_stream_log::log::Member]) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<SegmentRef>> {
             self.inner.genesis(segment, members)
         }
-        fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<Option<SegmentRef>>> {
+        fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<Option<SegmentRef>>> {
             self.inner.predecessor(segment)
         }
-        fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::Page>> {
+        fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::Page>> {
             self.inner.read(segment, from, max)
         }
-        fn fence<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<rtdb_stream_journal::log::FenceCertificate>> { self.inner.fence(segment) }
-        fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<()>> { self.inner.trim(segment, through) }
-        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_journal::log::BoxFuture<'a, rtdb_stream_journal::log::LogResult<()>> { self.inner.drop_segment(segment) }
+        fn fence<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<rtdb_stream_log::log::FenceCertificate>> { self.inner.fence(segment) }
+        fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<()>> { self.inner.trim(segment, through) }
+        fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> rtdb_stream_log::log::BoxFuture<'a, rtdb_stream_log::log::LogResult<()>> { self.inner.drop_segment(segment) }
     }
 
     fn gated(log: &MemoryLog) -> Arc<Gated> {

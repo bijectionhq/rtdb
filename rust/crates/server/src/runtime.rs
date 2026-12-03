@@ -188,7 +188,7 @@ impl ServerDriver {
                 (resources, sources, registrations, tls, None)
             }
             Backend::Installed { resources, tls } => {
-                options.replication.deferred_checkpoints = resources.uses_single_journal();
+                options.replication.deferred_checkpoints = resources.uses_single_log();
                 options.compaction_threads = config.compactor.threads;
                 options.artefact_threads = if config.search.enabled { config.search.threads } else { 0 };
                 (*resources, rtdb_node::ExternalSources::new(), Vec::new(), None, tls)
@@ -211,7 +211,7 @@ impl ServerDriver {
         #[cfg(feature = "multi")]
         let disk_cache = resources.disk_cache().cloned();
         let resources = Arc::new(resources) as Arc<dyn ResourceFactory>;
-        if resources.journal_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
+        if resources.log_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
             options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
         }
         let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, decision_clock,

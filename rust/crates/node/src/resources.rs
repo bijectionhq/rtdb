@@ -70,8 +70,8 @@ pub struct DatabaseResources {
 
 pub struct DatabaseStorage {
     pub store: Arc<dyn ObjectStore>,
-    /// An installed ordered journal serves this storage; original custody release is refused on it.
-    pub installed_journal: bool,
+    /// An installed ordered log serves this storage; original custody release is refused on it.
+    pub installed_log: bool,
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
     pub fragment_storage: Option<Arc<str>>,
     pub storage_epoch: StorageEpoch,
@@ -95,8 +95,8 @@ pub trait LogFactory: Send + Sync {
 
 pub struct OpenedRecoveryStore {
     pub store: Arc<dyn ObjectStore>,
-    /// An installed ordered journal serves this storage; original custody release is refused on it.
-    pub installed_journal: bool,
+    /// An installed ordered log serves this storage; original custody release is refused on it.
+    pub installed_log: bool,
     /// Held through disk-cache and provider I/O for checkpoint discovery and load.
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
     /// Identity of the actual opened storage for delegated scans.
@@ -114,7 +114,7 @@ pub trait RemoteStorageFactory: Send + Sync {
     /// Opens the store and chooses checkpoint discovery under the provider's admission rules.
     async fn open_for_recovery(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<OpenedRecoveryStore> {
         let store = self.open(configuration, storage_root, io).await?;
-        Ok(OpenedRecoveryStore { store, installed_journal: false, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
+        Ok(OpenedRecoveryStore { store, installed_log: false, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
     }
     /// These provider configurations use the Classic installation's key authority.
     fn uses_classic_custody(&self) -> bool { false }
@@ -195,7 +195,7 @@ pub trait ResourceFactory: Send + Sync {
         -> Result<Option<crate::serving::NativeServingAuthority>> { Ok(None) }
     /// Holds the default `xtdb` database's checkpoint generation.
     fn native_checkpoint_keys(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
-    fn journal_native_sql(&self) -> bool { false }
+    fn log_native_sql(&self) -> bool { false }
     fn table_history(&self, _configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> { Ok(None) }
     /// Holds each database's token keys. Without one, only an in-memory database issues tokens, under a volatile key service.
     fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
@@ -211,7 +211,7 @@ pub trait ResourceFactory: Send + Sync {
     /// Storage must come from this factory's `open_storage` for the same name and configuration.
     /// An error drops partial log owners; the caller must then drain the storage region.
     async fn open_logs(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, log_cancellation: CancellationToken, storage: &DatabaseStorage) -> Result<OpenedLogs>;
-    /// Opens logs for native logical history, binding the replica journal's identity where supported.
+    /// Opens logs for native logical history, binding the replica log's identity where supported.
     /// A read-only attachment observes lineage from the header. Storage and driver obligations follow [`Self::open_logs`].
     async fn open_logs_with_replica_lineage(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, log_cancellation: CancellationToken,
         storage: &DatabaseStorage,
@@ -288,7 +288,7 @@ pub struct NativeResources {
     local_log_uses_clock_for_non_transactions: bool,
     apple_sync: AppleSync,
     checkpoint_segments: bool,
-    single_journal: bool,
+    single_log: bool,
     serving_authorities: NativeServingAuthorities,
 }
 
@@ -297,7 +297,7 @@ impl Default for NativeResources {
         Self { maximum_log_message_bytes: 64 * 1024 * 1024, log_queue_capacity: 64, read_only_log: ReadOnlyLocalLogOptions::default(),
             log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, key_service: None, lineage_secrets: None, native_checkpoint_keys: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
             memory_transaction_clock: None, local_log_clock: Arc::new(|| Ok(crate::Clock::now(&crate::SystemClock))), local_log_uses_clock_for_non_transactions: false,
-            apple_sync: AppleSync::Full, checkpoint_segments: false, single_journal: false,
+            apple_sync: AppleSync::Full, checkpoint_segments: false, single_log: false,
             serving_authorities: BTreeMap::new() }
     }
 }
@@ -308,12 +308,12 @@ impl NativeResources {
     pub fn with_checkpoint_segments(mut self, enabled: bool) -> Self { self.checkpoint_segments = enabled; self }
     pub fn uses_checkpoint_segments(&self) -> bool { self.checkpoint_segments }
 
-    /// Opens local history initialized with one durable replica journal and volatile intake.
-    pub fn with_single_journal(mut self) -> Self {
-        self.single_journal = true;
+    /// Opens local history initialized with one durable replica log and volatile intake.
+    pub fn with_single_log(mut self) -> Self {
+        self.single_log = true;
         self
     }
-    pub fn uses_single_journal(&self) -> bool { self.single_journal }
+    pub fn uses_single_log(&self) -> bool { self.single_log }
     pub fn with_disk_cache(mut self, cache: Arc<DiskCache>) -> Self { self.disk_cache = Some(cache); self }
     pub fn disk_cache(&self) -> Option<&Arc<DiskCache>> { self.disk_cache.as_ref() }
     pub fn with_key_service(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
@@ -336,7 +336,7 @@ impl NativeResources {
         self.kafka_checkpoint_vault = None;
         self
     }
-    /// `vault` is the directory a sealed residence enrolls beside its payload and journal; the keys live in `keys`.
+    /// `vault` is the directory a sealed residence enrolls beside its payload and log; the keys live in `keys`.
     pub fn with_default_erasure_checkpoint_keys(
         mut self, keys: Arc<dyn rtdb_crypt::KeyService>, vault: PathBuf, local: bool, kafka: bool,
     ) -> Self {
@@ -467,11 +467,11 @@ impl ResourceFactory for NativeResources {
     async fn close(&self) -> Result<()> { if let Some(cache) = &self.disk_cache { cache.close_and_wait().await; } self.io.close_and_wait().await; Ok(()) }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> {
         validate_database_shape(name, configuration)?;
-        if self.single_journal && (self.classic_vault.is_some() || configuration.external_source.is_some()
+        if self.single_log && (self.classic_vault.is_some() || configuration.external_source.is_some()
             || !matches!(&configuration.log, Some(database_config::Log::LocalLog(_)))
             || !matches!(&configuration.storage, Some(database_config::Storage::LocalStorage(_))))
         {
-            return Err(invalid("A single local journal requires local storage and native transaction intake"));
+            return Err(invalid("A single local log requires local storage and native transaction intake"));
         }
         if self.maximum_log_message_bytes == 0 || self.maximum_log_message_bytes > i32::MAX as usize || self.log_queue_capacity == 0 { return Err(invalid("Invalid local log message or queue capacity")); }
         match &configuration.log {
@@ -544,7 +544,7 @@ impl ResourceFactory for NativeResources {
             let allow_enrollment = configuration.mode.unwrap_or(0) != 1;
             let mut checkpoint_metadata = None;
             let mut fragment_storage = None;
-            let mut installed_journal = false;
+            let mut installed_log = false;
             let store: Arc<dyn ObjectStore> = match &configuration.storage {
                 None | Some(database_config::Storage::InMemoryStorage(_)) => Arc::new(MemoryStore::default()),
                 Some(database_config::Storage::LocalStorage(storage)) => {
@@ -561,11 +561,11 @@ impl ResourceFactory for NativeResources {
                         vault.require_separate_path(&payload)?;
                         let residence = match (local_erasure_vault, kafka_erasure_vault, &configuration.log) {
                             (Some(checkpoint), _, Some(database_config::Log::LocalLog(log))) if epoch == 0 => {
-                                let journal = PathBuf::from(log.path.as_deref().ok_or_else(|| invalid("Local log has no path"))?);
-                                std::fs::create_dir_all(&journal).map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
-                                vault.require_separate_path(&journal)?;
+                                let db_log = PathBuf::from(log.path.as_deref().ok_or_else(|| invalid("Local log has no path"))?);
+                                std::fs::create_dir_all(&db_log).map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
+                                vault.require_separate_path(&db_log)?;
                                 Some(rtdb_storage::sealing::LocalErasureResidence::open(
-                                    store.root(), &journal, checkpoint, log.epoch.unwrap_or_default(),
+                                    store.root(), &db_log, checkpoint, log.epoch.unwrap_or_default(),
                                 )?)
                             }
                             (_, Some(checkpoint), _) if epoch == 0 => {
@@ -601,7 +601,7 @@ impl ResourceFactory for NativeResources {
                         }
                         _ => None,
                     };
-                    installed_journal = opened.installed_journal;
+                    installed_log = opened.installed_log;
                     checkpoint_metadata = opened.checkpoint_metadata;
                     fragment_storage = opened.fragment_storage;
                     let storage = if factory.use_disk_cache() && remote.permits_shared_read_cache() {
@@ -618,7 +618,7 @@ impl ResourceFactory for NativeResources {
                     }
                 }
             };
-            Ok(DatabaseStorage { store, installed_journal, checkpoint_metadata, fragment_storage, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
+            Ok(DatabaseStorage { store, installed_log, checkpoint_metadata, fragment_storage, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
         }.await;
         if opened.is_err() { io.close_and_wait().await; }
         opened
@@ -658,16 +658,16 @@ impl NativeResources {
                     let cancellation = log_cancellation.clone();
                     async move { driver.run(cancellation).await.map_err(Into::into) }.boxed()
                 };
-                if self.single_journal {
+                if self.single_log {
                     if access == LogAccess::SourceWriter {
-                        return Err(invalid("A single local journal requires the local replica writer for submissions"));
+                        return Err(invalid("A single local log requires the local replica writer for submissions"));
                     }
                     let (replica, replica_driver) = self.local_log(
                         path.join("REPLICA_LOG"), false, access.replica_read_only(), Arc::clone(io), true,
                     )?;
                     // Each consumed source position needs a replica frame, whose byte offset advances by more than one.
                     // New intake therefore starts above all durable source positions without scanning the replica.
-                    let start = replica.latest()?.0.checked_add(1).ok_or_else(|| invalid("The local journal has no remaining source positions"))?;
+                    let start = replica.latest()?.0.checked_add(1).ok_or_else(|| invalid("The local log has no remaining source positions"))?;
                     SourcePosition::from_epoch_offset(epoch, start)?;
                     let source = Arc::new(IntakeLog::for_local_replica(self.maximum_log_message_bytes, LogOffset(start)));
                     let replica_driver = replica_driver.map(run);
@@ -752,7 +752,7 @@ mod cache_namespace_tests {
 
 #[cfg(test)]
 #[tokio::test]
-async fn native_search_lineage_follows_the_journal_after_its_directory_moves() -> Result<()> {
+async fn native_search_lineage_follows_the_log_after_its_directory_moves() -> Result<()> {
     let files = tempfile::tempdir().unwrap();
     let original = files.path().join("original");
     let moved = files.path().join("moved");
@@ -766,19 +766,19 @@ async fn native_search_lineage_follows_the_journal_after_its_directory_moves() -
     let original_config = config(&original);
     let storage = native.open_storage("xtdb", &original_config).await?;
     let open = || native.open_logs_with_replica_lineage("xtdb", &original_config, LogAccess::ReadWrite, CancellationToken::new(), &storage);
-    let journal = open().await?;
-    let lineage = journal.replica.journal_lineage().unwrap();
-    assert_eq!(journal.source.journal_lineage(), None);
-    drop(journal);
+    let db_log = open().await?;
+    let lineage = db_log.replica.log_lineage().unwrap();
+    assert_eq!(db_log.source.log_lineage(), None);
+    drop(db_log);
     std::fs::rename(&original, &moved).unwrap();
 
     let moved_config = config(&moved);
     let moved_storage = native.open_storage("xtdb", &moved_config).await?;
-    let moved_journal = native.open_logs("xtdb", &moved_config, LogAccess::ReadOnly, CancellationToken::new(), &moved_storage).await?;
-    let new_journal = open().await?;
-    assert_eq!(moved_journal.replica.journal_lineage(), Some(lineage));
-    assert_ne!(new_journal.replica.journal_lineage().unwrap(), lineage);
-    drop((moved_journal, new_journal));
+    let moved_log = native.open_logs("xtdb", &moved_config, LogAccess::ReadOnly, CancellationToken::new(), &moved_storage).await?;
+    let new_log = open().await?;
+    assert_eq!(moved_log.replica.log_lineage(), Some(lineage));
+    assert_ne!(new_log.replica.log_lineage().unwrap(), lineage);
+    drop((moved_log, new_log));
     moved_storage.io.close_and_wait().await;
     storage.io.close_and_wait().await;
     native.close().await
@@ -786,13 +786,13 @@ async fn native_search_lineage_follows_the_journal_after_its_directory_moves() -
 
 #[cfg(test)]
 #[tokio::test]
-async fn single_local_journal_reopens_intake_after_its_committed_prefix() -> Result<()> {
+async fn single_local_log_reopens_intake_after_its_committed_prefix() -> Result<()> {
     use bytes::Bytes;
     use rtdb_format::database::proto::{LocalLog as LocalLogConfig, LocalStorage};
 
     let files = tempfile::tempdir().unwrap();
-    let logs = files.path().join("journal");
-    let native = NativeResources::default().with_single_journal();
+    let logs = files.path().join("log");
+    let native = NativeResources::default().with_single_log();
     let config = DatabaseConfig {
         log: Some(database_config::Log::LocalLog(LocalLogConfig {
             path: Some(logs.to_str().unwrap().to_owned()), epoch: Some(0),
@@ -809,7 +809,7 @@ async fn single_local_journal_reopens_intake_after_its_committed_prefix() -> Res
     let original_source = opened.source.enqueue(Bytes::from_static(b"request"), Timestamp(0)).await?.durable().await?;
     opened.replica.enqueue(Bytes::from_static(b"term"), Timestamp(0)).await?.durable().await?;
     let terminal = opened.replica.enqueue(Bytes::from_static(b"decision"), Timestamp(0)).await?.durable().await?;
-    let lineage = opened.replica.journal_lineage();
+    let lineage = opened.replica.log_lineage();
     assert_eq!(original_source.offset, LogOffset(0));
     assert_eq!(opened.source.latest()?, LogOffset(0));
     assert!(lineage.is_some());
@@ -821,7 +821,7 @@ async fn single_local_journal_reopens_intake_after_its_committed_prefix() -> Res
 
     let reopened = native.open_logs("xtdb", &config, LogAccess::ReadWrite, CancellationToken::new(), &storage).await?;
     assert!(!logs.join("LOG").exists());
-    assert_eq!(reopened.replica.journal_lineage(), lineage);
+    assert_eq!(reopened.replica.log_lineage(), lineage);
     assert_eq!(reopened.source.latest()?, LogOffset(-1));
     reopened.source.record_applied(original_source.offset);
     assert_eq!(reopened.source.latest()?, original_source.offset);

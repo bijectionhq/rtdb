@@ -562,7 +562,7 @@ pub(in crate::transact) fn require_writer(index: &View<'_>, writer: StoreWriterC
     index.meta().require_store_writer(Some((index.cut.basis.incarnation(), writer.fence, writer.generation, writer.claim)))
 }
 
-pub(in crate::transact) fn validate_journal_admission(tx: &ResolvedTransact) -> Result<()> {
+pub(in crate::transact) fn validate_log_admission(tx: &ResolvedTransact) -> Result<()> {
     let request = tx.request.as_ref().filter(|request| is_scan(request)).ok_or_else(invalid)?;
     let identity: [u8; 32] = Sha256::digest(request.as_bytes()).into();
     if tx.receipt_namespace != Some(receipt_namespace()) || tx.receipt.key.as_slice() != identity

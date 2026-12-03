@@ -3,7 +3,7 @@
 //!
 //! Every pass recomputes from the folded state, so a pass a crash cut short is finished by the next.
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::EraseBy;
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 use rtdb_types::{Result, Timestamp, kernel::Pos};

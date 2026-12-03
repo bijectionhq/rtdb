@@ -75,38 +75,38 @@ impl PartialEq for ReplicaQueryCapture {
 impl Eq for ReplicaQueryCapture {}
 
 #[cfg(feature = "multi")]
-pub struct JournalQueryCapture {
+pub struct LogQueryCapture {
     pub(crate) attachment: std::sync::Weak<crate::Database>,
     pub(crate) read: crate::serving::QueryHead,
 }
 
 #[cfg(feature = "multi")]
-impl std::fmt::Debug for JournalQueryCapture {
+impl std::fmt::Debug for LogQueryCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JournalQueryCapture").field("cut", &self.read.cut).finish_non_exhaustive()
+        f.debug_struct("LogQueryCapture").field("cut", &self.read.cut).finish_non_exhaustive()
     }
 }
 
 #[cfg(feature = "multi")]
-impl JournalQueryCapture {
+impl LogQueryCapture {
     /// The capture's partition with `tables` resident.
     pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::Snapshot> {
         crate::serving::cut::resident(&self.read, tables).await
     }
 }
 
-/// A journal capture's residency for the statements of one query context: the capture's own database from its head, and
+/// A log capture's residency for the statements of one query context: the capture's own database from its head, and
 /// any other database the context holds as the context captured it.
 #[cfg(feature = "multi")]
 pub(crate) struct CaptureResidency {
-    pub(crate) capture: Arc<JournalQueryCapture>,
+    pub(crate) capture: Arc<LogQueryCapture>,
     pub(crate) database: String,
     pub(crate) others: BTreeMap<String, Vec<rtdb_index::Snapshot>>,
 }
 
 #[cfg(feature = "multi")]
 impl CaptureResidency {
-    pub(crate) fn new(capture: Arc<JournalQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
+    pub(crate) fn new(capture: Arc<LogQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
         let others = catalog.database_names().filter(|name| *name != database)
             .map(|name| Ok((name.to_owned(), catalog.database(name)?.partitions.clone())))
             .collect::<Result<_>>()?;
@@ -128,7 +128,7 @@ impl rtdb_query::StatementResidency for CaptureResidency {
 pub enum QueryCapture {
     Replica(ReplicaQueryCapture),
     #[cfg(feature = "multi")]
-    Journal(Arc<JournalQueryCapture>),
+    DbLog(Arc<LogQueryCapture>),
 }
 
 impl PartialEq for QueryCapture {
@@ -136,7 +136,7 @@ impl PartialEq for QueryCapture {
         match (self, other) {
             (Self::Replica(left), Self::Replica(right)) => left == right,
             #[cfg(feature = "multi")]
-            (Self::Journal(left), Self::Journal(right)) => Arc::ptr_eq(left, right),
+            (Self::DbLog(left), Self::DbLog(right)) => Arc::ptr_eq(left, right),
             #[cfg(feature = "multi")]
             _ => false,
         }
@@ -728,7 +728,7 @@ impl Session {
         };
         #[cfg(feature = "multi")]
         let current_time = match &capture {
-            Some(QueryCapture::Journal(journal)) => current_time.max(journal.read.cut.system_time.into()),
+            Some(QueryCapture::DbLog(db_log)) => current_time.max(db_log.read.cut.system_time.into()),
             _ => current_time,
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
@@ -1033,7 +1033,7 @@ mod capture_tests {
         kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication},
     };
 
-    use super::{CaptureResidency, JournalQueryCapture};
+    use super::{CaptureResidency, LogQueryCapture};
     use crate::serving::{ChangeImages, ChangeOrder, Changes, QueryHead, cut::{self, HeadResidency}};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
@@ -1094,7 +1094,7 @@ mod capture_tests {
         let head = installed_head().await;
         assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
         let cut = head.cut();
-        let capture = Arc::new(JournalQueryCapture {
+        let capture = Arc::new(LogQueryCapture {
             attachment: std::sync::Weak::new(),
             read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
         });

@@ -23,7 +23,7 @@ pub enum SubmitDecision {
 }
 
 /// Resolve a lowered request against the predecessor confirmed by the writer.
-/// A predecessor in another journal than the binding's has superseded it and refuses `Fenced`.
+/// A predecessor in another log than the binding's has superseded it and refuses `Fenced`.
 pub fn resolve_submit(
     writer: &WriterBinding,
     predecessor: &impl tx::Predecessor,
@@ -32,8 +32,8 @@ pub fn resolve_submit(
     observed: Timestamp,
     lead_micros: u64,
 ) -> Outcome<SubmitDecision> {
-    if predecessor.head().cut.incarnation != writer.journal
-        || request.incarnation != writer.journal.0
+    if predecessor.head().cut.incarnation != writer.db_log
+        || request.incarnation != writer.db_log.0
     {
         return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
             epoch: None,
@@ -86,7 +86,7 @@ pub fn receipt_submit(database: DatabaseId, receipt: &rtdb_tx::transact::Receipt
     use rtdb_types::kernel::{Cut, Pos};
 
     let applied = tx::Head {
-        cut: Cut { incarnation: tx::journal_incarnation(receipt.basis.incarnation()), through: Pos(receipt.basis.position()) },
+        cut: Cut { incarnation: tx::log_incarnation(receipt.basis.incarnation()), through: Pos(receipt.basis.position()) },
         time: Some(receipt.system_time),
     };
     match receipt.adapter {
@@ -161,14 +161,14 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             Reason::IncompleteHistory(Empty {})
         }
         tx::Refusal::HistoryRegressed { head } => {
-            Reason::JournalRegressed(refusal::JournalRegressed {
+            Reason::LogRegressed(refusal::LogRegressed {
                 head: Some(cut(database, head)),
             })
         }
     }
 }
 
-/// Lower a data-only program for the bound writer's journal while retaining its Arrow byte buffers.
+/// Lower a data-only program for the bound writer's log while retaining its Arrow byte buffers.
 /// A permit-backed operation in either branch requires the ordered control port.
 pub fn lower_data_submit(
     writer: &WriterBinding,
@@ -214,7 +214,7 @@ pub fn lower_data_submit(
         })
         .transpose()?;
     Ok(tx::Submit {
-        incarnation: writer.journal.0,
+        incarnation: writer.db_log.0,
         retry_key: request.retry_key.to_vec(),
         requested: Timestamp(request.requested_micros.ok_or_else(invalid)?),
         guards: request

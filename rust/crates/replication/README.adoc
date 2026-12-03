@@ -1,20 +1,20 @@
 = Replication
 
-The default-mode driver resolves transactions from the source journal, appends the resolved effects to the replica journal and applies the admitted read-back.
-The replica journal also orders catalog publications, checkpoint publications and writer claims.
+The default-mode driver resolves transactions from the source log, appends the resolved effects to the replica log and applies the admitted read-back.
+The replica log also orders catalog publications, checkpoint publications and writer claims.
 Default mode uses the source and replica positions in distinct roles.
 A resolved transaction's ID names its reserved replica position and its source coordinate records the intake it consumed.
 
 == Assembly and ownership
 
-`PartitionLogs` is a passive capability over the source and replica journals, their epochs, the partition's object store, its buffer pool and its memory budget.
-A journal supplies its own cursor coordinates.
-Local journal cursors are physical byte offsets, and the provider maps them to one-based replica positions for transaction identity and catalog cuts.
+`PartitionLogs` is a passive capability over the source and replica logs, their epochs, the partition's object store, its buffer pool and its memory budget.
+A log supplies its own cursor coordinates.
+Local log cursors are physical byte offsets, and the provider maps them to one-based replica positions for transaction identity and catalog cuts.
 
 `ReplicationDriver` owns replica read-back, election, source intake, commands, resolution, flush work and the append pump.
 The node constructs it from `open_from_root`, runs its task, calls `ReplicationHandle::shutdown` to cancel it and joins it before releasing its dependencies.
 `ReplicationDriver::new_with_clock` shares one timestamp source with the driver, term appender and submission handles.
-Source-derived transactions use the timestamps recorded by their journal provider.
+Source-derived transactions use the timestamps recorded by their log provider.
 `DatabaseEffects` is the passive node capability that validates and applies database attachments and detachments.
 
 `ProgressMonitor` publishes applied source and transaction progress, the newest result and the most recent external resume token together.
@@ -48,16 +48,16 @@ A diagnostic write failure preserves the original ingestion error.
 
 == Catalog cuts and recovery
 
-The writer freezes a cut at the newest applied transaction and writes L0 files with positions and times recorded by the journal.
+The writer freezes a cut at the newest applied transaction and writes L0 files with positions and times recorded by the log.
 It appends their catalog publications and checks each admitted read-back against the queued descriptor and sequence.
 After those publications apply, the writer stores the catalog pages and appends the publication at its reserved position.
 It advances the delta base and offers trim after reading back that exact publication.
 The flush policy uses retained live bytes and the age of the oldest unflushed batch.
 
-`open_from_root` observes the required replica bound and searches the retained journal for the newest admitted publication through that bound.
+`open_from_root` observes the required replica bound and searches the retained log for the newest admitted publication through that bound.
 The first retained publication seeds admission when the provider has trimmed the prefix.
 The driver verifies the named catalog's digest, published cut time and full flush coverage before attaching the replay cursor.
-A `Replay::Through` open requires the exact target position and returns a regression when the observed journal head is behind it.
+A `Replay::Through` open requires the exact target position and returns a regression when the observed log head is behind it.
 
 For chained records, read-back checks the predecessor and replay pointer, then links the digest of the bytes the provider stored.
 An authenticated selector must agree with the decoded term and sequence.

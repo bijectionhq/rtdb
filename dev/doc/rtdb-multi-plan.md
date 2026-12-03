@@ -3,7 +3,7 @@
 > Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`): the lease, directory record, activation authority and root-stream mechanisms described here are deleted.
 
 Historical design and qualification record.
-The current deployment contract is [RTDB Multi on the writer-driven journal](rtdb-multi-writer-driven.md).
+The current deployment contract is [RTDB Multi on the writer-driven log](rtdb-multi-writer-driven.md).
 
 This plan takes RTDB from today's single-cluster model to the endgame specified in [`allium/rtdb-multi.allium`](../../allium/rtdb-multi.allium): an unbounded number of deployments on shared, autoscaling cells, each deployment costing in proportion to its activity.
 It is delivered as one long-running branch, `rtdb-multi`, merged as one PR, built from small commits that each carry their own tests and spec changes.
@@ -40,7 +40,7 @@ Update this section as work lands.
 | 1 | a session on a placed node sees only its own database, including its transaction inspection commands and await positions; one pool's idle cache entries no longer starve another's; a node bounds its holdings' unflushed rows together (`--max-tail-rows`); a deployment's store refuses any other deployment ; in classic mode, a user list's `grants` limit users to the databases granted them | |
 | 2 | the directory with in-memory, TCP and DynamoDB backends (DynamoDB tested against DynamoDB Local); members, leases, pools; `Membership::Placed`; claims without elections; idle terms append nothing. The local authority can persist its directory on a private volume. Each local holding reconciles against the shared watch from its claim version onward. | watches follow the backend's change feed (DynamoDB Streams on DynamoDB, a subscription over TCP), with a poll every ten intervals as a safety net; each process follows the cell feed once, and receivers with the same deployment and interval share one watch and safety-net poller; DynamoDB stream startup refreshes watched keys after its iterators open and scans the table only for whole-feed consumers; a separate cell-wide watch service remains open |
 | 3 | one quorum append per transaction: the only durable stream is the replica stream, and the source log is the writer's in-process intake, started past every position the replica stream may hold; a transaction carrying an idempotency key in its metadata commits at most once, and a retry is answered with the original's outcome ; the gateway keys each command of a writable session and can replay an unanswered single autocommit write using a private permit acknowledged by both writer versions. A duplicate's outcome comes from durable metadata in its own deployment and at the retry's system time. | a command partly answered, or one that ends an explicit transaction begun on a former writer, is still reported as of unknown outcome; keying adds an assertion and a put to each transaction. A replay waits for acknowledgement of the protected key |
-| 4 | the logkeeper: append-time epoch promises, seal, recovery by synced epoch, background repair, seal publications and `confirm_leadership`, moving a stream to a new ensemble, segment files shared by every stream on a server, from which retained entries are read on demand: a server holds each stream's index of entry locations and a bounded cache of recently written or read payloads (`--cache-bytes`, 64 MiB by default). A journal opens before its member is advertised and retains its identity when the process restarts. | segments are per server rather than per writer member; segments are retired by compaction, which copies every retained entry into a new base segment, rather than one by one as their entries are trimmed |
+| 4 | the logkeeper: append-time epoch promises, seal, recovery by synced epoch, background repair, seal publications and `confirm_leadership`, moving a stream to a new ensemble, segment files shared by every stream on a server, from which retained entries are read on demand: a server holds each stream's index of entry locations and a bounded cache of recently written or read payloads (`--cache-bytes`, 64 MiB by default). A log opens before its member is advertised and retains its identity when the process restarts. | segments are per server rather than per writer member; segments are retired by compaction, which copies every retained entry into a new base segment, rather than one by one as their entries are trimmed |
 | 5 | the store is fenced by the writer's epoch, cannot delete (a delete is a garbage record), and the reaper erases released objects and packs after a grace period. Managed S3 writes record their multipart identity before sending payload bytes and complete conditionally with a deployment-scoped grant. | Writer epochs in object paths and independently issued credentials remain open. The writer, conditional publication and checkpoint recovery checks protect the current storage layout. |
 | 6 | a block flush writes one object, its block's pack, which holds the catalog and is the boot object; placed nodes flush within 15 minutes and on park; the directory's checkpoint names the last published block, and a cold start finds its latest block by probing forward from it, and reads that block's pack, which names every other, listing nothing. Explicit flushes publish the adopted checkpoint before replying. | the boot object inlines the catalog and per-table block files but not the top trie levels, which are read from their own level-0 pack entries |
 | 7 | compaction workers compact the deployments that rank them first and relay the result to the writer, which publishes it; writers on such a cell run no compactor | |
@@ -48,7 +48,7 @@ Update this section as work lands.
 | 9 | the gateway reads pgwire frames, survives a planned move or a writer's death while the session is idle, replays the startup and prepared statements, and replays eligible unanswered commands after losing or receiving a refusal from a former writer; once the first writer has authenticated the client, each reconnection carries a capability the gateway signs with the cell's secret, which a node accepts in place of the password for that deployment alone. The pgwire gateway can terminate TLS and bind a connection to a specific installation. A stopping pgwire gateway admits no new connection and lets established sessions finish within `--shutdown-grace`. | The first connection's authentication runs on its node. The Flight SQL gateway supports one cell and binds server-local sessions to the current writer. Transparent Flight SQL recovery and cross-cell routing remain open. |
 | 10 | read replicas fed by the log for read-only sessions within a deployment's read width; opt-in linearizable reads confirmed with the logkeepers before each query ; a snapshot session (`rtdb.read=snapshot`) reads the deployment as of its checkpoint on any node, the writer last, opened from object storage with frozen logs and no logkeeper, and closed before the reaper's grace runs out, serving any basis at or below the checkpoint ; a deployment whose persisted tries outgrow a node's disk cache (by default; `AgentOptions::fragments` sets the threshold and depth, and no command-line flag does yet) splits each whole-table scan into 16 trie-prefix fragments, each read at the coordinator's basis by the node that ranks first for `{storage identity}/{table}/{prefix}` among the nodes that may take placements, which opens a log-fed replica for it if it has none, and answered over the control protocol as Arrow IPC; a fragment whose reader fails or is not at the basis is read by the coordinator itself. Pgwire read-only sessions spread across the available replicas within the configured width. | scan fragments are split by the scan on the coordinating node, not by a cell-wide planner, and the size test is the deployment's persisted trie bytes against the node's disk-cache size rather than `PerMemberCacheShare`; a fragment carries the projection, the evaluated temporal bounds and the predicates any node evaluates alike, but not those on parameters, outer rows, the clock or chance, which the coordinator alone applies, and comes back whole in one response rather than streamed, a slice too large for one response being read by the coordinator instead; a reader at or past the coordinator's basis serves a fragment as of the basis, except that what was erased since is gone; `_id` lookups and multi-partition databases are never split |
 | 11 | the controller reaps expired members, confirms silent nodes dead by probing, and rebalances; planned moves; quarantine to the isolation pool; `status` as the autoscaling signal. Member probes have bounded concurrency, drains move one holding at a time, and `status --placements-only` reads indexed demand by pool. | Autoscaling acts on the reported signal outside RTDB. The controller can rebalance using write rate, query CPU, live batch and cache byte watermarks. The controller can also adjust Pgwire read width from live session demand. |
-| 12 | per-deployment AES-256-GCM keys for objects (above the disk cache) and log payloads; forks by reference into the parent's lineage on fresh logs: a fork's `~base` manifest names where each object it shares physically lives, and whatever erases a shared object (the reaper, the parent's deletion) copies it into the forks still referencing it first; a cell move materializes every reference; deletion durably drops the stream from addressed replicas, empties the inventory including S3 versions, destroys the local key and stores a signed receipt bound to the deployment’s namespaces; a fork can also be taken at a past block younger than the reaper's grace, referencing only what existed when that block was written. Local fork, reaper, move and disposal operations serialize their inventory mutations. Hosted disposal waits for storage admissions and retires every recorded replica journal. Cross-organisation forks copy the checkpoint and selected log tail with their own key. | a fork is of the current state, of a past block, or of a time at or after the checkpoint, whose tail up to it is copied into the fork's stream, rather than of any basis with its tail in a pack; a time before the checkpoint must be forked as a past block, and a tail holding an oversized transaction is refused; a forked tail's transactions take new ids in the fork's log epoch; a referenced object is copied out before its owner erases it rather than kept in place, and the reaper and forks use a grace interval, and enforcing concurrent reference publication requires the spec's lineage fence |
+| 12 | per-deployment AES-256-GCM keys for objects (above the disk cache) and log payloads; forks by reference into the parent's lineage on fresh logs: a fork's `~base` manifest names where each object it shares physically lives, and whatever erases a shared object (the reaper, the parent's deletion) copies it into the forks still referencing it first; a cell move materializes every reference; deletion durably drops the stream from addressed replicas, empties the inventory including S3 versions, destroys the local key and stores a signed receipt bound to the deployment’s namespaces; a fork can also be taken at a past block younger than the reaper's grace, referencing only what existed when that block was written. Local fork, reaper, move and disposal operations serialize their inventory mutations. Hosted disposal waits for storage admissions and retires every recorded replica log. Cross-organisation forks copy the checkpoint and selected log tail with their own key. | a fork is of the current state, of a past block, or of a time at or after the checkpoint, whose tail up to it is copied into the fork's stream, rather than of any basis with its tail in a pack; a time before the checkpoint must be forked as a past block, and a tail holding an oversized transaction is refused; a forked tail's transactions take new ids in the fork's log epoch; a referenced object is copied out before its owner erases it rather than kept in place, and the reaper and forks use a grace interval, and enforcing concurrent reference publication requires the spec's lineage fence |
 | 13 | persistent cell placement with DynamoDB and a local in-memory cell map, gateway forwarding, bounded occupancy-based creation, restartable cell moves that carry the unflushed tail across; the old cell's reaper erases what a move left there once the grace has passed since the move. The destination has a durable object copy and sealed replica tail before cutover. Each residence retains independent storage and key custody. | Local moves into a new residence pre-stage owned checkpoint packs while the source serves. Provider-backed movement and cleanup still require staging qualification. The source reaper needs its key authority. |
 | 14 | the chaos test and the history audit; `crates/simulation` runs one deployment's single-writer protocol from a seed (members claiming through the directory, three logkeeper state machines, a modelled writer, crashes, partitions, broken connections) and checks the epoch and log invariants after every step; it also runs a cell's storage lifecycle from a seed (deployments writing through their real store stacks, releasing, forking now and at a past block, reaper passes, deletions and cell moves, over in-memory buckets on a simulated clock, with injected pack read failures and move cleanup), checking that each deployment reads exactly what it wrote or inherited and has not released and nothing its parent wrote after the fork point, and gateway sessions (the real session over loopback TCP to stub backends that die during startup, before or after executing, between replies, or after preparing a named statement), checking that every command runs at most once, exactly once if the client was told it succeeded, and that the client sees only its own command's replies | three simulations of parts of a cell rather than one of a whole cell: the storage run has no nodes, directory or logkeepers and its admin sequences are modelled around the real calls, the session backends are stubs, with simple commands and extended-protocol prepared reads; combined directory, provider and runtime failures remain to be simulated |
 
@@ -72,7 +72,7 @@ Restoring an older node or object copy requires a recoverable checkpoint and tai
 The directory and acknowledged quorum stream must survive this restore, and the production logkeepers must acknowledge durable writes.
 Recovery from a replacement directory or a rolled-back quorum requires a new deployment identity.
 Hosted protocol 64 adds durable replay pack retirement for versioned serving buckets.
-Hosted protocol 65 extends it to enrolled never-versioned buckets using conditional tombstones with a durable upload journal.
+Hosted protocol 65 extends it to enrolled never-versioned buckets using conditional tombstones with a durable upload log.
 Upgrade all direct directory clients before enabling this reaper on a cell.
 The reaper uses its installed ECS task identity to hold the independent archive while checking the original pack.
 For a parked installation with a certified checkpoint from before trie framing, capture that checkpoint to independent archive storage and select its replay archive before reopening the installation.
@@ -81,10 +81,10 @@ A parked completed repair can select the new framed archive at the same certifie
 Before fencing the source for a cell move, the mover verifies that originals covered by the selected archive use framed trie envelopes wherever those originals are still present.
 
 Nodes and logkeepers bound to a wildcard address require `--advertise-host` with their reachable DNS name or IP.
-Each durable logkeeper stores its member ID in the journal directory.
+Each durable logkeeper stores its member ID in the log directory.
 A restart locks the original directory, waits for the previous lease to end, and reclaims the same member ID.
-A named logkeeper keeps its advertised address for the lifetime of the journal.
-To replace missing journal data, recover the journal or reconfigure the ensemble through its log authority.
+A named logkeeper keeps its advertised address for the lifetime of the log.
+To replace missing log data, recover the log or reconfigure the ensemble through its log authority.
 Ensemble selection counts each advertised log endpoint once.
 
 In AWS, the cell installs its directory tables independently of the runtime roles.
@@ -95,13 +95,13 @@ For a local cell, initialize an existing private volume directory with
 `rtdb-multi initialize-directory --state PATH`, then serve that same authority
 with `rtdb-multi directory --state PATH --listen ADDR`. The process locks the
 directory and durably records each change before exposing it. Keep its state
-and the logkeeper journals outside any restored payload image. The directory
+and the logkeeper logs outside any restored payload image. The directory
 listener belongs on the trusted cell network.
 
 The source directory records the fence epoch and destination before copying a cell transfer. Once the destination has its serving objects and key, it records the arrival and waits for routing to move and for the source to become a tombstone. Its first writer copies the sealed tail onto its logkeepers before accepting writes. Retrying a lost routing response continues that same transfer.
 
 A funded lossless move to another custody cell can finish its final copy while outstanding source grants expire.
-The source journal certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
+The source log certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
 The destination can serve only after grants have drained, the final installation has verified key and object custody, and activation has published the successor.
 The destination reaper queues a drain for the signed serving cell alongside final staging, including when a different cell holds custody.
 The serving cell's reaper verifies the exact operation, fences enrollment in the source directory, and records the remaining residences in signed activation.
@@ -118,9 +118,9 @@ The source directory retains that work through signed receipt publication, inclu
 directory. A reaper configured with the cell's key service completes that
 accepted request after the caller exits. `rtdb-multi delete --id UUID` can
 also settle it synchronously. A writer records
-its journal endpoints before it can copy or append a replica record.
-Disposal retires the stream on each recorded journal and waits for its
-obsolete segments to be replaced and removed. An unavailable journal keeps
+its log endpoints before it can copy or append a replica record.
+Disposal retires the stream on each recorded log and waits for its
+obsolete segments to be replaced and removed. An unavailable log keeps
 disposal pending. The directory retains the receipt after that step, key
 withdrawal and an empty serving prefix. `rtdb-multi disposal --id UUID` reads
 the receipt. Gateway sessions close when they observe retirement. Object
@@ -576,10 +576,10 @@ A cell needs a quorum log shared by every deployment, with group commit across d
 
 1. **Crate `logkeeper`.**
    One append-only segment file per writer member, a per-deployment index mapping `(deployment, lsn)` to segment offsets, a per-deployment `LogServerStream` (promised epoch, last epoch and lsn, trim point), fsync before acknowledgement, group commit within `group_commit_window`, seal publications in every round's acknowledgement, trim and segment reclamation.
-   The logkeeper maintains retained byte counts and epoch ranges while applying journal records.
+   The logkeeper maintains retained byte counts and epoch ranges while applying log records.
    A seal reads the epoch ranges without scanning each retained entry, and compaction eligibility reads the byte count of each stream.
    A logkeeper charges the original frame size and reserves queue capacity before changing the stream state.
-   Capacity is released when the journal work finishes.
+   Capacity is released when the log work finishes.
    A full queue waits for a durable round before accepting more work.
 2. **Logkeeper loglet.**
    A client in `loglet` holding one connection per ensemble member per node, multiplexing every deployment the node holds, with write quorum 2 of 3 across zones.
@@ -587,36 +587,36 @@ A cell needs a quorum log shared by every deployment, with group commit across d
    An extra commit round is needed only when those acknowledgements leave fewer than a write quorum at the recovered commit position.
    A wire-level test drops the old writer's commit markers and checks that the successor confirms the recovered entry on a quorum before it is readable.
    A serving log uses the existing deployment key after the storage open has made it durable.
-   A missing key stops the log open before it can reserve journal endpoints or change a quorum promise.
+   A missing key stops the log open before it can reserve log endpoints or change a quorum promise.
 3. **Ensemble assignment.**
    The directory records each loglet's ensemble; the controller balances writers across logkeepers.
    Assignment spreads an ensemble across distinct declared zones where possible.
-   A replacement writer opens the installed journals and must reach their original quorum.
-   A separate durability placement operation changes which journals hold the deployment.
+   A replacement writer opens the installed logs and must reach their original quorum.
+   A separate durability placement operation changes which logs hold the deployment.
    The Classic placement operation recorded its decision in the directory, parked a held deployment and activated it again.
    The claiming writer copies the retained history onto the destination under a handoff certificate, and records the new ensemble and clears the placement in one directory change.
    A placement whose destination is not live waits for a later claim.
-   Installed ordered journals do not read the directory placement.
+   Installed ordered logs do not read the directory placement.
    The Classic controller balanced placements off draining and oversubscribed logkeepers.
-   Hosted application journals change keeper placement through Logkeeper repair.
+   Hosted application logs change keeper placement through Logkeeper repair.
    The balancer never parks a writer, so a placement applies at the deployment's next park, move or failover.
    A drained logkeeper keeps its lease and its draining state across restarts.
    It reads every deployment record on each pass; an indexed or paged scan remains open.
-   Each controller pass certifies a draining logkeeper once no deployment record names its journal identity, until the record's disposal receipt is recorded, and withdraws the certificate if a later pass finds a reference.
-   `rtdb-multi decommission-logkeeper` checks the records again and retires a certified logkeeper for good: its process loses its lease, its journal identity can never register again, and its storage may then be destroyed.
+   Each controller pass certifies a draining logkeeper once no deployment record names its log identity, until the record's disposal receipt is recorded, and withdraws the certificate if a later pass finds a reference.
+   `rtdb-multi decommission-logkeeper` checks the records again and retires a certified logkeeper for good: its process loses its lease, its log identity can never register again, and its storage may then be destroyed.
    Each member carries an eligibility epoch that moves on with every change to its state or decommission, and every deployment write that newly names a logkeeper commits only while that logkeeper is uncertified at the epoch the directory observed: atomically under the local directory's lock, and as a DynamoDB condition check in the same transaction.
    A placement, repair or fork planned before a certificate therefore cannot land after it, and the decommission's last check sees every reference.
    A logkeeper still referenced, or never certified, is refused.
-   A journal placement leaves the evacuated journal in the deployment's copy custody until a release: the claim that applies the placement records the handoff certificate's source, destination and copied interval with the new ensemble, and `rtdb-multi release-journal-copy` then retires the deployment's stream on the drained journal and drops it from the record under a release certificate.
-   A release is refused while the journal still serves, before a recorded handoff installed the current ensemble, or while a pending placement, move, transfer, writer handoff, recovery, replay hold, unapplied trim, suffix pin, staged fork, checkpoint decision, deletion or installed-journal reservation still depends on the copy.
+   A log placement leaves the evacuated log in the deployment's copy custody until a release: the claim that applies the placement records the handoff certificate's source, destination and copied interval with the new ensemble, and `rtdb-multi release-log-copy` then retires the deployment's stream on the drained log and drops it from the record under a release certificate.
+   A release is refused while the log still serves, before a recorded handoff installed the current ensemble, or while a pending placement, move, transfer, writer handoff, recovery, replay hold, unapplied trim, suffix pin, staged fork, checkpoint decision, deletion or installed-log reservation still depends on the copy.
    So drain, balance, release and decommission retire a logkeeper while its deployments keep serving.
 
-   An installed ordered journal route supplies the node's exact worker enrollment and the gateway's read-only journal identity.
-   On that route the journal owns nominations, the writer fence, append reconciliation, fresh read markers and checkpoint publication.
+   An installed ordered log route supplies the node's exact worker enrollment and the gateway's read-only log identity.
+   On that route the log owns nominations, the writer fence, append reconciliation, fresh read markers and checkpoint publication.
    The node attaches the checkpoint and suffix named by its chosen grant before reporting readiness.
-   The gateway checks the readiness proof for its current challenge and verifies the result against the journal.
+   The gateway checks the readiness proof for its current challenge and verifies the result against the log.
    Provider checkpoint copies belong to preinstalled custody reservations, and trim waits for their ordered publication and any competing replay holds.
-   See the [writer-driven journal design](rtdb-multi-writer-driven.md) for current node and gateway configuration.
+   See the [writer-driven log design](rtdb-multi-writer-driven.md) for current node and gateway configuration.
 4. **Deployment of the logkeepers.**
    The logkeeper is the first production loglet (decision 2, settled).
    Logkeepers run on EC2 instances with instance-store NVMe, at least one per availability zone per ensemble, with ensembles spread so that losing a host re-replicates its streams to the rest of the cell.
@@ -626,7 +626,7 @@ A cell needs a quorum log shared by every deployment, with group commit across d
 Logkeeper unit tests; the loglet contract suite from stage 3 run against a three-logkeeper ensemble; fault injection (a killed server, a partitioned server, a slow fsync, a torn segment) in the simulation crate; throughput and latency benchmarks against the spec's estimates (2–4 ms p50 commit, tens of thousands of appends per second per server).
 
 **Local performance evidence.**
-A release build ran three trials per concurrency on an Apple M4 Max with three loopback TCP logkeepers, three journals on the same SSD, fsync enabled, and a two-member write quorum.
+A release build ran three trials per concurrency on an Apple M4 Max with three loopback TCP logkeepers, three logs on the same SSD, fsync enabled, and a two-member write quorum.
 Each stream made 1,000 measured durable appends of 512 bytes with one append in flight per stream.
 The measurement covers enqueue through durable receipt after writer setup and warmup.
 
@@ -1036,7 +1036,7 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    When the drained source has at most 64 live rows and 16 replica records since its last adopted boundary, it can park without uploading a block.
    The successor seals the quorum and recovers the durable tail before it confirms leadership.
    It checks the newest eight replica records for the source position before scanning older history.
-   Native Logkeeper uses a separate connection per journal address for history pages fetched to copy or verify the takeover cut.
+   Native Logkeeper uses a separate connection per log address for history pages fetched to copy or verify the takeover cut.
    A gated transport test holds one of those replies, verifies an unrelated stream can still append durably, then verifies the successor's recovered history and the predecessor's fence.
    A node reuses encrypted disk-cache data for the same physical deployment across writer epochs, subscribers and snapshots.
    A new storage generation has a different cache identity.
@@ -1109,22 +1109,22 @@ A zone loss uses the funded routes while the controller waits for compatible wor
 Set `--warm-replica-bytes BYTES` on a worker to fund warm replay for its protected backups and staged move targets.
 The warm allocation and the worker's active-placement memory allocation must fit together inside its execution budget.
 The worker pages its own assignments from the directory and refreshes one warm residence at a time.
-Each warm residence enrolls before opening the selected application stream and follows the verified journal alongside the serving writer.
+Each warm residence enrolls before opening the selected application stream and follows the verified log alongside the serving writer.
 At takeover, a worker can reuse that residence after the directory claim if its registration, allocation and signed application selection still match.
-It takes the normal journal seal and lease and applies through that seal before attaching client traffic.
-With a missing or expired warm residence, the worker takes the same writer path from its retained checkpoint and journal.
+It takes the normal log seal and lease and applies through that seal before attaching client traffic.
+With a missing or expired warm residence, the worker takes the same writer path from its retained checkpoint and log.
 Under memory pressure, the worker can discard warm replicas before parking a writer.
 A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
 
 A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis and causal (`AtLeast`) queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
 The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `writer` when no warm replica is ready and it falls back to the current writer).
 The forwarded peer proof binds the deployment UUID and exact enrolled warm residence instance so the worker resolves the warm replica directly outside its writer catalog.
-An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed journal on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
+An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed log on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
 Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the writer at the pinned snapshot basis.
 
 Memory admission uses a per-residence limit nested under the worker's execution budget.
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
-The writer checks the signed retained-journal charge against the replay allocation before opening and uses that allocation in its subsequent journal admission.
+The writer checks the signed retained-log charge against the replay allocation before opening and uses that allocation in its subsequent log admission.
 The controller reads measured usage for a candidate at its holding epoch and preserves its configured allocation floor.
 Both the local directory server and DynamoDB (`DynamoDirectory`) back protected placement capacity and paged worker-to-installation warm placements (`warm-placements` GSI on the deployment-names table).
 The controller currently serializes staged moves and reads a directory inventory for its planning passes.
@@ -1252,8 +1252,8 @@ Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcros
    A missing replica leaves the deployment fenced in `deleting`.
    Retry after the replica returns.
    A terminal logkeeper record prevents reopening the stream after restart.
-   Shared journal segments reclaim dropped payloads during compaction.
-   All logkeepers must support the drop operation before using this deletion path, and binaries predating it cannot open a journal containing its record.
+   Shared log segments reclaim dropped payloads during compaction.
+   All logkeepers must support the drop operation before using this deletion path, and binaries predating it cannot open a log containing its record.
    Replica addresses retired before ensemble-transfer tracking was introduced require separate inventory.
    The current deletion path keeps a deployment in `deleting` for retry if objects remain.
    Deletion fences the deployment and waits for recorded S3 write sessions to expire before touching its object inventory or key.
@@ -1281,7 +1281,7 @@ Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcros
    MinIO's multipart prefix query returns exact key matches.
    Custom S3 endpoints use a paged bucket listing for multipart uploads and abort only entries under the deployment prefix.
    Upgrade all directory readers before an S3 deletion writes the new scope to its tombstone.
-   Upgrade directory readers, writers, and receipt verifiers before an S3 deletion writes the observation journal and its signed timestamps.
+   Upgrade directory readers, writers, and receipt verifiers before an S3 deletion writes the observation log and its signed timestamps.
    The earlier single-observation receipt remains verifiable with upgraded tools.
    A new deployment or fork uses an organisation identifier that fits one storage path component.
    Prefix erasure rejects overlap with another recorded deployment's prefix, including legacy records with older organisation identifiers.
@@ -1348,7 +1348,7 @@ Unbounded means adding cells (spec contract `CellMap`).
    A move verifies both before fencing the source.
    For a local-to-local move into a cell with no prior residence for this installation, the mover records an incoming generation and copies owned checkpoint packs before fencing the source.
    The destination reseals and authenticates the copied packs under its own publication keys.
-   The final pass checks both files' identities and copies the remaining exact inventory and certified journal tail after seal and storage drain.
+   The final pass checks both files' identities and copies the remaining exact inventory and certified log tail after seal and storage drain.
    If the source advances its checkpoint while pre-staging, retry the move against the new cut while the source continues to serve.
    When the final inventory excludes a staged pack, preparation closes that generation and starts a fresh copy.
    To cancel an open local pre-stage, use `cancel-cell-move` with the same cell map, name and cell bindings as `move-cell` and pass `--generation` from the source record's `cell_move_prestage.generation` in `rtdb-multi list --directory DIR`.
@@ -1405,7 +1405,7 @@ Running alongside every stage from stage 2 onwards, and concluding the branch:
    A reachable empty replica cannot prevent the other replicas from being compared.
    `audit --require-quorum` reports failure when too few distinct endpoints can independently verify that interval.
    Auditing a pristine deployment leaves its data key unallocated.
-   On a stopped logkeeper, `rtdb-multi audit-log --data PATH --stream STREAM --from LSN --through LSN --expect DIGEST` verifies the same interval directly from journal segments.
+   On a stopped logkeeper, `rtdb-multi audit-log --data PATH --stream STREAM --from LSN --through LSN --expect DIGEST` verifies the same interval directly from log segments.
    The command takes a shared filesystem lock and reads the segments without modifying them.
    A damaged record or a digest mismatch makes the command fail.
    Save the JSON from an earlier `audit-log` run and provide it to a later run with `--prefix-report FILE` to continue the same digest across a trim.
@@ -1519,7 +1519,7 @@ The JSON column shows the equivalent record size for comparison.
 The estimates exclude DynamoDB's 100-byte per-item storage overhead and the separate deployment-name item.
 Numeric attributes use DynamoDB's approximate size formula. [DynamoDB item sizes and formats](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/CapacityUnitCalculations.html)
 
-The DynamoDB directory writes eligible unheld deployments in packed format v5, which stores the identity with each retained journal route.
+The DynamoDB directory writes eligible unheld deployments in packed format v5, which stores the identity with each retained log route.
 Held deployments and parked records with state outside the packed layout, such as ordered-index fences, use JSON.
 Both layouts use the same lookup keys and version conditions.
 The directory and its Streams follower enforce the record layout.
@@ -1597,7 +1597,7 @@ The next table compares how many handoffs a draining member could execute concur
 That comparison configured the drain to run two handoffs at a time.
 The current drain runs one at a time and takes up to eight per pass.
 The optional latency limit fails a run when either scale transition reaches the specified p99.
-On the integrated build with journal backpressure, shared gateway heartbeats and idle flushing, two of three trials passed the 30 ms limit in both transitions.
+On the integrated build with log backpressure, shared gateway heartbeats and idle flushing, two of three trials passed the 30 ms limit in both transitions.
 The third scale-in measured 36.4 ms p99, and every counter still matched.
 
 ```sh
@@ -1700,16 +1700,16 @@ Indicative, in order; each line is one or a few commits.
 
 ### Standalone authority integration
 
-The authority opens and locks its durable logkeeper journal before advertising the member.
-A restarted process reclaims that journal's identity and a replacement journal requires its own identity.
-Standalone persists the directory and the logkeeper journal in its private volume.
+The authority opens and locks its durable logkeeper log before advertising the member.
+A restarted process reclaims that log's identity and a replacement log requires its own identity.
+Standalone persists the directory and the logkeeper log in its private volume.
 
 The cell-move protocol prepares an isolated destination generation after fencing the source and waiting for its admitted storage operations to drain.
 An accepted archive needed by the selected checkpoint is materialized into that generation before it becomes eligible to serve.
 A retry after a lost placement reply reuses the ready destination.
 
 Hosted disposal by installation ID and classic deletion by name settle through the same fenced disposal operation.
-It waits for admitted storage regions, reconciles remote writes against their recorded provider publication identities, and retires every recorded replica journal.
+It waits for admitted storage regions, reconciles remote writes against their recorded provider publication identities, and retires every recorded replica log.
 The terminal record retains the hosted disposal receipt and signed inventory receipt.
 Deployment-scoped S3 credentials address the same cell-relative publication keys used by reconciliation.
 
@@ -1718,7 +1718,7 @@ Deployment-scoped S3 credentials address the same cell-relative publication keys
 Enable `--replica-payload-reclamation` on the cell's writers after upgrading every serving and recovery reader to the same release.
 A new versioned S3 payload carries its exact provider version and an envelope format that requires the replay admission protocol.
 The writer certifies bounded ranges and installs exact candidates with the directory admission frontier.
-Every known journal must acknowledge the trim using the fsync-backed protocol before S3 retirement.
+Every known log must acknowledge the trim using the fsync-backed protocol before S3 retirement.
 The reaper compares its release with the directory candidate and retains each intent through exact settlement.
-An unavailable journal defers physical settlement.
+An unavailable log defers physical settlement.
 Legacy, local, and unversioned payloads remain protected against age-based retirement.

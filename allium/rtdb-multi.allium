@@ -5,11 +5,11 @@
 -- Independent activation selects an installation's application stream and grants serving.
 -- The application stream is the authority for writer epochs, committed order and checkpoint replay.
 -- Logkeeper owns keeper placement and repair.
--- See dev/doc/rtdb-multi-writer-driven.md for the journal contract and exact record rules.
+-- See dev/doc/rtdb-multi-writer-driven.md for the log contract and exact record rules.
 
 external entity Directory {}
-external entity ActivationJournal {}
-external entity ApplicationJournal {}
+external entity ActivationLog {}
+external entity ApplicationLog {}
 external entity ObjectStore {}
 external entity GenerationVault {}
 
@@ -91,14 +91,14 @@ contract DomainCollection {
         -- A root that leaves the registry is walked no longer, and leaves nothing behind in the registry.
         -- Disposing an incarnation deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
         -- A disposed incarnation's registry is deleted once it holds no pin; no other registry is deleted.
-        -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
+        -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
         -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
         -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
         -- A disposed issuer's erase ledger and patches go with its other prefixes once no database with a registered root lists it among its ancestors, and their keyrings with them.
 
     @invariant HistoryWindowIsNotCollection
         -- historyWindow is a compaction rule about which versions the current files keep.
-        -- The writer sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root published after it carries the window and every follower reads the same one.
+        -- The writer sets it with a HistoryWindow log record, which folds into the database's fold state, so every root published after it carries the window and every follower reads the same one.
         -- A window past 35 days is refused before its record is appended.
         -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
@@ -178,7 +178,7 @@ contract DomainCollection {
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace
-        -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
+        -- A restore to a time c in the restorable range is an operation on the same incarnation: its log, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
         -- The writer runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
@@ -238,10 +238,10 @@ rule CollectUnreachableObjects {
 }
 
 contract HostedMulti {
-    @invariant AtomicJournalPayload
-        -- An atomic application record occupies one application journal position.
+    @invariant AtomicLogPayload
+        -- An atomic application record occupies one application log position.
         -- Its encrypted representation fits the append limit and its decoded length fits the record limit.
-        -- Replay verifies the exact journal bytes and restores the original record at that position.
+        -- Replay verifies the exact log bytes and restores the original record at that position.
 
     @invariant ExactServingScope
         -- A request names the installation and incarnation selected by activation.
@@ -253,14 +253,14 @@ contract HostedMulti {
         -- An activation writer in compatibility mode retains recorded deadlines and omits new ones.
 
     @invariant CancellableWriterHeadVerification
-        -- Verification of an unchanged journal head keeps the writer's applied prefix while waiting for the journal.
+        -- Verification of an unchanged log head keeps the writer's applied prefix while waiting for the log.
         -- A cancelled verification preserves the writer's eligibility under its existing lease.
 
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
-        -- Activation records the application seal epoch before advancing the journal fence after grant drain.
+        -- Activation records the application seal epoch before advancing the log fence after grant drain.
         -- Hosted residences enroll unique process instances in the exact directory slot before acquiring a cached grant.
-        -- A planned park fences the directory slot and records the complete outstanding cohort in the signed activation journal.
+        -- A planned park fences the directory slot and records the complete outstanding cohort in the signed activation log.
         -- A residence remains outstanding through directory takeover until its work drains and durable enrollment is released.
         -- An unplaced Multi process cannot acquire a serving grant for a hosted reservation.
         -- The source authenticates each residence release against the exact park order, and a lost reply preserves the durable release.
@@ -274,11 +274,11 @@ contract HostedMulti {
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
         -- The obligation is an immediate erase job while an erase is open, and a collection pass after a root cut that retired files.
-        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without any write, so a writer that never parked leaves nothing owed unarmed.
+        -- An orderly park returns them, and storage folds the same from the newest root and the log tail without any write, so a writer that never parked leaves nothing owed unarmed.
         -- A serving writer also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, and the `EraseRecorded` record that arms it.
         -- Each arm carries the database's full obligation set, and the control plane keeps each item at the earliest time any arm named for it.
         -- An arm that fails does not withhold the acknowledgement of a commit that is already durable: it raises an incident, and the next reclaim pass or the control plane's tend arms the items again.
-        -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
+        -- Wake verifies the cut and uses the same commissioned log anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
         -- The destination accepts the exact authorized move in its signed activation work queue.
         -- A restarted destination reaper resumes accepted moves using the same operation and attempt, and removes work after publication or verified supersession.
@@ -304,11 +304,11 @@ contract HostedMulti {
     @invariant HostedIncarnationIdentity
         -- A hosted incarnation is the stream ID derived from its recorded genesis.
         -- The deployment identity survives a change of incarnation.
-        -- Activation records the exact initial genesis, journal trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
+        -- Activation records the exact initial genesis, log trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
         -- A retry adopts the genesis selected for the exact installation and durability media.
-        -- Hosted recovery attests the destination journal anchor and both storage namespaces before publication.
-        -- A recovery with independent custody changes the journal anchor, object namespace and generation vault namespace.
-        -- Serving verifies the journal anchor and directory storage namespaces against the current incarnation's signed durability record.
+        -- Hosted recovery attests the destination log anchor and both storage namespaces before publication.
+        -- A recovery with independent custody changes the log anchor, object namespace and generation vault namespace.
+        -- Serving verifies the log anchor and directory storage namespaces against the current incarnation's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
 
     @invariant RegionalInstallationAdmission
@@ -330,12 +330,12 @@ contract HostedMulti {
         -- An exhausted cell is established at a single transactionally consistent view of all shards.
 
     @invariant ActivationRouteIsStable
-        -- The activation authority identity commits to its ordered commissioned opening namespaces and journal anchors.
+        -- The activation authority identity commits to its ordered commissioned opening namespaces and log anchors.
         -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.
         -- The selected namespace certifies the first placement for the deployment's stable control stream key.
-        -- Activation reads, transitions and proofs address that key directly under the selected journal anchor.
+        -- Activation reads, transitions and proofs address that key directly under the selected log anchor.
         -- Certified keeper movement preserves the namespace, stream key and signed history.
-        -- Each shard bounds its epoch cache and learns evicted epochs from journal fences.
+        -- Each shard bounds its epoch cache and learns evicted epochs from log fences.
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.
         -- Reserving or completing a recovery changes its exact work item in the route queue.
         -- A reaper resumes from a bounded page of active work items, including after a restart.
@@ -375,14 +375,14 @@ contract HostedMulti {
         -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held residence to the worker.
         -- A limited residence charges memory to a child of the worker budget.
         -- Measured query CPU can refuse further execution in the current window.
-        -- A limited writer checks its signed retained journal charge against its replay allocation before opening and admits later appends within that limit.
+        -- A limited writer checks its signed retained log charge against its replay allocation before opening and admits later appends within that limit.
 
     @invariant WarmPlacementReplay
         -- A directory-managed backup or staged move target can enroll a read-only residence while the incumbent serves.
         -- The directory pages the eligible assignments of the requesting worker through a worker-to-installation index.
         -- A warm residence enrolls in the serving census before opening the selected application stream.
         -- Each worker funds warmed residences from a separate execution-memory allocation and refreshes one warm residence at a time.
-        -- Warm replay verifies the selected application checkpoint and journal suffix.
+        -- Warm replay verifies the selected application checkpoint and log suffix.
         -- A worker adopts a warm residence only after taking the placement and verifying its demand, serving census entry and signed application selection.
         -- The promoted residence obtains the usual signed writer lease and applies through the new seal before admitting client work.
         -- Memory relief evicts warm residences before parking serving writers.
@@ -394,7 +394,7 @@ contract HostedMulti {
         -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm residence instance.
         -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer writer or epoch to remain unchanged.
         -- An exact-read session serves only Capabilities and Selection::Exactly or Selection::AtLeast v1 queries on merged main (including paginated continuations), refusing writes and other read modes.
-        -- Each exact-read query verifies the signed journal prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment before delivering each page.
+        -- Each exact-read query verifies the signed log prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment before delivering each page.
         -- Sealed pagination tokens pin the snapshot basis of page one and resume seamlessly after reconnect to another warm replica or the writer.
         -- Promoting, evicting, or closing a warm replica invalidates its exact-read sessions with Unavailable so callers reconnect cleanly.
         -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or writer across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
@@ -403,8 +403,8 @@ contract HostedMulti {
         -- A failover-enabled exact-read session that fell back to the writer periodically probes for a newly enrolled warm replica and transparently rebalances back onto it once available.
 
     @invariant OrderedApplicationWriterGrants
-        -- A managed journal stream persists a recovery ballot separately from the logical writer generation.
-        -- Stabilization settles the previously accepted journal cut and preserves its application grant.
+        -- A managed log stream persists a recovery ballot separately from the logical writer generation.
+        -- Stabilization settles the previously accepted log cut and preserves its application grant.
         -- The application replays the stabilized cut, including its lease and checkpoint, before attempting acquisition.
         -- Acquisition, renewal, and release are conditional at the exact stabilized cut and share one order with application writes.
         -- A rejected acquisition preserves the logical grant. Its incumbent can rebind under a later ballot with the same proposer identity.
@@ -417,8 +417,8 @@ contract HostedMulti {
         -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
         -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.
         -- When an accepted suffix stalls observation, the candidate can read a fresh quorum-confirmed published cut to check for lease expiry.
-        -- The journal can finish publishing an already chosen prefix while the incumbent retains its writer epoch, when a surviving voter can attest the published cut and supply any missing ordinary records.
-        -- Before the first expiry-based seal attempt, a signed-journal candidate starts a fresh recovery read after the deadline on which it relies.
+        -- The log can finish publishing an already chosen prefix while the incumbent retains its writer epoch, when a surviving voter can attest the published cut and supply any missing ordinary records.
+        -- Before the first expiry-based seal attempt, a signed-log candidate starts a fresh recovery read after the deadline on which it relies.
         -- Without a fresh head, a follower can replay a historical published cut with matching signatures across differing current promises.
         -- It verifies each retained record and replay checkpoint used against that one cut.
         -- Its observed promise is a ballot hint, and the historical cut has no serving authority.
@@ -427,7 +427,7 @@ contract HostedMulti {
         -- A writer obtains it again before each lease renewal, and every lease it records ends at a time read from an attested clock.
         -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
         -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.
-        -- System time stays strictly increasing in journal order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
+        -- System time stays strictly increasing in log order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
         -- Each hosted writer checks its current directory assignment on its lease deadline and after a placement change.
         -- A writer's assignment check and renewal proceed independently of other holdings and of checkpoint maintenance.
 
@@ -481,7 +481,7 @@ contract HostedMulti {
         -- The role stream records every exact retained source release and successor placement before the occupied fence.
         -- A pinned native successor must prove its retained source cut and current grant before delivery.
         -- Replacing the designated slot after independent loss requires the replacement to replay the original cut and hold the exact new placement.
-        -- The new pin preserves the original held cut and source before the journal records the renewed continuation.
+        -- The new pin preserves the original held cut and source before the log records the renewed continuation.
         -- A writer releases custody only from a signed role cut carrying the latest continuation and the exact terminal receipt.
 
     @invariant OwnedWriterQuiescence
@@ -495,11 +495,11 @@ contract HostedMulti {
 
     @invariant ExactOwnedWriterRetirement
         -- One signed role stream in the activation profile binds the standalone writer owner and cell.
-        -- The journal retains the exact reservation, fence, continuation, delivery and provider receipt.
+        -- The log retains the exact reservation, fence, continuation, delivery and provider receipt.
         -- A second retirement cannot start while a prior reservation or delivery remains open.
         -- The unused writer's decision requires its exact seal and a reachable commissioned successor and serving survivors in independent zones.
         -- Delivery checks the retained decision against the current seal and exact surviving assignments.
-        -- The journal authorizes a replacement only for a confirmed failed survivor and a new attempt in its exact slot.
+        -- The log authorizes a replacement only for a confirmed failed survivor and a new attempt in its exact slot.
         -- Replacement advances the retained membership revision and requires fresh continuation before another delivery.
         -- Only the receipt for the exact authorized task and capacity change closes delivery.
         -- Generic administrative drains and engine rolls cannot retire commissioned owned writers.
@@ -507,7 +507,7 @@ contract HostedMulti {
     @invariant LogicalStoreWriterHandoff
         -- A placement owner authorizes the operation for the stated installation, predecessor handoff and optional successor assignment.
         -- Its dedicated database grant permits read and exact writer handoff commands.
-        -- The application journal orders the next Store writer epoch against that predecessor and retains its exact close receipt.
+        -- The application log orders the next Store writer epoch against that predecessor and retains its exact close receipt.
         -- A vacant decision admits no writer claim.
         -- A reserved decision admits only the named successor at the returned Store epoch.
         -- Matching retries return the original close receipt, and an operation cannot be reused for another edge.
@@ -519,7 +519,7 @@ contract HostedMulti {
         -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- The writer certifies Store reply delivery between append groups after applying every acknowledged position.
         -- Every staged entry belongs to the active writer epoch and the next contiguous append group.
-        -- Ordinary journal success covers the exact submitted entries at every assigned position, including any retained retry prefix.
+        -- Ordinary log success covers the exact submitted entries at every assigned position, including any retained retry prefix.
         -- The acknowledgement carries the original staged entries, their retained charges and tail digest for the same stream and writer epoch.
         -- A timed append carries its staged entry together with the sealed bytes that receive the exact timing proof.
         -- Previously committed positions remain immutable through keeper repair.
@@ -530,14 +530,14 @@ contract HostedMulti {
         -- A private timed Store handshake binds the authenticated caller to the attached deployment and incarnation.
         -- A shared writer listener verifies that the mounted receiver certificate names that deployment and incarnation.
         -- The session uses the certified clock selected during that handshake.
-        -- Append admission checks the same attachment and the certificate digest named by the journal cutoff, and the incarnation's writer decides the effect by the `hi` the keepers witnessed at the effect's own append, with no separate signed sample.
+        -- Append admission checks the same attachment and the certificate digest named by the log cutoff, and the incarnation's writer decides the effect by the `hi` the keepers witnessed at the effect's own append, with no separate signed sample.
         -- A fresh handshake needs the current mounted certificate for its incarnation.
 
     @invariant CheckpointRecovery
-        -- The journal retains the publication that exactly covers its retained floor minus one.
+        -- The log retains the publication that exactly covers its retained floor minus one.
         -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.
         -- A writer can index a newer committed checkpoint while a hold retains an earlier prefix.
-        -- A verified checkpoint carries unsettled journal and Store retention promises at its captured cut.
+        -- A verified checkpoint carries unsettled log and Store retention promises at its captured cut.
         -- A cold residence can start at the indexed checkpoint and replay its suffix.
         -- Writer acquisition from that checkpoint requires a byte charge co-observed at the same physical floor and head.
         -- Historical delivery, archival custody and reclamation recover the retained prefix when they use it.
@@ -547,10 +547,10 @@ contract HostedMulti {
         -- A commissioned restore is the replay base as soon as the restore is applied.
         -- A prepared writer view supplies receipt and entity facts in the selected incarnation.
         -- An active hold prevents trim from crossing its protected position.
-        -- A settled replay can forget expired journal holds below the certified physical floor.
+        -- A settled replay can forget expired log holds below the certified physical floor.
         -- Append admission charges the full group against the retained record and byte budgets.
-        -- The record budget counts every position still retained by the journal, including positions below a clean replay base.
-        -- Settlement, checkpoint publication and writer lease establishment each have reserved journal space.
+        -- The record budget counts every position still retained by the log, including positions below a clean replay base.
+        -- Settlement, checkpoint publication and writer lease establishment each have reserved log space.
         -- A compute member limits concurrent checkpoint maintenance and queues at most one maintenance operation per attached holding.
 
     @invariant StoreClosureScanService
@@ -560,7 +560,7 @@ contract HostedMulti {
         -- A route leaves the lease rotation when its final native page is acknowledged and no newer close is queued for it.
         -- A later close enrolls the route again in its own append.
         -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.
-        -- Journal acknowledgement publishes scan progress and any exact marker tombstones together.
+        -- Log acknowledgement publishes scan progress and any exact marker tombstones together.
         -- Survivor settlement uses the observation cut for its receipt absence guard and requires its active Store generation at both observation and settlement.
 
     @invariant HostedObjectIoPreservesReservedCapacity
@@ -625,11 +625,11 @@ contract HostedMulti {
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint publishes a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
-        -- A writer can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
+        -- A writer can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged log suffix.
         -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
         -- A freshly admitted default SQL read obtains one writer-head confirmation for its exact cut.
         -- Planning and execution of a simple SQL query use its admitted view.
-        -- A read-only transaction retains the captured journal cut and evaluation clock and checks the attachment again at delivery.
+        -- A read-only transaction retains the captured log cut and evaluation clock and checks the attachment again at delivery.
         -- An explicit clock or snapshot selection supplies the requested temporal read basis.
         -- For a covered time ceiling the writer selects the last cut at or before that time and applies effects only through the selected cut.
         -- A hosted query's minimum basis may name a predecessor when each signed recovery publication retained that position in its successor.
@@ -675,12 +675,12 @@ contract HostedMulti {
         -- Closing open regional grants for lossless recovery requires the destination's standby acknowledgement in signed activation.
         -- Only signed cancellation before freeze or signed supersession permits releasing a standby.
         -- The released slot retains its selection order so delayed requests cannot reserve it again or affect a newer selection.
-        -- Opening the standby verifies its mounted journal anchor, object namespace and generation vault against the published successor.
+        -- Opening the standby verifies its mounted log anchor, object namespace and generation vault against the published successor.
         -- Its directory standby has no writer until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, writer drain and certified terminal history.
-        -- A commissioned disposal plan requires a terminal readback with no live journal or Store reader hold.
-        -- Physical settlement observes the identical signed terminal cut or the already deleted journal.
+        -- A commissioned disposal plan requires a terminal readback with no live log or Store reader hold.
+        -- Physical settlement observes the identical signed terminal cut or the already deleted log.
         -- A predecessor with fenced enrollment, an empty residence census, and no writer releases its serving slot when activation accepts retirement for the exact handoff.
         -- A predecessor without that local drain evidence retains its serving charge through provider disposal.
         -- Provider disposal and publication of its signed receipt remain queued independently of the serving charge.
@@ -695,7 +695,7 @@ contract HostedMulti {
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
         -- Quorum loss closes writes on the affected stream.
         -- A recovery operation may begin before its destination chooses a genesis.
-        -- Activation selects one destination genesis, journal anchor, object namespace and generation vault before the stager creates the successor.
+        -- Activation selects one destination genesis, log anchor, object namespace and generation vault before the stager creates the successor.
         -- Every retry of the same operation adopts the recorded destination.
         -- A superseded operation cannot reopen, and its selected destination remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
@@ -714,7 +714,7 @@ contract HostedMulti {
         -- Custody requests keep their provider credit until the request finishes or reaches its deadline.
         -- Prepared input holds also yield the staging slot while they wait on the provider.
         -- Each attempt validates the request against signed activation.
-        -- The destination reaper resolves the predecessor stream from the current signed binding against the route's source journal.
+        -- The destination reaper resolves the predecessor stream from the current signed binding against the route's source log.
         -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
         -- Its first complete observation of the fenced census records the outstanding process instances for the exact recovery operation.
         -- A residence releases its enrollment only after closing admission and draining local work and provider I/O.
@@ -735,8 +735,8 @@ contract HostedMulti {
         -- A failed destination update leaves recovery work queued so a later pass can apply the signed publication.
 
     @invariant RecoveryCustodyUsesSelectedStream
-        -- The restored checkpoint commits its custody hold in the same journal record, bound to the exact recovery operation and checkpoint position.
-        -- The destination reader verifies inclusion of that record in the selected stream under the registered journal anchor.
+        -- The restored checkpoint commits its custody hold in the same log record, bound to the exact recovery operation and checkpoint position.
+        -- The destination reader verifies inclusion of that record in the selected stream under the registered log anchor.
         -- A replacement installer retains the same committed checkpoint and hold under the same operation.
         -- The broker keeps each abandoned operation's selected destination available through certified control history.
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
@@ -817,15 +817,15 @@ contract HostedMulti {
         -- A full-state operation can read the entire paged checkpoint and apply the same certified tail.
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- For a staged prepared root, custody verifies the signed checkpoint containing the hold, the restore manifest and the exact pre-verified provider versions.
-        -- An installer retry can recover prepared custody as soon as the restore commits, using the signed destination journal, the saved staging order, and the exact destination versions and key custody.
+        -- An installer retry can recover prepared custody as soon as the restore commits, using the signed destination log, the saved staging order, and the exact destination versions and key custody.
         -- The unpublished destination has one commissioning record followed by one restore record and its hold.
         -- Preparation and installer retry use the candidate's quorum seal and add no serving lease records.
         -- An installer seal authorizes one restore for the exact recovery operation and no application writes.
-        -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination journal cut.
-        -- The cold successor can use the certified restore at position 2 while the journal still retains its commissioning record.
-        -- Normal serving maintenance advances the retained floor under the journal hold rules.
+        -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination log cut.
+        -- The cold successor can use the certified restore at position 2 while the log still retains its commissioning record.
+        -- Normal serving maintenance advances the retained floor under the log hold rules.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
-        -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
+        -- The destination uses those versions to prove any position at or below the published cut after the source log is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.
         -- Final staging uses normal authenticated source selection when history changes invalidate the prepared replay base.
         -- The final installer establishes reachable files at the certified sealed source cut.
@@ -949,7 +949,7 @@ rule DisposeNativeApplication {
         RetainExactApplicationRetirement(installation)
         AdmitProvisionedGenerationCensus(installation)
         ObserveEmptyServingObjectPrefixes(installation)
-        WithdrawProvisionedGenerationKeysAndRetireJournal(installation)
+        WithdrawProvisionedGenerationKeysAndRetireLog(installation)
         RetainDirectoryDisposalReceipt(installation)
         ReturnOriginalScheduledEpochWithReceipt(installation)
 }
@@ -970,7 +970,7 @@ rule DisposeNativeApplication {
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: multi/src/cell.rs (LogkeeperLogs, HeadRegisters), journal-logkeeper/src/log/logkeeper.rs
+-- See: multi/src/cell.rs (LogkeeperLogs, HeadRegisters), logkeeper/src/log/logkeeper.rs
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.
@@ -984,18 +984,18 @@ rule NodeOpensItsLogTier {
 }
 
 rule CellLimitsComeFromTheNode {
-    -- The cell's limits are four values from the node's flags: q (`--q-cell-ms`), the journal quota (`--quota-bytes`), the record cap (`--max-record-bytes`) and the application journal id (`--journal`).
+    -- The cell's limits are four values from the node's flags: q (`--q-cell-ms`), the log quota (`--quota-bytes`), the record cap (`--max-record-bytes`) and the application log id (`--log`).
     -- q is also the writer silence the keepers enforce, so the keepers' own q equals it, and a q of zero is refused.
     -- The keepers expire a segment that holds no record after their `segment_expiry_secs`, which is at least 60 · q: a keeper refuses to start below that, and a node cannot see the keepers' value.
     -- Logkeeper bounds an append by its record count, so a node has no batch byte limit.
     -- Each log reports its cell's limits, and a database reads them through its seat's log.
     -- A key rotation grants readers q plus the clock drift bound before the retiring generation's key goes.
-    -- See: multi/src/main.rs, db/src/journal.rs (Stream::cell_limits), db/src/multi/rotation.rs (rotation_plan)
+    -- See: multi/src/main.rs, db/src/log.rs (Stream::cell_limits), db/src/multi/rotation.rs (rotation_plan)
     when: NodeStarted(node)
 
     requires: node.flags.q_cell_ms > 0
 
-    ensures: LogTierOpened(node, CellLimits(node.flags.q_cell_ms, node.flags.quota_bytes, node.flags.max_record_bytes, node.flags.journal))
+    ensures: LogTierOpened(node, CellLimits(node.flags.q_cell_ms, node.flags.quota_bytes, node.flags.max_record_bytes, node.flags.log))
 }
 
 rule UnsetCellLimitsFailClosed {

@@ -70,7 +70,7 @@ pub enum HeadError {
 
 pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Positions refer to the effective journal history.
+/// Positions refer to the effective log history.
 /// A Kafka adapter reads through its raw barrier before projecting the observed prefix.
 pub trait FencedLog: Send + Sync {
     type Batch;

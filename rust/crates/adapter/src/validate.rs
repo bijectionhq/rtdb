@@ -314,7 +314,7 @@ pub(super) fn read_refusal(
 
     let invalid = || Status::internal("invalid adapter read surviving cut");
     let cut = match reason {
-        Reason::JournalRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
+        Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
         Reason::HistoryTruncated(cut) => cut,
         _ => return Ok(()),
     };

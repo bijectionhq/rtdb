@@ -61,12 +61,12 @@ After an online compactor reset or primary recovery, compacted object keys carry
 
 **What differs.**
 Upstream `LocalLog` writes only `0x1E` frame separators, reads only the final trailer on startup (`readLatestSubmittedOffset`), and leaves partial bytes on append failure.
-RTDB adds `0x1D` (retired), `0x1C` (sealed/encrypted), and `0x1B` (retired and sealed) separators, and prefixes journals under sealed erasure or native event history with a 24-byte `\x1aRTDBJ01`+UUID lineage header.
+RTDB adds `0x1D` (retired), `0x1C` (sealed/encrypted), and `0x1B` (retired and sealed) separators, and prefixes logs under sealed erasure or native event history with a 24-byte `\x1aRTDBJ01`+UUID lineage header.
 On startup, `inspect` walks every frame to validate the custody profile and 2^48 offset bound and rejects a torn final frame.
 On an append write error, RTDB truncates the partial batch and re-syncs the file.
 
 **Why.**
-Crypto-shredding erasure and lineage-bound native journals need per-frame retirement/sealing markers and identity verification.
+Crypto-shredding erasure and lineage-bound native logs need per-frame retirement/sealing markers and identity verification.
 Rolling back partial appends and validating frames on startup prevent torn tails from corrupting recovery.
 
 **What a user sees.**
@@ -75,7 +75,7 @@ Sealed, retired, or lineage-headed local logs cannot be opened by upstream XTDB.
 
 **Where in the code.**
 - `RC/storage/src/log/local.rs` (`inspect`, `RECORD_SEPARATOR`, `RETIRED_SEPARATOR`, `SEALED_SEPARATOR`, `RETIRED_SEALED_SEPARATOR`)
-- `RC/storage/src/log/journal_file.rs`
+- `RC/storage/src/log/log_file.rs`
 - `RC/node/src/database.rs`
 
 ### 1.4 Local-log write batching and Apple `F_FULLFSYNC` opt-out
@@ -88,7 +88,7 @@ Plain inline tails can read recent frames in one file read.
 On Apple platforms, RTDB calls `F_FULLFSYNC` (falling back to `fsync` on `ENOTSUP`/`EINVAL`/`ENOTTY`) and exposes `RTDB_APPLE_SYNC=fsync` to weaken sync for local development.
 
 **Why.**
-The writer owns the journal handle and keeps filesystem synchronization off the async executor.
+The writer owns the log handle and keeps filesystem synchronization off the async executor.
 The Apple opt-out allows local development with ordinary `fsync`.
 
 **What a user sees.**
@@ -304,8 +304,8 @@ RTDB's replication driver keeps upstream's leader/follower election and log-proc
 - The term fence uses an explicit `Voided` state and checked arithmetic instead of upstream's `Long.MAX_VALUE` sentinel.
 - Read-back identity matches staged writes by SHA-256 frame fingerprint and pointer identity (`readback_identity`) rather than `txId` alone.
 - Progress watchers continue serving already-applied prefixes after a driver fault, fail only unmet waits, and clear the terminal fault on explicit driver restart (`clear_terminal`), whereas upstream `Watchers.notifyError` fails every subsequent await.
-- On term-fencing journals (Logkeeper, placed deployments), leadership promotes only with an external writer grant and an empty read.
-- RTDB adds `wire_await_time` (awaiting by system time), catalog/serving checkpoints, offline journal repair (`repair-checkpoint`, `retain-repair-base`), and an active standalone `compactor` command that opens followers and publishes for a separate writer.
+- On term-fencing logs (Logkeeper, placed deployments), leadership promotes only with an external writer grant and an empty read.
+- RTDB adds `wire_await_time` (awaiting by system time), catalog/serving checkpoints, offline log repair (`repair-checkpoint`, `retain-repair-base`), and an active standalone `compactor` command that opens followers and publishes for a separate writer.
 
 **Why.**
 These changes harden leader handoff, avoid sentinel-overflow edge cases, prevent already-committed reads from failing after a recoverable fault, and support hosted and standalone compactor topologies.
@@ -339,7 +339,7 @@ RTDB rejects custom Java Kafka Connect converters, transforms and OAuth callback
 Built-in Connect pipelines gain schema-registry data-contract rules and DLQ support without a JVM.
 
 **Where in the code.**
-- `RC/journal-logkeeper/src/`
+- `RC/logkeeper/src/`
 - `RC/kafka/src/config.rs`
 - `RC/kafka/src/connect/converter.rs`
 - `RC/kafka/src/connect/transforms.rs`

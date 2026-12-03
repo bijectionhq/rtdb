@@ -212,7 +212,7 @@ impl ReplicationDriver {
                 || !permits_interactive
             {
                 return Err(invalid(
-                    "An interactive attachment requires the standalone single journal",
+                    "An interactive attachment requires the standalone single log",
                 ));
             }
             let request = attachment
@@ -854,7 +854,7 @@ impl ReplicationDriver {
                 && let Some(builder) = self
                     .serving_search
                     .as_ref()
-                    .filter(|builder| builder.journals_deltas())
+                    .filter(|builder| builder.logs_deltas())
             {
                 let leader = self.leader.as_ref().ok_or_else(term_ended)?;
                 let snapshot = leader

@@ -16,11 +16,11 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_stream_journal::{Lsn, log::{Digest32, Next}};
+use rtdb_stream_log::{Lsn, log::{Digest32, Next}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
@@ -56,7 +56,7 @@ pub enum ForkCut {
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
 /// its `cut`.
 /// The child's log continues the parent's after `log_through`, from the parent root object whose
-/// [`root_digest`](rtdb_stream_journal::log::root_digest) is `parent_root`: the root the child head's `RootBasis::Fork`
+/// [`root_digest`](rtdb_stream_log::log::root_digest) is `parent_root`: the root the child head's `RootBasis::Fork`
 /// names as its `prev`, whose last masking position is `last_masking`. That is a root Logkeeper's basis checked, at or
 /// below `at`: a parked parent's root is both, an awake parent's flush root is not one Logkeeper can name yet.
 /// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
@@ -462,7 +462,7 @@ impl super::MultiDatabase {
         if let Some(seat) = self.stream.seat() {
             return Ok(seat.log.query(&seat.segment).await.map_err(super::seat::log_anomaly)?.last_masking);
         }
-        Ok(self.stream.head_lin().await.map_err(crate::journal::journal_error)?.last_masking)
+        Ok(self.stream.head_lin().await.map_err(crate::db_log::db_log_error)?.last_masking)
     }
 }
 

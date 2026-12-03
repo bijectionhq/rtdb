@@ -272,7 +272,7 @@ message FundedAppointment {
   Basis basis = 2;
   sint64 reading_micros = 3;
   sint64 decision_before_micros = 4;
-  sint64 journal_before_micros = 5;
+  sint64 log_before_micros = 5;
   bytes certificate_sha256 = 6;
 }
 
@@ -650,7 +650,7 @@ enum AnomalyCategory {
 message Error {
   AnomalyCategory category = 1;
   // A failed Transact requirement uses conflict / rtdb/requirement-failed.
-  // A funded original whose durability signed time places past its journal
+  // A funded original whose durability signed time places past its log
   // cutoff is refused with conflict / rtdb.clock/late-durability.
   string code = 2;
   string message = 3;

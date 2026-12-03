@@ -14,14 +14,14 @@ The unit of safety is one deployment, including its storage generation and Logke
 A worker crash clears the writer's in-memory intake, speculative state, and live index.
 Recovery must work with empty replacement caches.
 Any number of compute workers may disappear together, including the whole fleet.
-A separate Logkeeper process crash preserves its journal if the disk survives, while permanent disk loss destroys that copy.
+A separate Logkeeper process crash preserves its log if the disk survives, while permanent disk loss destroys that copy.
 Messages and replies may be delayed, dropped, duplicated, or delivered after a lease expires.
 An expired lease may trigger replacement, and fencing must remain safe if the previous writer is still running.
 
 The normal recovery claim assumes surviving S3 objects, a consistent authoritative directory, the original decryption keys, and access to an intact quorum of the currently authoritative Logkeeper ensemble.
 A three-member ensemble requires a quorum of two.
-Durable Logkeeper replies assume successful journal sync, and quorum votes must come from distinct, correctly bound journals admitted to the ensemble.
-A process restarted with its old journal and an empty process listening on the old address are separate model transitions.
+Durable Logkeeper replies assume successful log sync, and quorum votes must come from distinct, correctly bound logs admitted to the ensemble.
+A process restarted with its old log and an empty process listening on the old address are separate model transitions.
 In multi mode, the durable log contains resolved transactions on Logkeepers and the writer's intake is in memory.
 Kafka inputs alone cannot reconstruct that log. [Log wiring](../../rust/crates/multi/src/logs.rs#L83-L119) · [Quorum and address resolution](../../rust/crates/multi/src/deployment.rs#L192-L217) · [Process startup](../../rust/crates/multi/src/process.rs#L151-L159)
 
@@ -65,8 +65,8 @@ An ensemble replacement must preserve the old committed suffix before acknowledg
 A read that succeeds at a supported basis sees the state at that basis.
 A checkpoint-only snapshot serves supported reads at or below its checkpoint and cannot satisfy a request for a later basis.
 
-**S6 · A quorum represents real journals.** A new blank disk at a previously used address must enter through a safe admission or repair path before its vote represents an existing replica.
-A failed journal open must leave that instance ineligible for quorum routing.
+**S6 · A quorum represents real logs.** A new blank disk at a previously used address must enter through a safe admission or repair path before its vote represents an existing replica.
+A failed log open must leave that instance ineligible for quorum routing.
 Check these as target properties and attempt to produce counterexamples for the current startup and address-binding paths.
 
 **S7 · A keyed retry has one effect.** Within the supported idempotency window, replaying an eligible command under the same key after loss of its response returns the original committed outcome with no second mutation.
@@ -84,8 +84,8 @@ Relevant implementation paths include [writer recovery](../../rust/crates/logkee
 ### Failure cases that should be reachable
 
 - A writer issues an async receipt and crashes before quorum append, and the pending write is absent after recovery.
-- Two of three journals are unreachable, and a writer cannot reopen while that quorum remains unavailable.
-- A write reaches only two journals before any checkpoint covers it, both copies are permanently destroyed, and the write is absent from the surviving S3 checkpoint and journal.
+- Two of three logs are unreachable, and a writer cannot reopen while that quorum remains unavailable.
+- A write reaches only two logs before any checkpoint covers it, both copies are permanently destroyed, and the write is absent from the surviving S3 checkpoint and log.
 - Losing the directory or the encryption keys can make an otherwise intact S3 checkpoint unusable by the normal recovery path.
 
 These cases make the durability boundary explicit.
@@ -103,7 +103,7 @@ Compaction workers can be modeled as background I/O load and resumable work.
 
 Treat recovery time as a separate staging measurement.
 Time the first correct read at a defined basis, the first successful synchronous write, and the return to warm latency under a concurrent workload.
-Record the costs of lease expiry, placement and queueing, journal reopen, checkpoint request count, replay bytes, and hot-cache refill.
+Record the costs of lease expiry, placement and queueing, log reopen, checkpoint request count, replay bytes, and hot-cache refill.
 Use remote S3 and a production-like directory with a client ledger of acknowledged operations independent of the failed workers.
 The existing local benchmark verifies one killed writer with surviving nodes and batches of reconnecting clients. [Load harness](../../rust/crates/multi/tests/load.rs#L141-L225) · [Reported results](rtdb-multi-plan.md#L530-L560)
 
@@ -111,7 +111,7 @@ The existing local benchmark verifies one killed writer with surviving nodes and
 
 1. **Model the protocol in TLA+.**
    Start with one deployment, three Logkeepers, two successive writers, one checkpoint, and a handful of writes with distinct payloads.
-   Model pending messages and volatile state separately from synced journal state, published metadata, and durable objects.
+   Model pending messages and volatile state separately from synced log state, published metadata, and durable objects.
    Use actions for append, sync, acknowledge, seal, partial repair, checkpoint upload, directory publication, trim, loss, restart, and reopen.
    Add a commit to the reference history when it first gains durable quorum coverage, including a minority record that recovery subsequently commits and a commit whose client reply is lost.
 2. **Check safety first, then progress.**
@@ -126,7 +126,7 @@ The existing local benchmark verifies one killed writer with surviving nodes and
 4. **Prove the narrowest useful implementation contract in Verus.**
    Start with the pure `winner` and `plan_repair` logic, after checking that the current Rust fits the supported subset.
    Specify the selected reply's ordering and the repair boundary, given valid seal replies and the protocol's agreed-prefix invariant.
-   Keep network, async runtime, journal sync, and object-store contracts explicit at the proof boundary.
+   Keep network, async runtime, log sync, and object-store contracts explicit at the proof boundary.
    Any trusted external specification remains an assumption of the proof. [Verus](https://github.com/verus-lang/verus) · [Trusted components](https://verus-lang.github.io/verus/guide/tcb.html)
 5. **Choose one route to an unbounded protocol proof if needed.**
    Keep an inductive safety proof in TLAPS if the TLA+ model is the main artifact and the needed proof features fit.
@@ -143,12 +143,12 @@ For RTDB, keep Logkeeper quorum commits and use those ideas to guide bounded war
 ## First executable model
 
 [RTDBRecovery.tla](../../verification/multi/tla/RTDBRecovery.tla) models a single deployment on a fixed three-Logkeeper ensemble.
-The journal, checkpoint, and volatile writer state are passive values, and `Next` exposes the actions that update them to TLC's scheduler.
-Append delivery represents a durable journal write in one action.
+The log, checkpoint, and volatile writer state are passive values, and `Next` exposes the actions that update them to TLC's scheduler.
+Append delivery represents a durable log write in one action.
 The model tracks quorum commitment independently of the reply observed by the client.
 It preserves pending messages across writer crashes so that a delayed append can race a successor's seal.
 Checkpoint trim operates on transaction positions, with the production stream's extra boundary record folded into the checkpoint abstraction.
-The progress check assumes fair recovery steps, the available journal majority, and a replacement within the model's epoch bound.
+The progress check assumes fair recovery steps, the available log majority, and a replacement within the model's epoch bound.
 
 Run a configuration from the repository root using the [TLA+ 1.7.4 release jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4).
 
@@ -162,15 +162,15 @@ java -XX:+UseParallelGC -jar build/tla-tools/tla2tools.jar -workers 2 \
 
 | Configuration | TLC result |
 | --- | --- |
-| `RTDBRecovery.cfg` | Safety and eventual readiness hold across 342,407 distinct states with two write positions, two payloads, two epochs, and at most one lost journal. |
+| `RTDBRecovery.cfg` | Safety and eventual readiness hold across 342,407 distinct states with two write positions, two payloads, two epochs, and at most one lost log. |
 | `RTDBRecoveryRepeatedRestart.cfg` | The same properties hold across 52,259 distinct states with up to three epochs, one write position, and one payload. |
 | `RTDBRecoveryEarlyTrim.cfg` | `TrimFollowsPublication` fails when an uploaded pack grants trim permission before its directory publication. |
 | `RTDBRecoveryPartialSync.cfg` | `SyncedHistoryIsComplete` fails when a partially copied replica advertises the recovering epoch as synced. |
-| `RTDBRecoveryLostQuorum.cfg` | `AcknowledgedWritesSurvive` fails when the only two journals with the acknowledged write are lost before the checkpoint covers it. |
+| `RTDBRecoveryLostQuorum.cfg` | `AcknowledgedWritesSurvive` fails when the only two logs with the acknowledged write are lost before the checkpoint covers it. |
 | `RTDBRecoveryWitness.cfg` | The deliberately false `NoPostRestartReadAndWrite` invariant gives a reachable trace with a read of a pre-crash acknowledged write and a successful new write. |
 
 Run the configurations serially and give each run a distinct `-metadir` to retain its output separately.
-The next model extensions are fork and stream-generation trim isolation, ensemble replacement and journal identity, and client retry semantics.
+The next model extensions are fork and stream-generation trim isolation, ensemble replacement and log identity, and client retry semantics.
 
 ## Proof status
 
@@ -185,15 +185,15 @@ Each open refinement obligation must connect those transitions to the Rust code 
 | S3 · Checkpoint publication authorizes trim | Lean proves for arbitrary trace length that trim retains the boundary of a durable same-stream checkpoint and an inherited checkpoint alone grants no trim permission. | Establish durable pack completeness, monotonic boundaries, storage generation checks, and the Rust publication and trim refinement. |
 | S4 · Repair preserves the committed prefix | Fixed-ensemble TLC checks recovery selection and incomplete copying. | Prove the repair boundary and old-ensemble to new-ensemble handoff, including stale overwrite and failure during the copy. |
 | S5 · Readiness implies correct recovery | TLC checks writable readiness and reaches a post-restart read and write, and Lean proves the exact basis and upper bound of successful abstract checkpoint-only reads. | Show the actual readiness and query paths establish checkpoint completeness, enforce the basis, and refine those checks. |
-| S6 · A quorum represents real journals | TLC counterexamples for address reuse and early registration, plus a loopback reproduction of early registration with the Rust binary. | Reproduce address reuse against Rust and establish a durable identity and readiness contract for existing ensembles. |
-| S7 · A keyed retry has one effect | Lean proves at most one mutation under the same protected permit for arbitrary admitted clock samples and retry order. TLC checks delayed originals, legacy writers, changing application keys, early expiry and marker deletion as weakened controls. Verus checks production admission helpers, and the live-cell test loses a committed reply and reads one effect on a replacement. | Prove the full refinement of ordered journal recovery and the resolver's protected marker transaction. Ambiguous batches, transaction controls and extended writes return an unknown outcome. |
+| S6 · A quorum represents real logs | TLC counterexamples for address reuse and early registration, plus a loopback reproduction of early registration with the Rust binary. | Reproduce address reuse against Rust and establish a durable identity and readiness contract for existing ensembles. |
+| S7 · A keyed retry has one effect | Lean proves at most one mutation under the same protected permit for arbitrary admitted clock samples and retry order. TLC checks delayed originals, legacy writers, changing application keys, early expiry and marker deletion as weakened controls. Verus checks production admission helpers, and the live-cell test loses a committed reply and reads one effect on a replacement. | Prove the full refinement of ordered log recovery and the resolver's protected marker transaction. Ambiguous batches, transaction controls and extended writes return an unknown outcome. |
 | Conditional recovery liveness | Weak-fairness TLC checks for one deployment and an intact fixed-ensemble quorum. | Prove progress across the fault boundary with admissible demand, replacement compute, and the actual readiness and retry protocol. |
 
 [CheckpointTrim.lean](../../verification/multi/lean/CheckpointTrim.lean) distinguishes a deployment's own published checkpoint from an inherited read checkpoint.
 The proof preserves the trim invariant across arbitrary interleavings of epoch changes, uploads, publications, inheritance, and trim.
 Durable pack completeness is a premise at upload, and publication checks the writer epoch and preserves the previous boundary.
 [Quorum.lean](../../verification/multi/lean/Quorum.lean) proves intersection for any finite voting inventory and excludes a new stale append quorum when sealed members refuse the append.
-Applying that theorem to Logkeepers requires distinct inventory entries tied to the correct journals and a durable promise that survives restart.
+Applying that theorem to Logkeepers requires distinct inventory entries tied to the correct logs and a durable promise that survives restart.
 The kernel records the first outcome under an admitted key and replies from the committed receipt.
 A retry within the original window returns the original position and outcome without repeating its effect.
 The [kernel receipt laws](../../verification/rtdb/RTDB/Core/Resolve.lean) check first execution, receipt preservation and original replies.
@@ -218,41 +218,41 @@ lean verification/multi/lean/Quorum.lean
 ```
 
 [RTDBRecoveryIdentity.tla](../tla/RTDBRecoveryIdentity.tla) checks two independent ways to violate S6.
-With identity checks and eligibility after journal open enabled, TLC checks all 139 states of the bounded model.
-With `RTDBRecoveryIdentityReuse.cfg`, a write reaches two journals before a fresh journal takes over one of their addresses.
-A seal quorum made up of the fresh journal and the original journal that never held the write can then recover an empty history.
-With `RTDBRecoveryIdentityStartup.cfg`, registration followed by a failed journal open leaves the process eligible.
+With identity checks and eligibility after log open enabled, TLC checks all 139 states of the bounded model.
+With `RTDBRecoveryIdentityReuse.cfg`, a write reaches two logs before a fresh log takes over one of their addresses.
+A seal quorum made up of the fresh log and the original log that never held the write can then recover an empty history.
+With `RTDBRecoveryIdentityStartup.cfg`, registration followed by a failed log open leaves the process eligible.
 In a loopback cell, pass a regular file as the Logkeeper's `--data` path to reproduce the startup failure with the Rust binary.
 After 3.5 seconds, `status` reported one live Logkeeper while its advertised socket refused connections, and the process reported `Not a directory` during shutdown.
-The original reproduction ran against a revision that registered the logkeeper before opening its journal and identified replicas by their network addresses. [Historical registration path](https://github.com/bijectionhq/rtdb/blob/3beb2ab5d56abdde034660687ff5c04815fbf069/rust/crates/multi/src/process.rs#L168-L176)
-The current process opens and locks the journal before claiming membership.
-The client associates the endpoint with the durable journal ID and verifies each new session before sending commands.
-The journal checks the target identity on bound commands before acting.
-Activation identifies a set of journals and its quorum size, allowing different routes to the same membership.
+The original reproduction ran against a revision that registered the logkeeper before opening its log and identified replicas by their network addresses. [Historical registration path](https://github.com/bijectionhq/rtdb/blob/3beb2ab5d56abdde034660687ff5c04815fbf069/rust/crates/multi/src/process.rs#L168-L176)
+The current process opens and locks the log before claiming membership.
+The client associates the endpoint with the durable log ID and verifies each new session before sending commands.
+The log checks the target identity on bound commands before acting.
+Activation identifies a set of logs and its quorum size, allowing different routes to the same membership.
 Recovery, ordinary appends, serving checks, replica repair and retention use that same connection boundary. [Connection](../../rust/crates/logkeeper/src/client/connection.rs) · [Ensemble](../../rust/crates/logkeeper/src/client/ensemble.rs)
 
-### Journal identity and retirement
+### Log identity and retirement
 
-Deployment records retain the durable journal ID with every serving, copy and transfer route.
-When the directory knows a new route for the same journal, retirement uses that route.
-Each named journal must affirm retirement before disposal can settle.
+Deployment records retain the durable log ID with every serving, copy and transfer route.
+When the directory knows a new route for the same log, retirement uses that route.
+Each named log must affirm retirement before disposal can settle.
 
 ### Commissioning protected replay
 
-`rtdb-multi commission-replay-replicas --binding FILE --journal FILE` commissions
+`rtdb-multi commission-replay-replicas --binding FILE --log FILE` commissions
 the replay namespace and generation vault across three independent mounts. It first
-verifies that the initialized application journal has a signed three-domain ensemble.
+verifies that the initialized application log has a signed three-domain ensemble.
 Fleet fixes both namespace IDs when it reserves the pool. Repeating commissioning
 uses the original IDs after an interrupted release.
 
-`rtdb-multi check-replay-replicas --binding FILE --journal FILE` opens the
-replay and vault quorums and reports their identities and the journal failure domains.
+`rtdb-multi check-replay-replicas --binding FILE --log FILE` opens the
+replay and vault quorums and reports their identities and the log failure domains.
 A serving cell can open the same namespaces with one site missing.
 
 ## Archive restore and physical replay
 
 A verified archive checkpoint is a representation of the captured transaction prefix.
-Restore seals the serving journal and durably retains the last sealed replica position as the cutoff for compaction notices.
+Restore seals the serving log and durably retains the last sealed replica position as the cutoff for compaction notices.
 Replay still applies all transactions after the checkpoint and advances ordered replica progress.
 A compaction notice in the sealed prefix describes the old serving objects and does not change the restored catalog.
 Compaction after the cutoff remains eligible.
@@ -266,12 +266,12 @@ Filtering physical notices through the cutoff preserves the logical fold for eve
 The model keeps a compaction strictly after the cutoff.
 Dropping old transactions fails the first theorem, and suppressing every compaction fails the second.
 These theorems depend on the abstract event classification.
-The cell test exercises the earlier implementation with local storage and durable loopback journals.
+The cell test exercises the earlier implementation with local storage and durable loopback logs.
 The current recovery design installs the resolved effects covered by the selected checkpoint and its admitted suffix. [Recovery boundary](../../verification/kernel/1-logfold.md)
 
 ## Transfer protocol study
 
-[RTDBCellTransfer.tla](../tla/RTDBCellTransfer.tla) distinguishes fencing, the durable object and journal copies, the prepared receipt, route publication, activation, and source disposal.
+[RTDBCellTransfer.tla](../tla/RTDBCellTransfer.tla) distinguishes fencing, the durable object and log copies, the prepared receipt, route publication, activation, and source disposal.
 The model treats each of these as an atomic observation.
 It assumes an available source until authorized disposal and a destination with an independent physical identity.
 Its progress check assumes weak fairness for the steps that prepare and activate the destination.
@@ -290,7 +290,7 @@ Run a copy of the configuration for each independent control, using the same com
 | Change to baseline | Checked failure |
 | --- | --- |
 | `Mode = "early_route"` | The route points to a destination before both copies complete. |
-| `Mode = "ignore_journal"` | Objects alone can produce a ready receipt and the route lacks a durable journal. |
+| `Mode = "ignore_log"` | Objects alone can produce a ready receipt and the route lacks a durable log. |
 | `Mode = "early_disposal"` | The fenced source disappears before the destination is selected. |
 | `Mode = "reuse_identity"` | Disposal of the old physical identity removes the routed destination's objects. |
 | `Mode = "allow_two_writers"` | The destination opens while the source writer is still active. |
@@ -299,7 +299,7 @@ Run a copy of the configuration for each independent control, using the same com
 On the integrated source, 79 multi library tests and 53 loopback cell tests passed.
 The separate Logkeeper run passed 27 unit tests and 11 contract tests.
 The transfer test moves a restored checkpoint and ordered tail, returns to an earlier cell after the old serving residence is disposed, and checks the retained custody and query result.
-These runs used local stores and journals. S3 permissions and remote task-stop evidence still require provider qualification.
+These runs used local stores and logs. S3 permissions and remote task-stop evidence still require provider qualification.
 
 ## S3 erasure ordering
 

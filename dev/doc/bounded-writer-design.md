@@ -142,7 +142,7 @@ flowchart LR
 | Deleted | Replaced by |
 | --- | --- |
 | `BranchIndex` and in-database branches | the live index plus files; forks move to EG-W4 |
-| `RunPack::build`, `JOURNAL_CHECKPOINT_RECORDS` | flush cuts |
+| `RunPack::build`, `LOG_CHECKPOINT_RECORDS` | flush cuts |
 | `hydrate_cold_sql` and the cold SQL writer | open from the root plus the tail |
 | `branch_snapshot`, `SnapshotCache` | scans at a cut |
 | `BlockBoundary`, `BlockUploaded`, `TriesAdded` | `Publish`, `RootPublish`, `Removed` |

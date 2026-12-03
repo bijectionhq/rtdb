@@ -72,7 +72,7 @@ impl OwnedChange {
         Self::decode_fields(fields, id)
     }
 
-    /// Decodes a retained journal touch and takes ownership of its identity payload.
+    /// Decodes a retained log touch and takes ownership of its identity payload.
     pub fn from_owned_value(value: Value) -> Result<Self> {
         let Value::Struct(mut fields) = value else {
             return Err(change_feed_uncovered());

@@ -2,7 +2,7 @@ mod acknowledged;
 mod domain;
 mod head;
 pub use head::{FormatFloor, InstallRefusal};
-pub(crate) mod journal;
+pub(crate) mod db_log;
 mod multi;
 mod replay;
 mod signed_time;
@@ -12,11 +12,11 @@ pub use signed_time::{FoldedWitness, SignedTime, WitnessSource, WitnessedTime};
 pub use domain::{
     Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory,
 };
-pub use journal::epoch_keys::{EpochName, JournalKeys, KeyHomeJournalKeys};
+pub use db_log::epoch_keys::{EpochName, LogKeys, KeyHomeLogKeys};
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
-pub use rtdb_stream_journal::JournalId;
+pub use rtdb_stream_log::LogId;
 pub use multi::fork::{ForkFrom, ForkPoint, ParentRoot, RestorableRange};
 pub use multi::parent_roots::{ParentLogs, ParentRoots};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_cold, newest_root, put_birth_root};
@@ -27,6 +27,6 @@ pub use multi::adapter_erase::{EraseReach, EraseRows, EraseSelector, ErasedRows}
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
-pub use rtdb_format::journal::KeptFork;
+pub use rtdb_format::db_log::KeptFork;
 pub use multi::StoreReadTurn;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};

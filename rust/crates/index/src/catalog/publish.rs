@@ -97,7 +97,7 @@ pub enum Decision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogRefusal(pub Decision);
 
-/// What the catalog folds. `Publish` carries the record as journalled, with the descriptor of each output, because a
+/// What the catalog folds. `Publish` carries the record as logged, with the descriptor of each output, because a
 /// kernel output names only the object and its digest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogEvent {
@@ -109,7 +109,7 @@ pub enum CatalogEvent {
     /// Advances the ordered cursor without changing any table.
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
-    DropSketches(Vec<rtdb_format::journal::DroppedSketches>),
+    DropSketches(Vec<rtdb_format::db_log::DroppedSketches>),
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
     RetireTables(DropTableBatch),

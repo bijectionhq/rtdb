@@ -332,7 +332,7 @@ mod tests {
             domain: other,
             generation: 1,
         };
-        let context = Context::Journal { lsn: 10 };
+        let context = Context::DbLog { lsn: 10 };
         local.create(first).await.unwrap();
         local.create(second).await.unwrap();
         let sealed = seal_with_service(&local, first, context, b"record")

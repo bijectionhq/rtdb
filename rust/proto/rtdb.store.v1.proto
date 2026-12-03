@@ -268,9 +268,9 @@ message TimedAppendInput {
 message TimedAppendBegin {
   AppendRequest preview = 1;
   AppendRequest effect = 2;
-  bytes application_journal = 3;
+  bytes application_log = 3;
   int64 decision_before_micros = 4;
-  int64 journal_before_micros = 5;
+  int64 log_before_micros = 5;
   bytes receiver_certificate_sha256 = 6;
 }
 
@@ -282,7 +282,7 @@ message TimedAppendOutput {
 }
 
 message TimedAppendCommitment {
-  bytes journal = 1;
+  bytes db_log = 1;
   // Exact 16-byte incarnation UUID.
   bytes incarnation = 2;
   uint64 position = 3;
@@ -420,7 +420,7 @@ message WatchReply {
   bytes incarnation = 1;
   // The first version after `after` that wrote into a range, if one exists.
   optional uint64 touched = 2;
-  // Inspected journal prefix, including control records. Continue watching
+  // Inspected log prefix, including control records. Continue watching
   // from this cursor, which may fall between committed read cuts.
   uint64 through = 3;
   // Exact key admitted for a retained watch.

@@ -189,11 +189,11 @@ pub enum SubmitResult {
     },
 }
 
-/// The writer an admitted submit exchange is bound to: its database, the journal it appends to, and its epoch.
+/// The writer an admitted submit exchange is bound to: its database, the log it appends to, and its epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriterBinding {
     pub database: DatabaseId,
-    pub journal: Incarnation,
+    pub db_log: Incarnation,
     pub epoch: Epoch,
 }
 
@@ -226,7 +226,7 @@ pub trait EraseBackend: Send + Sync + 'static {
 /// Feed holds on one authenticated database route.
 #[async_trait::async_trait]
 pub trait HoldBackend: Send + Sync + 'static {
-    /// Admit the requested journal, record the feed hold, and return its applied cut, which follows the cursor.
+    /// Admit the requested log, record the feed hold, and return its applied cut, which follows the cursor.
     /// The hold expires once the folded keeper-witnessed lower bound reaches its `until`.
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
 }
@@ -477,7 +477,7 @@ fn submit_frames(
             let end_session = writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
                 reason: Some(Reason::Unavailable(_)
                     | Reason::Fenced(_)
-                    | Reason::JournalRegressed(_)
+                    | Reason::LogRegressed(_)
                     | Reason::HistoryTruncated(_)
                     | Reason::Gone(_)
                     | Reason::NotWriter(_)

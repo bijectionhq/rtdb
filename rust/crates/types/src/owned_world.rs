@@ -294,7 +294,7 @@ impl OwnedWorld {
         Ok(())
     }
 
-    /// The publication inherited when this world began its own journal.
+    /// The publication inherited when this world began its own log.
     pub fn inherited_system(&self) -> Timestamp {
         self.inherited_position().system_time
     }

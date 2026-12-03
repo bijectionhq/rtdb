@@ -40,7 +40,7 @@ The marker carries `cap`, the last commit position the restore kept visible, `at
 A cursor before `cap` reads the retained prefix through `cap` before receiving the marker.
 A cursor at `cap` receives the marker and resumes after `at` without rebuilding.
 A cursor in `(cap, at)` receives the marker, rebuilds from `cap`, and resumes after `at`.
-Feed holds pin the required journal suffix against trimming until history reaches their declared expiry.
+Feed holds pin the required log suffix against trimming until history reaches their declared expiry.
 A hold names its `until`; an absent one, or one beyond the maximum history window, refuses `OutOfWindow`.
 A pin expires once the folded keeper-witnessed lower bound on now reaches its `until`, never by a node's clock.
 A database holds at most 64 pins, and one more refuses `Overloaded{pins}`.
@@ -71,7 +71,7 @@ The Flight router matches `Verb::from_descriptor`, binds the authenticated datab
 The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
 The router can register Submit separately with `submit_exchange` and a `SubmitBackend` scoped to the admitted route.
 Use `Verb::from_frame` to validate the command schema before acquiring the writer binding.
-Read returns an explicit journal regression and its surviving cut in the existing exchange.
+Read returns an explicit log regression and its surviving cut in the existing exchange.
 A caller can request the frame digest for that read cut and the original write positions of the returned rows.
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
 A fold-backed reader can use `held_cut_evidence` to check the retained digest at the admitted cursor.
@@ -85,10 +85,10 @@ The server registers Read, Submit, Changes, Handoff, Erase and Hold in productio
 The node's Flight router serves the lifecycle verbs with `lifecycle_exchange` over the `AdapterLifecycleRoute` hook, which `rtdb-multi node --control ADDR` installs as a `LifecycleRelay` bound to the authenticated principal; the relay forwards each request to the control process, which authorizes and acts.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
-The binding carries the database id, the journal incarnation and the writer epoch; the backend must check the journal and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
-The Hold backend receives a `FeedHoldRequest` with the journal, retry ID, cursor and history-time deadline already decoded.
-It uses `FeedHoldRequest::into_hold` with the admitted database id, authenticated client principal and ordered hold ID to construct the journal entry.
-The ordered backend scopes retries to the authenticated principal and journal and returns the original applied cut.
+The binding carries the database id, the log incarnation and the writer epoch; the backend must check the log and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
+The Hold backend receives a `FeedHoldRequest` with the log, retry ID, cursor and history-time deadline already decoded.
+It uses `FeedHoldRequest::into_hold` with the admitted database id, authenticated client principal and ordered hold ID to construct the log entry.
+The ordered backend scopes retries to the authenticated principal and log and returns the original applied cut.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 An initial handoff can omit `from_epoch` so the same ordered operation resolves the authenticated current writer.
 A supplied epoch is the caller's predecessor fence.

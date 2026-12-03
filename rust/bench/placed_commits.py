@@ -130,7 +130,7 @@ def cell(binary, data, logs):
     ports = set()
     while len(ports) < 9:
         ports.add(free_port())
-    directory, pg, flight_port, node_pg, node_flight, health, *journals = sorted(ports)
+    directory, pg, flight_port, node_pg, node_flight, health, *logs = sorted(ports)
 
     def address(port):
         return f"127.0.0.1:{port}"
@@ -169,9 +169,9 @@ flightSql:
             return process.pid
 
         start("directory", directory, "directory", *state, "--listen", address(directory))
-        for index, port in enumerate(journals):
-            start(f"journal-{index}", port, "logkeeper", *remote, "--listen", address(port),
-                  "--data", data / f"journal-{index}", "--zone", f"zone-{index}")
+        for index, port in enumerate(logs):
+            start(f"log-{index}", port, "logkeeper", *remote, "--listen", address(port),
+                  "--data", data / f"log-{index}", "--zone", f"zone-{index}")
         writer = start("writer", node_flight, "node", *remote, "--config", config, "--zone", "writer",
                        "--storage-root", data / "objects", "--keys", data / "keys",
                        "--cache", data / "cache", "--cell-secret", secret)

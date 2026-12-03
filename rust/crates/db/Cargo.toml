@@ -7,9 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-dst = ["rtdb-types/dst", "rtdb-stream-journal/dst"]
+dst = ["rtdb-types/dst", "rtdb-stream-log/dst"]
 # The `LogCell` test harness, for crates that test over a memory head register.
-test-util = ["rtdb-stream-journal/testing"]
+test-util = ["rtdb-stream-log/testing"]
 
 [dependencies]
 async-trait.workspace = true
@@ -34,7 +34,7 @@ rtdb-trie.workspace = true
 rtdb-types.workspace = true
 rtdb-lineage.workspace = true
 rtdb-maintenance.workspace = true
-rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
+rtdb-stream-log = { package = "rtdb-logkeeper", path = "../logkeeper" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -55,7 +55,7 @@ async-trait.workspace = true
 rtdb-db = { path = ".", features = ["test-util"] }
 keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-directory.workspace = true
-rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
+rtdb-stream-log = { package = "rtdb-logkeeper", path = "../logkeeper", features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

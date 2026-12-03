@@ -346,15 +346,15 @@ pub enum FoldMetaEffect {
     StoreWriterFence { incarnation: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { incarnation: [u8; 16], handoff: StoreWriterHandoff },
     ClaimStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
-    /// Raises the floor below which store history is no longer served; journalled as a `StorePurgeReclaim`, never in a
+    /// Raises the floor below which store history is no longer served; logged as a `StorePurgeReclaim`, never in a
     /// transaction.
     ReclaimStoreHistory { keep_from: u64 },
-    /// Attaches a secondary database under `name`; journalled as the default database's attach record, never in a
+    /// Attaches a secondary database under `name`; logged as the default database's attach record, never in a
     /// transaction.
     AttachDatabase { name: String, config: AttachedConfig },
     /// Detaches the secondary database attached under `name`.
     DetachDatabase { name: String },
-    /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
+    /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
     ForkMaterialized { at: u64 },
@@ -363,8 +363,8 @@ pub enum FoldMetaEffect {
     /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
     ForkReleased { child: [u8; 16] },
     /// A `HistoryPin` holds the database's history from `time` on under `name` until `expires`, at most
-    /// [`MAX_HISTORY_WINDOW`] after `time`; journalled, never in a transaction.
-    /// `at` is the position of that record, absent for an effect checked before it is journalled.
+    /// [`MAX_HISTORY_WINDOW`] after `time`; logged, never in a transaction.
+    /// `at` is the position of that record, absent for an effect checked before it is logged.
     Pin {
         name: String,
         time: Timestamp,

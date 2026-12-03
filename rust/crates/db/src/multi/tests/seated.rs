@@ -1,8 +1,8 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_stream_journal::log::{
+use rtdb_stream_log::log::{
     Appended, BoxFuture, CellId, DbId, DbRef, Digest32, FenceCertificate, ForkFrom as LogForkFrom, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogLimits,
-    LogResult, Member, Next, Page, PoolId, Predecessor, Query, Record as JournalRecord, RootBasis, SegmentId, SegmentRef, Versioned,
+    LogResult, Member, Next, Page, PoolId, Predecessor, Query, Record as DbLogRecord, RootBasis, SegmentId, SegmentRef, Versioned,
     RootFetch as _, WriterKey, chain_fold_leaves, db_ref, memory::{MemoryLog, MemoryLogHandle}, root_digest,
 };
 
@@ -68,7 +68,7 @@ async fn segment(handle: &MemoryLogHandle) -> SegmentRef {
 async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
-    let mut entry = crate::journal::Entry {
+    let mut entry = crate::db_log::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
     log.accept_on_minority(segment.id, writer.stream.encode(at, &mut entry, None).await.unwrap());
@@ -212,7 +212,7 @@ async fn fork_parked(cell: &Cell, handle: &MemoryLogHandle, parent: Uuid, sealed
 }
 
 /// The parent root a fork child's head names, from its `RootBasis::Fork`.
-fn fork_basis(head: &Head) -> (DbRef, rtdb_stream_journal::log::RootPrev) {
+fn fork_basis(head: &Head) -> (DbRef, rtdb_stream_log::log::RootPrev) {
     let Head::Cold { basis: RootBasis::Fork { parent, from: LogForkFrom::Root(prev), .. }, .. } = head else { panic!("a fork child's head is on a Fork basis") };
     (parent.clone(), (**prev).clone())
 }
@@ -237,8 +237,8 @@ async fn a_re_root_whose_basis_names_another_previous_root_or_other_leaves_is_re
     // The register's compare-and-set never inspects what it installs, so another log holds the same root on a basis
     // that only Logkeeper's own check admits.
     let forged = [
-        (rtdb_stream_journal::log::RootPrev { root: [9; 32], ..(*prev).clone() }, crate::multi::seat::REROOT_ROOT),
-        (rtdb_stream_journal::log::RootPrev { leaves: vec![[7; 32]], ..(*prev).clone() }, crate::multi::seat::REROOT_LEAVES),
+        (rtdb_stream_log::log::RootPrev { root: [9; 32], ..(*prev).clone() }, crate::multi::seat::REROOT_ROOT),
+        (rtdb_stream_log::log::RootPrev { leaves: vec![[7; 32]], ..(*prev).clone() }, crate::multi::seat::REROOT_LEAVES),
     ];
     for (prev, code) in forged {
         let other = MemoryLog::default();
@@ -309,7 +309,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     let forked = cell.storage.scratch(DATABASE).await.unwrap()
         .fork_cold(&named, &CHILD.to_string(), ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
-    let other = ParentRoot { prev: rtdb_stream_journal::log::RootPrev { root: [9; 32], ..named.prev.clone() }, ..named };
+    let other = ParentRoot { prev: rtdb_stream_log::log::RootPrev { root: [9; 32], ..named.prev.clone() }, ..named };
     other.adopt_child(&handle, DbId(CHILD), forked.root.clone()).await.unwrap();
 
     let cold = handle.head(DbId(CHILD)).await.unwrap();
@@ -932,13 +932,13 @@ async fn recovery_from_the_newest_root_never_asks_for_a_day_the_epoch_trim_passe
 
     cell.epochs.forget_epoch("memory", "memory", 0).await.unwrap();
     log.forget_epoch(0);
-    cell.journal_keys.take_asked();
+    cell.db_log_keys.take_asked();
     log.take_days_read();
 
     let (recovered, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert_eq!(super::visible_docs(&recovered).await, 2, "both days' writes survive in the newest root and the log above it");
     let (read, punctured) = log.take_days_read();
-    assert!(!cell.journal_keys.take_asked().contains(&0), "recovery asked the journal for the forgotten day's key");
+    assert!(!cell.db_log_keys.take_asked().contains(&0), "recovery asked the log for the forgotten day's key");
     assert!(!read.contains(&0), "recovery read a log record of the forgotten day");
     assert!(punctured.is_empty(), "recovery met a punctured day: {punctured:?}");
 }
@@ -1008,7 +1008,7 @@ impl Log for Forged {
     fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
     fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
     fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<JournalRecord>) -> BoxFuture<'a, LogResult<Appended>> {
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<DbLogRecord>) -> BoxFuture<'a, LogResult<Appended>> {
         self.inner.append(segment, at, records)
     }
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { self.inner.query(segment) }

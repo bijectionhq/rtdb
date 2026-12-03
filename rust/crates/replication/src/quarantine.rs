@@ -73,10 +73,10 @@ mod tests {
 
     #[test]
     fn a_deterministic_failure_is_refused_with_its_position_and_a_transient_one_passes_through() {
-        let refused = install_refused(7, Anomaly::fault("rtdb/journal-regressed", "bad"));
+        let refused = install_refused(7, Anomaly::fault("rtdb/log-regressed", "bad"));
         assert_eq!(refused.code, INSTALL_REFUSED);
         assert_eq!(refused.context.get("position").and_then(|value| value.as_u64()), Some(7));
-        assert_eq!(refused.context.get("reason").and_then(|value| value.as_str()), Some("rtdb/journal-regressed"));
+        assert_eq!(refused.context.get("reason").and_then(|value| value.as_str()), Some("rtdb/log-regressed"));
         let unavailable = Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/unavailable", "later");
         assert_eq!(install_refused(7, unavailable.clone()), unavailable);
         let newer = rtdb_format::require_format(rtdb_format::FORMAT_VERSION + 1).unwrap_err();

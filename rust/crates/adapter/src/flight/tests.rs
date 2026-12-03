@@ -142,7 +142,7 @@ impl SubmitBackend for TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
             database: BOUND,
-            journal: Incarnation([17; 32]),
+            db_log: Incarnation([17; 32]),
             epoch: Epoch(self.writer_epoch.load(Ordering::Acquire)),
         })
     }
@@ -454,7 +454,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
     let refusals = [
         Reason::Unavailable(proto::Empty {}),
         Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
-        Reason::JournalRegressed(proto::refusal::JournalRegressed { head: Some(cut(7)) }),
+        Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
         crate::gone(proto::refusal::GoneCause::Dropped),
         Reason::NotWriter(proto::Empty {}),
@@ -952,7 +952,7 @@ async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
 
 #[tokio::test]
 async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
-    let reason = proto::refusal::Reason::JournalRegressed(proto::refusal::JournalRegressed {
+    let reason = proto::refusal::Reason::LogRegressed(proto::refusal::LogRegressed {
         head: Some(cut(7)),
     });
     let request = proto::ReadRequest {
@@ -1393,10 +1393,10 @@ fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
 }
 
 #[test]
-fn adapter_held_read_checks_the_surviving_journal_identity() {
-    use proto::refusal::{JournalRegressed, Reason};
+fn adapter_held_read_checks_the_surviving_log_identity() {
+    use proto::refusal::{LogRegressed, Reason};
 
-    let reason = |head| Reason::JournalRegressed(JournalRegressed { head });
+    let reason = |head| Reason::LogRegressed(LogRegressed { head });
     let head = cut(4);
     assert!(validate::read_refusal(&reason(Some(head.clone())), Some(&DATABASE)).is_ok());
     assert!(validate::read_refusal(&reason(Some(head)), Some(&[9; 16])).is_err());
@@ -1477,8 +1477,8 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
 }
 
 #[tokio::test]
-async fn adapter_held_read_loss_after_a_page_names_that_journal() {
-    use proto::refusal::{JournalRegressed, Reason};
+async fn adapter_held_read_loss_after_a_page_names_that_log() {
+    use proto::refusal::{LogRegressed, Reason};
 
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
         let request = proto::ReadRequest {
@@ -1494,7 +1494,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_journal() {
                     },
                     Rows::empty(),
                 )),
-                Err(Reason::JournalRegressed(JournalRegressed {
+                Err(Reason::LogRegressed(LogRegressed {
                     head: Some(proto::Cut {
                         database_id: Bytes::copy_from_slice(&database),
                         ..cut(4)
@@ -1522,7 +1522,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_journal() {
             assert!(matches!(
                 reply.outcome,
                 Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-                    reason: Some(Reason::JournalRegressed(JournalRegressed { head: Some(head) })),
+                    reason: Some(Reason::LogRegressed(LogRegressed { head: Some(head) })),
                     ..
                 })) if head == cut(4)
             ));

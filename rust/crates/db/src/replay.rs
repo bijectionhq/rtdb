@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Arc};
 
-use rtdb_format::journal::{Hold, Record, StoreHoldChange};
+use rtdb_format::db_log::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
     fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
@@ -11,35 +11,35 @@ use rtdb_index::{
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_store::ObjectStore;
-use rtdb_stream_journal::{Epoch, JournalError, Lsn};
+use rtdb_stream_log::{Epoch, DbLogError, Lsn};
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next, replay_order};
+use crate::db_log::{Entry, Stream, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
 /// Maps log positions to application positions, `offset` apart: a fork child's log continues its parent's from the
 /// Logkeeper root its basis names, while its own records follow the parent root it inherits, which may be newer
 /// ([`FoldMeta::log_offset`]).
 #[derive(Clone, Copy)]
-pub(crate) struct JournalCoordinates {
+pub(crate) struct LogCoordinates {
     pub(crate) offset: u64,
 }
 
-impl JournalCoordinates {
+impl LogCoordinates {
     pub(crate) fn position(self, lsn: Lsn) -> Result<u64> {
-        self.offset.checked_add(lsn.0).ok_or_else(|| invalid("The journal position overflows the basis"))
+        self.offset.checked_add(lsn.0).ok_or_else(|| invalid("The log position overflows the basis"))
     }
 
     pub(crate) fn lsn(self, position: u64) -> Result<Lsn> {
         position.checked_sub(self.offset).map(Lsn)
-            .ok_or_else(|| invalid("The basis precedes the journal suffix"))
+            .ok_or_else(|| invalid("The basis precedes the log suffix"))
     }
 }
 
-/// An applied `RootPublish` and its journal position.
+/// An applied `RootPublish` and its log position.
 #[derive(Clone)]
 pub(crate) struct RootPublished {
     pub(crate) at: Lsn,
@@ -58,7 +58,7 @@ impl RootPublished {
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub(crate) enum ReplayError {
-    /// The journal moved backwards (`rtdb/journal-regressed`): it ends below
+    /// The log moved backwards (`rtdb/log-regressed`): it ends below
     /// what this process applied, or holds another record at an applied position.
     Regressed(Anomaly),
     /// `resume` is the longest prefix replay had fully applied, which a later
@@ -74,7 +74,7 @@ impl ReplayError {
     }
 
     fn failed(error: Anomaly, resume: Option<Committed>) -> Self {
-        // A state with no records was never seeded from the journal.
+        // A state with no records was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
         Self::Failed { error, resume }
     }
@@ -108,12 +108,12 @@ impl Catalogs {
     }
 }
 
-/// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
-/// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the journal above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
+/// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
+/// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub(crate) struct Committed {
     pub(crate) transactions: TransactState,
     pub(crate) floor: Lsn,
-    pub(crate) journal_floor: Lsn,
+    pub(crate) log_floor: Lsn,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
     /// The parent root this incarnation was forked from, when its first record is `Forked`.
@@ -122,9 +122,9 @@ pub(crate) struct Committed {
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
-    pub(crate) coordinates: JournalCoordinates,
+    pub(crate) coordinates: LogCoordinates,
     pub(crate) store_purge_floor: u64,
-    /// The journal holds with no `Unhold` yet, which bound every trim (P7).
+    /// The log holds with no `Unhold` yet, which bound every trim (P7).
     pub(crate) holds: Holds,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub(crate) root: Option<RootPublished>,
@@ -139,11 +139,11 @@ pub(crate) struct Committed {
     opened_before_publish: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
-    pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
+    pub(crate) witnessed: Option<rtdb_stream_log::log::TimeWitness>,
     /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
     /// so its terminal is judged by its own append's witness; otherwise only the newest.
-    witnesses: std::collections::BTreeMap<Lsn, rtdb_stream_journal::log::TimeWitness>,
-    /// The digest of the journal bytes at `head`, when this state read them.
+    witnesses: std::collections::BTreeMap<Lsn, rtdb_stream_log::log::TimeWitness>,
+    /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
 
@@ -227,22 +227,22 @@ impl Committed {
         if !self.retained_bytes_complete || self.tail.is_none() {
             return Ok(false);
         }
-        let head = stream.head().await.map_err(journal_error)?;
+        let head = stream.head().await.map_err(db_log_error)?;
         if head < self.head {
-            return Err(journal_head_regressed(head, self.head));
+            return Err(log_head_regressed(head, self.head));
         }
         if head > self.head {
             return Ok(false);
         }
         let page = match stream.read(self.head).await {
             Ok(page) => page,
-            Err(JournalError::Trimmed { .. }) => return Ok(false),
-            Err(error) => return Err(journal_error(error)),
+            Err(DbLogError::Trimmed { .. }) => return Ok(false),
+            Err(error) => return Err(db_log_error(error)),
         };
         if page.head < self.head {
-            return Err(journal_head_regressed(page.head, self.head));
+            return Err(log_head_regressed(page.head, self.head));
         }
-        if page.head != self.head || page.floor != self.journal_floor {
+        if page.head != self.head || page.floor != self.log_floor {
             return Ok(false);
         }
         let [(at, bytes)] = page.records.as_slice() else { return Ok(false); };
@@ -250,21 +250,21 @@ impl Committed {
             return Ok(false);
         }
         if !self.replayed(stream, *at, bytes).await? {
-            return Err(journal_record_regressed(*at));
+            return Err(log_record_regressed(*at));
         }
         Ok(true)
     }
 
-    /// A state over `head`, with no journal record applied yet.
+    /// A state over `head`, with no log record applied yet.
     fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<RootPublished>) -> Self {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
-        let coordinates = JournalCoordinates { offset: head.meta.log_offset() };
+        let coordinates = LogCoordinates { offset: head.meta.log_offset() };
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
             floor,
-            journal_floor: floor,
+            log_floor: floor,
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             forked: None,
@@ -363,7 +363,7 @@ impl Committed {
     ) -> std::result::Result<Self, ReplayError> {
         let end = match stream.head().await {
             Ok(end) => end,
-            Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
+            Err(error) => return Err(ReplayError::failed(db_log_error(error), previous)),
         };
         Self::read_prefix(stream, catalogs, end, previous).await
     }
@@ -376,7 +376,7 @@ impl Committed {
         mut previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
-            return Err(ReplayError::Regressed(journal_head_regressed(end, state.head)));
+            return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
             return Self::open(stream, catalogs, end).await;
@@ -390,7 +390,7 @@ impl Committed {
         loop {
             let page = match stream.read(from).await {
                 Ok(page) => page,
-                Err(error @ JournalError::Trimmed { floor }) => {
+                Err(error @ DbLogError::Trimmed { floor }) => {
                     match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
                         replay_order::TrimProgress::RetainPrefix => {
                             verify = None;
@@ -401,29 +401,29 @@ impl Committed {
                         // The records this state needs were trimmed: open again from the newest root.
                         replay_order::TrimProgress::Restart => return Self::open(stream, catalogs, end).await,
                         replay_order::TrimProgress::Unavailable => {
-                            return Err(ReplayError::failed(journal_error(error), Some(state)));
+                            return Err(ReplayError::failed(db_log_error(error), Some(state)));
                         }
                     }
                 }
-                Err(error) => return Err(ReplayError::failed(journal_error(error), Some(state))),
+                Err(error) => return Err(ReplayError::failed(db_log_error(error), Some(state))),
             };
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
-                return Err(ReplayError::failed(invalid("The journal page has invalid bounds"), Some(state)));
+                return Err(ReplayError::failed(invalid("The log page has invalid bounds"), Some(state)));
             }
             if page.floor > state.floor {
                 state.trim_to(page.floor);
             }
-            state.journal_floor = page.floor;
+            state.log_floor = page.floor;
             let mut records = page.records.into_iter().take_while(|(lsn, _)| *lsn <= end);
             if let Some(at) = verify.take() {
                 let Some((lsn, bytes)) = records.next().filter(|(lsn, _)| {
                     replay_order::admits_page_position(page.floor.0, page.head.0, end.0, at.0, lsn.0)
                 }) else {
-                    return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
+                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
                 };
                 match state.replayed(stream, lsn, &bytes).await {
                     Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
-                    Ok(false) => return Err(ReplayError::Regressed(journal_record_regressed(at))),
+                    Ok(false) => return Err(ReplayError::Regressed(log_record_regressed(at))),
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 }
             }
@@ -431,7 +431,7 @@ impl Committed {
                 if !replay_order::following(state.head.0).is_some_and(|expected| {
                     replay_order::admits_page_position(page.floor.0, page.head.0, end.0, expected, lsn.0)
                 }) {
-                    return Err(ReplayError::failed(invalid("The journal page does not supply the next record"), Some(state)));
+                    return Err(ReplayError::failed(invalid("The log page does not supply the next record"), Some(state)));
                 }
                 let (entry, charge) = match stream.decode_charged(lsn, &bytes).await {
                     Ok(entry) => entry,
@@ -441,18 +441,18 @@ impl Committed {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 // A failed entry may have applied part of itself, so the state
-                // is no longer a prefix of the journal.
+                // is no longer a prefix of the log.
                 state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
                 state.tail = Some(Sha256::digest(&bytes).into());
             }
             match replay_order::after_page(from.0, state.head.0, end.0) {
                 replay_order::PageProgress::Complete => {
-                    state.holds.discard_trimmed(state.journal_floor);
+                    state.holds.discard_trimmed(state.log_floor);
                     return Ok(state);
                 }
                 replay_order::PageProgress::Fetch(following) => from = Lsn(following),
                 replay_order::PageProgress::Unavailable => {
-                    return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
+                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
                 }
             }
         }
@@ -467,28 +467,28 @@ impl Committed {
         while decoded.last().map_or(from <= end, |last| last.at < end) {
             let page = match stream.read(from).await {
                 Ok(page) => page,
-                Err(JournalError::Trimmed { floor: trimmed }) if decoded.is_empty() => {
+                Err(DbLogError::Trimmed { floor: trimmed }) if decoded.is_empty() => {
                     from = trimmed;
                     continue;
                 }
                 // A trim during the read moved the floor past records already decoded.
-                Err(JournalError::Trimmed { .. }) => return Box::pin(Self::open(stream, catalogs, end)).await,
-                Err(error) => return Err(ReplayError::failed(journal_error(error), None)),
+                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(stream, catalogs, end)).await,
+                Err(error) => return Err(ReplayError::failed(db_log_error(error), None)),
             };
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
-                return Err(ReplayError::failed(invalid("The journal page has invalid bounds"), None));
+                return Err(ReplayError::failed(invalid("The log page has invalid bounds"), None));
             }
             floor.get_or_insert(page.floor);
             if page.records.is_empty() {
                 if page.head < end {
-                    return Err(ReplayError::failed(journal_error(JournalError::Unavailable), None));
+                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), None));
                 }
                 break;
             }
             for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
                 let expected = decoded.last().map_or(Some(page.floor.max(from).0), |last| replay_order::following(last.at.0));
                 if expected != Some(lsn.0) {
-                    return Err(ReplayError::failed(invalid("The journal page does not supply the next record"), None));
+                    return Err(ReplayError::failed(invalid("The log page does not supply the next record"), None));
                 }
                 let (entry, charge) = stream.decode_charged(lsn, &bytes).await
                     .map_err(|error| ReplayError::failed(error, None))?;
@@ -517,7 +517,7 @@ impl Committed {
             _ => None,
         };
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
-            return Err(ReplayError::failed(invalid("The retained journal names no published catalog root"), None));
+            return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
         if root.is_none() && forked.is_none() {
             require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.record))
@@ -551,9 +551,9 @@ impl Committed {
             state.tail = Some(digest);
         }
         if state.head < end {
-            return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
+            return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
         }
-        state.holds.discard_trimmed(state.journal_floor);
+        state.holds.discard_trimmed(state.log_floor);
         Ok(state)
     }
 
@@ -565,7 +565,7 @@ impl Committed {
         self.retained_bytes = self.record_charges.iter().sum();
         self.retained_bytes_complete = true;
         self.floor = floor;
-        self.journal_floor = floor;
+        self.log_floor = floor;
         if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| previous.at < floor)
         {
@@ -600,7 +600,7 @@ impl Committed {
             .max(self.transactions.head().meta.store_history_floor()))
     }
 
-    /// Validate a materialized Store reply against the current journal, without applying its suffix.
+    /// Validate a materialized Store reply against the current log, without applying its suffix.
     pub(crate) async fn require_retained_store_delivery(
         &self, stream: &Stream, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
@@ -611,24 +611,24 @@ impl Committed {
         }
         require_store_closure_ready(head, buffers, ranges, served).await?;
         let check_closures = ranges.iter().any(needs_closure_check);
-        let end = stream.head().await.map_err(journal_error)?;
+        let end = stream.head().await.map_err(db_log_error)?;
         if end < self.head {
-            return Err(journal_head_regressed(end, self.head));
+            return Err(log_head_regressed(end, self.head));
         }
         let verify_seed = !self.records.is_empty();
         if end == self.head && !verify_seed {
             return Ok(());
         }
         let from = if verify_seed { self.head } else { next(self.head)? };
-        let page = stream.read(from).await.map_err(journal_error)?;
+        let page = stream.read(from).await.map_err(db_log_error)?;
         let mut expected = from;
         for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
             if lsn != expected {
-                return Err(journal_error(JournalError::Unavailable));
+                return Err(db_log_error(DbLogError::Unavailable));
             }
             if verify_seed && lsn == self.head {
                 if !self.replayed(stream, lsn, &bytes).await? {
-                    return Err(journal_record_regressed(self.head));
+                    return Err(log_record_regressed(self.head));
                 }
             } else {
                 // This scan admits no transaction effects. Timed transaction
@@ -653,7 +653,7 @@ impl Committed {
             "The assigned follower must catch up before it can confirm the Store floor"))
     }
 
-    /// Records the digest of the journal bytes of the record just applied at the head.
+    /// Records the digest of the log bytes of the record just applied at the head.
     pub(crate) fn read_back(&mut self, digest: [u8; 32]) {
         self.tail = Some(digest);
     }
@@ -663,7 +663,7 @@ impl Committed {
         if let Some(tail) = self.tail {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
-        // A state that applied its head without the journal bytes compares the record decoded.
+        // A state that applied its head without the log bytes compares the record decoded.
         let entry = stream.decode(lsn, bytes).await?;
         Ok(entry.epoch == self.epoch
             && self.records.last() == Some(&entry.record))
@@ -733,12 +733,12 @@ impl Committed {
 
     pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry, charge: u64) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
-            return Err(invalid("The journal records are out of order"));
+            return Err(invalid("The log records are out of order"));
         }
         for crate::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(rtdb_stream_journal::log::TimeWitness { lo, ..witness.clone() });
+            self.witnessed = Some(rtdb_stream_log::log::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
             self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
         }
@@ -823,7 +823,7 @@ impl Committed {
             }
             Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
             | Record::DeploymentRetirement { .. } => {
-                return Err(invalid("The journal holds a record of a retired writer protocol"));
+                return Err(invalid("The log holds a record of a retired writer protocol"));
             }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;

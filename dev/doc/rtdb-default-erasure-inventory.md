@@ -8,7 +8,7 @@ It covers generations reachable from the affected roots, including the source an
 An independent export has its own encryption keys and custody.
 An in-domain backup whose required generations have been erased refuses restoration after the physical deadline.
 
-The erasure at journal position `e` fixes the logical scope.
+The erasure at log position `e` fixes the logical scope.
 A new touching read requested at a cut below `e` after observing `e` receives the erasure refusal.
 A touching read on an earlier admitted view keeps its original answer until the recorded deadline `δₑ` and refuses from that deadline onward.
 The writer installs clean replacement roots and waits for the required drain before granting destruction for unreachable generations.
@@ -60,8 +60,8 @@ The original vault closes per-object key slots before the provider unlinks their
 The Local ledger persists the name digest and settlement cursor, so repeating an interrupted batch targets the same keys. [Local custody](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/storage/src/local_erasure.rs) · [Catalog tickets](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/storage/src/local_catalog.rs)
 
 That implementation enrolled a fresh native Local primary for public v1 Erase using `defaultLocalErasure: true` or `RTDB_DEFAULT_LOCAL_ERASURE=1` when the key was absent, with `defaultV1Serving`, `RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT`.
-The payload and journal directories and both private vaults must belong to the same original installation.
-The Local provider serializes enrollment with attachment, verifies that the payload and journal locations are pristine, and durably binds their directory and log identities to the checkpoint vault and database incarnation.
+The payload and log directories and both private vaults must belong to the same original installation.
+The Local provider serializes enrollment with attachment, verifies that the payload and log locations are pristine, and durably binds their directory and log identities to the checkpoint vault and database incarnation.
 The versioned storage marker requires this authority at reopen.
 Existing Classic histories and legacy sealed enrollments retain their current transaction paths without public Erase capability.
 The enrollment only covers the installation's own storage and delivery paths. [Original Local enrollment](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/storage/src/sealing/classic/local_erasure.rs)
@@ -87,7 +87,7 @@ After durable closure, the writer settles both log prefixes and the exact object
 The writer destroys the predecessor and orders completion after the original deadline.
 Read-back and restart verify the same closure, completed object cursor, destroyed predecessor and readable successor before arming the namespaced canonical receipt.
 Later checkpoints write under the successor.
-A later erasure skips a retired Local replica prefix only when its journal proof matches the completed object inventory and recovery root. [Driver order](https://github.com/bijectionhq/rtdb/blob/75659a8dd9ef198af1c585385993fcc3738ecc97/rust/crates/replication/src/driver/default_erasure_runtime.rs) · [Generation custody](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/crypt/src/file.rs)
+A later erasure skips a retired Local replica prefix only when its log proof matches the completed object inventory and recovery root. [Driver order](https://github.com/bijectionhq/rtdb/blob/75659a8dd9ef198af1c585385993fcc3738ecc97/rust/crates/replication/src/driver/default_erasure_runtime.rs) · [Generation custody](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/crypt/src/file.rs)
 
 ### Sealed Kafka
 

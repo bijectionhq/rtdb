@@ -14,7 +14,7 @@
 //! request/reply pairs, one at a time.
 
 use async_trait::async_trait;
-use rtdb_format::{PublishRecord, journal::Record};
+use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};

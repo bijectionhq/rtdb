@@ -399,18 +399,18 @@ pub trait ObjectStore: Send + Sync {
     /// Published checkpoint files survive a process restart on the same storage.
     fn syncs_checkpoints(&self) -> bool { false }
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
-    /// Opens the storage projection owned by an exact journal snapshot hold.
+    /// Opens the storage projection owned by an exact log snapshot hold.
     async fn open_log_snapshot(
         &self, _authority: Arc<dyn std::any::Any + Send + Sync>,
     ) -> rtdb_types::Result<Arc<dyn ObjectStore>> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.storage/snapshot-custody",
-            "The storage provider cannot open the journal's exact snapshot"))
+            "The storage provider cannot open the log's exact snapshot"))
     }
     /// Bounds SQL execution and transport even if the answer uses only in-memory rows.
     async fn catalog_delivery_lease(&self) -> rtdb_types::Result<Option<Arc<crate::ReadLease>>> {
         Ok(None)
     }
-    /// Admits one read of a captured catalog where the storage owner grants per-read custody: a hosted journal's
+    /// Admits one read of a captured catalog where the storage owner grants per-read custody: a hosted log's
     /// protected snapshot and the erasure custody its plaintext delivery holds. The returned value keeps that custody
     /// while it lives.
     /// Every other store returns `None` and keeps no reader state: a superseded file stays readable for the

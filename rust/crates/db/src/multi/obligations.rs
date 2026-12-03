@@ -13,7 +13,7 @@ pub struct Obligation {
     pub reason: ObligationReason,
 }
 
-/// What a database owes, folded at the head whose journal position is `through`.
+/// What a database owes, folded at the head whose log position is `through`.
 ///
 /// Positions grow across epochs, so a successor writer's folds order after its predecessor's, and the newest fold is
 /// the one with the highest `through`, so a conditional put that admits `through` at or above the stored one is correct.

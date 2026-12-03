@@ -6,7 +6,7 @@
 -- The consumer of this work is the scan operator.
 -- It reads the trie catalog to understand which files it has to read for a given query.
 -- A compaction job reads its captured catalog without registering with collection.
--- Where a hosted journal grants per-read custody, the job admits its captured catalog through that custody before opening its inputs, and that custody follows admitted provider requests through cancellation.
+-- Where a hosted log grants per-read custody, the job admits its captured catalog through that custody before opening its inputs, and that custody follows admitted provider requests through cancellation.
 -- Native compaction reserves the temporary buffers for each authenticated input range or for a whole-object input before downloading it.
 -- An authenticated input range that covers all of its decrypted frames can keep their buffer under its read reservation.
 -- Native compaction spools to the filesystem by default.

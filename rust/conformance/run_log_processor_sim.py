@@ -439,9 +439,9 @@ def selected_invocation(run):
             "Gradle selected different task options")
     streams = list(directory.glob("*.jsonl"))
     require(len(streams) == 1, "expected one selected JUnit worker stream")
-    journal = RecordedFile.read(streams[0])
-    frames = [json.loads(line) for line in journal.data.decode("utf-8").splitlines() if line.strip()]
-    plan = inspect_plan(journal.path, frames, journal.sha256)
+    log = RecordedFile.read(streams[0])
+    frames = [json.loads(line) for line in log.data.decode("utf-8").splitlines() if line.strip()]
+    plan = inspect_plan(log.path, frames, log.sha256)
     require(not plan["errors"] and plan["project"] == PROJECT and plan["task"] == TASK and len(plan["cases"]) == 1,
             "the JUnit worker did not record exactly one concrete selected case")
     case, = plan["cases"]
@@ -472,7 +472,7 @@ def selected_invocation(run):
     require(marker["entries"]["rtdb.simulation.trace"] == name and
             marker["entries"].get("rtdb.simulation.sha256") == recorded.sha256,
             "JUnit simulation tape link differs from the retained bytes")
-    return unique, selection, (lanes_file, selection_file, journal), recorded
+    return unique, selection, (lanes_file, selection_file, log), recorded
 
 
 def int_value(value, lower, upper=2**63 - 1):

@@ -26,7 +26,7 @@ verus! {
         SERVICE_HEADER@ + domain + big_endian(generation)
     }
 
-    pub open spec fn journal_binding(database: Seq<u8>, generation: u64, lsn: u64) -> Seq<u8> {
+    pub open spec fn log_binding(database: Seq<u8>, generation: u64, lsn: u64) -> Seq<u8> {
         associated_prefix(database, generation) + seq![3u8] + big_endian(lsn)
     }
 }
@@ -73,7 +73,7 @@ pub(super) fn service_prefix(domain: &[u8; 32], generation: u64) -> Vec<u8> {
 #[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(bytes)@ == old(bytes)@.push(3u8) + big_endian(lsn),
 ))]
-pub(super) fn bind_journal(bytes: &mut Vec<u8>, lsn: u64) {
+pub(super) fn bind_log(bytes: &mut Vec<u8>, lsn: u64) {
     bytes.push(3);
     bytes.extend_from_slice(&encode(lsn));
 }

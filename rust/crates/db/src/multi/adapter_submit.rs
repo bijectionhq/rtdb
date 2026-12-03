@@ -10,10 +10,10 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Incar
 
 use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
 
-/// The writer an adapter exchange binds to at admission: the journal it appends to and its tenure epoch.
+/// The writer an adapter exchange binds to at admission: the log it appends to and its tenure epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWriter {
-    pub journal: Incarnation,
+    pub db_log: Incarnation,
     pub epoch: u64,
 }
 
@@ -43,19 +43,19 @@ fn fenced(current: Option<u64>) -> Anomaly {
 }
 
 fn frame_unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The journal no longer retains the frame at the cut")
+    Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The log no longer retains the frame at the cut")
 }
 
 impl MultiDatabase {
     /// SHA-256 of the stored frame committed at `position`, the frame digest an adapter read's cut evidence names.
-    /// Refuses `rtdb.adapter/frame-unavailable` once the journal is trimmed below it.
+    /// Refuses `rtdb.adapter/frame-unavailable` once the log is trimmed below it.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.state();
         let lsn = state.coordinates.lsn(position)?;
-        if lsn < state.journal_floor || lsn > state.head {
+        if lsn < state.log_floor || lsn > state.head {
             return Err(frame_unavailable());
         }
-        let page = self.stream.read(lsn).await.map_err(crate::journal::journal_error)?;
+        let page = self.stream.read(lsn).await.map_err(crate::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
         Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
     }
@@ -64,7 +64,7 @@ impl MultiDatabase {
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.refresh().await?;
         match self.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { journal: adapter::journal_incarnation(self.incarnation()), epoch: epoch.0 }),
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_incarnation(self.incarnation()), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
         }
     }

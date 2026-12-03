@@ -17,7 +17,7 @@ use rtdb_index::store::{
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
-    TimeUnit, TimedJournalCutoff, Timestamp, Value,
+    TimeUnit, TimedLogCutoff, Timestamp, Value,
     rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimRegion, ClaimVerifier, LabelScope, NativeCheckpointCustody, NativeCustodyFence,
         NativeDependentCustodyOrder, NativeDependentCustodyScope, WRITTEN_BASIS_COLUMN},
 };
@@ -528,7 +528,7 @@ fn store_time_order() -> Anomaly {
 }
 
 fn timed_store_shape() -> Anomaly {
-    Anomaly::incorrect("rtdb.store/timed-append-shape", "A timed Store append needs a write and a finite window covering its journal cutoff")
+    Anomaly::incorrect("rtdb.store/timed-append-shape", "A timed Store append needs a write and a finite window covering its log cutoff")
 }
 
 fn timed_store_refused() -> Anomaly {
@@ -706,15 +706,15 @@ struct TimedStoreEvidence {
     certificate_sha256: [u8; 32],
 }
 
-impl From<TimedJournalCutoff> for TimedStoreEvidence {
-    fn from(cutoff: TimedJournalCutoff) -> Self {
+impl From<TimedLogCutoff> for TimedStoreEvidence {
+    fn from(cutoff: TimedLogCutoff) -> Self {
         Self { before: cutoff.before(), certificate_sha256: cutoff.certificate_sha256() }
     }
 }
 
 impl TimedStoreEvidence {
-    fn cutoff(self) -> Result<TimedJournalCutoff> {
-        TimedJournalCutoff::new(self.before, self.certificate_sha256).map_err(|_| invalid_record())
+    fn cutoff(self) -> Result<TimedLogCutoff> {
+        TimedLogCutoff::new(self.before, self.certificate_sha256).map_err(|_| invalid_record())
     }
 
     fn fingerprint(self, request: &CanonicalRequest) -> [u8; 32] {
@@ -824,19 +824,19 @@ impl ResolvedTransact {
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
 
-    /// The deadline a funded original's terminal settles against: the journal cutoff, or for a decision already
+    /// The deadline a funded original's terminal settles against: the log cutoff, or for a decision already
     /// refused, its own system time, so that its terminal refuses.
     pub(crate) fn funded_before(&self) -> Result<Option<Timestamp>> {
         if !self.receipt.decision_clock.is_some_and(|funding| funding.takes_terminal()) { return Ok(None); }
         Ok(Some(self.funded_guard()?.map_or(self.receipt.system_time, |(_, _, cutoff)| cutoff.before())))
     }
 
-    pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {
+    pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedLogCutoff)>> {
         if let Some(funding) = self.receipt.decision_clock
             && !matches!(self.receipt.outcome, Outcome::Refused { .. })
         {
             if funding.is_appointment() { return funding.appointment_guard(); }
-            return funding.journal_guard();
+            return funding.log_guard();
         }
         Ok(None)
     }

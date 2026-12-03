@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
 use rtdb_directory::{Db, DueKind, DueMarker, MemberKey, Millis, Pool, Registers, SegmentSubject, SubjectMember};
-use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, RootBasis, SegmentGenesis, SegmentId, WriterKey};
+use rtdb_logkeeper::log::{Head, KeeperId, Log, LogError, Member, RootBasis, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;

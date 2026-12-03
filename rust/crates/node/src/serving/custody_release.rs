@@ -32,7 +32,7 @@ pub use mounted::{
     custody_frame_commitment,
 };
 pub use original::{
-    AttachedCustodyCarrierJournal, OriginalCarrierObservations, OriginalCarrierReceipt,
+    AttachedCustodyCarrierLog, OriginalCarrierObservations, OriginalCarrierReceipt,
     InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment, same_original_installation,
 };
@@ -52,7 +52,7 @@ pub enum CarrierObservation {
 /// the original writer, response registration and admitted carrier at a current source barrier.
 /// Disposed requires a positive durable transport terminal.
 #[async_trait]
-pub trait CustodyCarrierJournal: Send + Sync {
+pub trait CustodyCarrierLog: Send + Sync {
     fn authority(&self, attachment: &dyn ServingDriver) -> Result<CustodyCarrierAuthority>;
     async fn writer_fence(&self, cancellation: &CancellationToken) -> Result<CustodyWriterFence>;
     async fn observe(
@@ -64,7 +64,7 @@ pub trait CustodyCarrierJournal: Send + Sync {
 
 pub struct ResponseRelease<'a> {
     pub driver: &'a dyn ServingDriver,
-    pub original: &'a dyn CustodyCarrierJournal,
+    pub original: &'a dyn CustodyCarrierLog,
     pub clock: &'a dyn Clock,
     pub cancellation: &'a CancellationToken,
 }
@@ -676,7 +676,7 @@ mod tests {
             observation: Mutex::new(None),
         };
         let original =
-            AttachedCustodyCarrierJournal::new(&driver, registration.authority, writer, &carrier)
+            AttachedCustodyCarrierLog::new(&driver, registration.authority, writer, &carrier)
                 .unwrap();
         let release = ResponseRelease {
             driver: &driver,

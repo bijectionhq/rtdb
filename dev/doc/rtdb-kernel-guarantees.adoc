@@ -31,12 +31,12 @@ The Multi adapter returns a typed restore marker for `cap ≤ after < marker`, i
 The reply carries no rows and grants no page coverage.
 A cursor at the cap can resume after the marker.
 A cursor strictly inside the undone interval rebuilds from the cap first. link:https://github.com/bijectionhq/rtdb/commit/c645c3621f635db519a75b32703550da4042fc3a[Adapter Changes and restore markers]
-For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and that table's logical history floor.
+For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the log trim floor and that table's logical history floor.
 A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
 An erasure at or below `through` hides the erased events at every page position.
 An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
-An explicit feed hold protects the journal suffix required by a starting cut from trimming, including after the consumer's session ends.
+An explicit feed hold protects the log suffix required by a starting cut from trimming, including after the consumer's session ends.
 In Multi, the fold expires the hold when the keeper-witnessed lower bound reaches its recorded deadline. link:../../rust/crates/index/src/fold_meta/pins.rs[Multi hold expiry]
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
 The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission link] checks equivalent Rust and Lean decisions and rejects omission of the logical history floor on either side.
@@ -53,7 +53,7 @@ Multi restores in place within retained history and keeps longer snapshots as pa
 
 G9 Declared loss::
 A surviving server cursor, checkpoint publication or client token above the surviving head is evidence of regression.
-After catch-up, a token above that head refuses with `rtdb/journal-regressed`.
+After catch-up, a token above that head refuses with `rtdb/log-regressed`.
 An overlapping frame that disagrees with a retained chain digest also reveals regression.
 Detection depends on surviving evidence outside the supported fault model.
 After detected loss, writes stop until an authorized, client-visible declaration creates a fresh successor at a cut `s` verified against the predecessor.
@@ -102,7 +102,7 @@ Its control keeps a surviving row after erasing another row on the same page. li
 The native release case needs to retain an affected read's fault if the page can also hold a surviving row, including a newer version of the same IID. link:https://github.com/bijectionhq/rtdb/commit/2ce0616597a5b83998708effde27326e446a1fcd[Storage refusal and scan boundary]
 It applies the clip refusal below the retained floor.
 The delivery classifier reports `rtdb/erased-under-view` only for an erasure stop or the history gate's erasure refusal. link:../../verification/rtdb/RTDB/Erase/Views.lean[Rooted key-read laws]
-The link:../../verification/rtdb/RTDB/System/Execution/ErasureRead.lean[physical-cut laws] derive each cut's recorded time from the batches through its journal position.
+The link:../../verification/rtdb/RTDB/System/Execution/ErasureRead.lean[physical-cut laws] derive each cut's recorded time from the batches through its log position.
 A Kafka barrier can advance the physical cut without changing that time or the observed erasure bound.
 Each affected Multi writer records the issuer's `Punctured` masking marker at its next root publication.
 The release case needs a cached touching read on an idle descendant to refuse at the deadline even before that publication. link:https://github.com/bijectionhq/rtdb/commit/57895481a6b5b15e4ff023c799ef67040a5c31ed[Ordered puncture marker]
@@ -113,7 +113,7 @@ An affected table's fresh counts and sketches derive from retained rows.
 An estimate is unavailable while those rows have yet to be incorporated.
 The catalog proof shows equality for matching retained rows and unaffected statistics.
 Its paired erasure control shows that clearing sketches can still reveal a difference through a retained pre-erase count. link:../../verification/rtdb/evidence/W5-fresh-stats-landed.md[Fresh estimates] · link:../../verification/rtdb/evidence/W7-erased-catalog-counts.md[Count disclosure control]
-Multi orders descendant sketch invalidation at a journal position so replicas replay it consistently.
+Multi orders descendant sketch invalidation at a log position so replicas replay it consistently.
 The native release case still needs to compare fresh estimates and schema across two histories that differ by an erased row, including after child reopen. link:../../rust/crates/db/src/multi/flush.rs[Ordered sketch invalidation]
 
 G12 Physical erasure and disposal::
@@ -175,8 +175,8 @@ The plaintext cache returns entries to a confined reader only for that family.
 The native gate needs an ancestor unit to remain readable and an unrelated family's unit to refuse after that unit was cached. link:https://github.com/bijectionhq/rtdb/commit/f9b9073a82643bfaa3592f39d29269d8eebd622c[Confined store and hot-cache controls]
 Default ERASE covers its issuer and descendants.
 The planned family-wide operation requires lineage-root authority and extends the scope to ancestors, siblings and their descendants. link:../../verification/kernel/6-erasure.md[Erase scope decision]
-The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's journal, replicas, ledger, objects and pending queue across foreign steps.
-Kafka discharges the journal and request premises for operations on another partition.
+The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's log, replicas, ledger, objects and pending queue across foreign steps.
+Kafka discharges the log and request premises for operations on another partition.
 Multi still needs the corresponding Logkeeper premises and the same-tenant fork erasure composition.
 
 G16 Name binding and lineage::
@@ -196,16 +196,16 @@ Publication waits for the predecessor's serving lease to have drained.
 G17 Location transparency::
 Lossless writer moves, keeper changes and reconfiguration preserve the acknowledged history, the retry outcomes and the meaning of logical read tokens.
 Placement changes can affect latency and cause retryable refusals.
-The journal epoch fences writers, and exact recovery restores the admitted prefix.
+The log epoch fences writers, and exact recovery restores the admitted prefix.
 The takeover bound follows G14.2.
 
 G18 Verifiable Multi history::
-Given the configured journal trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
+Given the configured log trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
 This evidence survives trims, writer and keeper changes, recovery and quorum loss.
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
-The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/journal-logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
+The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
 The revision-4 verifier checks the segment writer's seal and a chain rooted in a strongly consistent head observation.
 The inherited-record verifier fetches the parent's immutable root named by the fork and checks its digest, position, chain and basis.
 An awake parent can supply a newer application root than the Logkeeper root named in the child's basis.
@@ -228,7 +228,7 @@ The visibility proof preserves both coordinates when the raw cut advances throug
 The shared native helper computes the projected batch position and currently returns the recorded unprojected system time.
 The Kafka model gives both histories the same authorized write and clock input.
 An earlier off-scope write advances one raw assigned time from 20 to 21, while both scoped bases and logical times stay at 2. link:../../verification/rtdb/RTDB/System/Default/History.lean#L86[Raw receipt-time counterexample]
-The release case needs equal scoped receipts for identical authorized history and clock input when an off-scope batch advances the underlying journal time. link:rtdb-v1.allium[Scoped receipt contract] · link:../../rust/crates/replication/src/serving.rs[Shared receipt projection]
+The release case needs equal scoped receipts for identical authorized history and clock input when an off-scope batch advances the underlying log time. link:rtdb-v1.allium[Scoped receipt contract] · link:../../rust/crates/replication/src/serving.rs[Shared receipt projection]
 Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.
 The Lean laws derive noninterference from equality of projected histories and show that an erasure hidden by the scope preserves the admitted observation. link:../../verification/rtdb/RTDB/Read/Visibility.lean[Label projection laws]
 The Verus area checks that the production projection admits a winning version exactly when the scope can read it. link:../../verification/verus/label_projection/area.json[Production projection check]
@@ -246,7 +246,7 @@ G22 Legal holds and custody policy::
 Bijection owns legal holds, pins, custody permits and proof of destruction.
 The legal-hold, erasure and key-custody laws imply this guarantee in Bijection’s Multi composition. link:https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L78[`Scope.g22`]
 RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
-The RTDB `Hold` used by Bijection protects the feed cursor's journal suffix and expires in recorded history time.
+The RTDB `Hold` used by Bijection protects the feed cursor's log suffix and expires in recorded history time.
 The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
 Every Bijection writer for a database authenticates to RTDB as that database's one principal, including after a change of cell.
 

@@ -37,7 +37,7 @@ impl DatabaseSnapshot {
 }
 
 /// The custody the storage owner grants for reading this snapshot's captured catalog, reusing custody already attached
-/// to the snapshot. Only a hosted journal grants any; every other store keeps no reader state and returns `None`.
+/// to the snapshot. Only a hosted log grants any; every other store keeps no reader state and returns `None`.
 async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_scoped: bool) -> Result<Option<Arc<dyn Send + Sync>>> {
     let cut = snapshot.catalog_cut();
     if let Some(admission) = snapshot.catalog_read_permit::<CatalogAdmission>()

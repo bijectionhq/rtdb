@@ -1,7 +1,7 @@
 # Bounded writer cutover (EG-W3): the implementation contract
 
 Status: adopted by the owner on 2026-12-03 as a hard cutover.
-There is no backward compatibility: no production data exists, so on-disk formats, journal records and public Rust APIs change freely.
+There is no backward compatibility: no production data exists, so on-disk formats, log records and public Rust APIs change freely.
 Governing design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §3–§5 (fold, read law, storage) and `docs/endgame/SPEC-r4-authority.md` (SPEC revision 4) §6 (GC by reachability) and §8.2 (what survives from revision 3), for steps W3-1 to W3-10.
 This contract was first written against revision 3 `SPEC.md` §6 and `docs/endgame/3-storage-engine.md` §2.2–2.10, which revision 4 supersedes; revision 4 keeps the fold, the read law and storage unchanged except where it names a change.
 This file is the contract every implementing lane writes against.
@@ -22,7 +22,7 @@ Writer memory is bounded by configuration, never by data size or history length.
 | Batch times, receipts | none in memory: system tables `rtdb$batches`, `rtdb$receipts` |
 
 Nothing may hold every row, every version, every receipt or every batch time of a database in memory.
-`BranchIndex`, `RunPack`, `hydrate_cold_sql`, `JOURNAL_CHECKPOINT_RECORDS`, `SqlCheckpoint`, `branch_snapshot` and in-database branches are deleted.
+`BranchIndex`, `RunPack`, `hydrate_cold_sql`, `LOG_CHECKPOINT_RECORDS`, `SqlCheckpoint`, `branch_snapshot` and in-database branches are deleted.
 
 ## 2. One engine
 
@@ -41,7 +41,7 @@ pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> Res
 
 * `admit_bytes` runs before time assignment, any prefetch, any append, any ledger write and any charge.
 * A refusal is `Anomaly::overloaded(cause)` (§3.1): category `Busy`, code `rtdb/overloaded-unpublished-bytes` or `rtdb/overloaded-compaction-backlog`.
-  State is unchanged: no journal record, no receipt, no charge.
+  State is unchanged: no log record, no receipt, no charge.
 * On `Ok` the caller takes an `Admission` (§2.5) that reserves the batch's bytes from the database's `U` budget; a committed batch never fails for memory.
 * `unpublished` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
 
@@ -203,7 +203,7 @@ pub enum Resolved { Decided(Resolution, Arc<StagedWrite>), NeedReads(BTreeSet<Re
 Every open, follower catch-up and promotion is: read the newest `RootPublish` at or below the head, `BoundedCatalog::install(root)`, then replay the log from `through + 1`.
 The replay tail is at most `U` bytes (TB-1), so open time and memory do not depend on data size.
 
-### 2.10 Journal records (`rust/crates/format/src/journal.rs`)
+### 2.10 Log records (`rust/crates/format/src/log.rs`)
 
 `Record::Checkpoint` and `Record::RankedCatalog` are deleted.
 `Record::Publish(PublishRecord)` (the `proto::Publication` with full `File` descriptors, built by `Record::publish(&kernel::Publication, Vec<publication::File>)` and read back with `PublishRecord::into_parts() -> (kernel::Publication, Vec<FileMeta>)`; `ChainedBody::Publication` carries the same record), `Record::RootPublish(kernel::RootPublish)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
@@ -244,7 +244,7 @@ pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K];
 | writer | `db` | the Multi switch: `db/src/multi/flush.rs`, admission, open per §2.9; deletes X2–X4, X15 |
 | serving | `node`, `flight-sql`, `server`, `multi`, `search` | §2.8 |
 
-The ST-15 absence gate holds at the end: `git grep -n 'BranchIndex\|hydrate_cold_sql\|RunPack::build\|JOURNAL_CHECKPOINT_RECORDS\|branch_snapshot' -- rust/crates` is empty.
+The ST-15 absence gate holds at the end: `git grep -n 'BranchIndex\|hydrate_cold_sql\|RunPack::build\|LOG_CHECKPOINT_RECORDS\|branch_snapshot' -- rust/crates` is empty.
 
 ## 5. Where `branches` types go
 
@@ -302,7 +302,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 pub fn read_fresh(&mut self, probe: FreshProbe);
 ```
 
-`Log` is `rtdb_journal_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
+`Log` is `rtdb_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
 A writer appends only to the segment of the head it observed its own CAS install.
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
 Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.
@@ -332,7 +332,7 @@ A batch reserves when its resolution starts, so its staged rows carry `tx_id = p
 The appender writes reservations strictly in `pos` order through a reorder buffer: a completed reservation waits until every lower position is completed or abandoned.
 An abandoned reservation (a refused, failed or cancelled resolution) is completed as a NoOp at its position, so the log never has a gap and never reorders.
 Admission (`admit_bytes`) runs before `reserve`, so a refusal consumes no position.
-In the Multi writer the journal `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
+In the Multi writer the log `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
 `FoldImage.intake_hw` is the external-source cursor only; the root's transaction id is `through`.
 
 ## 9. Fork and restore at any point in the history window (EG-W4, notes for SPEC r3)
@@ -472,9 +472,9 @@ The register of formats:
 | --- | --- |
 | 1 | iids derived without a key; refused. |
 | 2 | keyed iids; refused. |
-| 3 | tagged sealing handles, roots written before their `RootPublish` and carrying the fork depth, journal entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids; refused. |
+| 3 | tagged sealing handles, roots written before their `RootPublish` and carrying the fork depth, log entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids; refused. |
 | 4 | meta-file value blooms and stats-page column sketches hashed under the lineage's stats seed (`StatsSeed`, HKDF label `rtdb/stats/v1`) rather than the unkeyed JVM seed; refused. |
-| 5 | fold metadata naming custody placements, custody reservations and scoped holds by table oid and keyed iid, and their commitments binding the row by its iid; journal entries whose signed header folds every not yet folded append's keeper-witnessed interval and acks, each named by the last position its append committed; the `Beacon` journal record (wire tag 36); and timed Store effects that are pending until their terminal; refused. |
+| 5 | fold metadata naming custody placements, custody reservations and scoped holds by table oid and keyed iid, and their commitments binding the row by its iid; log entries whose signed header folds every not yet folded append's keeper-witnessed interval and acks, each named by the last position its append committed; the `Beacon` log record (wire tag 36); and timed Store effects that are pending until their terminal; refused. |
 | 6 | catalog top pages stored as `catalog/<incarnation>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
 | 7 | erasure notices naming their tables by catalog oid and their subjects by keyed iid, and transactions carrying an erase by iid; refused. |
 | 8 | fold metadata naming a restore's kept fork by its id alone, the fork's name held in the sealed schema page with the other named state; refused. |
@@ -489,7 +489,7 @@ The register of formats:
 | 17 | `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them; refused. |
 | 18 | table slugs, and so every keyed object path under `tables/<slug>/`, that are the decimal oid the table was first registered under, never its name; refused. |
 | 19 | root objects and `Cold` root bytes in root format 4, whose root of the database's own carries the Logkeeper log's chain digest at its `through` when a `Cold` head names it (a park's or a cold restore's) and none when a flush cut it; refused. |
-| 20 | units sealed per page under their publication's keyring, whose header names the fork family's lineage, the keyring and the unit's object in it in place of a key generation; catalog page format 6, whose top page names no key generation; publications naming no keys; catalog pages written once under their publication's keyring; keyrings carrying per-page successors and punctures, patch objects holding replacement file descriptors, and the erase ledger's entries and pages in place of erasure notices; journal records sealed under the keepers' epoch key of the appending pool, narrowed to the database, in place of a key generation; an erase armed by an `EraseRecorded` record (field 37) in place of `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey`, whose fields 6, 9 and 27 are retired; fold metadata whose fork ancestors carry no erasure-notice cursors and which keeps no successor cursors or grants; `σ_cat` as `rtdb.fold.catalog.v2`, without the armed key generations; refused. |
+| 20 | units sealed per page under their publication's keyring, whose header names the fork family's lineage, the keyring and the unit's object in it in place of a key generation; catalog page format 6, whose top page names no key generation; publications naming no keys; catalog pages written once under their publication's keyring; keyrings carrying per-page successors and punctures, patch objects holding replacement file descriptors, and the erase ledger's entries and pages in place of erasure notices; log records sealed under the keepers' epoch key of the appending pool, narrowed to the database, in place of a key generation; an erase armed by an `EraseRecorded` record (field 37) in place of `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey`, whose fields 6, 9 and 27 are retired; fold metadata whose fork ancestors carry no erasure-notice cursors and which keeps no successor cursors or grants; `σ_cat` as `rtdb.fold.catalog.v2`, without the armed key generations; refused. |
 | 21 | compaction and rewrite outputs' sealed meta files whose schema metadata carries the union of their pages' column sketches (`rtdb.column_sketches`), and stats pages whose table regains, when a rewrite absorbing an erase is folded, the sketches its outputs carry; refused. |
 | 22 | transaction records of version 16, which carry an adapter submission's submit frame beside the transaction, and receipts carrying the adapter outcome the frame records; refused. |
 | 23 | derived-file records, search runs, term directories and derived retirements that name a definition by the ordinal its catalog row took from the oid allocator and an encoding (fields `definition_ordinal`, `encoding`), never by the index's name, whose `definition_id` field is reserved; artefact object keys `…/<kind>/<ordinal>~<encoding>-v<version>.bin`; ranked declarations carrying their ordinal; refused. |
@@ -498,7 +498,7 @@ The register of formats:
 | 26 | root objects and `Cold` root bytes in root format 5, which carry no log chain digest: a `Cold` head's chain and its Logkeeper `RootBasis` (`Segment`, `Reroot`, `Empty`) are the one copy, against which a root is checked by digest and position; a cold re-root names the leaf digests of the records it folds; Logkeeper log format 7 (`82749f98`), whose fence replies are signed by keepers' CA-bound identities; refused. |
 | 27 | erase selector records as one create-only object per issuer and key digest (`data/<domain>/erase-ledger/selectors/<issuer>/<sha256 of key>`) holding the selector's digest, where a directory of one empty object per digest stood; audit records (`data/<domain>/erase-ledger/audited/<issuer>/<position>/<sha256 of object key>`) naming each object an erase's audit read clean; refused. |
 | 28 | root objects and `Cold` root bytes in root format 6, whose `ForkRoot` names the parent root object's digest and the parent's last masking position at the cut; fork children adopted on Logkeeper's `RootBasis::Fork` at the parent root's `through`, whose own log continues the parent's positions from there rather than from one; refused. |
-| 29 | the `SketchesDropped` journal record (field 38), naming each table whose column sketches it drops by oid with the latest inherited erase time it covers; catalog page format 7, whose stats page records on each table the position and erase time of its last drop; stats pages a reader reads through their successor only once punctured; refused. |
+| 29 | the `SketchesDropped` log record (field 38), naming each table whose column sketches it drops by oid with the latest inherited erase time it covers; catalog page format 7, whose stats page records on each table the position and erase time of its last drop; stats pages a reader reads through their successor only once punctured; refused. |
 | 30 | root objects and `Cold` root bytes in root format 7, whose `ForkRoot` names the `through` of the parent root its head's `RootBasis::Fork` names, which may be below the root the child inherits; fold metadata carrying the offset from a fork child's log positions to its application positions; refused. |
 | 31 | catalog page format 8, whose top page names each table's sketch page by oid and digest, a sealed unit of its own the erase job punctures without a successor, and whose stats page records on each table its sketch generation and holds no sketch; no stats page successor; refused. |
 | 32 | catalog page format 9, whose top page names each sketch page by the digest of its bytes as stored, sealed, rather than of its plaintext, so a punctured page's digest confirms no guessed register; the writer stores sketch pages before it encodes the root, and every replica takes their digests from the root that names them; refused. |
@@ -513,8 +513,9 @@ The register of formats:
 | 41 | the IDEAL §12 vocabulary on the wire and in error codes: a root's publication is `RootPublish` (`Record::RootPublish`, `ChainedBody::RootPublish`, proto `CheckpointPublish`), its errors `rtdb/publish-*` and its admission limit `unpublished_bytes` (`rtdb/overloaded-unpublished-bytes`, `OVERLOAD_DIMENSION_UNPUBLISHED_BYTES`); refused. |
 | 42 | erase-job uploads tagged `tags/<issuer>/erase-pending/...` until the job's keyring swap names them, then `tags/<issuer>/erase-named/...`; a format 41 collector would read neither as a tag; refused. |
 | 43 | the IDEAL §12 vocabulary on disk: the single appender is the writer (`rtdb/*writer*` error codes, the adapter's `NotWriter` refusal, the SS8 grant's `writer_attempt` control column), and a unique key's holding entity its occupant (the owned-unique `occupant` column); refused. |
-| 44 | the masking `Punctured` journal record (wire field 39: issuer, erase position), which a writer appends for each erase of its chain whose job punctured, and the erase ledger's `punctured/<issuer>/<position>[/<database>]` records; a format 43 reader has no such record.; refused. |
+| 44 | the masking `Punctured` log record (wire field 39: issuer, erase position), which a writer appends for each erase of its chain whose job punctured, and the erase ledger's `punctured/<issuer>/<position>[/<database>]` records; a format 43 reader has no such record.; refused. |
 | 45 | written: erasure patches named `data/<domain>/patches/<issuer>/<position:016x>-<id>`, so that a file's successors name the erase that condemned it; a format 44 patch name carries no position. |
+| 46 | the IDEAL §12 vocabulary on disk: the database's record stream is its log (`rtdb/log-*` error codes, the `log/LOG` and `log/REPLICA_LOG` paths, the `owned.*-log` labels other than the `owned.log` segment shared with Bijection's store, the epoch and record seal labels `rtdb/log/epoch/v1` and `rtdb/log/record/v1`, the adapter's `rtdb.adapter.v1.log` label, and every proto field named for it); refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

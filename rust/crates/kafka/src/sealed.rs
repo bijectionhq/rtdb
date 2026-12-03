@@ -22,7 +22,7 @@ const CLEAR_LENGTH_BYTES: usize = size_of::<u32>();
 pub struct KafkaGenerationAuthority {
     pub keys: Arc<dyn KeyService>,
     pub generation: ServiceGeneration,
-    /// The broker topic ID recorded by the journal attachment.
+    /// The broker topic ID recorded by the log attachment.
     pub original_topic: [u8; 16],
 }
 
@@ -158,7 +158,7 @@ fn replica_coordinate(term: Term, sequence: Option<TermSequence>) -> Result<Seal
 fn invalid_role() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.kafka/sealed-role",
-        "The Kafka payload does not match the journal role",
+        "The Kafka payload does not match the log role",
     )
 }
 
@@ -215,7 +215,7 @@ impl PreparedSeal {
         if payload.is_empty() {
             return Err(Anomaly::incorrect(
                 "rtdb.kafka/empty-sealed-frame",
-                "A sealed journal frame needs a payload",
+                "A sealed log frame needs a payload",
             ));
         }
         let payload_len = u32::try_from(payload.len()).map_err(|_| too_large())?;
@@ -391,7 +391,7 @@ fn context(coordinate: SealCoordinate) -> Context {
 fn too_large() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.kafka/sealed-frame-size",
-        "Sealed journal frame has no representable provider allocation bound",
+        "Sealed log frame has no representable provider allocation bound",
     )
 }
 
@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn seal_generation_journals_bind_the_original_topic_and_the_frame_role() {
+    async fn seal_generation_logs_bind_the_original_topic_and_the_frame_role() {
         use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope};
 
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());

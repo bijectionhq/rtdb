@@ -1054,11 +1054,11 @@ fn operation_value<'a>(
             body.insert("payload".into(), Value::Binary(encoded));
             "rtdb-owned-footprint-grant-v1"
         }
-        Operation::Public(TxOp::OwnedDeadline { until, recheck_at_staging, journal_before }) => {
+        Operation::Public(TxOp::OwnedDeadline { until, recheck_at_staging, log_before }) => {
             body.insert("until".into(), Value::I64(until.0));
-            if let Some(before) = journal_before {
-                if !*recheck_at_staging || until.0 <= 0 || before.before() < *until { return Err(invalid("Invalid physical journal deadline")); }
-                body.insert("journal_before".into(), Value::I64(before.before().0));
+            if let Some(before) = log_before {
+                if !*recheck_at_staging || until.0 <= 0 || before.before() < *until { return Err(invalid("Invalid physical log deadline")); }
+                body.insert("log_before".into(), Value::I64(before.before().0));
                 body.insert("clock_certificate_sha256".into(), Value::Binary(before.certificate_sha256().to_vec()));
                 "rtdb-owned-physical-deadline-v2"
             } else if *recheck_at_staging { "rtdb-owned-staging-deadline-v1" } else { "rtdb-owned-deadline-v1" }
@@ -2858,16 +2858,16 @@ impl SourceOperationReader<'_> {
             }
             "rtdb-owned-deadline-v1" | "rtdb-owned-staging-deadline-v1" | "rtdb-owned-physical-deadline-v2" => {
                 let Value::I64(until) = value("until")? else { return Err(invalid("Owned deadline is not a microsecond timestamp")); };
-                let journal_before = if name == "rtdb-owned-physical-deadline-v2" {
+                let log_before = if name == "rtdb-owned-physical-deadline-v2" {
                     let (Value::I64(before), Value::Binary(certificate)) =
-                        (value("journal_before")?, value("clock_certificate_sha256")?) else {
-                        return Err(invalid("Missing physical journal deadline or clock certificate"));
+                        (value("log_before")?, value("clock_certificate_sha256")?) else {
+                        return Err(invalid("Missing physical log deadline or clock certificate"));
                     };
-                    if until <= 0 || before < until { return Err(invalid("Invalid physical journal deadline")); }
+                    if until <= 0 || before < until { return Err(invalid("Invalid physical log deadline")); }
                     let certificate = certificate.as_slice().try_into().map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                    Some(rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)?)
+                    Some(rtdb_types::TimedLogCutoff::new(Timestamp(before), certificate)?)
                 } else { None };
-                TxOp::OwnedDeadline { until: Timestamp(until), recheck_at_staging: name != "rtdb-owned-deadline-v1", journal_before }
+                TxOp::OwnedDeadline { until: Timestamp(until), recheck_at_staging: name != "rtdb-owned-deadline-v1", log_before }
             }
             "rtdb-owned-sweep-expired-v2" => {
                 let (Value::Utf8(relation), Value::I64(created), Value::I64(expiry), Value::Binary(scope)) =
@@ -3396,7 +3396,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_source_bytes_match_generated_protobuf_for_ordinary_and_hosted_guards() {
+    fn log_source_bytes_match_generated_protobuf_for_ordinary_and_hosted_guards() {
         use rtdb_format::generated::xtdb::log::proto;
         use rtdb_types::PlacedAttemptScope;
 

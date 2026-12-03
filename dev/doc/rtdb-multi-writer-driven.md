@@ -1,7 +1,7 @@
-# RTDB Multi on the writer-driven journal
+# RTDB Multi on the writer-driven log
 
 Hosted and server Multi share the `MultiDatabase` and `MultiServing` engine.
-The [control-plane cutover](control-plane-cutover.md) records the current journal and activation paths.
+The [control-plane cutover](control-plane-cutover.md) records the current log and activation paths.
 Sections 0 and later archive the original writer-driven adoption, including its lease, activation stream and directory assignment.
 
 ## Kernel rollout
@@ -15,7 +15,7 @@ Keeper silence is checked against the prior segment's configuration.
 The departing writer can fence its own segment for planned handoff.
 Routing records identify candidate members, and the head register decides which writer can append.
 The winning node opens its authenticated basis and applies the fenced tail before accepting writes.
-An acknowledgement follows read-back of the admitted effect. [Logkeeper interface](../../rust/crates/journal-logkeeper/src/log.rs) · [Activation and takeover](../../rust/crates/multi/src/cell/lifecycle.rs)
+An acknowledgement follows read-back of the admitted effect. [Logkeeper interface](../../rust/crates/logkeeper/src/log.rs) · [Activation and takeover](../../rust/crates/multi/src/cell/lifecycle.rs)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
@@ -40,17 +40,17 @@ RTDB records application effects and holds in that history. [Lineage, recovery a
 | Hard cutover. Logkeeper never ran in production. | No migration, compatibility reader, version ladder or second backend. The consensus keeper, `logkeeper-consensus://` and every consensus-only call leave RTDB. |
 | Modes | The default Kafka/XTDB mode and the `kafka` crate are untouched. Only Multi mode changes. |
 | Design standard | The ideal design, judged on simplicity, speed, minimal surface, modularity and consistent names. Implementation effort does not decide. |
-| Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-journal.md`). The journal knows no checkpoints, pins, keys, holds or principals. |
-| Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `JournalTrustAnchor` and leaves every signature check to Logkeeper. |
+| Logkeeper surface | Seven verbs (`create`, `seal`, `append`, `read`, `head`, `trim`, `delete`) plus signed history (Logkeeper `verification/target-log.md`). The log knows no checkpoints, pins, keys, holds or principals. |
+| Signed history | Chained authority. A head is valid when a majority of the stream's own ensemble at that position signs it. Ensemble changes and writer epochs are in-stream authority records. Verification walks from a genesis trust anchor. RTDB configures one opaque `LogTrustAnchor` and leaves every signature check to Logkeeper. |
 | Owned Flight retired | Bijection implements its owned model over `rtdb.store.v1`. RTDB has removed the old Flight wire, cell world host and hosted Flight settings. |
 
 References:
-- Logkeeper `verification/target-journal.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
+- Logkeeper `verification/target-log.md`, `writer-driven-authenticated.md` (its RTDB inventory table) and `writer-driven-repair.md`.
 - Logkeeper `writer-driven-endgame.md`, which is being written in parallel. Section 2.2 lists what this spec requires from it.
 
 ## 1. Summary
 
-**One idea.** Every concept the consensus keeper held for RTDB becomes either an RTDB record in the database's own stream or a check RTDB makes from that stream's records. The journal sequences bytes, fences writers and signs prefixes. Nothing else.
+**One idea.** Every concept the consensus keeper held for RTDB becomes either an RTDB record in the database's own stream or a check RTDB makes from that stream's records. The log sequences bytes, fences writers and signs prefixes. Nothing else.
 
 **Streams.** Each database incarnation keeps one stream, and each activated database has one control stream.
 Logkeeper derives the stream ID from its genesis and creates it idempotently.
@@ -62,10 +62,10 @@ The control stream retains its publication history.
 **Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
 
 **Checkpoints.** RTDB commits a `Checkpoint` publication before trimming through its covered position.
-The signed journal view carries the first retained position and the opaque publication bookmark.
+The signed log view carries the first retained position and the opaque publication bookmark.
 RTDB verifies that the publication covers exactly `floor - 1` and verifies the manifest before applying the retained suffix.
 
-**Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4.
+**Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect log positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4.
 A recovery checkpoint carries its own hold, and the attester verifies it with an inclusion proof.
 The separate custodian identity is deleted.
 
@@ -73,25 +73,25 @@ The separate custodian identity is deleted.
 
 **Immutable history.** Every stream is immutable by construction. IDs are created once and never reused, positions are never rewound because no minority recovery exists, committed records never change, and signed leaves outlive trims. `create_immutable` and `require_immutable` are deleted.
 
-**Recovery.** No journal operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It compares **salvage** candidates with portable backups and chooses the greatest eligible certified cut. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
+**Recovery.** No log operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It compares **salvage** candidates with portable backups and chooses the greatest eligible certified cut. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
 
-**Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `JournalId` instead of a 32-byte catalog root.
+**Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `LogId` instead of a 32-byte catalog root.
 
-**Placement.** RTDB has none. It is configured with one journal binding: URL, `JournalTrustAnchor`, root stream ID and credentials. A genesis is placed from the journal roster. Live writers reconfigure lost keepers after 5 s, and the repairer handles streams idle for 60 s. `PlacementSource` and `reconcile_placement` are deleted.
+**Placement.** RTDB has none. It is configured with one log binding: URL, `LogTrustAnchor`, root stream ID and credentials. A genesis is placed from the log roster. Live writers reconfigure lost keepers after 5 s, and the repairer handles streams idle for 60 s. `PlacementSource` and `reconcile_placement` are deleted.
 
 **Reads.** `read_page(minimum_head)` becomes `Stream::read_through(from, through)`. It is a loop over plain `read` that returns only a page reaching `through`. A position is exact on its own because committed positions are immutable.
 
-**Signed history.** `rtdb-journal-logkeeper::history` provides `JournalTrustAnchor`, `JournalId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
+**Signed history.** `rtdb-logkeeper::history` provides `LogTrustAnchor`, `LogId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
 `AuthenticatedCut::verified_genesis_digest` verifies the cut against that anchor and returns the first genesis digest.
 The hosted Flight adapter contract uses this 32-byte digest as the cut incarnation.
-A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](../../rust/crates/journal-logkeeper/src/history.rs)
+A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](../../rust/crates/logkeeper/src/history.rs)
 
-**One journal, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
+**One log, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
 - Each tenant deployment is one stream on the cell's keepers.
 - The cell keeps only its directory, routing, residency, writer moves and reaper on top.
 - The only difference between the two hosts is a `WriterAssignment`: rendezvous over live nodes, or the directory's writer.
 - `ordered` groups, `InstallGroup`, routes, `--installed-*` and the cell's duplicated engine duties are deleted.
-- RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. Deploy the external Logkeeper keeper and repairer images for journal service.
+- RTDB's in-tree classic log server, `rust/crates/logkeeper` (`rtdb-logkeeper`), is deleted. Deploy the external Logkeeper keeper and repairer images for log service.
 - **No owned surface.** The `rtdb.owned.*` wire, its worlds, world clocks, Proposal settlement and assertion families have no consumer and are deleted, not ported. RTDB adds no new `rtdb.v1` operation for them.
 
 Local development of Multi uses three loopback writer-driven keepers. Everything else develops on the default mode's local log.
@@ -118,13 +118,13 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 
 | Verb | RTDB use |
 | --- | --- |
-| `Writer::genesis() -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | The genesis ensemble comes from the journal roster by rendezvous, one keeper per zone. Hosted initial installations and recoveries record the selected genesis in activation. Local application streams use their root binding. |
+| `Writer::genesis() -> Genesis`, `journal_history::stream_id(&genesis)`, `create(genesis) -> StreamId` | The genesis ensemble comes from the log roster by rendezvous, one keeper per zone. Hosted initial installations and recoveries record the selected genesis in activation. Local application streams use their root binding. |
 | `Writer::open_keyed(StreamKey) -> StreamId` | Activations and hosted recovery queues derive their address before I/O. The selected namespace certifies their exact first placement. |
 | `seal(stream, epoch) -> Lsn` | Writer takeover, activation changes, predecessor seal, root-stream bindings. `Fenced { current }` teaches RTDB the current epoch. |
 | `append(stream, epoch, at, records: Vec<Bytes>) -> Lsn` | Every write. A single record is `vec![payload]`. A group commit is `at = head + 1` with up to 4,096 records and 4 MiB. On `Unavailable` it commits a **prefix** (D7). An identical retry completes it, and an overlap with different bytes returns `Conflict`. |
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
 | `head(stream) -> Lsn` | Linearizable freshness bound. |
-| `trim_with_bookmark(stream, epoch, through, published)` | Advances the retained floor and records the opaque publication position in the same journal operation. |
+| `trim_with_bookmark(stream, epoch, through, published)` | Advances the retained floor and records the opaque publication position in the same log operation. |
 | `delete(stream)` | Abandoned candidates and retired incarnations. It commits a terminal `Delete` link. |
 | `Writer::append_timed_original` / `prove_timed_original -> Inclusion` | Timed Store effects. The proof is a history inclusion whose leaf carries the timing (D11, section 4.9). |
 | Signed-history operations `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read` and `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |
@@ -140,7 +140,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | A3. Prefix-committed batch | section 6.1 (D7) | `append_group` is one `append` (section 4.2). |
 | A4. Timed originals without sessions | section 6.3 (D11) | section 4.9 |
 | A5. Create-once | amended: content-addressed `StreamId = H(genesis)`, idempotent `create(genesis)`, no registry. A deleted stream stays `Deleted`. | Record-then-create through root-stream bindings (section 3). |
-| A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `JournalTrustAnchor` wraps `Anchor`. No key or trust files. |
+| A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `LogTrustAnchor` wraps `Anchor`. No key or trust files. |
 | A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the Writer epoch. The preferred candidate seeds from `View.epoch` and can claim immediately from a Custody tenure. |
 | A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Certification cadence describes a caught-up keeper (section 4.8). |
 | A9. Client-computable IDs | amended: `journal_history::stream_id(&genesis)`, idempotent `create(genesis)` | No orphan streams and no reclamation timer (section 3). |
@@ -155,9 +155,9 @@ The directory installation retains its own stable deployment UUID.
 Initial hosted activation records the selected genesis before creating its stream.
 
 **The root stream.**
-Each commissioned journal binding names a root stream for the mappings that journal owns.
-Its `StreamId` is part of the RTDB journal binding beside the journal trust anchor.
-`rtdb multi-journal init --journal FILE` persists the root ID and genesis before issuing idempotent `create`.
+Each commissioned log binding names a root stream for the mappings that log owns.
+Its `StreamId` is part of the RTDB log binding beside the log trust anchor.
+`rtdb multi-log init --log FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
 A root binding maps a local incarnation UUID to a stream ID and its exact genesis.
 Readers check `stream == stream_id(genesis)`.
@@ -173,7 +173,7 @@ A recovery successor or fork receives a new incarnation key.
 
 | Stream | Key | Writer | Trimmed |
 | --- | --- | --- | --- |
-| Root | In the journal binding | Any binder, serialized by the root fence | Never |
+| Root | In the log binding | Any binder, serialized by the root fence | Never |
 | Activation control | `Control { authority, name }` | Activation operator | Never |
 | Database incarnation | `Incarnation { incarnation }` | Serving node holding the lease, or installer before activation | Under the trim rule |
 
@@ -181,16 +181,16 @@ A recovery successor or fork receives a new incarnation key.
 - Two creators race: one binding wins. The loser's genesis was never recorded or created, so it discards it.
 - A creator crashes after the binding but before `create`: the next `open` creates the stream.
 - `create` returns `Deleted` for a bound stream: the incarnation was retired, which is a fault for any writer and fails closed.
-- Root-stream quorum loss: serving continues with cached bindings. Source recovery can resolve an existing binding from a keeper's certified root prefix and install under a live destination root (section 4.8). The source journal URL must name keeper UUIDs so a surviving route can be opened independently.
+- Root-stream quorum loss: serving continues with cached bindings. Source recovery can resolve an existing binding from a keeper's certified root prefix and install under a live destination root (section 4.8). The source log URL must name keeper UUIDs so a surviving route can be opened independently.
 
 ### Cell metadata and discovery
 
-The journal or ordered control surface that commits a fact owns that fact.
+The log or ordered control surface that commits a fact owns that fact.
 Every derived discovery view identifies its source, scope and exact applied revision.
 It may expose candidates or committed facts at that revision.
 Operations that grant serving, move ownership, claim work, or dispose of media still use their source's admission checks, comparison revisions and fences.
-The independent activation journal selects a hosted installation's stream and grants permission to serve it.
-The application journal enforces the stream's writer epoch and terminal deletion.
+The independent activation log selects a hosted installation's stream and grants permission to serve it.
+The application log enforces the stream's writer epoch and terminal deletion.
 A routing roster, a reaper due-work index and an edge feed each describe their own scope and carry the authority checks of their own consumers.
 
 - **Snapshot and catch-up.** Bind a snapshot's identity, scope, format, applied revision and content to the authoritative source, and verify these before installing it.
@@ -213,12 +213,12 @@ A routing roster, a reaper due-work index and an edge feed each describe their o
 #### Regional installer
 
 Set `rtdb-multi gateway --install-capacity N` to admit installations from a regional controller through the existing private TLS installer port.
-Every eligible cell uses the same commissioned activation shard profile and retains its own application journal, object namespace, and key vault.
+Every eligible cell uses the same commissioned activation shard profile and retains its own application log, object namespace, and key vault.
 The installer token is scoped to the gateway's configured installation organization.
 
 Use one JSON document followed by a newline for each request.
 The common fields are `token`, `name`, `org`, `authority` (the installation's stable UUID), `incarnation` (the initial physical incarnation, `1`), `activation_authority`, and `control_connection_sha256`.
-Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-activation profile-id --authority-journal FILE` for `activation_authority` and `control_connection_sha256`.
+Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-activation profile-id --authority-log FILE` for `activation_authority` and `control_connection_sha256`.
 
 - `admit_install` also requires the target `cell` UUID and a positive `attempt` number.
   The gateway returns `admitted` after the exact Directory placement has a commissioned, signed application floor.
@@ -232,7 +232,7 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
 - `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`incarnation` UUID and `revision`).
   The gateway verifies that signed activation selected this cell for the exact operation.
   It accepts a pending lossless operation while the source still serves and accepts an unknown-tail recovery after freeze.
-  The gateway pins its mounted journal, object namespace and key vault in activation before charging the standby.
+  The gateway pins its mounted log, object namespace and key vault in activation before charging the standby.
   If pre-staging already pinned the destination, the gateway requires the same durability identity.
   `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
@@ -247,7 +247,7 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   The top-level `cell` selects the installer handling the request.
   A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
   Sending the exact park to the old cell releases its directory slot and returns the same committed position.
-- `park_state` returns the certified current park order and includes `through` once the journal is sealed.
+- `park_state` returns the certified current park order and includes `through` once the log is sealed.
   A planned move also returns its `selected_wake`.
   The `closing` field identifies a committed source fence in progress or an already certified park.
   A controller can recover the order after restart and resume the park or wake.
@@ -258,10 +258,10 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Regional `active_binding` returns `serving_epoch` once an installation has been reassigned.
 - `move_regional` takes the same order as `wake_regional` for a planned move between two cells with the same commissioned durability media.
   The destination checks headroom and replays a certified source prefix while the source still serves.
-  After the park seals the journal, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
-  The gateway logs journal replay charges for the staged prefix and final suffix.
+  After the park seals the log, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
+  The gateway logs log replay charges for the staged prefix and final suffix.
   A replacement wake logs replay charges for the cut it opens.
-  The destination worker then takes the writer lease from the shared journal.
+  The destination worker then takes the writer lease from the shared log.
   The controller sends the same `park_regional` order to the original cell to reconcile its slot.
 - `replace_regional_wake` runs at the replacement cell and compares the `previous` and `next` wake orders against the exact parked cut.
   Replacement changes the selected wake and preserves the certified cut.
@@ -282,17 +282,17 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   The gateway verifies the signed publication and releases the exact previous wake assignment.
   `recovered_placement_released` echoes the installation, cell and handoff, and an exact retry preserves any newer assignment.
   A pool operator uses `rtdb-multi settle-pool-predecessor` for physical disposal of the exact departed incarnation.
-  The request supplies the fixed pool release and its journal, replay and vault identities.
+  The request supplies the fixed pool release and its log, replay and vault identities.
   RTDB verifies the historical signed publication, checks the mounted media, and records the terminal plan and receipt in activation.
   A pool worker can retry after the former serving and custody cells have both been removed.
 
 A regional gateway takes initial installations through `admit_install`.
-The commissioning record binds the journal trust anchor, the object namespace and the generation vault namespace to the initial incarnation.
+The commissioning record binds the log trust anchor, the object namespace and the generation vault namespace to the initial incarnation.
 The installer resumes commissioning only with these exact resources.
 When a worker opens the application, it checks the directory's storage namespaces against the signed record and opens the stream under its recorded custody scope.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
 Recovery publishes a new active incarnation under the same retained original installation identity.
-The hosted recovery attestation binds the successor's journal anchor, object namespace and generation vault namespace.
+The hosted recovery attestation binds the successor's log anchor, object namespace and generation vault namespace.
 Once published, that incarnation can park and wake within its own commissioned durability domain.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
 The Pgwire gateway routes reads and writes to an eligible writer in its own directory, and the node checks the selected binding and serving grant.
@@ -301,9 +301,9 @@ The Pgwire gateway requests the current bounded replay protocol on its first and
 The backend rejects other gateway protocol versions, and the gateway waits for the protocol marker before forwarding commands.
 
 Parked installations retain their regional activation binding.
-Releasing that binding and opening the same committed state in any eligible cell requires durability independent of the serving cell, including the checkpoint, journal suffix and recovery key authority.
+Releasing that binding and opening the same committed state in any eligible cell requires durability independent of the serving cell, including the checkpoint, log suffix and recovery key authority.
 The activation authority can park the exact binding and serving epoch of a regional installation.
-It closes grants, waits for them to drain, and records the journal seal epoch so a retried park cannot advance the fence after a later wake.
+It closes grants, waits for them to drain, and records the log seal epoch so a retried park cannot advance the fence after a later wake.
 It certifies the exact sealed cut while the application has no serving cell.
 An exact wake compares the commissioned durability media and verifies the cut before assigning the next serving epoch to one cell.
 The incarnation, custody cell and signed lineage remain attached to the same application stream.
@@ -333,7 +333,7 @@ A retry of the same accepted plan or published operation uses its original opera
 For a manual planned move, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
 Finish any selected same-domain wake for the installation before beginning cross-domain recovery.
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
-Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
+Activation pins the successor's genesis and its independent log, object namespace and generation vault.
 The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
 Pre-staging can also materialize one transaction checkpoint at the verified export cut and record its exact destination version alongside the source prefix and reachable attachment identities.
 The source generation protects the checkpoint's data key until verification of the certified final tail.
@@ -343,7 +343,7 @@ Repeating the pre-stage adopts verified receipts and the replay base already sto
 
 Send `prepare_recovery` to the destination after pre-staging.
 Freeze and seal the source only after the installer acknowledges its charged standby.
-The recovery broker logs the grant-drain wait, journal fencing and proof verification, and the control write that records the seal.
+The recovery broker logs the grant-drain wait, log fencing and proof verification, and the control write that records the seal.
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 
@@ -351,8 +351,8 @@ Pass `--delta-records N --delta-bytes N` to `multi-backup prestage` to select a 
 Activation records the verified source watermark and exact version of its destination replay descriptor under the pending operation.
 Before recording the watermark, pre-staging verifies the destination attachment receipts, records the exact hold targets under the candidate's upload admission, and confirms the provider holds while the source serves.
 The pinned replay descriptor authenticates that attachment catalog.
-The budget permits up to 256 journal records and 8 MiB and requires zero new reachable objects.
-The byte count covers both the encoded journal range and the expanded replay frames, and the reported charge is the larger count.
+The budget permits up to 256 log records and 8 MiB and requires zero new reachable objects.
+The byte count covers both the encoded log range and the expanded replay frames, and the reported charge is the larger count.
 Repeat pre-staging with a fresh export to advance the watermark for the same operation before reserving the delta.
 
 After the destination reserves capacity, run `multi-backup reserve-delta` with the same source, destination and operation arguments.
@@ -371,13 +371,13 @@ A replacement source writer cannot renew grants while the reservation is in forc
 The keeper closes only at the reserved head and retained floor.
 The reservation writes the verified final restore package into destination storage and binds its read-back version to the exact cut, floor and budget.
 The installer authenticates that package against the pinned replay base and the permanent source seal.
-Installation can start from the reserved destination version after the source journal and source generation keys become unavailable.
+Installation can start from the reserved destination version after the source log and source generation keys become unavailable.
 A tail that needs a new object, an unsupported record, or more bytes requires refreshing the verified prefix before retrying.
 The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.
 For a stable retained floor and ordinary write tail, it verifies the source seal certificate by extending the prepared Merkle frontier with the exact record digests, then applies the certified tail.
 Custody binds and holds the original prefix version and a small suffix proof.
-The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
+The held lineage command can prove positions on either side of that boundary after the predecessor log is gone.
 A move without a delta budget uses normal authenticated source selection and a full signed source archive after a trim, generation change, dependency change or transaction with a keeper-timed original.
 The bounded restore package contains the certified tail and commits to the attachment catalog by digest.
 The installer builds the relocation index from that catalog and uses its exact versions on retry.
@@ -395,7 +395,7 @@ Final installation writes a compact restore root containing the replay records a
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
 Custody checks the signed restore record containing the hold, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
 After the destination has committed the restore and its custody hold, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
-It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
+It rechecks the certified suffix under the source log anchor, the exact destination versions and the destination key hold.
 The unpublished candidate uses quorum seals for staging and commits its restore at position 2 without a serving lease.
 The installer closes and drains upload admission and confirms that the certified destination prefix still names the same commissioning and restore records before permitting object hold acquisition and attestation.
 The installer confirms the remaining provider holds after the restore append and verifies the complete inventory before publication.
@@ -419,7 +419,7 @@ The reaper can verify the page directory and exact object version before freeze.
 For a whole-state image, the authenticated standby can hydrate it from a transient destination-wrapped offer delivered over private cell control.
 The hydrated image expires with its process-local cache slot.
 A fresh writer can reopen the durable paged root using destination custody, even after the source quorum and vault disappear.
-Eligible SQL queries open the same native run layout as an ordinary cold restart and merge it with changes in the certified source tail and the acknowledged successor journal.
+Eligible SQL queries open the same native run layout as an ordinary cold restart and merge it with changes in the certified source tail and the acknowledged successor log.
 The runs carry the successor incarnation in their written bases and preserve the original positions and times.
 A point transaction loads the authenticated receipt, entity history, and historical time pages its decision requires.
 The selected facts use the successor incarnation and retain their original logical positions and times.
@@ -432,17 +432,17 @@ The normal source-selection path remains available for a lossless move without a
 
 #### Application root bootstrap
 
-The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same journal record.
+The writer-driven root commits an immutable copy-on-write binary radix index together with each binding in the same log record.
 Forks test successive bits of a stable 256-bit hash of the binding key.
-A record stores the new path to its own binding and addresses the sibling subtrees by journal position, in-record fork and payload hash.
-The index derives from the journal and has no separate publish step or external storage dependency.
+A record stores the new path to its own binding and addresses the sibling subtrees by log position, in-record fork and payload hash.
+The index derives from the log and has no separate publish step or external storage dependency.
 The current JSON record format includes the predecessor hash and the index path.
 Provision a fresh root and regenerate proof material when replacing a development fixture that used the earlier root format.
 
-Worker startup samples a quorum head and verifies its record against signed history under the configured root and journal anchor.
+Worker startup samples a quorum head and verifies its record against signed history under the configured root and log anchor.
 It checks the boundary update against the predecessor's addressed path, including absence of the inserted key, and verifies each referenced record by hash and position.
 This verifies the opened snapshot boundary and the paths the worker reads.
-The journal authenticates committed bytes, and the RTDB binders implement the index transition.
+The log authenticates committed bytes, and the RTDB binders implement the index transition.
 The startup path reads the head, its predecessor and at most 256 addressed records, regardless of how many binding records the root retains.
 Each point lookup at a selected snapshot also follows at most 256 forks.
 A worker that misses in its snapshot samples a fresh quorum head and opens that snapshot directly, even if many changes arrived between reads.
@@ -455,25 +455,25 @@ Binding proofs retain the original binding record and its signed inclusion proof
 Survivor recovery still verifies and replays a certified root prefix, including duplicate-key checks, to resolve an existing source binding when the live root loses quorum.
 A survivor miss carries no authority over the unknown tail.
 A tombstoned incarnation retains its binding, and `create` refuses to recreate its stream.
-Prepared followers still open only their selected application and catalogue bindings and validate the target journals and applicable activation grant.
+Prepared followers still open only their selected application and catalogue bindings and validate the target logs and applicable activation grant.
 This slice uses point discovery and snapshot resync for the root.
 The subscription contract applies when a discovery consumer needs continuous updates.
 
 
 ## 4. Features
 
-Every database-stream record is encrypted with `rtdb_crypt::seal` under `Context::Journal { lsn }`.
+Every database-stream record is encrypted with `rtdb_crypt::seal` under `Context::Log { lsn }`.
 Its plaintext envelope carries the writer epoch and activation scope.
 For records of at least 2 MiB, the writer uses a Zstandard frame when it reduces the encoded size.
 The reader checks the declared uncompressed length against the 64 MiB limit before decoding and requires the exact length.
-An atomic record occupies one position, and its encrypted bytes count toward the journal's 4 MiB append limit.
+An atomic record occupies one position, and its encrypted bytes count toward the log's 4 MiB append limit.
 The control stream stays plaintext JSON.
 
 ### 4.1 Records
 
 The kernel writer records a single `Release{to?, retire}` for handoff and uses Logkeeper's conditional `End` for terminal retirement.
 
-Earlier database stream (`rtdb_format::journal::Record`):
+Earlier database stream (`rtdb_format::log::Record`):
 
 | Record | Status | Fields | Meaning |
 | --- | --- | --- | --- |
@@ -485,14 +485,14 @@ Earlier database stream (`rtdb_format::journal::Record`):
 | `Hold` | **new** | `id: [u8; 16], from: u64, until: Option<i64>` (UTC µs, exclusive) | No trim may reach `from` while the hold is active |
 | `Unhold` | **new** | `id: [u8; 16]` | Releases the hold with the same `id` |
 | `Pin`/`Unpin`, `StoreHold`, `StorePurge*`, `KeyRotate`, `KeyRetirement`, `Settle`/`Refuse`, `Tx`, `RankedCatalog` | unchanged | | |
-| `Recovered` | **deleted** | | No journal operator recovery exists |
+| `Recovered` | **deleted** | | No log operator recovery exists |
 
-`Hold` and `Unhold` are wire tags appended to `format/src/journal/wire.rs`. A hold is **active** from its record until either an `Unhold { id }` record or, if `until` is set, until the writer's lower clock bound reaches `until`. The writer compares with its lower bound and never its upper bound, which is the same discipline `Pin.until` and `StoreHold` use. A second `Hold` with an active `id` is a replay fault (`rtdb/journal-hold`). So is an `Unhold` of an unknown or inactive `id`, or a `Hold` whose `from` lies above its own position.
+`Hold` and `Unhold` are wire tags appended to `format/src/log/wire.rs`. A hold is **active** from its record until either an `Unhold { id }` record or, if `until` is set, until the writer's lower clock bound reaches `until`. The writer compares with its lower bound and never its upper bound, which is the same discipline `Pin.until` and `StoreHold` use. A second `Hold` with an active `id` is a replay fault (`rtdb/log-hold`). So is an `Unhold` of an unknown or inactive `id`, or a `Hold` whose `from` lies above its own position.
 
 Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these changes:
-- `Installation.journal_hold: Option<RetainedJournal>` becomes `Installation.hold: Option<HoldRef>`. `HoldRef { id: Uuid, at: Lsn, checkpoint: CheckpointRef }` and `CheckpointRef { at: Lsn, through: Lsn, record_sha256: [u8; 32] }` (section 4.3).
+- `Installation.log_hold: Option<RetainedLog>` becomes `Installation.hold: Option<HoldRef>`. `HoldRef { id: Uuid, at: Lsn, checkpoint: CheckpointRef }` and `CheckpointRef { at: Lsn, through: Lsn, record_sha256: [u8; 32] }` (section 4.3).
 - `AuthenticatedCut { head, catalog_root }` becomes the opaque `AuthenticatedCut` (section 4.11).
-- `InstallationAnchor { catalog, catalog_root, position }` becomes `InstallationAnchor { journal: JournalId, position }`.
+- `InstallationAnchor { catalog, catalog_root, position }` becomes `InstallationAnchor { log: LogId, position }`.
 - `LineageFloor { source_root, source_head }` becomes `LineageFloor { source: AuthenticatedCut }`.
 - One protocol version (section 4.6).
 
@@ -508,7 +508,7 @@ Progress follows G14.2, and the unchanged acknowledged prefix during a move foll
 
 #### Earlier session protocol
 
-**Mechanism.** One `StreamJournal` (a Logkeeper `Writer`) per process is that process's session: its proposal ID binds every seal it makes. `Stream::seal(epoch)` calls `journal.seal(stream, epoch)` and returns the sealed head. `Stream::append` and `append_group` are one call, `append(stream, epoch, head + 1, records)`. A group is split only at the 4,096-record and 4 MiB limits. On `Unavailable` any prefix may have committed, so the writer reads `head()` and either resends the identical remainder or withdraws (`begin_write_recovery`, unchanged). The `StreamJournal::append_batch` poll-staging shim is deleted. There is no session ID, fence object or expected-epoch argument in RTDB. `Stream` holds its `StreamId` from a root-stream binding (section 3) and derives nothing.
+**Mechanism.** One `StreamLog` (a Logkeeper `Writer`) per process is that process's session: its proposal ID binds every seal it makes. `Stream::seal(epoch)` calls `log.seal(stream, epoch)` and returns the sealed head. `Stream::append` and `append_group` are one call, `append(stream, epoch, head + 1, records)`. A group is split only at the 4,096-record and 4 MiB limits. On `Unavailable` any prefix may have committed, so the writer reads `head()` and either resends the identical remainder or withdraws (`begin_write_recovery`, unchanged). The `StreamLog::append_batch` poll-staging shim is deleted. There is no session ID, fence object or expected-epoch argument in RTDB. `Stream` holds its `StreamId` from a root-stream binding (section 3) and derives nothing.
 
 **Logkeeper has no writer-replacement timeout.** Only RTDB's lease policy below replaces a writer. Keeper loss does not fence an RTDB writer: a live writer reconfigures a lost keeper itself after 5 s, with no new epoch, while appends continue. The repairer acts only on streams idle for 60 s, and only then does it seal.
 
@@ -535,21 +535,21 @@ An exact retry adopts a recorded cut and a mismatch fails with `rtdb/activation-
 
 **Clock agreement.**
 The lease rule needs each writer's clock within the drift allowance of true time.
-A hosted application or a server bound to Logkeeper checks its clock against the keepers (spec invariant `WriterClockAgreesWithKeepers`, Logkeeper `target-journal.md` section 6.4).
-It reads its clock, calls `StreamJournal::sample_clock`, which returns signed bounds `[lower, upper]` on true time from a majority of the governing ensemble, and reads its clock again.
+A hosted application or a server bound to Logkeeper checks its clock against the keepers (spec invariant `WriterClockAgreesWithKeepers`, Logkeeper `target-log.md` section 6.4).
+It reads its clock, calls `StreamLog::sample_clock`, which returns signed bounds `[lower, upper]` on true time from a majority of the governing ensemble, and reads its clock again.
 A bound attests the clock when `[before - upper, after - lower]`, the offsets it allows, lies within `[-drift, drift]`, and refutes it when that interval lies wholly outside.
 - A candidate needs a majority to attest before it picks an epoch and seals, so a fast clock cannot end a live lease early.
-- A writer needs the same before each renewal. A refuting majority withdraws it at once (`rtdb/writer-clock-skewed`); an undecided majority (`rtdb/writer-clock-unconfirmed`) or an unreachable one (the journal's error) leaves the current lease to lapse unrenewed.
-- System time across a takeover does not depend on this check: the successor stamps `max(now, head + 1µs)` after sealing and catching up, so stamps increase in journal order whatever the clocks.
+- A writer needs the same before each renewal. A refuting majority withdraws it at once (`rtdb/writer-clock-skewed`); an undecided majority (`rtdb/writer-clock-unconfirmed`) or an unreachable one (the log's error) leaves the current lease to lapse unrenewed.
+- System time across a takeover does not depend on this check: the successor stamps `max(now, head + 1µs)` after sealing and catching up, so stamps increase in log order whatever the clocks.
   The check keeps those stamps within the drift allowance of true time, so one skewed clock cannot push them ahead or hold them back.
 
 Commission the stream's keepers with attestation keys and a `clock` mount whose service serves the quorum-clock domain.
-Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit acquisition, and journal quorum append separately.
+Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit acquisition, and log quorum append separately.
 
 **Invariants.**
 - W1. Only an epoch sealed by this process's `Writer` appends or trims, and Logkeeper enforces it.
 - W2. Replay refuses a record whose envelope epoch is below the applied epoch, or that follows a `WriterRelease` of its epoch (unchanged `Committed::apply`).
-- W3. Every mutation passes `authorize_mutation` (a live serving permit) before reaching the journal (unchanged).
+- W3. Every mutation passes `authorize_mutation` (a live serving permit) before reaching the log (unchanged).
 - W4. An epoch fence that depends on grant drain follows its verified completion.
 - W5. A permanent close can run concurrently with grant drain and preserves the exact prefix for replay until retirement.
 
@@ -561,7 +561,7 @@ Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit 
 | G4 | An identical retry of `append` at a retained position returns `at`. A retry after takeover is answered from the idempotency index, never re-sent. |
 | G5 | See section 4.9: an authorization without its effect is answered by `Refuse` after takeover. |
 | G6 | The sealed head is a committed prefix, and catch-up is exact. |
-| G7 | `Fenced` or `Unavailable` withdraws the writer (`mutation_failed`). Nothing is acknowledged without the journal's acknowledgement. |
+| G7 | `Fenced` or `Unavailable` withdraws the writer (`mutation_failed`). Nothing is acknowledged without the log's acknowledgement. |
 
 **Failures.**
 - After a writer crash, its two-second Directory membership lease lapses and another node can claim the placement.
@@ -577,14 +577,14 @@ Set `XTDB_LOGGING_LEVEL_MULTI_FAILOVER=DEBUG` to trace the previous member's lea
 
 ### 4.3 Checkpoints
 
-**Replay budget.** The writer schedules a checkpoint at 131,072 retained records or half the journal binding's stream byte quota, whichever comes first.
+**Replay budget.** The writer schedules a checkpoint at 131,072 retained records or half the log binding's stream byte quota, whichever comes first.
 The byte budget charges sealed record lengths and a conservative allowance for each timed original's keeper evidence.
 Replay reconstructs the same charges from the retained suffix, and a successful trim drops only the charges through the checkpoint cut.
 Before dispatch, the writer tests the entire sealed transaction group, including both writes of a timed Store operation, against 196,608 retained records and three quarters of the stream byte quota.
 At that limit the writer asks the client to retry and marks a checkpoint due.
-The hard record limit is 262,144, measured from the journal's retained floor even when replay starts from a later clean checkpoint.
+The hard record limit is 262,144, measured from the log's retained floor even when replay starts from a later clean checkpoint.
 The remaining record and byte space includes separate allowances for settling ordered obligations such as holds, for the checkpoint publication and for a successor lease if trim is interrupted.
-If the publication already committed, the writer can retry its trim under the same hold and floor checks without consuming another journal slot.
+If the publication already committed, the writer can retry its trim under the same hold and floor checks without consuming another log slot.
 
 The binding's optional positive integer `stream_quota_bytes` is a lower bound on the configured per-stream quota across all keepers eligible to serve it.
 When omitted, RTDB assumes Logkeeper's default quota of 8 GiB.
@@ -630,7 +630,7 @@ Explicit clock and historical snapshot settings retain their requested semantics
 For a hosted native query with an `AtLeast` basis from a predecessor, activation verifies every publication from the original stream to the current assignment.
 The query preserves the minimum logical position in the current incarnation when each certified source cut includes it.
 A position beyond a retained cut returns `rtdb/basis-unavailable`.
-Timed journal operations continue to use the receiver's own clock observation.
+Timed log operations continue to use the receiver's own clock observation.
 The cold writer can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
 It selects the cut and includes suffix effects through that cut, so subsequent writes cannot enter a pinned snapshot.
 A selector earlier than the checkpoint uses the full history path.
@@ -693,7 +693,7 @@ Delivery checks the selected key generation and current attachment.
 Each bounded result release holds the residence gate through its transport flush.
 Pgwire closes the connection if cancellation interrupts a result write because part of the frame may already be buffered or sent.
 
-**Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
+**Records:** `Checkpoint` (section 4.1). No log anchors, receipts or operation IDs.
 
 **Invariants.**
 - C1. A trim through `T` retains and records the position of a committed `Checkpoint` with `through == T` at some `a > T` (trim rule T1).
@@ -734,12 +734,12 @@ This keeps hold state out of checkpoint manifests.
 | Use | `id` | `from` | `until` | Written by | Released by |
 | --- | --- | --- | --- | --- | --- |
 | Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, in the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
-| Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the writer's request | the writer's `Unhold` request, or expiry |
+| Log export or long read | export ID | first position to keep | deadline | the serving writer, at the writer's request | the writer's `Unhold` request, or expiry |
 
-**Recovery custody, end to end** (this replaces `journal_custody.rs`):
+**Recovery custody, end to end** (this replaces `log_custody.rs`):
 1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation.
    A hosted candidate appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position 2.
-   Installers advance the journal seal under the selected operation without appending serving leases or releases.
+   Installers advance the log seal under the selected operation without appending serving leases or releases.
    Replay activates the indefinite hold from position `a` in the same step as the restore.
    For an eligible prepared restore, a replacement verifies that commit using destination custody and closes staging uploads against the same certified bootstrap.
    A cold serving writer may use the restore at the certified bootstrap while commissioning remains at the retained floor.
@@ -755,21 +755,21 @@ This keeps hold state out of checkpoint manifests.
 5. **Abandon.** An unpublished candidate is deleted (`delete`), exactly as `retire_unacquired` does today, without the immutable-mode probe.
 6. **Released?** A custody release is complete when the candidate stream has released the hold (`Unhold { id }`) **and** its floor is above `hold.from`, which means a newer base replaced the restored one. Anyone verifies it by reading. It replaces `require_replacement` and keyed-custody release checks. A reader with the stream's keys checks both (`MultiDatabase::hold_released`). A reader without keys, such as the activation broker, checks the floor alone (`HoldRef::released(floor)`), and that is enough: the trim rule T2 refuses any trim that reaches a held position, so a floor above `hold.from` exists only after the `Unhold`. The `Unhold` record itself may already be trimmed by then, so the floor is the one thing that stays readable.
 
-**Attester and key custody.** The attester requires a hold for the exact operation, and every key custody that reaches the journal level carries its `HoldRef`.
+**Attester and key custody.** The attester requires a hold for the exact operation, and every key custody that reaches the log level carries its `HoldRef`.
 The installer holds the key before the installation exists.
 The installation evidence then signs the `HoldRef`.
 A development restore writes the same hold with `rtdb multi-backup restore --operation-id UUID`.
 
-**Abandon.** `abandon-object-acquisition` takes `--journal-tls-dir`, a writer identity of the destination journal. The broker authorizes an abandoned candidate against the activation authority (`CustodySettlement::Abandoned`), and the candidate's stream is deleted. A candidate that was never created is created and deleted, so its ID stays taken (I1) and a straggling installer cannot revive it.
+**Abandon.** `abandon-object-acquisition` takes `--log-tls-dir`, a writer identity of the destination log. The broker authorizes an abandoned candidate against the activation authority (`CustodySettlement::Abandoned`), and the candidate's stream is deleted. A candidate that was never created is created and deleted, so its ID stays taken (I1) and a straggling installer cannot revive it.
 
-**Trust change.** A distinct custodian identity used to stop a misbehaving candidate writer from trimming the attested checkpoint. In the writer-driven journal, every writer identity may also `delete` a stream, so a custodian principal never protected against a hostile writer there. What the attestation needs survives without retention: signed history keeps the checkpoint's leaf (and so `record_sha256`) provable after any trim. The hold protects the bytes from honest-but-buggy compaction, and RTDB code enforces it. `--journal-custodian-tls-dir` and the custodian role are deleted.
+**Trust change.** A distinct custodian identity used to stop a misbehaving candidate writer from trimming the attested checkpoint. In the writer-driven log, every writer identity may also `delete` a stream, so a custodian principal never protected against a hostile writer there. What the attestation needs survives without retention: signed history keeps the checkpoint's leaf (and so `record_sha256`) provable after any trim. The hold protects the bytes from honest-but-buggy compaction, and RTDB code enforces it. `--log-custodian-tls-dir` and the custodian role are deleted.
 
 | G | Mapping |
 | --- | --- |
 | G1 | A held record cannot be trimmed (T2). |
 | G2 | Only the sealed writer writes `Hold`/`Unhold` and trims (T0). |
 | G3 | Holds are replayed state, so every replica computes the same active set. |
-| G4 | `Hold` with an already active `id` is refused before append. An identical journal retry returns the original position. |
+| G4 | `Hold` with an already active `id` is refused before append. An identical log retry returns the original position. |
 | G5 | — |
 | G6 | The restored state stays readable until the successor replaces it. Its proof survives forever (signed leaf). |
 | G7 | A duplicate, unknown `Unhold` or misplaced `Hold` fails replay. If the attester cannot find the hold, there is no attestation and no publication. |
@@ -848,23 +848,23 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - Predecessor retirement checks the source's last serving assignment at the head it seals.
 - Publication records the predecessor under its exact retired incarnation key and compares its successor against that index at the sealed head.
 - The hosted route queue appends one work item and its changed index path, or removes that item's path from the current root.
-- Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same journal batch, unless the mutation removes that item.
+- Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same log batch, unless the mutation removes that item.
 - A partial commit of the batch can relocate an item without changing the active work set.
 - A sealed route head permits trim below the oldest position its index references.
 - `publish_lineage_floor` changes the state, then returns the inclusion of the new head record.
 
 `ArchivedControlRecord` and `history_stream` are deleted.
 
-**Lineage is always on.** Every Multi journal has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
+**Lineage is always on.** Every Multi log has a trust anchor (A6) and every stream is authenticated. So `supports_lineage`, `StreamAuthentication` and `NewStream`, the `Protocol::Plain`/`Lineage` split and the lineage base version all collapse. Every publication carries its `LineageSegment`.
 
 The control proof is the inclusion of the publishing record at its exact position.
 The certified opening records the first placement for the exact key the deployment derives from its name.
-Offline, `verify-settlement` derives the expected control stream and selects its anchor from `--authority-journal FILE`.
+Offline, `verify-settlement` derives the expected control stream and selects its anchor from `--authority-log FILE`.
 The `--control-stream HEX` from the lineage publication must match that derived address.
-It verifies the control record and application inclusion against independent journal anchors.
+It verifies the control record and application inclusion against independent log anchors.
 
 **One protocol version.** No activation record was ever written outside tests. The version ladder (`ABSOLUTE_GRANT_PROTOCOL` … `RANKED_RECOVERY_PROTOCOL`, `unstamp_signed_import`, `upgrade_grants`) collapses to one `ActivationRecord` format, `version: 1`. `close_grants`, intents, installation, seal and publication keep their current rules. Two things the ladder carried are kept as data, not as versions:
-- `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
+- `custody` (`unused < intent < key < log < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
 - `ranked` is present or absent. Its per-state protocol number is gone.
 
 For the kernel rollout, a lossless successor verifies the predecessor's conditional `End`.
@@ -877,9 +877,9 @@ All serving grants use one elapsed-clock contract.
 An operator observes committed closure and can record an expiry deadline for that exact park or recovery operation using the activation quorum's verified clock bounds.
 The deadline uses the latest upper bound sampled after closure plus the full grant window.
 New activation processes can read existing deadlines and default to withholding new deadline fields.
-Upgrade every process that reads or writes the activation journal before setting `RTDB_ACTIVATION_WRITE_GRANT_EXPIRY=1` on activation writers.
+Upgrade every process that reads or writes the activation log before setting `RTDB_ACTIVATION_WRITE_GRANT_EXPIRY=1` on activation writers.
 Keep the setting unset or set it to `0` during the reader-first rollout.
-Disabling the setting after rollout leaves any existing deadlines in the journal and still requires readers that understand them.
+Disabling the setting after rollout leaves any existing deadlines in the log and still requires readers that understand them.
 A fresh quorum sample whose lower bounds all reach that deadline proves expiry after coordinator restart.
 When quorum clock evidence is unavailable, the operator waits the full conservative window from a local observation of closure.
 Staging, sealing and publication reuse the committed evidence after a restart.
@@ -900,17 +900,17 @@ Both steps are idempotent.
 A second bootstrap of the same incarnation finds its work done, and another incarnation is refused with `rtdb/activation-conflict`.
 Readers and reapers derive the address locally and read the selected stream directly.
 
-An authority names its control shards with a profile file (`--authority-journal FILE`, `RTDB_ACTIVATION_JOURNAL`).
-Commission an opening namespace for each shard with `rtdb multi-journal init-activation --journal FILE` and list the absolute binding paths in a fixed order, for example `{"shards":["/run/activation/shard-0.json","/run/activation/shard-1.json"]}`.
-Shard anchors must be independent of one another and of the application journal's anchor (`JournalTrustAnchor::independent_of`).
+An authority names its control shards with a profile file (`--authority-log FILE`, `RTDB_ACTIVATION_LOG`).
+Commission an opening namespace for each shard with `rtdb multi-log init-activation --log FILE` and list the absolute binding paths in a fixed order, for example `{"shards":["/run/activation/shard-0.json","/run/activation/shard-1.json"]}`.
+Shard anchors must be independent of one another and of the application log's anchor (`LogTrustAnchor::independent_of`).
 Commission the shard keepers in independent failure domains to isolate service availability as well as trust.
-Use `rtdb multi-activation profile-id --authority-journal FILE` to obtain the authority UUID and full connection fingerprint from the ordered namespaces and journal anchors.
+Use `rtdb multi-activation profile-id --authority-log FILE` to obtain the authority UUID and full connection fingerprint from the ordered namespaces and log anchors.
 Every participant selects the shard from that authority UUID and the deployment's canonical name.
-The operator and reader profiles preserve the same shard order, journal anchors and namespaces when their credentials or endpoints differ.
+The operator and reader profiles preserve the same shard order, log anchors and namespaces when their credentials or endpoints differ.
 Keeper reconfiguration preserves the namespace and authority UUID.
 The authority UUID commits to the commissioned namespace set, which fixes the routing capacity for existing keys.
 Each namespace retains its first-open claims and uses the configured keeper stream quota, which defaults to 8 GiB.
-A local authority file (`--authority-file`) is the same protocol on the single-file reference journal.
+A local authority file (`--authority-file`) is the same protocol on the single-file reference log.
 It keeps no signed history, so it proves nothing.
 
 **Records:**
@@ -944,10 +944,10 @@ It keeps no signed history, so it proves nothing.
 **Mechanism.** No mode exists, and every stream has these properties:
 - I1. IDs are created once and never reused (A5).
 - I2. Committed records are immutable (contract).
-- I3. Positions are never rewound: no minority or operator recovery exists in the writer-driven journal (`writer-driven-authenticated.md`, "Safety and limits").
+- I3. Positions are never rewound: no minority or operator recovery exists in the writer-driven log (`writer-driven-authenticated.md`, "Safety and limits").
 - I4. Every committed record has a signed leaf that outlives trims, so any prefix through a signed head can be proved later (signed history).
 
-`create_immutable`, `require_immutable`, `with_immutable_history`, `with_immutable_journal`, `immutable_history()`, `verify_history`, `multiJournal.immutableStreams` and `--immutable-streams` are deleted. P8 deleted the keeper-side checkpoint custody, the atomic checkpoint install and selection, and the keeper-selected base. What remains of the immutable session path (`db/src/journal/immutable.rs`, `DevelopmentStreamJournal::new`, `Streams::Named`, the consensus `authenticated` handle) is marked `P0 shim: removed by P9`: lineage cuts and installation anchors, the timed Store and settlement still prove from the consensus keeper's authenticated catalogue until P9 moves them onto signed history, and those proofs need the application streams to be that catalogue's immutable streams.
+`create_immutable`, `require_immutable`, `with_immutable_history`, `with_immutable_log`, `immutable_history()`, `verify_history`, `multiLog.immutableStreams` and `--immutable-streams` are deleted. P8 deleted the keeper-side checkpoint custody, the atomic checkpoint install and selection, and the keeper-selected base. What remains of the immutable session path (`db/src/log/immutable.rs`, `DevelopmentStreamLog::new`, `Streams::Named`, the consensus `authenticated` handle) is marked `P0 shim: removed by P9`: lineage cuts and installation anchors, the timed Store and settlement still prove from the consensus keeper's authenticated catalogue until P9 moves them onto signed history, and those proofs need the application streams to be that catalogue's immutable streams.
 
 **Commissioning** (`Stream::commission`):
 1. `root.bind(Incarnation { incarnation })`: record-then-create, or adopt the race winner.
@@ -960,11 +960,11 @@ It keeps no signed history, so it proves nothing.
 
 ### 4.8 Recovery
 
-**What no longer exists.** There is no operator minority recovery, `Recovered { head }`, recovery fence, recovery marker, typed recovery entry, or "journal shortened" or "rewritten" path. A stream's positions are never rewound. Every recovery produces a **fresh successor stream** through activation recovery, from a **verifiable cut**.
+**What no longer exists.** There is no operator minority recovery, `Recovered { head }`, recovery fence, recovery marker, typed recovery entry, or "log shortened" or "rewritten" path. A stream's positions are never rewound. Every recovery produces a **fresh successor stream** through activation recovery, from a **verifiable cut**.
 
 **Failure ladder.**
 
-| Event | Journal | RTDB |
+| Event | Log | RTDB |
 | --- | --- | --- |
 | One keeper lost or slow | A live writer reconfigures to a spare after 5 s, with no fence. The repairer handles streams idle for 60 s. | Nothing for a live writer. A quiet stream sealed by the repairer causes one `Fenced`, then a lease takeover. Reads continue. |
 | Writer process lost | — | The lease lapses, then takeover (section 4.2). |
@@ -993,7 +993,7 @@ Clients must treat the outcome in the lost tail as unknown.
 | Cut | the highest restorable verified `survivors(stream)` cut, `S` | the newest portable backup's cut |
 | Records | the survivor's base checkpoint `B(F)` (found by the section 4.3 rule) and records `[F, S]`, through `salvage_read` from that survivor | the backup's checkpoint and suffix |
 | Proof | `salvage_archive(stream, keeper)`. `HistoryArchive::verify(&source_anchor)`, and every record's SHA-256 equals its leaf. | `PortableBackup::verify_history_for(bytes, database, application, kms)` against the configured source stream and anchor |
-| Built by | `SalvagedBackup::collect(&SalvageSource { journal, stream, database, activation_scope, kms, store }, lineage_floor)` (new, `db/src/multi/backup/salvage.rs`). It returns the cut and survivor with `into_backup() -> VerifiedBackup`, whose `manifest_sha256` names the cut. | `PortableBackup` with the source stream’s signed history |
+| Built by | `SalvagedBackup::collect(&SalvageSource { log, stream, database, activation_scope, kms, store }, lineage_floor)` (new, `db/src/multi/backup/salvage.rs`). It returns the cut and survivor with `into_backup() -> VerifiedBackup`, whose `manifest_sha256` names the cut. | `PortableBackup` with the source stream’s signed history |
 
 **Salvage is eligible only when all of these hold:**
 - **R1.** The cut verifies against the source anchor and names the predecessor stream.
@@ -1008,9 +1008,9 @@ It compares all verified overlapping prefixes, including any timing evidence in 
 An archive must match the exact cut discovered on that keeper.
 
 The writer-driven portable format binds the exact history archive into the source checkpoint's authenticated encryption context.
-Verification pins the caller's source journal anchor, predecessor stream and incarnation.
+Verification pins the caller's source log anchor, predecessor stream and incarnation.
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
-Hosted `multi-backup export-hosted` resolves the exact installation and cell through `--authority-journal FILE` and writes a verified archive from the original journal, object store and key vault.
+Hosted `multi-backup export-hosted` resolves the exact installation and cell through `--authority-log FILE` and writes a verified archive from the original log, object store and key vault.
 For an older incarnation, export and hosted lag use its original cell and stream from certified activation history.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
 Hosted `multi-backup stage` uses the same selector for certified survivor cuts and an optional portable backup supplied with `--archive`.
@@ -1021,17 +1021,17 @@ The pending operation reports `candidate: null` until the destination selects it
 Staging, attestation, and retirement access the selected stream directly.
 Before a provider staging record exists, use `abandon-object-acquisition` with the exact recovery operation and the selected incarnation to close upload admission and tombstone the stream.
 The signed lineage floor or published installation anchor selects the application stream even when every application keeper is offline.
-The application archive proves the records and cut under that application's independent journal anchor.
+The application archive proves the records and cut under that application's independent log anchor.
 A contradictory certified prefix or records that fail verification stop staging.
 After staging retains a verified archive, retries reopen that archive and preserve its source.
 The staging order, installation and signed attestation all require explicit source provenance.
 The attestation signs the backup or salvage variant and the keeper identity for salvage.
-The activation broker registers bound source and destination journals with `source.journal_binding` and `destination_journal_readers.<cell>.journal_binding`.
+The activation broker registers bound source and destination logs with `source.log_binding` and `destination_log_readers.<cell>.log_binding`.
 It seals a lossless recovery on the registered predecessor stream and verifies a candidate's held checkpoint under its registered destination anchor.
 Published recovery reports identify the exact predecessor stream and control record. The held lineage command reads that predecessor's retained S3 archive using the caller's `--application-anchor FILE --application-stream HEX`.
-The local `multi-backup export --journal FILE` command opens the bound source without claiming its writer epoch.
+The local `multi-backup export --log FILE` command opens the bound source without claiming its writer epoch.
 It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
-The local restore command takes `--source-data DIR --source-journal FILE` and optionally `--archive FILE`, uses the same selector, and restores into a fresh destination.
+The local restore command takes `--source-data DIR --source-log FILE` and optionally `--archive FILE`, uses the same selector, and restores into a fresh destination.
 
 Recovery requires at least one source that satisfies its checks.
 
@@ -1048,7 +1048,7 @@ Recovery requires at least one source that satisfies its checks.
    The available certified heads and restorable backups determine the exposed tail.
 6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 
-**Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
+**Detection.** The log can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/log-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
 
 | G | Mapping |
 | --- | --- |
@@ -1069,16 +1069,16 @@ Recovery requires at least one source that satisfies its checks.
 
 ### 4.9 Timed Store
 
-**Mechanism.** The flow in `order_timed_store` is unchanged except at the journal seam:
-- `TimedStoreAppend.application_root: CatalogRoot` becomes `application_journal: JournalId`. The writer requires `anchor.journal() == application_journal` before it dispatches, which replaces `catalog_history().verify(root)`.
-- `TimedStoreCommitment { catalog }` becomes `{ journal: JournalId }`.
-- `Stream::append_timed_original` calls `Writer::append_timed_original(original, payload) -> Inclusion` under the writer's sealed epoch (A4). A timed original is its own journal entry and is never batched. `append_session_timed_original` is deleted.
+**Mechanism.** The flow in `order_timed_store` is unchanged except at the log seam:
+- `TimedStoreAppend.application_root: CatalogRoot` becomes `application_log: LogId`. The writer requires `anchor.log() == application_log` before it dispatches, which replaces `catalog_history().verify(root)`.
+- `TimedStoreCommitment { catalog }` becomes `{ log: LogId }`.
+- `Stream::append_timed_original` calls `Writer::append_timed_original(original, payload) -> Inclusion` under the writer's sealed epoch (A4). A timed original is its own log entry and is never batched. `append_session_timed_original` is deleted.
 - **The proof is a `HistoryInclusion` (D11).** Its `VerifiedLeaf` carries `stream`, `at`, `writer_epoch`, `payload_sha256` and `timing { exclusive_cutoff_micros, receiver_certificate_sha256, quorum_sync_upper_micros, evidence_sha256 }`. RTDB's `TimedOriginalProof` and `verify_exact` are deleted. `TimedOriginal::verify(&VerifiedLeaf)` checks the following, all against the anchor, which replaces the separate timed-original trust file (`timed_stream::installed_trust`, deleted):
   - stream, position, epoch and payload digest are equal;
   - the cutoff and receiver match;
   - `quorum_sync_upper_micros < cutoff`.
 - **Settlement uses the same proof.** The application `Inclusion` *is* the funded authorization's evidence: `verify_settlement` verifies it under the application anchor and the control publication's inclusion under the control anchor. No separate timing object exists.
-- `authenticated_store_history()` reduces to `activation_scope.is_some() && serving_authority.is_some()`. Every stream is authenticated, so `immutable_history()` and the `authenticated_journal` presence check go.
+- `authenticated_store_history()` reduces to `activation_scope.is_some() && serving_authority.is_some()`. Every stream is authenticated, so `immutable_history()` and the `authenticated_log` presence check go.
 
 **Order** (unchanged):
 1. The Kernel's authorization companion commits at `c`.
@@ -1091,8 +1091,8 @@ After ordering that booking, a crash can leave an authorized effect that still n
 A single-record Store contract would need a distinct effect digest and a replacement for that recoverable booking state.
 The writer checks the dispatch deadline after acquiring the serving grant, and the grant used for dispatch must still hold when RTDB acknowledges the committed result.
 If authority expires after durability, the committed occurrence stays available to an authorized retry or status lookup.
-The Store exchange pins the application journal identity and its authenticated connection pins the database incarnation.
-The returned commitment identifies the bound journal stream separately from the incarnation.
+The Store exchange pins the application log identity and its authenticated connection pins the database incarnation.
+The returned commitment identifies the bound log stream separately from the incarnation.
 Offline salvage verifies timing against the exact authenticated archive leaf so replay can proceed with a lost source quorum.
 
 **G mapping.**
@@ -1102,23 +1102,23 @@ Offline salvage verifies timing against the exact authenticated archive leaf so 
 - G4: a retry of the same `TimedOriginal` returns the retained proof, and no new sample is taken.
 - **G5:** the effect position is fixed at `c + 1`. If the writer is replaced between `c` and the effect's commit, the staged original never becomes visible without timely evidence, and the next writer's `refuse_pending` writes `Refuse { tx_lsn: c }`. So the call happens at most once and its outcome is recorded.
 - G6: the proof survives writer replacement and trims (signed leaf with `Timing`).
-- G7: an expired cutoff, a mismatched journal identity or a proof failure refuses before dispatch.
+- G7: an expired cutoff, a mismatched log identity or a proof failure refuses before dispatch.
 
 **Failures.** A cutoff passes during staging: not visible, then `Refuse`. A keeper loss during staging: `Unavailable`, then `begin_write_recovery`. The proof is unavailable on replay: replay fails closed (`rtdb/timed-original-proof`).
 
 ### 4.10 Placement
 
-RTDB does no placement. Configuration is the **journal binding**:
+RTDB does no placement. Configuration is the **log binding**:
 - `url`: `logkeeper+tls://HOST:PORT,…`, the bootstrap addresses of keepers;
-- `anchor`: the journal's anchor file (A6);
+- `anchor`: the log's anchor file (A6);
 - `root`: the root stream ID (section 3);
 - `tls_dir`: client credentials.
 
 The cell reads its binding from its descriptor.
-The `rtdb` binary no longer reads a binding: `rtdb dev --multi`, `--multi-journal` and `RTDB_JOURNAL_BINDING` were removed with the in-process Multi runtime.
+The `rtdb` binary no longer reads a binding: `rtdb dev --multi`, `--multi-log` and `RTDB_LOG_BINDING` were removed with the in-process Multi runtime.
 
 **Where streams go.**
-- `Writer::genesis` takes its ensemble from the **journal roster** in the journal chain, by rendezvous on the stream, one keeper per zone. The URL is only for discovery.
+- `Writer::genesis` takes its ensemble from the **log roster** in the log chain, by rendezvous on the stream, one keeper per zone. The URL is only for discovery.
 - Spares are roster members, and the URL need not list them.
 - A genesis member that is down at create leaves the stream degraded on two members, and the first writer reconfigures it.
 
@@ -1131,7 +1131,7 @@ Kernel genesis and startup check `quiet_ms ≥ 4 × q_W` and the Logkeeper minim
 Keepers use the stream's configured quiet interval for a competing Custody seal.
 After observing Custody, the preferred writer seeds from that epoch, claims without a quiet guard and applies through the returned head.
 
-`PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, the consensus `JournalConfig` file and its EFS projection are deleted. `DevelopmentStreamJournal` takes the binding written by `logkeeper dev` (H7).
+`PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, the consensus `LogConfig` file and its EFS projection are deleted. `DevelopmentStreamLog` takes the binding written by `logkeeper dev` (H7).
 
 **G mapping.**
 - G2: a reconfiguration keeps the epoch and the single writer. A repairer seal fences the old epoch, and RTDB re-takes.
@@ -1142,43 +1142,43 @@ After observing Custody, the preferred writer seeds from that epoch, claims with
 
 ### 4.11 Signed history
 
-**RTDB surface** (`rtdb-journal-logkeeper::history`). It is thin wrappers over Logkeeper's pure `journal-history` crate: `JournalTrustAnchor` wraps `Anchor`, `AuthenticatedCut` wraps `Cut`, `HistoryInclusion` wraps `Inclusion`, and `HistoryArchive` wraps `Archive`. They are re-exported so that RTDB crates never import Logkeeper directly:
+**RTDB surface** (`rtdb-logkeeper::history`). It is thin wrappers over Logkeeper's pure `journal-history` crate: `LogTrustAnchor` wraps `Anchor`, `AuthenticatedCut` wraps `Cut`, `HistoryInclusion` wraps `Inclusion`, and `HistoryArchive` wraps `Archive`. They are re-exported so that RTDB crates never import Logkeeper directly:
 
 ```rust
-pub struct JournalTrustAnchor(/* opaque Logkeeper anchor */);
-impl JournalTrustAnchor {
+pub struct LogTrustAnchor(/* opaque Logkeeper anchor */);
+impl LogTrustAnchor {
     pub fn read(path: &Path) -> io::Result<Self>;
-    pub fn journal(&self) -> JournalId;
+    pub fn log(&self) -> LogId;
     pub fn independent_of(&self, other: &Self) -> bool;
 }
-pub struct JournalId(pub Uuid);
+pub struct LogId(pub Uuid);
 
 pub struct AuthenticatedCut(/* signed head + authority chain, opaque */);
 impl AuthenticatedCut {
-    pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<(), InvalidProof>;
-    pub fn journal(&self) -> JournalId;
+    pub fn verify(&self, anchor: &LogTrustAnchor) -> Result<(), InvalidProof>;
+    pub fn log(&self) -> LogId;
     pub fn stream(&self) -> StreamId;
     pub fn end(&self) -> Lsn;
     pub fn root(&self) -> [u8; 32];
     pub fn same_prefix(&self, other: &Self) -> bool;
 }
 pub struct HistoryInclusion(/* opaque */);
-impl HistoryInclusion { pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<VerifiedLeaf, InvalidProof>; pub fn cut(&self) -> AuthenticatedCut; }  // by value: the wrapper holds Logkeeper's own proof
+impl HistoryInclusion { pub fn verify(&self, anchor: &LogTrustAnchor) -> Result<VerifiedLeaf, InvalidProof>; pub fn cut(&self) -> AuthenticatedCut; }  // by value: the wrapper holds Logkeeper's own proof
 pub struct VerifiedLeaf { pub stream: StreamId, pub at: Lsn, pub writer_epoch: Epoch, pub payload_sha256: [u8; 32], pub timing: Option<Timing> }
 pub struct Timing { pub exclusive_cutoff_micros: i64, pub receiver_certificate_sha256: [u8; 32], pub quorum_sync_upper_micros: i64, pub evidence_sha256: [u8; 32] }  // Logkeeper's `Timing`, re-exported
 pub struct HistoryArchive(/* opaque */);
 impl HistoryArchive {
     pub fn read_from(bytes: &mut &[u8]) -> io::Result<Self>;
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()>;
-    pub fn verify(&self, anchor: &JournalTrustAnchor) -> Result<(), InvalidProof>;
+    pub fn verify(&self, anchor: &LogTrustAnchor) -> Result<(), InvalidProof>;
     pub fn cut(&self) -> AuthenticatedCut;
     pub fn inclusion(&self, at: Lsn) -> Result<HistoryInclusion, InvalidProof>;
 }
 
-impl StreamJournal {
+impl StreamLog {
     /// Opens `Writer::new(transport, keepers from binding.url, anchor)`.
-    pub async fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self>;
-    pub fn anchor(&self) -> &JournalTrustAnchor;
+    pub async fn connect(binding: &LogBinding, deadline: Duration) -> io::Result<Self>;
+    pub fn anchor(&self) -> &LogTrustAnchor;
     pub fn root(&self) -> StreamId;                                                             // from the binding
     pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut>;          // verified before return
     pub async fn inclusion(&self, stream: StreamId, at: Lsn, size: Lsn) -> Result<HistoryInclusion>;
@@ -1189,7 +1189,7 @@ impl StreamJournal {
     pub async fn append_timed_original(&self, original: TimedOriginal, payload: Bytes) -> Result<HistoryInclusion>;
     pub async fn prove_timed_original(&self, original: TimedOriginal) -> Result<HistoryInclusion>;
 }
-pub struct JournalBinding { pub url: String, pub anchor: JournalTrustAnchor, pub root: StreamId, pub root_genesis: Genesis, pub tls_dir: PathBuf } // RTDB JSON file; `connect` refuses a root that is not `root_genesis.stream_id()`
+pub struct LogBinding { pub url: String, pub anchor: LogTrustAnchor, pub root: StreamId, pub root_genesis: Genesis, pub tls_dir: PathBuf } // RTDB JSON file; `connect` refuses a root that is not `root_genesis.stream_id()`
 ```
 
 RTDB never names keepers, ensembles, keys or signatures. Under chained authority, Logkeeper defines the anchor's contents (the genesis authority) and the cut's authority proof. If Logkeeper changes them, only the opaque internals change.
@@ -1198,51 +1198,51 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 
 | RTDB site | Today | Writer-driven |
 | --- | --- | --- |
-| `db::Stream.authenticated_journal: Option<Arc<ConsensusJournal>>` | concrete consensus handle | removed. `Stream.journal: Arc<StreamJournal>` serves history. |
-| `db/journal.rs` `NewStream`, `StreamAuthentication` | probe or create authenticated | deleted (always authenticated) |
+| `db::Stream.authenticated_log: Option<Arc<ConsensusLog>>` | concrete consensus handle | removed. `Stream.log: Arc<StreamLog>` serves history. |
+| `db/log.rs` `NewStream`, `StreamAuthentication` | probe or create authenticated | deleted (always authenticated) |
 | `backup.rs` `AuthenticatedCut { head, catalog_root }` | consensus head + root | `history::AuthenticatedCut` |
-| `backup.rs` `InstallationAnchor { catalog, catalog_root, position }` | catalog + root | `{ journal: JournalId, position }` |
+| `backup.rs` `InstallationAnchor { catalog, catalog_root, position }` | catalog + root | `{ log: LogId, position }` |
 | `backup.rs` `archive_cut`, `lineage_archive(bytes, CatalogRoot)` | consensus archive | `HistoryArchive::read_from` and `verify(&anchor)` |
 | `backup.rs` `PortableBackup::verify` | self-consistency | `verify(&source_anchor)` |
 | `backup.rs` `has_authentication` | probe | deleted |
-| `timed_store.rs` `application_root` | `CatalogRoot` | `application_journal: JournalId` |
-| `flight-sql/.../timed_append.rs` `application_root` (32 B) | wire field | `application_journal` (16 B), same tag |
-| `activation/recovery.rs` source cut | `authenticated_head` + `head.verify(root, &history)` | `journal.cut(stream, end)` |
+| `timed_store.rs` `application_root` | `CatalogRoot` | `application_log: LogId` |
+| `flight-sql/.../timed_append.rs` `application_root` (32 B) | wire field | `application_log` (16 B), same tag |
+| `activation/recovery.rs` source cut | `authenticated_head` + `head.verify(root, &history)` | `log.cut(stream, end)` |
 | `activation/history.rs` `publish_lineage_floor` | `(SignedHead, CatalogHistory)` | `cut` |
 | `lineage` `LineageSegment { source_catalog, source_root, source_head }` | consensus head | `{ source: AuthenticatedCut }`, digest domain `lineage-segment/v2` |
 | `lineage` `PublicationProof.control_inclusion` | consensus `Inclusion` | `HistoryInclusion` |
 | `lineage` `verify_settlement(.., control_root, application_root, ..)` | roots | `(&control_anchor, &application_anchor)`, requiring `control.independent_of(application)` |
-| `operator/settlement.rs` CLI `--application-root HEX --control-root HEX` | hex roots | `--application-anchor FILE --authority-journal FILE` |
-| `db/lib.rs`, `node/serving.rs` re-export `CatalogRoot` | | re-export `JournalTrustAnchor`, `JournalId` |
+| `operator/settlement.rs` CLI `--application-root HEX --control-root HEX` | hex roots | `--application-anchor FILE --authority-log FILE` |
+| `db/lib.rs`, `node/serving.rs` re-export `CatalogRoot` | | re-export `LogTrustAnchor`, `LogId` |
 
 **The lineage root without `CatalogRoot`.** `CatalogRoot` was the consensus catalog's genesis digest. Under chained authority it has no equivalent, and RTDB needs **no RTDB-level root**:
-- **Trust** is two anchors: the control journal's and the application journal's. They are configured, never carried, and must be `independent_of` each other. Bijection pins them as opaque files.
+- **Trust** is two anchors: the control log's and the application log's. They are configured, never carried, and must be `independent_of` each other. Bijection pins them as opaque files.
 - **Each incarnation's prefix** is an `AuthenticatedCut` of its own stream: a per-stream signed head verified from the application anchor's genesis through the stream's own authority chain.
 - **The lineage chain** is the sequence of `LineageSegment { authority, database, predecessor, successor, source: AuthenticatedCut, previous: digest }` already in the code. `previous` links segments by digest, and each segment lives in a control-stream record.
 - **The chain's tip** is proved by a `HistoryInclusion` of that control record under the control anchor (`PublicationProof`). So "lineage root" means *the control anchor plus the authority ID*. A settlement verifier needs exactly `(authority, control anchor, application anchor)`, which is what `verify-settlement` takes.
-- **The application pin** in timed Store (`TimedStoreCommitment.journal`) is the application anchor's `JournalId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
+- **The application pin** in timed Store (`TimedStoreCommitment.log`) is the application anchor's `LogId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
 
-The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--authority-journal FILE --control-stream HEX`.
+The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--authority-log FILE --control-stream HEX`.
 Expected predecessor and successor coordinates select one control publication, and the reply includes the digest of its exact control record.
-The signed `lineage-floor --application-journal FILE` command reads a hosted incarnation from its activation selection or a local incarnation from its root binding.
-It authenticates the prefix under the selected application's journal anchor.
+The signed `lineage-floor --application-log FILE` command reads a hosted incarnation from its activation selection or a local incarnation from its root binding.
+It authenticates the prefix under the selected application's log anchor.
 A recovery using catalog evidence cannot replace a signed floor.
 
 **Consensus-only calls in server Multi, and their replacements.**
 
 | Call | Replacement |
 | --- | --- |
-| `catalog_history()` (catalog genesis, root) | `StreamJournal::anchor()` and `anchor.journal()` |
+| `catalog_history()` (catalog genesis, root) | `StreamLog::anchor()` and `anchor.log()` |
 | `finalize_version(..)`, `CLUSTER_VERSION_*` | dropped. Capability is the pinned Logkeeper SHA, and there are no cluster versions. |
 | `create_authenticated(stream)` / `require_authenticated` | record-then-create (`RootStream::bind`, `create(genesis)`). Every stream is authenticated (A6). |
 | `update_placement(&config)`, `reconcile_placement(stream)` | dropped (section 4.10) |
-| `ConsensusJournalBatch` | dropped. `JournalBatchAppender` is deleted too: `db::Stream` holds `Arc<StreamJournal>`, which serves `append(.., records)`, timed originals and history directly. Tests use the harness's in-memory `StreamJournal` (section 4.14), so no second implementation remains. |
+| `ConsensusLogBatch` | dropped. `LogBatchAppender` is deleted too: `db::Stream` holds `Arc<StreamLog>`, which serves `append(.., records)`, timed originals and history directly. Tests use the harness's in-memory `StreamLog` (section 4.14), so no second implementation remains. |
 | `authenticated_head`, `inclusion`, `authenticated_archive` | `cut`, `inclusion`, `archive` |
 
 **Invariants.**
 - S1. Every proof RTDB accepts is verified against a configured anchor, never against a value carried in the proof.
-- S2. Control and application journals for settlement are independent (`independent_of`).
-- S3. A cut RTDB records is verified before recording (`StreamJournal::cut` verifies).
+- S2. Control and application logs for settlement are independent (`independent_of`).
+- S3. A cut RTDB records is verified before recording (`StreamLog::cut` verifies).
 
 | G | Mapping |
 | --- | --- |
@@ -1258,13 +1258,13 @@ A recovery using catalog evidence cannot replace a signed floor.
 
 The hosted cell uses the same `MultiDatabase` and `MultiServing` engine as server Multi.
 The directory chooses the preferred compute member, the gateway routes clients, and independent activation selects the stream for the installation.
-The selected process claims the journal epoch before serving as writer.
-Logkeeper repairs journal placement separately from directory-managed compute placement.
+The selected process claims the log epoch before serving as writer.
+Logkeeper repairs log placement separately from directory-managed compute placement.
 The directory's writer epoch fences routes and attachments within the cell.
 
 Writer moves reserve the intended member in the directory.
 The incumbent releases the signed writer and parks that residence.
-The target reopens the selected stream, claims the next journal epoch, and returns the exact writer epoch for directory readback.
+The target reopens the selected stream, claims the next log epoch, and returns the exact writer epoch for directory readback.
 The default RTDB engine continues to serve standalone default deployments.
 
 **Unused owned writer fence.**
@@ -1313,7 +1313,7 @@ A lost original recipient or a holding without a certifiable continuation keeps 
 `rtdb.store.v1.HandoffWriter` requires an authenticated placement owner.
 A workload credential names one installation, operation, predecessor handoff, and optional successor assignment.
 Hosted fixed-user deployments grant their dedicated owner `READ_AND_HANDOFF_WRITER` on its Original databases and deny that user access to the catalog database.
-The application journal checks the predecessor and allocates its own Store writer epoch.
+The application log checks the predecessor and allocates its own Store writer epoch.
 The response repeats the order and includes the original close receipt, whose final cut precedes the close and identifies the last admitted writer claim when one existed.
 A retry with the same operation returns that receipt.
 A conflicting use of the operation is refused.
@@ -1323,19 +1323,19 @@ Subsequent logical handoffs must name the current handoff operation.
 An unscoped reader can confirm the exact current order and close receipt with `rtdb.store.v1.ReadWriterHandoff`.
 
 **Hosted serving configuration.**
-Start each `rtdb-multi` node with a `--config` document whose `domainStorage` section names its storage domain (see `rtdb-native-runtime.adoc`); the `journal: FILE` key was removed.
+Start each `rtdb-multi` node with a `--config` document whose `domainStorage` section names its storage domain (see `rtdb-native-runtime.adoc`); the `log: FILE` key was removed.
 The private TLS installation listener on the gateway commissions deployment streams in that binding.
 Start keeper processes using the Logkeeper keeper image.
-Set `RTDB_ACTIVATION_JOURNAL` to the activation shard profile, `RTDB_ACTIVATION_AUTHORITY_ID` to its derived UUID, and `RTDB_ACTIVATION_CELL_ID` to the local cell's ID on the node and installation gateway.
+Set `RTDB_ACTIVATION_LOG` to the activation shard profile, `RTDB_ACTIVATION_AUTHORITY_ID` to its derived UUID, and `RTDB_ACTIVATION_CELL_ID` to the local cell's ID on the node and installation gateway.
 
 An installed binding loads named keeper routes and authenticates each peer when opening its connection.
 The availability of each stream follows its own quorum.
 
 A hosted worker opens the stream named by the selected incarnation's signed lineage floor or recovery installation anchor.
-Its configured application journal must match that selection, and its head must cover the selected position before the activation scope is checked.
+Its configured application log must match that selection, and its head must cover the selected position before the activation scope is checked.
 Parked maintenance uses the same activation selection.
 The gateway needs credentials for activation preparation and commissioning. Node credentials can read activation control and obtain a writer
-epoch on the application journal. The installer and all candidate nodes share the generation key vault at
+epoch on the application log. The installer and all candidate nodes share the generation key vault at
 `RTDB_V1_CHECKPOINT_KEY_VAULT` and the same `--storage-root` as hosted recovery. The S3 application prefix, relative to the configured
 bucket prefix, is `multi`.
 The application binding selects the node’s checkpoint key vault, and the node rejects a separate `--keys` argument.
@@ -1356,20 +1356,20 @@ Give the reaper the cell's operator binding for the independent activation autho
 Mount the reaper YAML in the hosted image and pass its path through `--config`.
 Supply the control credential through `RTDB_CELL_SECRET`.
 It reads the same application binding and key-vault namespace.
-It takes up to 64 due probes per pass from the directory and checks the record and byte bounds of the retained application journal.
+It takes up to 64 due probes per pass from the directory and checks the record and byte bounds of the retained application log.
 A provably small retained suffix completes the exact claimed probe when there is no pending recovery work.
-When recovery work is pending or an observation cannot prove both bounds, the node compares the exact directory placement and signed application incarnation before taking the journal writer role for maintenance.
+When recovery work is pending or an observation cannot prove both bounds, the node compares the exact directory placement and signed application incarnation before taking the log writer role for maintenance.
 A node that has applied its ordered writer release atomically completes the new parked generation when the retained state is below both bounds.
 A probe that is still unfinished becomes due again after a minute, including when the reaper stops after taking the batch.
 A completed parked generation stays out of the work index until a new park or recovery publication.
 The hosted recovery reaper records the new signed activation revision in the destination's directory row before acknowledging publication.
 A writer from an earlier incarnation cannot clear the new obligation when it parks.
-The current serving writer releases its published recovery's journal hold before completing the new parked generation.
+The current serving writer releases its published recovery's log hold before completing the new parked generation.
 
 Install a fresh directory for this record format.
 The directory retains the installation identity, exact regional admission attempt, compute placement, application maintenance state and signed-disposal observation.
-The activation journal selects the application incarnation.
-The application journal and verified manifests carry the recovery boundaries, checkpoints and replay holds.
+The activation log selects the application incarnation.
+The application log and verified manifests carry the recovery boundaries, checkpoints and replay holds.
 The DynamoDB directory uses the deployments, deployment-names and members tables.
 The local directory uses snapshot format 2.
 
@@ -1381,20 +1381,20 @@ An unfinished request becomes due again after a minute.
 The reaper needs `Query` on both indexes and `UpdateItem` on the deployments table to defer exact observations.
 
 For S3 recovery, supply `--application-recovery-config FILE` to the destination reaper.
-The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `source_journal`, `source_key_vault`, `source_objects`, `attester_journal` and `attestation_signing_key`.
+The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `source_log`, `source_key_vault`, `source_objects`, `attester_log` and `attestation_signing_key`.
 Use absolute paths and mount the profile and private broker policy on the reaper credential volume.
-The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
+The `activation_broker` policy pins the independent control log, the attestor, and the destination log reader and object namespace.
 The policy authorizes the reaper's effective Unix UID.
-To finish lossless source sealing automatically, provide the commissioned source cell's journal profile in `source_journal`.
-The reaper resolves each exact predecessor stream and verifies its journal against signed activation.
+To finish lossless source sealing automatically, provide the commissioned source cell's log profile in `source_log`.
+The reaper resolves each exact predecessor stream and verifies its log against signed activation.
 For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
 The optional `planned_move_capacity` enables the reaper to reserve the installation's standby in the destination directory.
 Manual recovery uses a standby registered by the installer.
-Both flows use the destination's commissioned application storage and journal.
+Both flows use the destination's commissioned application storage and log.
 The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before accepting a plan, closing grants or selecting a new operation whose grants are already closed.
-The source and destination workers scan their durable shard-local queues on startup and watch each observed journal head for committed work.
+The source and destination workers scan their durable shard-local queues on startup and watch each observed log head for committed work.
 Each worker visits the shards in round-robin order and checks each matching placement by name.
 The destination retries pending work after at most one second of idle waiting, and the source drain worker after 500 milliseconds.
 A reaper runs at most one attempt per deployment.
@@ -1413,19 +1413,19 @@ Within a reaper, acknowledgments to the same control shard serialize after the t
 A directory failure keeps the work queued for a later pass, which uses the already published binding.
 A manual publication through the broker retains the work item until the configured reaper observes and processes the signed successor.
 Publication can finish while the route reaper is unavailable, and the checkpoint notification remains pending until that reaper resumes.
-A restart resumes the durable operation, including publication when the control journal already records the installation.
+A restart resumes the durable operation, including publication when the control log already records the installation.
 The operator declares loss before freezing the recovery.
 
 Use the gateway's authenticated `schedule_disposal` and `inspect_disposal` operations with its disposal token for the exact native installation and provider namespaces.
 Disposal requires the original activation binding without recovery custody.
 The activation authority durably closes serving grants and rejects recovery of the fenced installation.
 The directory retains the recorded writer until it closes its I/O region and parks.
-The reaper seals the application journal at its authenticated retirement cut.
+The reaper seals the application log at its authenticated retirement cut.
 It verifies that writer leases and dependent holds have drained, then retains the exact terminal and key generation in activation control.
 It checks the original vault's generation custody and clears both serving object prefixes before withdrawing any keys.
 Hosted S3 disposal requires enabled versioning and confirmed absence of object versions, delete markers and multipart uploads.
 After confirming emptiness, it withdraws the provisioned keys and reads back the key tombstones and application stream deletion before persisting the directory receipt.
-An installation with no commissioned application journal remains scheduled.
+An installation with no commissioned application log remains scheduled.
 Inspection returns the original scheduled epoch with the same receipt on retry.
 
 #### Standalone writer retirement
@@ -1435,9 +1435,9 @@ activation profile as its nodes. Commission the exact owner binding once.
 
 ```sh
 rtdb-multi commission-writer-retirement --binding owner.json \
-  --activation-profile activation.json --application-journal application.json
+  --activation-profile activation.json --application-log application.json
 rtdb-multi writer-retirement-authority --binding owner.json \
-  --activation-profile activation.json --application-journal application.json \
+  --activation-profile activation.json --application-log application.json \
   --directory "$DIRECTORY" --socket "$PRIVATE_DIR/authority.sock" \
   --cell-secret cell-secret
 ```
@@ -1452,7 +1452,7 @@ certifies empty decisions, data and duties. The authority verifies the
 successor and survivors against their committed assignment, current
 eligibility, authenticated node control, Pgwire readiness and zone policy
 before recording the decision and again before authorizing delivery.
-If a survivor fails, the journal admits one replacement attempt into its exact
+If a survivor fails, the log admits one replacement attempt into its exact
 slot. Installing that assignment advances the membership revision. The next
 delivery requires current evidence for the replacement membership and the
 original victim fence.
@@ -1465,7 +1465,7 @@ holding. Each move retains a signed source release and a pin on the exact
 successor placement. The authority rechecks those pins and the successor's
 live application grants before authorizing removal. After provider completion,
 the live writer verifies signed inclusion of its move and the exact terminal
-receipt before releasing the journal hold and the placement pin.
+receipt before releasing the log hold and the placement pin.
 After loss of the original successor, its signed same-slot replacement takes
 the current application placement. A live interim writer hands off through
 the ordinary exact move path. The replacement replays and proves the
@@ -1474,18 +1474,18 @@ commits that renewed continuation before the next delivery.
 
 ### 4.13 Local development
 
-| What you run | Journal |
+| What you run | Log |
 | --- | --- |
 | The default mode (Kafka/XTDB-style), every non-Multi test, the cell's `standalone` | the default mode's **local log**, unchanged |
-| Server Multi mode (`db::multi`, activation, timed Store) | **three loopback writer-driven keepers** started by Logkeeper's development command (section 4.14, H7). It prints the `journalUrl`, the anchor file and the client credentials that `DevelopmentStreamJournal` consumes. |
+| Server Multi mode (`db::multi`, activation, timed Store) | **three loopback writer-driven keepers** started by Logkeeper's development command (section 4.14, H7). It prints the `logUrl`, the anchor file and the client credentials that `DevelopmentStreamLog` consumes. |
 | The hosted cell | the same three loopback keepers. There is no in-tree log server. |
 
-No fake or in-process journal is used in development binaries. The in-memory `StreamJournal` is for unit tests only.
+No fake or in-process log is used in development binaries. The in-memory `StreamLog` is for unit tests only.
 
 ### 4.14 Test harness
 
 The `testing` feature of the external Logkeeper crate supplies loopback keeper ensembles.
-The RTDB journal adapter exposes the harness to Native Multi integration fixtures.
+The RTDB log adapter exposes the harness to Native Multi integration fixtures.
 Current hosted tests commission a stream in independent activation before attaching it to a node.
 
 The native RTDB deterministic simulation fixture uses the same keepers over a socketless transport and the real Multi write pipeline.
@@ -1497,20 +1497,20 @@ Some runs first isolate the successor from its keeper quorum and check that it r
 The kernel takeover gate requires a Custody move on a parked database followed by activation.
 The expected trace has the preferred node take its attempt from the observed Custody epoch and claim in one seal round trip.
 Replay and ledger installation precede writes and writer acknowledgements.
-The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and journal retention against the expected cuts.
+The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and log retention against the expected cuts.
 The adjacent oracle test mutates each of those observations and checks the first invariant that fails.
 
 Run `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::seeded_takeover_and_trim -- --exact --nocapture`.
 Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting at that seed, or `RTDB_DST_SCHEDULE` to replay a saved version 2 schedule.
 Set `RTDB_DST_ARTIFACTS` to a directory to save each JSON schedule and its JSON Lines observations.
 Set `RTDB_DST_EXPECT_TRACE` for a single-seed or single-schedule replay to fail at the first event that differs from saved observations.
-The trace records causal ordering at the scripted journal and service boundaries while the real keeper still performs native WAL I/O.
+The trace records causal ordering at the scripted log and service boundaries while the real keeper still performs native WAL I/O.
 
 A native `rtdb` process started with `RTDB_DST_TRACE=1` emits `RTDB_DST ` followed by a JSON observation on stderr.
 Each process numbers its own observations from one and writes each line synchronously so a crash fixture can retain the precedents it observed before killing the process.
 `store_request` identifies an accepted ordinary Flight Store append by the SHA-256 of its request key.
-`journal_chosen` records the successful journal acknowledgement for an encoded transaction with its key digest, stream ID, writer epoch, journal position, and SHA-256 of the encrypted payload.
-`store_receipt` identifies the same key with the serving epoch, the original Store position, its journal position when available, and whether the receipt was replayed.
+`log_chosen` records the successful log acknowledgement for an encoded transaction with its key digest, stream ID, writer epoch, log position, and SHA-256 of the encrypted payload.
+`store_receipt` identifies the same key with the serving epoch, the original Store position, its log position when available, and whether the receipt was replayed.
 `store_reply_encoded` records the Store position and stamp serialized for the Flight response.
 The client owns delivery observations and the independent Logkeeper observer owns inclusion proof verification.
 
@@ -1518,7 +1518,7 @@ The loopback `rtdb dev --multi` fixture, its `RTDB_DST_CHECKPOINT_AT_STORE_APPEN
 The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
 `checkpoint_certified` identifies the retained checkpoint publication, its ciphertext digest, the position it covers and the installed floor.
 `recovery_checkpoint` identifies the same publication and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.
-The recovery observation lists each retained journal position and ciphertext digest including the checkpoint publication, for exact intervals of at most 256 records.
+The recovery observation lists each retained log position and ciphertext digest including the checkpoint publication, for exact intervals of at most 256 records.
 Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies the writer of the checkpoint publication.
 
 `multi::tests::dst::snapshot_tail::seeded_snapshot_tail` checks actual Store checkpoints and certified retained intervals against an independent ordered map.
@@ -1548,7 +1548,7 @@ Reduced-core schedules also attempt the old writer's append after the new epoch 
 
 `multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes` holds a manifest upload reply after the filesystem object store has persisted it and a Store write reply after a quorum of the three signed keepers has chosen the write.
 It advances past the old lease, applies a replacement claim in the native directory and holds the claim reply while a separate observer reads back the new assignment.
-The successor seals with one keeper offline, then the fixture resolves the directory, journal and object replies in the seed's order.
+The successor seals with one keeper offline, then the fixture resolves the directory, log and object replies in the seed's order.
 The successor and the cold reader open the filesystem store independently.
 The successor refuses the stale checkpoint, publishes its own checkpoint, preserves the contiguous suffix and serves a cold read checked against the ordered-map model.
 The test starts two fresh test processes and compares their JSON Lines observations byte for byte.
@@ -1578,8 +1578,8 @@ The directory proxy pauses the replacement claim reply after the directory appli
 The checked-in `lost-directory-reply.json` schedule discards that reply and requires the successor to complete the same placement epoch by reading back the committed claim.
 The scheduler then starts a new gateway request and requires the original durable receipt.
 The checked-in `lost-provider-replies.json` schedule also loses the committed Store append reply and the completed manifest upload reply after the successor seals.
-The old Store caller receives an interrupted write, and a new signed inclusion proof must still open the original journal leaf.
-The `journal-loss-abandons-manifest.json` schedule loses the Store reply first and requires the pending manifest operation to disconnect without acknowledgement.
+The old Store caller receives an interrupted write, and a new signed inclusion proof must still open the original log leaf.
+The `log-loss-abandons-manifest.json` schedule loses the Store reply first and requires the pending manifest operation to disconnect without acknowledgement.
 A separate read verifies the actual placement, and an independent signed Logkeeper proof verifies the withheld Store write.
 The hosted scheduler receives explicit notifications from the manifest store, signed append and directory, with the exact node, deployment or renewed expiry needed to identify each operation.
 It wakes the surviving member's normal renewal loop after advancing placement time and verifies the renewed lease in the directory before reaping the source.
@@ -1598,7 +1598,7 @@ The saved `rtdb-hosted-overtrim.reduced.schedule.json` replays the deliberate fa
 Set `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` to try removing reply losses, optional checkpoint verification, optional minority outage, non-default reply order and non-zero keeper slots from a named hosted failure and save the reduced replay when it preserves the same invariant violation.
 
 The hosted coverage campaign prioritizes mutations of schedules that exposed a new transition between observed protocol events.
-It varies whether the successor checkpoint oracle and minority-quorum outage run, the keeper taken down, the manifest and journal reply order, and which of the directory, manifest and journal replies are lost.
+It varies whether the successor checkpoint oracle and minority-quorum outage run, the keeper taken down, the manifest and log reply order, and which of the directory, manifest and log replies are lost.
 Each new transition must replay with byte-identical observations in a fresh test process before its schedule enters the corpus.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture`.
 Set `RTDB_DST_HOSTED_CASES` to bound the number of schedules tried, up to 168, and `RTDB_DST_ARTIFACTS` to save the corpus, retained schedules and traces.
@@ -1607,7 +1607,7 @@ Run `dst::minority_outage_replays_across_processes` to verify that a 1-of-3 keep
 Run `dst::warm_replica_dst::warm_replica_exact_reads_and_adoption_replay_across_processes` to exercise exact Flight SQL reads on an enrolled warm replica across a gated checkpoint trim, keeper outage, primary loss, warm adoption and successor checkpoint with cross-process trace replay.
 
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
-The database job exercises all six directory, journal and object reply orders.
+The database job exercises all six directory, log and object reply orders.
 Nightly runs advance the seed ranges, run 128 cases for each database corpus, try 12 hosted schedules and mutate 4,096 generated checkpoint envelopes.
 Configure `RTDB_NATIVE_DEPS_TOKEN` as a repository Actions secret with Contents read access to `bijectionhq/bijection` so the runners can check out its pinned Rust dependency.
 Runs without the credential report the missing access and skip the native commands.
@@ -1622,7 +1622,7 @@ A Custody tenure permits the immediate claim in the takeover scenario above.
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | G1 acknowledged writes survive | seal covers acks | trim only behind durable manifest | held never trimmed | — | no trim | I2, I3 | single-zone loss is lossless; beyond that, declared | ack after quorum | move copies history | leaves survive |
-| G2 one writer | journal epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-writer policy | — |
+| G2 one writer | log epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-writer policy | — |
 | G3 exact reads | ordered apply | first-match base | replayed holds | immutable + head | head record | one record per position | exact cut | re-proved | — | root |
 | G4 retry returns original | identical append retry | — | duplicate-id refused | — | idempotent operator calls | — | per operation | retained proof | — | — |
 | G5 funded call at most once | refuse after takeover | dedup in checkpoint | — | — | ranked closure | — | settlement at cut | fixed `c + 1`, `Refuse` | — | settlement proof |
@@ -1633,7 +1633,7 @@ A Custody tenure permits the immediate claim in the takeover scenario above.
 
 Bijection's hosted fleet configuration supplies a signed application allocation for every hosted RTDB fleet.
 Deploy the gateway, node, controller and application reaper from the hosted Multi image.
-The application and activation journal bindings select their own Logkeeper deployments.
+The application and activation log bindings select their own Logkeeper deployments.
 Use the external Logkeeper operator tools to enroll or retire keepers and inspect the stream's signed history.
 Use RTDB's activation recovery and portable backup commands to restore a certified prefix into a fresh application incarnation.
 

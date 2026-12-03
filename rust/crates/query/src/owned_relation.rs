@@ -1749,23 +1749,23 @@ pub async fn read_owned_change_entry(
 pub async fn try_read_owned_change_entry(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, revision: i64,
 ) -> Result<Option<OwnedChangeEntry>> {
-    read_owned_journal_cell(context, owner, relation, revision, "entry").await
+    read_owned_log_cell(context, owner, relation, revision, "entry").await
 }
 
 pub async fn read_owned_fixed_range_changes(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, revision: i64,
 ) -> Result<OwnedChangeEntry> {
-    read_owned_journal_cell(context, owner, relation, revision, "fixed_assertion_keys").await?
+    read_owned_log_cell(context, owner, relation, revision, "fixed_assertion_keys").await?
         .ok_or_else(rtdb_types::change_feed_uncovered)
 }
 
-async fn read_owned_journal_cell(
+async fn read_owned_log_cell(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, revision: i64, cell: &str,
 ) -> Result<Option<OwnedChangeEntry>> {
     let id = EntityId::Integer(revision);
     let memory = Arc::clone(&context.memory);
-    let journal = relation.change_journal(owner)?;
-    let Some(mut cursor) = open_owned_table_point(context, journal, &id, None, Some(&[cell, "through_events", rtdb_types::OWNED_EVENT_POSITION_COLUMN]), false).await? else {
+    let db_log = relation.change_log(owner)?;
+    let Some(mut cursor) = open_owned_table_point(context, db_log, &id, None, Some(&[cell, "through_events", rtdb_types::OWNED_EVENT_POSITION_COLUMN]), false).await? else {
         return Ok(None);
     };
     let mut entry = None;

@@ -7,7 +7,7 @@ use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::UnitKeyrings};
 use rtdb_store::{MemoryStore, ObjectStore};
-use rtdb_stream_journal::{JournalId, log::LogLimits};
+use rtdb_stream_log::{LogId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use crate::{FixedWitnesses, WitnessSource};
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
-const LIMITS: LogLimits = LogLimits { quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: JournalId(1) };
+const LIMITS: LogLimits = LogLimits { quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: LogId(1) };
 
 pub struct TestCell {
     pub memory: Arc<MemoryBudget>,
@@ -49,7 +49,7 @@ impl TestCell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
-            journal_keys: rtdb_db::KeyHomeJournalKeys::in_memory(),
+            db_log_keys: rtdb_db::KeyHomeLogKeys::in_memory(),
             erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,

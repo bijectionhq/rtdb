@@ -277,7 +277,7 @@ pub trait AdapterSubmitRoute: Debug + Send + Sync {
     ) -> Outcome<SubmitResult>;
 }
 
-/// The submit route over the attachment's own database: the writer binds the residence's journal and tenure epoch at
+/// The submit route over the attachment's own database: the writer binds the residence's log and tenure epoch at
 /// admission, and each submission resolves as one adapter operation in its ordered transaction pipeline, under the
 /// authenticated principal, refusing `Fenced` once that epoch no longer holds the tenure.
 #[derive(Debug)]
@@ -292,7 +292,7 @@ impl AdapterSubmitRoute for NodeSubmit {
     async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding> {
         let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
         let writer = call.database.adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
-        Ok(WriterBinding { database, journal: writer.journal, epoch: Epoch(writer.epoch) })
+        Ok(WriterBinding { database, db_log: writer.db_log, epoch: Epoch(writer.epoch) })
     }
 
     async fn submit(&self, call: &AdapterCall, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {

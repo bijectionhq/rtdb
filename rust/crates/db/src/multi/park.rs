@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_index::{catalog::CatalogEvent, head::CatalogApplyOutcome};
-use rtdb_stream_journal::{
+use rtdb_stream_log::{
     Lsn,
     log::{Digest32, FenceCertificate, Log, LogError, SegmentRef, Versioned},
 };
@@ -77,7 +77,7 @@ impl MultiDatabase {
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.held().ok_or_else(no_writer)?;
-        let tenure = Tenure { epoch: rtdb_stream_journal::Epoch(writer.version.0) };
+        let tenure = Tenure { epoch: rtdb_stream_log::Epoch(writer.version.0) };
         let (mut cold, mut chain) = (parked.cold, parked.chain);
         for _ in 0..SEAL_ATTEMPTS {
             match seat.log.seal(writer.db, writer.version, cold.next(chain, Vec::new())).await {
@@ -121,7 +121,7 @@ impl MultiDatabase {
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, writes its root object and returns the `Cold`
-    /// image naming it. `chain` is the journal's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// image naming it. `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
         &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,

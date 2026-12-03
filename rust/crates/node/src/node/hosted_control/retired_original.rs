@@ -103,7 +103,7 @@ impl CurrentAssertionFamilyRead {
         let handoff: ArchiveHandoff = serde_json::from_slice(body).map_err(|_| unavailable())?;
         handoff.require_selected(source)?;
 
-        let installation = self.carrier_journal_installation().await?;
+        let installation = self.carrier_log_installation().await?;
         let (installation, closed_at) = row(&installation)?;
         let cell = |name| ArrowCell::named(installation.batch(), name, 0);
         if closed_at != revision

@@ -122,7 +122,7 @@ impl MountedResponseRelease<'_> {
                 .await?;
             let expected = CarrierObservation::Disposed { evidence_sha256 };
             if self
-                .journal
+                .db_log
                 .confirm_carrier_observation(registration, observed, self.cancellation)
                 .await?
                 != expected

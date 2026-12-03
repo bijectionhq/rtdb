@@ -202,7 +202,7 @@ mod tests {
         let stale = LIMIT_SHAPED_PROTOCOL_VIOLATIONS.iter().filter(|(code, _)| !limit_codes.contains(*code) || reported(code) != "08P01").collect::<Vec<_>>();
         assert!(stale.is_empty(), "listed codes no longer raised, or now given a kind: {stale:?}");
         for code in ["rtdb/list-offset-overflow", "rtdb.sql/batch-size", "rtdb.query/shared-plan-size", "rtdb/decimal-width", "rtdb.query/expression-size",
-            "rtdb/value-size-overflow", "rtdb.plan/catalog-size", "rtdb/journal-record-too-large"] {
+            "rtdb/value-size-overflow", "rtdb.plan/catalog-size", "rtdb/log-record-too-large"] {
             assert_eq!(reported(code), "54000", "{code}");
         }
         for (code, expected) in [("rtdb.storage/message-too-large", "53400"), ("rtdb.auth/response-too-large", "53400"), ("rtdb/time-overflow", "22003")] {

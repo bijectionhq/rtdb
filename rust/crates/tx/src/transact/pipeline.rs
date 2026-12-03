@@ -4,7 +4,7 @@
 //! against a speculative head: the durable head with every staged write decided but not yet
 //! acknowledged on top (`Snapshot::with_staged`). It hands the driver one record per
 //! transaction at increasing positions, which the driver appends in position order and may group
-//! into one journal request. When the journal acknowledges a position, every decision through it
+//! into one log request. When the log acknowledges a position, every decision through it
 //! becomes durable and its receipt is released. If an append fails or the writer's epoch is in
 //! doubt, the unacknowledged suffix is withdrawn: its callers learn that the outcome is unknown and
 //! recover with `TxStatus` by key. Nothing acknowledged depends on a withdrawn decision, because
@@ -129,7 +129,7 @@ pub struct TransactPipeline {
 }
 
 impl TransactPipeline {
-    /// `durable` is the folded state through the journal's committed end. `max_in_flight` bounds
+    /// `durable` is the folded state through the log's committed end. `max_in_flight` bounds
     /// the speculative suffix.
     pub fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
         if durable.pending.is_some() {
@@ -351,7 +351,7 @@ impl TransactPipeline {
     #[allow(clippy::too_many_arguments)]
     pub fn preview_timed_store_pair(
         &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff,
+        claims: &dyn ClaimVerifier, cutoff: TimedLogCutoff,
     ) -> Result<(Decision, Decision)> {
         self.preview_timed_store_pair_with_derive_capacity(
             position, companion, effect, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
@@ -361,7 +361,7 @@ impl TransactPipeline {
     #[allow(clippy::too_many_arguments)]
     fn preview_timed_store_pair_with_derive_capacity(
         &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff, derive_work_capacity: u64,
+        claims: &dyn ClaimVerifier, cutoff: TimedLogCutoff, derive_work_capacity: u64,
     ) -> Result<(Decision, Decision)> {
         self.require_store_pair_prefix()?;
         self.require_after_decided(position)?;
@@ -419,7 +419,7 @@ impl TransactPipeline {
     #[allow(clippy::too_many_arguments)]
     pub fn decide_timed_store(
         &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        cutoff: TimedJournalCutoff,
+        cutoff: TimedLogCutoff,
     ) -> Result<Decision> {
         self.decide_timed_store_with_derive_capacity(frame, request, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK)
     }
@@ -427,7 +427,7 @@ impl TransactPipeline {
     #[allow(clippy::too_many_arguments)]
     fn decide_timed_store_with_derive_capacity(
         &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        cutoff: TimedJournalCutoff, derive_work_capacity: u64,
+        cutoff: TimedLogCutoff, derive_work_capacity: u64,
     ) -> Result<Decision> {
         self.require_store_pair_prefix()?;
         let decision = self.decide_with(frame, Input {
@@ -486,7 +486,7 @@ impl TransactPipeline {
                 bytes.len()
             };
             if charge > limit {
-                return Err(Anomaly::incorrect("rtdb/decision-clock-record-size", "The funded transaction exceeds the journal record limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+                return Err(Anomaly::incorrect("rtdb/decision-clock-record-size", "The funded transaction exceeds the log record limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
             }
         }
         let timed = tx.before.is_some();
@@ -560,7 +560,7 @@ impl TransactPipeline {
         Ok(Terminal { position, record: bytes, redecide, settled })
     }
 
-    /// The journal has made every position through `through` durable under this writer. Folds
+    /// The log has made every position through `through` durable under this writer. Folds
     /// those decisions into the durable state and returns the receipts to release, in position
     /// order. A timed write's receipt is released with its terminal record.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
@@ -609,7 +609,7 @@ impl TransactPipeline {
 
     /// The append failed or this writer's epoch is in doubt. Drops every unacknowledged decision
     /// and returns their keys: those callers get "outcome unknown" and recover with `TxStatus`.
-    /// Then fold any records the journal committed beyond the acknowledged prefix with
+    /// Then fold any records the log committed beyond the acknowledged prefix with
     /// [`Self::recover`], and continue with [`Self::resume`].
     pub fn withdraw(&mut self) -> Vec<TxKey> {
         self.deciding.clear();
@@ -619,7 +619,7 @@ impl TransactPipeline {
         self.in_flight.drain(..).map(|entry| entry.key).collect()
     }
 
-    /// After [`Self::withdraw`]: folds one record the journal committed at `position` beyond the
+    /// After [`Self::withdraw`]: folds one record the log committed at `position` beyond the
     /// acknowledged prefix, in position order. A returned receipt is final and may be released to
     /// a caller that is asking `TxStatus`.
     pub fn recover(&mut self, position: u64, record: &[u8]) -> Result<Option<Receipt>> {
@@ -640,7 +640,7 @@ impl TransactPipeline {
     }
 
     /// After [`Self::withdraw`] and any [`Self::recover`]: decide again from the durable prefix, at
-    /// positions the caller reserves after the journal's committed end. A timed write whose
+    /// positions the caller reserves after the log's committed end. A timed write whose
     /// original record is durable keeps its terminal slot: decisions resume after it, assuming it
     /// settles, and [`Self::terminal`] fills the slot.
     pub fn resume(&mut self) -> Result<()> {
@@ -671,7 +671,7 @@ impl TransactPipeline {
 
 fn order_error(message: &str) -> Anomaly { Anomaly::fault("rtdb/transaction-order", message) }
 
-fn exhausted() -> Anomaly { order_error("The journal position space is exhausted") }
+fn exhausted() -> Anomaly { order_error("The log position space is exhausted") }
 
 #[cfg(test)]
 mod reclaim_tests {

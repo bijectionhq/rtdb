@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn files_and_directories_reach_stable_storage_under_each_policy() {
         let directory = tempfile::tempdir().unwrap();
-        let mut file = std::fs::File::create(directory.path().join("journal")).unwrap();
+        let mut file = std::fs::File::create(directory.path().join("log")).unwrap();
         file.write_all(b"durable").unwrap();
         for policy in [AppleSync::Full, AppleSync::Fsync] {
             super::sync_file(&file, policy).unwrap();

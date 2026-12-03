@@ -47,8 +47,8 @@ pub fn parse_inc(text: &str) -> Result<Inc> {
         .map_err(|_| Anomaly::incorrect("rtdb.multi/incarnation", format!("{text} is not an incarnation")))
 }
 
-/// The database's journal stream id, as storage's scratch residences and disposal name it.
-pub fn stream(inc: Inc) -> rtdb_journal_logkeeper::StreamId { rtdb_journal_logkeeper::StreamId(inc.stream()) }
+/// The database's log stream id, as storage's scratch residences and disposal name it.
+pub fn stream(inc: Inc) -> rtdb_logkeeper::StreamId { rtdb_logkeeper::StreamId(inc.stream()) }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
 /// pool, so a process that advertises a member record refuses to run under a control certificate.

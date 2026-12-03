@@ -1,4 +1,4 @@
-use super::journal_file::JournalFile;
+use super::log_file::LogFile;
 use super::local::{
     LocalPositions, corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum,
     read_record, read_record_header_at, read_stored_record_body,
@@ -84,7 +84,7 @@ impl ReadOnlyLocalLog {
         if options.maximum_message_bytes > i32::MAX as usize || options.poll_interval.is_zero() || options.maximum_poll_records == 0 || options.maximum_poll_bytes < options.maximum_message_bytes {
             return Err(Error::Task("read-only log requires a positive polling interval and record limit, an i32 message limit, and room for a maximum-size message".into()));
         }
-        let lineage = match JournalFile::open(&path, None)? {
+        let lineage = match LogFile::open(&path, None)? {
             Some(mut file) => {
                 latest_in_file(&mut file, &path, options.maximum_message_bytes)?;
                 file.lineage()
@@ -95,14 +95,14 @@ impl ReadOnlyLocalLog {
     }
 }
 
-fn latest_in_file(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<(LogOffset, u64)> {
+fn latest_in_file(file: &mut LogFile, path: &Path, maximum: usize) -> Result<(LogOffset, u64)> {
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     Ok((latest_at_length(file, path, maximum, length, TipInspection::CurrentFile)?, length))
 }
 
 enum TipInspection { CurrentFile, CapturedPrefix }
 
-fn latest_at_length(file: &mut JournalFile, path: &Path, maximum: usize, length: u64, inspection: TipInspection) -> Result<LogOffset> {
+fn latest_at_length(file: &mut LogFile, path: &Path, maximum: usize, length: u64, inspection: TipInspection) -> Result<LogOffset> {
     if length == 0 { return Ok(LogOffset(-1)); }
     if length < 21 || length >= 1 << 48 { return Err(corrupt(path, length, "local log length is outside its framing bounds")); }
     file.seek(SeekFrom::Start(length - 8)).map_err(|error| Error::io(path, error))?;
@@ -126,7 +126,7 @@ fn latest_at_length(file: &mut JournalFile, path: &Path, maximum: usize, length:
 
 fn unavailable(position: LogOffset) -> Error { Error::UnavailableLogRange { requested: position.0, first_retained: 0 } }
 
-fn read_batch(file: &mut JournalFile, path: &Path, options: &ReadOnlyLocalLogOptions, from: u64, to: u64, latest: LogOffset, keys: Option<&ClassicObjectKeys>) -> Result<(Vec<LogRecord>, u64)> {
+fn read_batch(file: &mut LogFile, path: &Path, options: &ReadOnlyLocalLogOptions, from: u64, to: u64, latest: LogOffset, keys: Option<&ClassicObjectKeys>) -> Result<(Vec<LogRecord>, u64)> {
     file.seek(SeekFrom::Start(from)).map_err(|error| Error::io(path, error))?;
     let mut records = Vec::new();
     let mut bytes = 0usize;
@@ -145,7 +145,7 @@ impl ReadOnlyLocalLog {
     fn open_tail(&self, after: LogOffset) -> Result<ReadOnlyTail> {
         if after.0 < -1 { return Err(unavailable(after)); }
         let _discovery = self.reads.admit_read(self.path.clone(), after)?;
-        let (next, observed_length) = match JournalFile::open(&self.path, self.lineage)? {
+        let (next, observed_length) = match LogFile::open(&self.path, self.lineage)? {
             None if after.0 == -1 => (0, 0),
             None => return Err(unavailable(after)),
             Some(mut file) => {
@@ -178,7 +178,7 @@ impl super::SharedLog for ReadOnlyLocalLog {
 
     fn latest(&self) -> Result<LogOffset> {
         let _discovery = self.reads.admit_read(self.path.clone(), ())?;
-        let Some(mut file) = JournalFile::open(&self.path, self.lineage)? else { return Ok(LogOffset(-1)); };
+        let Some(mut file) = LogFile::open(&self.path, self.lineage)? else { return Ok(LogOffset(-1)); };
         latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes).map(|(latest, _)| latest)
     }
 
@@ -190,7 +190,7 @@ impl super::SharedLog for ReadOnlyLocalLog {
 #[async_trait]
 impl Log for ReadOnlyLocalLog {
     fn shared(&self) -> Option<&dyn super::SharedLog> { self.admit_replay_at_recovery.then_some(self as &dyn super::SharedLog) }
-    fn journal_lineage(&self) -> Option<Uuid> { self.lineage }
+    fn log_lineage(&self) -> Option<Uuid> { self.lineage }
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn super::LogRange>> {
         file_range(self.reads.clone(), self.path.clone(), self.options.maximum_message_bytes, from, to, None, self.keys.clone(), self.lineage)
     }
@@ -208,7 +208,7 @@ impl Log for ReadOnlyLocalLog {
         let _read = self.reads.admit_read(self.path.clone(), position)?;
         self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, None, |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
-            .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
+            .ok_or_else(|| Error::Task("No local log frame occupies the requested position".into()))
     }
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
         Ok(Box::new(self.open_tail(after)?))
@@ -218,7 +218,7 @@ impl Log for ReadOnlyLocalLog {
         if from.0 < 0 { return Err(unavailable(from)); }
         if to < from { return Err(Error::Task("log range end precedes its start".into())); }
         let _read = self.reads.admit_read(self.path.clone(), (from, to))?;
-        let Some(mut file) = JournalFile::open(&self.path, self.lineage)? else {
+        let Some(mut file) = LogFile::open(&self.path, self.lineage)? else {
             return if from.0 == 0 { Ok(Vec::new()) } else { Err(unavailable(from)) };
         };
         let (latest, end) = latest_in_file(&mut file, &self.path, self.options.maximum_message_bytes)?;
@@ -235,7 +235,7 @@ impl Log for ReadOnlyLocalLog {
     }
 }
 
-fn frame_end(file: &mut JournalFile, path: &Path, start: u64, maximum: usize) -> Result<u64> {
+fn frame_end(file: &mut LogFile, path: &Path, start: u64, maximum: usize) -> Result<u64> {
     file.seek(SeekFrom::Start(start)).map_err(|error| Error::io(path, error))?;
     let mut header = [0; 13];
     file.read_exact(&mut header).map_err(|error| corrupt(path, start, error.to_string()))?;
@@ -254,7 +254,7 @@ pub(super) fn file_range(reads: Arc<IoRegion>, path: Arc<PathBuf>, maximum: usiz
     if from.0 < 0 { return Err(unavailable(from)); }
     if to < from { return Err(Error::Task("log range end precedes its start".into())); }
     let _discovery = reads.admit_read(path.clone(), (from, to, durable))?;
-    let mut file = JournalFile::open(&path, lineage)?;
+    let mut file = LogFile::open(&path, lineage)?;
     let end = if let Some(file) = &mut file {
         let length = file.records_len().map_err(|error| Error::io(path.as_ref(), error))?;
         let latest = match durable {
@@ -283,7 +283,7 @@ pub(super) fn file_range(reads: Arc<IoRegion>, path: Arc<PathBuf>, maximum: usiz
     Ok(Box::new(FileRange { file, path, reads, maximum, next: from.0 as u64, end, keys }))
 }
 
-struct FileRange { file: Option<JournalFile>, path: Arc<PathBuf>, reads: Arc<IoRegion>, maximum: usize, next: u64, end: u64, keys: Option<Arc<ClassicObjectKeys>> }
+struct FileRange { file: Option<LogFile>, path: Arc<PathBuf>, reads: Arc<IoRegion>, maximum: usize, next: u64, end: u64, keys: Option<Arc<ClassicObjectKeys>> }
 #[async_trait]
 impl super::LogRange for FileRange {
     fn allocation_bound(&self) -> usize { self.maximum.saturating_mul(if self.keys.is_some() { 2 } else { 1 }).saturating_add(256) }
@@ -303,8 +303,8 @@ impl super::LogRange for FileRange {
 struct ReadOnlyCursor { after: LogOffset, next: u64, observed_length: u64, lineage: Option<Uuid> }
 
 impl ReadOnlyCursor {
-    fn observe(self, path: &Path, maximum: usize) -> Result<Option<(JournalFile, LogOffset, u64)>> {
-        let Some(mut file) = JournalFile::open(path, self.lineage)? else {
+    fn observe(self, path: &Path, maximum: usize) -> Result<Option<(LogFile, LogOffset, u64)>> {
+        let Some(mut file) = LogFile::open(path, self.lineage)? else {
             return if self.observed_length == 0 { Ok(None) } else { Err(corrupt(path, self.next, "observed log disappeared")) };
         };
         let (latest, end) = latest_in_file(&mut file, path, maximum)?;
@@ -338,7 +338,7 @@ impl ReadOnlyCursor {
         if head.metadata.offset.0 != self.next as i64 {
             return Err(Error::Task("log replay head does not match the next position".into()));
         }
-        let mut file = JournalFile::open(path, self.lineage)?
+        let mut file = LogFile::open(path, self.lineage)?
             .ok_or_else(|| corrupt(path, self.next, "observed log disappeared"))?;
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length < self.observed_length { return Err(corrupt(path, length, "observed log was truncated")); }

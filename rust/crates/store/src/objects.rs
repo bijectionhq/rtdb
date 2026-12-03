@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use rtdb_crypt::{Context, ServicePlaintext};
-use rtdb_format::journal::{ObjectId, ObjectKind};
+use rtdb_format::db_log::{ObjectId, ObjectKind};
 use rtdb_storage::{ObjectObservation, ObjectVersionHold};
 use rtdb_types::{Anomaly, PhysicalObjectPublication, PhysicalObjectVersion, Result};
 use sha2::{Digest, Sha256};

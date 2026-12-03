@@ -33,7 +33,7 @@ The grant identity and scope determine the private receipt namespace, so renewal
 
 The original writer checked the exact current placement and positive namespaced `ClaimWriter` against the durable prefix before ordering each stage.
 It verified tracked claims against the same assignment binding and checked the live writer again before the timed append of an activation or a final transaction.
-The receiver's signed journal cutoff is bounded by the credential expiry and the original appointment bounds.
+The receiver's signed log cutoff is bounded by the credential expiry and the original appointment bounds.
 The prepared and activation cuts precede the advertised reading, and the terminal system time lies in the original decision window.
 The keeper proof covers the exact sealed record under the current writer epoch.
 

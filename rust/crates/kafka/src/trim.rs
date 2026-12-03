@@ -86,7 +86,7 @@ impl KafkaLog {
     }
 
     /// Applies a committed native source floor to this incarnation's original source topic.
-    /// The attachment supplies the original topic ID and the source journal epoch.
+    /// The attachment supplies the original topic ID and the source log epoch.
     pub async fn trim_source_prefix(
         &self,
         ledger: &ReclamationLedger,
@@ -153,7 +153,7 @@ impl KafkaLog {
         if identity != original_topic {
             return Err(Anomaly::incorrect(
                 "rtdb.kafka/trim-identity",
-                "Kafka changed the journal topic before trim",
+                "Kafka changed the log topic before trim",
             ));
         }
         let mut offsets = TopicPartitionList::new();
@@ -173,7 +173,7 @@ impl KafkaLog {
         if identity != original_topic {
             return Err(Anomaly::incorrect(
                 "rtdb.kafka/trim-identity",
-                "Kafka changed the journal topic during trim",
+                "Kafka changed the log topic during trim",
             ));
         }
         Ok(result)
@@ -183,7 +183,7 @@ impl KafkaLog {
 fn trim_identity() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.kafka/trim-identity",
-        "The committed trim belongs to another journal",
+        "The committed trim belongs to another log",
     )
 }
 
@@ -204,7 +204,7 @@ fn trim_result(
     let invalid = || {
         Anomaly::fault(
             "rtdb.kafka/trim-reply",
-            "Kafka did not confirm the requested journal floor",
+            "Kafka did not confirm the requested log floor",
         )
     };
     if response.count() != 1 {

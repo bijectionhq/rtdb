@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{MultiDatabase, MultiOptions, journal::Stream};
+use crate::{MultiDatabase, MultiOptions, db_log::Stream};
 
 mod collection;
 mod dispatch;
@@ -69,7 +69,7 @@ pub struct DomainOptions {
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
     /// The keepers' epoch keys every database of the domain seals its log records under.
-    pub journal_keys: Arc<dyn crate::JournalKeys>,
+    pub db_log_keys: Arc<dyn crate::LogKeys>,
     /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
     /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
@@ -195,7 +195,7 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), inc).await?;
         let options = MultiOptions {
             database: inc,
-            stream: rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()),
+            stream: rtdb_stream_log::StreamId(rtdb_lineage::Inc(inc).stream()),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
@@ -216,7 +216,7 @@ impl DomainStorage {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
-        let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.journal_keys));
+        let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.db_log_keys));
         MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 

@@ -223,13 +223,13 @@ impl CurrentAssertionFamilyRead {
         self.applied_source
     }
 
-    pub async fn carrier_journal_installation(&self) -> Result<HostedControlPoint> {
+    pub async fn carrier_log_installation(&self) -> Result<HostedControlPoint> {
         let restored = self.carrier_point("bj_rtdb_restore_hold", "restore").await?;
         if restored.row.is_some() { return Err(hosted_source_unavailable()); }
         self.carrier_point(INSTALLATION, "authority").await
     }
 
-    pub async fn carrier_journal_registration(&self, key: &str) -> Result<HostedControlPoint> {
+    pub async fn carrier_log_registration(&self, key: &str) -> Result<HostedControlPoint> {
         self.carrier_point("bj_external_key_recovery", key).await
     }
 

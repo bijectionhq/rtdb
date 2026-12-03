@@ -172,12 +172,12 @@ impl ResolvedTx {
         self.inline_replica.as_ref()?.acceptance_stage()?.clock_upper_micros.map(Timestamp)
     }
 
-    fn prepare_inline_replica(&mut self, writer: Option<&WriterPublication<'_>>, until: Timestamp, journal_before: Option<rtdb_types::TimedJournalCutoff>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let (writer, maximum) = if journal_before.is_some() {
+    fn prepare_inline_replica(&mut self, writer: Option<&WriterPublication<'_>>, until: Timestamp, log_before: Option<rtdb_types::TimedLogCutoff>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let (writer, maximum) = if log_before.is_some() {
             writer.and_then(|writer| writer.maximum_timed_original_bytes.map(|maximum| (writer, maximum)))
                 .ok_or_else(|| Anomaly::unsupported(
                     "rtdb.owned/timed-original-quorum-unavailable",
-                    "The installed journal cannot enforce the original quorum cutoff",
+                    "The installed log cannot enforce the original quorum cutoff",
                 ))?
         } else {
             writer.and_then(|writer| writer.maximum_inline_bytes.map(|maximum| (writer, maximum)))
@@ -185,12 +185,12 @@ impl ResolvedTx {
         };
         // The sample uses a fixed-width field. Reserving it before the
         // capacity check makes substituting the live sample size invariant.
-        // The sealed journal cutoff and certificate digest are the only source
+        // The sealed log cutoff and certificate digest are the only source
         // for the guarded append, so the frame cannot name other clock evidence.
         let mut body = self.encode_replica_body(memory, Some(AcceptanceStage {
             clock_upper_micros: Some(0), cutoff_micros: Some(until.0),
-            journal_cutoff_micros: journal_before.map(|cutoff| cutoff.before().0),
-            clock_certificate_sha256: journal_before.map(|cutoff| cutoff.certificate_sha256().to_vec()),
+            log_cutoff_micros: log_before.map(|cutoff| cutoff.before().0),
+            clock_certificate_sha256: log_before.map(|cutoff| cutoff.certificate_sha256().to_vec()),
         }))?;
         if ReplicaEnvelope::maximum_encoded_len(body.body()) > maximum {
             return Err(Anomaly::incorrect("rtdb.owned/replica-inline-bound", "The resolved transaction exceeds the writer's inline replica limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
@@ -518,7 +518,7 @@ impl TxResolver {
             }
             if slot.funded && (request.prepared_landing.is_some()
                 || !request.operations.iter().any(|operation| matches!(operation,
-                    Operation::Public(TxOp::OwnedDeadline { recheck_at_staging: true, journal_before: Some(cutoff), .. })
+                    Operation::Public(TxOp::OwnedDeadline { recheck_at_staging: true, log_before: Some(cutoff), .. })
                         if slot.reading.0.checked_add(1_000_000).is_some_and(|end| cutoff.before().0 <= end)
                 )))
             {
@@ -579,7 +579,7 @@ impl TxResolver {
             Err(error) => (request.operations.as_slice(), &[][..], Some(error)),
         };
         let staging_deadline = primary.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedDeadline { until, recheck_at_staging: true, journal_before }) => Some((*until, *journal_before)),
+            Operation::Public(TxOp::OwnedDeadline { until, recheck_at_staging: true, log_before }) => Some((*until, *log_before)),
             _ => None,
         });
         let mut constraint_failed = false;
@@ -779,8 +779,8 @@ impl TxResolver {
         let selected = if settled { refusal } else { primary };
         if result.committed() { tx.clock_slot = slot; }
         let mut resolved = tx.finish_source(result, input, log_time, clock, selected, prepared_writes).await?;
-        if resolved.result().committed() && let Some((until, journal_before)) = staging_deadline
-            && let Err(error) = resolved.prepare_inline_replica(writer.as_ref(), until, journal_before, &context.memory)
+        if resolved.result().committed() && let Some((until, log_before)) = staging_deadline
+            && let Err(error) = resolved.prepare_inline_replica(writer.as_ref(), until, log_before, &context.memory)
         {
             if !error.is_caller_error() { return Err(error.into()); }
             drop(resolved);
@@ -2595,7 +2595,7 @@ impl<'a> OpenTransaction<'a> {
             let bounded = schema.requires_bounded_period();
             let custody_control = root.is_world_custody_control();
             let protected_create = write.create_only && (custody_control
-                || root.admits_world_ciphertext_points(schema) || schema.has_world_assertion_journal());
+                || root.admits_world_ciphertext_points(schema) || schema.has_world_assertion_log());
             let custody_all_time = custody_control && (write.from, write.to) == (Some(Timestamp::MIN), Some(Timestamp::MAX));
             let explicit = write.from.is_some() && write.to.is_some() && !custody_all_time;
             let held = matches!(record.mode, rtdb_types::WorldClockMode::Held { .. });
@@ -4202,8 +4202,8 @@ impl<'a> OpenTransaction<'a> {
         for (name, group) in std::mem::take(&mut self.owned_changes) {
             self.context.check_cancelled()?;
             let relation = OwnedRelation::from_source(name)?;
-            let journal = relation.change_journal(owner)?;
-            let frontier = base.relation_event_frontier(&journal)?;
+            let db_log = relation.change_log(owner)?;
+            let frontier = base.relation_event_frontier(&db_log)?;
             let previous = base.relation_event_frontier(&relation.table(owner))?;
             let revision = frontier.max(1);
             if frontier == 0 {
@@ -4211,7 +4211,7 @@ impl<'a> OpenTransaction<'a> {
                     ("_id".into(), Value::I64(0)), ("entry".into(), Value::Null),
                     ("through_events".into(), Value::I64(previous)),
                 ]);
-                self.buffer.put(journal.clone(), floor, Interval::ALL)?;
+                self.buffer.put(db_log.clone(), floor, Interval::ALL)?;
             } else {
                 let context = self.context.query_context(base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
                 let Some(entry) = rtdb_query::try_read_owned_change_entry(context, owner, &relation, revision - 1).await? else {
@@ -4245,7 +4245,7 @@ impl<'a> OpenTransaction<'a> {
                         ]))).collect())),
                 ])));
             }
-            self.buffer.put(journal, entry, Interval::ALL)?;
+            self.buffer.put(db_log, entry, Interval::ALL)?;
         }
         Ok(())
     }
@@ -6079,7 +6079,7 @@ mod tests {
             let [authority] = authority;
             let operations = vec![
                 TxOp::HostedControl(authority),
-                TxOp::OwnedDeadline { until: Timestamp(1000), recheck_at_staging: false, journal_before: None },
+                TxOp::OwnedDeadline { until: Timestamp(1000), recheck_at_staging: false, log_before: None },
                 TxOp::OwnedReplaceDocs { relation: marker.clone(), documents, valid_from: Some(Timestamp::MIN), valid_to: None },
                 TxOp::OwnedArrowDocs { relation: relation.clone(), documents: hook.clone(), create_only: true, valid_from: None, valid_to: None },
                 TxOp::OwnedRequireSpatialPath { relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding },

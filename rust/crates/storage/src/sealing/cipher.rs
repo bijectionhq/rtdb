@@ -182,14 +182,14 @@ mod tests {
     fn sealing_byte_path_preserves_the_original_nonce_ciphertext_and_tag() {
         let cipher = Cipher::new(&[5; 32]).unwrap();
         let prefix = [6; 64];
-        let associated = "journal slot";
+        let associated = "log slot";
         for (body, nonce) in [
             (
                 b"".as_slice(),
                 [246, 163, 190, 5, 124, 65, 235, 94, 86, 251, 100, 118],
             ),
             (
-                b"one journal record".as_slice(),
+                b"one log record".as_slice(),
                 [195, 69, 99, 161, 237, 44, 205, 29, 137, 69, 242, 12],
             ),
         ] {

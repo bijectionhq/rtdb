@@ -19,8 +19,8 @@ The same pinned catalog determines which version is visible and where its payloa
 | `TermDirectoryRoot`, `TermStats`, and `TermRoutes` | Passive values | The pinned directory receipt, a term's statistics for one run, and the matching run bounds for one query. |
 | `TermSummaries`, `PreparedLogicalRun`, `DirectoryUpdate`, `TermEdits`, and `MaxUnitBound` | Passive objects | Writer-owned Arrow summaries and staged run receipts, a directory build request, sorted tree edits, and the bound fold for immutable pages. |
 | `ObjectPageStore` and `ArchiveTermPages` | Passive storage adapters | The term directory's table prefix and access to authenticated pages. |
-| `RetainedArtefactJournal` and `PrepareSearch` | Passive adapters | Access to verified retained replay and to the file builders invoked by sealing. |
-| `JournalFile` and `NativeTableReplay` | Passive objects | The replica journal's embedded lineage and record offset space, and the opened history used to issue native repair receipts. |
+| `RetainedArtefactLog` and `PrepareSearch` | Passive adapters | Access to verified retained replay and to the file builders invoked by sealing. |
+| `LogFile` and `NativeTableReplay` | Passive objects | The replica log's embedded lineage and record offset space, and the opened history used to issue native repair receipts. |
 | `ReplicationDriver` and the artefact driver | Active objects | Ordered adoption and replay, and selection and scheduling of independent build work. |
 | `TrieCollector` | Passive cycle worker | The eligibility observations and receipts used by a collection cycle. |
 | `QueryRanking` | Monitor | One frontier, work admission, and the verified SQL prefix across the pinned partitions. |
@@ -44,7 +44,7 @@ type TextRevision = [u8; 32];
 // Hash the analyzer generation and the ordered, length-prefixed token sequence.
 ```
 
-An accepted commit assigns event IDs before journaling.
+An accepted commit assigns event IDs before loging.
 The leader installs the prepared Arrow token batch after confirming its delta on readback, and replay opens the delta's IPC buffers.
 A live posting page keeps its slice of the token list with the backing allocation's reservation.
 Replay, forks that preserve accepted Arrow, L0 sealing, and primary compaction preserve those bytes.
@@ -68,8 +68,8 @@ Older writers can discard the optional event identity and cannot reproduce the r
 
 ```mermaid
 flowchart LR
-    Journal["Accepted replica journal"] --> Live["Live Arrow and token delta"]
-    Journal --> Repair["Boundary-verified replay"]
+    Log["Accepted replica log"] --> Live["Live Arrow and token delta"]
+    Log --> Repair["Boundary-verified replay"]
     Repair --> Run["Independent posting runs"]
     Live --> Run
     Live --> Primary["Primary Arrow"]
@@ -115,14 +115,14 @@ The retirement can release the body after reader and checkpoint protection drain
 In hosted storage, a version-scoped archive hold in the same provider namespace retains a terminal-published run by its provider key.
 A retired run at an unrelated provider key can record its release while the archive copy drains.
 An abandoned allocation remains fenced through checkpoint recovery.
-Incomplete provider uploads are handled by the provider's publication journal where available.
+Incomplete provider uploads are handled by the provider's publication log where available.
 Hosted storage authenticates ranges of new logical runs and history sidecars with independently encrypted frames.
 
 The lane can reconstruct a run from retained L0 files.
-For supported native local journals, it can recover from the captured checkpoint's verified replica prefix when original primary files are missing.
-Native repair receipts use the lineage stored in the replica journal header.
-A writable logical-search open assigns a fresh replica journal a UUID and publishes the header atomically under the writer lock.
-Use fresh storage when enabling logical search on a database with a populated unbound local replica journal.
+For supported native local logs, it can recover from the captured checkpoint's verified replica prefix when original primary files are missing.
+Native repair receipts use the lineage stored in the replica log header.
+A writable logical-search open assigns a fresh replica log a UUID and publishes the header atomically under the writer lock.
+Use fresh storage when enabling logical search on a database with a populated unbound local replica log.
 The header carries the same UUID when `REPLICA_LOG` moves or its record prefix is retired.
 The repair checks the table's replayed event count and the requested extent before publication.
 Replay supplies the erase frontier, so recovery can discard pre-erase text and preserve later writes.

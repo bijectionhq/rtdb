@@ -1598,7 +1598,7 @@ mod retained_release_tests {
         let fences = OwnedRelation::new(rtdb_types::ASSERTION_FAMILY_FENCES)?;
         let carrier = OwnedRelation::new(ROOT_ROW_CARRIERS)?;
         let world_carrier = OwnedRelation::new(WORLD_ROW_CARRIER)?;
-        let journal = OwnedRelation::new("fact_row")?;
+        let db_log = OwnedRelation::new("fact_row")?;
         let search = OwnedRelation::new("fact_row_search")?;
         let local_search = search.in_world(world)?;
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
@@ -1634,7 +1634,7 @@ mod retained_release_tests {
         };
         for (relation, source_relation, source_id, target_id, document) in [
             (&carrier, &world_carrier, EntityId::String(fence.clone()), EntityId::Binary(address), root),
-            (&journal, &journal, EntityId::Binary(assertion.clone()), EntityId::Binary(assertion.clone()),
+            (&db_log, &db_log, EntityId::Binary(assertion.clone()), EntityId::Binary(assertion.clone()),
                 StructFields::from([("_id".into(), Value::Binary(assertion))])),
             (&search, &search, alias.clone(), EntityId::Binary(selector.clone()),
                 StructFields::from([("_id".into(), Value::Binary(selector))])),
@@ -2709,20 +2709,20 @@ pub(crate) fn hosted_proposal_land(
             let position = EntityId::Binary(row.assertion_key());
             let local_carrier = EntityId::String(row.fence_name());
             let carrier = EntityId::Binary(address.to_vec());
-            let journal = OwnedRelation::new(relation.name().strip_suffix("_search")?).ok()?;
-            for (reln, key) in [(&carrier_relation, &carrier), (&journal, &position)] {
+            let db_log = OwnedRelation::new(relation.name().strip_suffix("_search")?).ok()?;
+            for (reln, key) in [(&carrier_relation, &carrier), (&db_log, &position)] {
                 let matching = writes.get(&(reln.name(), key.handle_bytes()))?;
                 if !matching.create_only || matching.extents.as_slice() != [None] { return None; }
             }
             let hold = landing_root_absence(operations, relation, id)?;
             if landing_root_absence(operations, relation, &raw) != Some(hold)
                 || landing_root_absence(operations, &carrier_relation, &carrier) != Some(hold)
-                || landing_root_absence(operations, &journal, &position) != Some(hold)
+                || landing_root_absence(operations, &db_log, &position) != Some(hold)
             {
                 return None;
             }
             let (valid, source) = landing_local_point(operations, world, pin, relation, &raw)?;
-            for (reln, key) in [(&world_carrier, &local_carrier), (&journal, &position)] {
+            for (reln, key) in [(&world_carrier, &local_carrier), (&db_log, &position)] {
                 let (at, witness) = landing_local_point(operations, world, pin, reln, key)?;
                 if at != valid || witness.history != source.history
                     || witness.position.transaction != source.position.transaction

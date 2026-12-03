@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_stream_journal::log::{DbId, HeadVersion, Log, Next};
+use rtdb_stream_log::log::{DbId, HeadVersion, Log, Next};
 use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_types::ADAPTER_FENCED;
@@ -19,7 +19,7 @@ fn key(bytes: &'static [u8]) -> Key {
 /// A submission of `ops` under `guards`, requested just after the writer's head.
 fn submission(writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
     adapter::Submit {
-        incarnation: adapter::journal_incarnation(writer.incarnation()).0,
+        incarnation: adapter::log_incarnation(writer.incarnation()).0,
         retry_key: vec![retry; 16],
         requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
         guards,
@@ -103,7 +103,7 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.role(), Role::Writer(rtdb_stream_journal::Epoch(handed.version + 1)),
+    assert_eq!(successor.role(), Role::Writer(rtdb_stream_log::Epoch(handed.version + 1)),
         "the successor's seal over the version the handoff names installs the epoch after it");
     assert_ne!(handed.last_writer, [0; 32]);
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
@@ -143,7 +143,7 @@ async fn a_writer_woken_again_on_a_handed_off_residence_is_no_longer_handed_off(
     let won = Won::failover(log, cell.store.as_ref(), DbId(DATABASE), sealed).await.unwrap();
     writer.open_writer(won).await.unwrap();
     assert!(!writer.handed_off());
-    assert_eq!(writer.role(), Role::Writer(rtdb_stream_journal::Epoch(handed.version + 1)));
+    assert_eq!(writer.role(), Role::Writer(rtdb_stream_log::Epoch(handed.version + 1)));
 }
 
 #[tokio::test]

@@ -37,7 +37,7 @@ impl<'a> ProtectedProjection<'a> {
         }
     }
 
-    pub(super) async fn count(&self, context: Arc<QueryContext>, owner: &str, journal: &OwnedRelation, ordered: Timestamp) -> Result<i64> {
+    pub(super) async fn count(&self, context: Arc<QueryContext>, owner: &str, db_log: &OwnedRelation, ordered: Timestamp) -> Result<i64> {
         let fences = OwnedRelation::new(FENCES)?;
         match self {
             Self::Rows(table) => {
@@ -58,7 +58,7 @@ impl<'a> ProtectedProjection<'a> {
                                 .ok_or_else(uncovered)?;
                             let _keys = context.memory.reserve(3 * id.len() + 256)?;
                             if !point_exists(&context, owner, &fences, &EntityId::String(carrier.fence_name()), ordered).await?
-                                && position_survives(&context, owner, journal, &EntityId::Binary(carrier.assertion_key()), ordered).await?
+                                && position_survives(&context, owner, db_log, &EntityId::Binary(carrier.assertion_key()), ordered).await?
                             {
                                 count = count.checked_add(1).ok_or_else(overflow)?;
                             }
@@ -189,7 +189,7 @@ mod tests {
         let root = OwnedRelation::new(SHARED_COLUMN_CARRIERS)?;
         let overlay = OwnedRelation::new("fact_unit_column_payloads")?;
         let fence = "ab".repeat(32);
-        let journal = OwnedRelation::new("fact_fixture")?;
+        let db_log = OwnedRelation::new("fact_fixture")?;
         let key = |id, time| TransactionKey { tx_id: TxId(id), system_time: Timestamp(time) };
         let prefix = scope();
         let payload = |prefix: &[u8], last| {
@@ -246,7 +246,7 @@ mod tests {
         assert!(text_end.keys.is_empty());
 
         let bound = |at_most| Operation::Public(TxOp::OwnedCheckCapacity {
-            relation: journal.clone(), column: PROTECTED_MEMBERSHIP.into(), prefix: operand(&prefix, &fence), at_most,
+            relation: db_log.clone(), column: PROTECTED_MEMBERSHIP.into(), prefix: operand(&prefix, &fence), at_most,
         });
         candidate.check_final_constraints(&[bound(2)]).await?;
         assert_eq!(candidate.check_final_constraints(&[bound(1)]).await.unwrap_err().code, "rtdb.owned/count-bound-exceeded");

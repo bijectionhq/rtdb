@@ -1956,7 +1956,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 }
 
 #[tokio::test]
-async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings_and_source_tries() {
+async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and_source_tries() {
     use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
     use rtdb_storage::ObjectKey;
     use rtdb_types::kernel::Pos;

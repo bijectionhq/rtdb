@@ -505,7 +505,7 @@ pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
         receipt.outcome = Outcome::Refused {
             error: if receipt.decision_clock.is_some() {
                 Anomaly::new(AnomalyCategory::Conflict, LATE_DURABILITY,
-                    "Signed time cannot place the funded original's durability within its journal cutoff")
+                    "Signed time cannot place the funded original's durability within its log cutoff")
             } else {
                 Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
                     "The original transaction lacks timely durable acknowledgement")

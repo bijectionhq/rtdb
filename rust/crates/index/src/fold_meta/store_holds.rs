@@ -1,7 +1,7 @@
 //! The Store holds a database has admitted, folded with the history floor each was applied under, so that a root
 //! carries them and the compaction horizon is a function of root and tail alone.
 
-use rtdb_format::journal::OrderedStoreHold;
+use rtdb_format::db_log::OrderedStoreHold;
 use rtdb_types::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -54,7 +54,7 @@ impl FoldMeta {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::journal::{OrderedStoreWatchTurn, StoreWatchReceiver};
+    use rtdb_format::db_log::{OrderedStoreWatchTurn, StoreWatchReceiver};
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;

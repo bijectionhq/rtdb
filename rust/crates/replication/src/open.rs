@@ -284,7 +284,7 @@ fn recovery_head_at(
 
 fn recovery_head_regressed() -> Anomaly {
     Anomaly::fault(
-        "rtdb/journal-regressed",
+        "rtdb/log-regressed",
         "The observed replica head does not cover the required recovery position",
     )
 }
@@ -372,7 +372,7 @@ async fn newest_publish(
         let previous = read;
         let next = recovery_head(replay.as_mut()).await?;
         if ReplicaPosition::from_epoch_offset(logs.replica_epoch, next.metadata.offset.0)? > head {
-            return Err(Anomaly::fault("rtdb/journal-regressed", "The retained scan skipped its required last record"));
+            return Err(Anomaly::fault("rtdb/log-regressed", "The retained scan skipped its required last record"));
         }
 
         let reservation = memory.reserve(next.allocation_bound)?;
@@ -473,7 +473,7 @@ pub(crate) fn link_header(previous: Option<Header>, frame: &ChainedReplicaFrame,
 pub(crate) fn link_stored_frame(previous: Option<Header>, header: Header, root_publication: Option<Pos>, stored: Digest) -> Result<Header> {
     if previous.is_some_and(|expected| expected != header) {
         return Err(Anomaly::fault(
-            "rtdb/journal-regressed",
+            "rtdb/log-regressed",
             "The kernel frame disagrees with the stored predecessor or replay pointer",
         ));
     }
@@ -534,7 +534,7 @@ mod tests {
         let head = ReplicaPosition(9);
         let requested = ReplicaPosition(10);
         let refused = recovery_head_at(after, head, Some(requested)).unwrap_err();
-        assert_eq!(refused.code, "rtdb/journal-regressed");
+        assert_eq!(refused.code, "rtdb/log-regressed");
         assert_eq!(refused.context["observed-head"].as_i64(), Some(9));
         assert_eq!(refused.context["required-position"].as_i64(), Some(10));
         assert_eq!(recovery_head_at(after, head, Some(after)).unwrap(), after);
@@ -719,7 +719,7 @@ mod tests {
             None,
             logs.memory(),
         ).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/journal-regressed");
+        assert_eq!(refused.code, "rtdb/log-regressed");
     }
 
     #[test]

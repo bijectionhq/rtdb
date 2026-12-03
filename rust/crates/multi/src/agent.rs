@@ -27,7 +27,7 @@ use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, 
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch;
@@ -915,8 +915,8 @@ mod handoff_tests {
 
     use bytes::Bytes;
     use rtdb_directory::Db;
-    use rtdb_journal_logkeeper::log::memory::MemoryLog;
-    use rtdb_journal_logkeeper::log::{DbId, Log, Next, WriterKey};
+    use rtdb_logkeeper::log::memory::MemoryLog;
+    use rtdb_logkeeper::log::{DbId, Log, Next, WriterKey};
 
     use super::handed_off_writer;
 

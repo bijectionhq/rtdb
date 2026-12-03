@@ -193,7 +193,7 @@ impl FoldImage {
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
     /// This is the only place the floor is read, and [`FoldImage::fold_publish`] the only place it moves.
     /// It is a function of `RootPublish` and `HistoryWindow` records alone, never of a clock or a replica's retained
-    /// journal, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
+    /// log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
     pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
@@ -637,11 +637,11 @@ impl BoundedCatalog {
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
-    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
+    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::db_log::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(erased);
         for (oid, image) in self.sketches.iter() {
             if image.readable() || drops.iter().any(|drop| drop.oid == *oid) { continue; }
-            drops.push(rtdb_format::journal::DroppedSketches { oid: *oid, through: 0 });
+            drops.push(rtdb_format::db_log::DroppedSketches { oid: *oid, through: 0 });
         }
         drops.sort_by_key(|drop| drop.oid);
         drops

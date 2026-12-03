@@ -44,7 +44,7 @@ pub trait ArtefactBuilder: Send + Sync {
 
     async fn prepare_serving_search(&self, _snapshot: rtdb_index::Snapshot, _cancellation: &CancellationToken) -> Result<Option<rtdb_index::ServingSearch>> { Ok(None) }
 
-    fn journals_search_deltas(&self) -> bool { false }
+    fn logs_search_deltas(&self) -> bool { false }
 
     async fn prepare_search_delta(&self, _snapshot: rtdb_index::Snapshot, _write: std::sync::Arc<rtdb_index::StagedWrite>,
         _cancellation: &CancellationToken) -> Result<Option<rtdb_index::PreparedSearchDelta>> { Ok(None) }

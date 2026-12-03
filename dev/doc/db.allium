@@ -10,29 +10,29 @@
 -- External: the multi-database orchestration layer (attach/detach), and leader election (log-processor-lifecycle.allium).
 --
 -- Source and replica are separate ordered streams.
--- A packed journal cursor uses a nonnegative 48-bit provider offset or the empty-prefix offset of minus one.
+-- A packed log cursor uses a nonnegative 48-bit provider offset or the empty-prefix offset of minus one.
 -- Classic uses two durable logs.
 -- On an Apple volume shared by a Classic source and replica, each full-sync writer selects its ready batch after taking its turn to append.
 -- Each writer acknowledges its batch after its own durability fence succeeds.
 -- A source writer that waits for a replica fence gives additional arrivals a bounded interval to join a partially filled batch.
--- Installed standalone keeps its source intake in process and uses the local replica journal for durability.
+-- Installed standalone keeps its source intake in process and uses the local replica log for durability.
 -- The standalone replica carries resolved transactions and source coordinates for applied control messages.
 -- On reopen, the standalone source allocates new positions above the replica's durable frame byte offset.
 -- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
 -- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
--- Opening a partition refuses a configured source epoch older than the restored intake or a same-epoch journal ending before that intake, including followers and partitions with indexing disabled.
+-- Opening a partition refuses a configured source epoch older than the restored intake or a same-epoch log ending before that intake, including followers and partitions with indexing disabled.
 -- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
 -- Kafka prefix deletion requires the current writer epoch and an exact floor read back from the database reclamation ledger.
--- The source floor names the native source and its journal epoch.
+-- The source floor names the native source and its log epoch.
 -- The provider confirms the original topic and partition before reporting deletion complete.
--- Ordered Kafka journals open only with effective infinite retention, unclean election disabled, and an in-sync replica minimum of two or more.
--- The default database applies the ordered topic profile when it opens either journal, including erasure-enabled journals.
+-- Ordered Kafka logs open only with effective infinite retention, unclean election disabled, and an in-sync replica minimum of two or more.
+-- The default database applies the ordered topic profile when it opens either log, including erasure-enabled logs.
 -- The default profile requires at least three assigned replicas.
--- Automatically created ordered journals use three replicas with a flush bound of one message.
--- Writable journals and barrier producers require acknowledgements from the in-sync replica set.
+-- Automatically created ordered logs use three replicas with a flush bound of one message.
+-- Writable logs and barrier producers require acknowledgements from the in-sync replica set.
 -- A read-only replica that produces barriers verifies the ordered topic profile before opening and can append only barrier frames.
 -- Kafka read barriers occupy replica positions.
--- Requesting a barrier on a Kafka source journal leaves its intake unchanged.
+-- Requesting a barrier on a Kafka source log leaves its intake unchanged.
 -- The configured replica assignment guarantees rack diversity for every eligible in-sync set, or the effective configuration records a finite flush bound.
 -- A time-based flush needs a finite topic interval and a finite flush check interval on every assigned broker.
 -- A sharing fork inherits the verified parent state at its retained cut.
@@ -47,7 +47,7 @@
 -- The writer waits for the durable stored digest of each chained append before encoding its successor.
 -- An offloaded chained write stores its ordinary outcome separately and links the stored reference frame.
 -- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.
--- Kafka opens a generation-sealed journal against its registered topic identity and reports the authenticated selector on read-back.
+-- Kafka opens a generation-sealed log against its registered topic identity and reports the authenticated selector on read-back.
 -- The seal checks whether the generation was destroyed before releasing opened payload bytes.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Its stored outcome names a positive replica position independently of the external source coordinate.
@@ -80,13 +80,13 @@
 -- Opening a trimmed replica starts with the recovery publication at the provider's retained floor and uses its term and sequence to seed admission.
 -- The recovery scan selects publications and format floor records from the admitted writer sequence.
 -- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's publication.
--- Recovery from an untrimmed journal requires a supported format floor before its first applied record that changes database state or source progress.
+-- Recovery from an untrimmed log requires a supported format floor before its first applied record that changes database state or source progress.
 -- A log that reached no root and has no fork basis is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
 -- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
 -- Opening a publication with an unsupported catalog image codec returns a typed refusal before opening its pages.
 -- The installed catalog's canonical top page matches the published root, and the certified cut precedes the publication's replica position.
 -- The scan verifies each admitted chained frame against the preceding admitted chained frame's stored digest and replay pointer.
--- Opening through an exact replica position reports journal regression when the observed head is behind that position.
+-- Opening through an exact replica position reports log regression when the observed head is behind that position.
 -- The recovery scan must reach that exact retained record, and restores the root's recorded time without a clock sample.
 -- A default writer term opens through an admitted claim at sequence zero.
 -- Replica replay consumes an authenticated Kafka barrier as an ordered slot without changing the writer term or transaction state.
@@ -177,7 +177,7 @@
 -- The shared projector keeps a protected assertion or revocation in the canonical fold.
 -- A protected assertion withdraws only previously clear ranges for its installed Classic IID.
 -- Default custody admission requires the installed release and delivery fence.
--- A pristine sealed Local residence enrolls its original object and journal identities and private checkpoint authority before serving data.
+-- A pristine sealed Local residence enrolls its original object and log identities and private checkpoint authority before serving data.
 -- An enrolled Kafka residence binds two dedicated sealed topic identities and their roles to one original Local object residence and its private checkpoint authority.
 -- Its broker policy preserves the uncompacted suffix required by Local recovery.
 -- Before a new erasure decision, the Kafka writer verifies the exact sealed publication census and replica reference evidence through the applied cut.
@@ -198,17 +198,17 @@
 -- Sealed or custody-held histories require an explicit destination binding for Default export.
 -- Histories with retained label-controlled definitions also require a protected destination binding.
 -- A trusted Default Local restore authenticates the exact source attachment and original ordered receipt.
--- The destination uses a fresh incarnation, independently synced storage and its own source and replica journals.
--- The destination seed preserves the selected transaction state and starts both journals at a new epoch floor.
--- The synced installation terminal binds the receipt, selected source coordinates, destination root and journal floors before catalog attachment can be ordered.
--- Reopening an attachment verifies the checkpoint against the installed incarnation and durable journal heads.
+-- The destination uses a fresh incarnation, independently synced storage and its own source and replica logs.
+-- The destination seed preserves the selected transaction state and starts both logs at a new epoch floor.
+-- The synced installation terminal binds the receipt, selected source coordinates, destination root and log floors before catalog attachment can be ordered.
+-- Reopening an attachment verifies the checkpoint against the installed incarnation and durable log heads.
 -- An ordered catalog attachment consumes its installation, and replay or a retry returns the same active incarnation after a lost reply.
 -- An ordered pin release rejects new restore admissions and reclaims the plain archive after admitted copies have drained.
 -- Release retains the original pin and ordered release receipts for replay and retry.
 -- A Multi byte-store floor preflight checks the settled writer prefix and requires the plan's basis to name a readable transaction cut in that incarnation.
 -- Each opaque guard range must be unchanged after that cut, including when a key written in the range is now absent.
 -- An advancing candidate is refused while a checkpoint pin, scoped hold or surviving native branch ancestry can retain affected history.
--- A Multi writer orders an advancing store floor in the next journal slot of the checked prefix under its current writer fence.
+-- A Multi writer orders an advancing store floor in the next log slot of the checked prefix under its current writer fence.
 -- Replay advances the floor monotonically within the retained incarnation.
 -- A reclaim authorization withdraws older cuts from new reads, watches, append guards, forks and exports at that slot.
 -- Replay prunes superseded plain byte-entry versions strictly below the floor while preserving the value or deletion at the retained boundary, newer events and exact retry receipts.
@@ -231,12 +231,12 @@
 -- A timed original retains its source position for recovery, and read-back of Settle or Refuse installs that source position and the final receipt.
 -- Multi obtains the applied receipt and effect group from the same transaction application.
 -- Settlement publishes the pending transaction's effects at its receipt position, and refusal contributes no effects.
--- Multi journal entries are sealed under the keepers' daily epoch key of the pool that appends them, narrowed to the database, and authenticate the database and assigned journal position.
--- A sealed entry names the pool and the day of its epoch key, so a reader in any pool opens it, and once the keepers forget that day's key the entry opens nowhere (`rtdb/journal-epoch-forgotten`).
+-- Multi log entries are sealed under the keepers' daily epoch key of the pool that appends them, narrowed to the database, and authenticate the database and assigned log position.
+-- A sealed entry names the pool and the day of its epoch key, so a reader in any pool opens it, and once the keepers forget that day's key the entry opens nowhere (`rtdb/log-epoch-forgotten`).
 -- The commissioned scope is checked before the entire framed record is decoded.
 -- A writer recovering a timed original orders Refuse before it resumes the source after that position.
 -- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
--- A funded write or timed Store append reads its record cap, quota, q and application journal id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
+-- A funded write or timed Store append reads its record cap, quota, q and application log id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
 -- Timed and funded decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
 -- The writer folds each append's interval and its acks, named by the last position the append committed, into the signed header of its next committed entry, so the interval a decision used is in the log at or before the decision, and replay recovers it.
 -- Every unfolded witness rides every entry until one commits, so appends that commit back to back lose none, and a write's own witness is the first folded one whose position reaches it: the writer and replay judge a before-T write by the same witness whatever else was appended between the write and its terminal.
@@ -686,10 +686,10 @@ variant Detach : DbOp {
 -- A writable native local log collects up to ten ready appends in queue order within a byte budget.
 -- A frame above the byte budget occupies its own batch.
 -- A successful flush makes the batch's records visible and completes their append receipts.
--- A writable, unsealed, unbound Classic replica journal may discard a structurally incomplete final append after opening its paired source journal.
+-- A writable, unsealed, unbound Classic replica log may discard a structurally incomplete final append after opening its paired source log.
 -- With intact framing, reopening after an interrupted append preserves the complete prefix, including every previously acknowledged frame.
--- Classic source journals and read-only opens report an incomplete final frame at its offset.
--- Installed standalone authenticates the original journal lineage before removing a structurally incomplete final append.
+-- Classic source logs and read-only opens report an incomplete final frame at its offset.
+-- Installed standalone authenticates the original log lineage before removing a structurally incomplete final append.
 -- Detected framing inconsistencies stop recovery and preserve the file.
 -- A native development node opens the ordinary local source and replica logs and filesystem storage under its selected data directory.
 -- Restarting a development node with the same directory recovers committed data through ordinary local replay.
@@ -811,7 +811,7 @@ variant TxMessage : SourceMessage {
     -- A Held child can retain the frozen writer prefix at any admitted publication.
     -- Retaining its parent's local publication adds that writer's own frozen layer.
     -- The child holds the exact media of every selected layer and the Root, with
-    -- an independent local journal. Reads resolve writers newest first and then
+    -- an independent local log. Reads resolve writers newest first and then
     -- the held Root. A tombstone stops the search for that identity.
     -- Each writer's feed owns the interval after its inherited cut through its
     -- selected publication. Replay relocates and verifies each cut independently.
@@ -923,7 +923,7 @@ variant DetachDbMessage : SourceMessage {
 
 ---- Replica Log Messages
 
--- A fresh native replica journal receives its lineage header before the first record.
+-- A fresh native replica log receives its lineage header before the first record.
 -- Its record offsets and lineage are stable across replay and prefix retirement.
 
 -- Messages on the replica log, written by the leader for its term.
@@ -1133,7 +1133,7 @@ config {
 --
 -- A writable restart restores the latest persisted block and reads the replica suffix from that block's boundary.
 -- Checkpoint discovery, retained checkpoint export and serving-image collection recognize root block catalogs at the canonical `blocks/b{index}.binpb` keys.
--- Native search repair uses a durable replica journal identity that survives reopening or relocating the journal directory.
+-- Native search repair uses a durable replica log identity that survives reopening or relocating the log directory.
 -- An admitted upload after a recovered boundary in the configured replica epoch confirms its checkpoint when the block index, storage version and epoch, source watermark, and external token match its recorded identity.
 -- An omitted upload storage epoch means zero.
 -- A writable restart also checks contiguous retained older catalogs whose replica history admits the exact selected boundary with a compatible fence.
@@ -1163,7 +1163,7 @@ config {
 -- A single fresh observation can cover members that share an admitted pack.
 -- A hosted prefix trim requires a checkpoint with this commitment.
 -- Startup, cursor recovery and checkpoint suffix admission check the same persisted prefix authorization.
--- An unpublished archived suffix retains its journal interval while its pin is active.
+-- An unpublished archived suffix retains its log interval while its pin is active.
 -- Publishing its verified archive transfers that interval to archive custody.
 -- A live archive copy admits its first required offset in the same update that opens its provider region.
 -- That region retains the original suffix until its provider work drains.
@@ -1189,10 +1189,10 @@ config {
 -- It retries only when the refreshed listing reveals a strictly newer block.
 -- With a provider that admits a cursor during recovery, ordinary startup opens the replica tail before installing the checkpoint.
 -- A trimmed first required offset triggers refresh and may select only a strictly newer reported checkpoint.
--- An admitted hosted checkpoint binds its block number and replica boundary within one journal.
+-- An admitted hosted checkpoint binds its block number and replica boundary within one log.
 -- A stored catalog at the admitted block must match the boundary exactly.
--- A successor must advance both the block and the replica boundary in that journal, including on a retry after prefix collection.
--- The opened replica log must belong to the same journal as the admitted checkpoint.
+-- A successor must advance both the block and the replica boundary in that log, including on a retry after prefix collection.
+-- The opened replica log must belong to the same log as the admitted checkpoint.
 -- On a hosted loglet, each connection verifies the durable identity named by its ensemble slot before sending replay or recovery operations.
 -- A checkpoint records every relation's OID and slug in its table registry.
 -- Fresh names within one resolved transaction allocate OIDs in UTF-16 code-unit order.
@@ -1223,8 +1223,8 @@ config {
 -- The replication driver consumes the admitted cursor for that same log and boundary.
 -- Coordinated native local startup checks the selected checkpoint's live and nascent primary inventory while its recovery gate is held.
 -- In the Rust partition owner, a query captures the catalog and its installed replica cut in the same partition value.
--- Ordinary recovery with a matching journal boundary seeds the cut after the driver opens its replica tail.
--- A restored checkpoint with a verified root receipt seeds the cut in its admitted journal as replica application proceeds.
+-- Ordinary recovery with a matching log boundary seeds the cut after the driver opens its replica tail.
+-- A restored checkpoint with a verified root receipt seeds the cut in its admitted log as replica application proceeds.
 -- Every admitted replica position is tracked in strictly increasing replica order and applied once before promotion, writer activation, or installed-prefix publication.
 -- The driver advances the cut through delivered records after pending block adoption and resolution read-back buffers have drained.
 -- A placed replication driver publishes its installed replica prefix and the source position covered by that same prefix together.
@@ -1235,9 +1235,9 @@ config {
 -- Missing outcomes from a frozen checkpoint remain retryable.
 -- Snapshots captured before the advance retain their original cut.
 -- Exact or restored recovery without a verified root receipt leaves live catalog-cut publication disabled.
--- Every published catalog cut requires a matching journal boundary.
+-- Every published catalog cut requires a matching log boundary.
 -- An admitted unrecognized replica body consumes its position and stops installed-prefix publication and promotion on that open partition.
--- A compactor reset prepares its primary inventory from the adopted checkpoint or rebuilds it from a retained checkpoint and the held journal.
+-- A compactor reset prepares its primary inventory from the adopted checkpoint or rebuilds it from a retained checkpoint and the held log.
 -- It publishes the replacement compacted files under fresh names before submitting the reset against the captured block and catalog.
 -- The driver suspends new cuts until it adopts the replacement checkpoint.
 -- Providers that defer cursor admission can still report an advisory floor and open the tail in the replication driver.
@@ -1260,7 +1260,7 @@ config {
 -- A block is filled, cut, produced and adopted, and the leader term that holds the cycle runs it for this term's own blocks and for the one a promotion inherited alike.
 -- A blocking boundary suspends resolution until adoption.
 -- A deferred boundary installs its captured source watermark and immediately permits resolution against the sealed and active generations.
--- Native Classic databases with paired local journals and segmented local storage select deferred boundaries when their checkpoint is eligible.
+-- Native Classic databases with paired local logs and segmented local storage select deferred boundaries when their checkpoint is eligible.
 -- Retained table replay applies serving decisions after a deferred boundary and uses uploaded boundaries to recover Classic serving anchors.
 -- Exactly one sealed checkpoint may be pending, and ordinary admission pauses when the active generation or the remaining memory reaches its checkpoint budget.
 -- The writer builds, uploads and verifies the sealed block on a task owned by its term.
@@ -1745,8 +1745,8 @@ rule LeaderProcessesArtefactsRemoved {
 rule AppendReplicaMessage {
     -- Append the message to the replica log, in resolution order, STAMPED with this leader's term and the next position within it.
     -- Every record the term writes goes through this one ordered path, the block upload included, so the term's positions follow the log's order.
-    -- The native writer requires a journal provider that supports guarded append before it stages a strict placed transaction.
-    -- The quorum writer samples with the append lock held after encoding, fingerprinting, encryption and transfer of the frame to journal custody.
+    -- The native writer requires a log provider that supports guarded append before it stages a strict placed transaction.
+    -- The quorum writer samples with the append lock held after encoding, fingerprinting, encryption and transfer of the frame to log custody.
     -- The rounded upper sample must be at least the retained staging sample and strictly before the guarded cutoff.
     -- A staged strict write holds later resolution, appender commands and a full block's cut until its admitted read-back.
     -- On failure the appender submits no frame and the driver discards the term's speculative suffix before reclaiming and resolving the durable source again.
@@ -2287,14 +2287,14 @@ rule ExternalSourceLearnsDurableExtent {
 }
 
 rule ExternalSourceLearnsReplayExtent {
-    -- Synced local journals retain the durable prefix through restart.
+    -- Synced local logs retain the durable prefix through restart.
     -- A sealed Classic local record retains its publication identity and authenticates its payload at the original offset and timestamp.
     -- Synced local storage retains the checkpoint files used to open that prefix.
     -- The leader can supply the token from applied read-back before a block adopts it.
     when: ExternalReplicaPrefixApplied(database, external_source_token)
     requires: log_processor.mode = Leader
     requires: database.external_source != null
-    requires: RetainsSyncedJournalsAndCheckpoints(database)
+    requires: RetainsSyncedLogsAndCheckpoints(database)
 
     ensures:
         RecoverableReplayExtentAdvanced(source: log_processor.external_source, token: external_source_token)
@@ -2435,8 +2435,8 @@ contract CompactorReset {
         -- An incomplete inventory refuses preparation.
 
     @invariant RetainedPrimaryReplay
-        -- A native local maintenance node can rebuild its adopted checkpoint using the detached export of its persisted repair anchor and the durable journal it holds.
-        -- The persisted anchor binds the export block, digest and journal boundary.
+        -- A native local maintenance node can rebuild its adopted checkpoint using the detached export of its persisted repair anchor and the durable log it holds.
+        -- The persisted anchor binds the export block, digest and log boundary.
         -- Replay verifies both endpoints and stops at the adopted transaction head and table registry.
         -- Rebuilt pairs are synchronized before the successor is published.
         -- Rebuilt compacted pairs use names disjoint from prior resets and normal compactor outputs.
@@ -2445,7 +2445,7 @@ contract CompactorReset {
     @invariant PublicationPrecedesDeletion
         -- A reset with a completed transaction publishes the replacement catalog in a new block.
         -- A coordinated store records the compacted file identities and required block and naming epoch before publication.
-        -- The adopted root must cover the required block and naming epoch in the selected journal, and its catalog and checkpoint must have withdrawn the named tries, before the leader confirms their removal.
+        -- The adopted root must cover the required block and naming epoch in the selected log, and its catalog and checkpoint must have withdrawn the named tries, before the leader confirms their removal.
         -- Physical retirement follows the installed removal receipt; no reader registration defers it.
         -- An exclusive reset on an uncoordinated store deletes each compacted trie's metadata before its data after adoption.
 
@@ -2458,9 +2458,9 @@ contract CompactorReset {
         -- An interruption during retirement leaves the published replacement catalog and a durable retirement intent for each unsettled batch on a coordinated store.
         -- Collection can finish eligible reset retirements after restart; readers of the earlier catalog hold nothing back.
 
-    @invariant SuccessorJournalCatalogCut
-        -- A native node that reopens a recovered checkpoint in a fresh journal initially leaves the catalog cut untracked.
-        -- Discoverable recovery can publish a cut after adopting a checkpoint in the current journal whose boundary the installed replica prefix covers.
+    @invariant SuccessorLogCatalogCut
+        -- A native node that reopens a recovered checkpoint in a fresh log initially leaves the catalog cut untracked.
+        -- Discoverable recovery can publish a cut after adopting a checkpoint in the current log whose boundary the installed replica prefix covers.
 
     @invariant DryRunPlan
         -- A dry run performs the initial catch-up flush and reports the prospective primary catalog and retirements.
@@ -2538,12 +2538,12 @@ contract XtdbRefusesRtdbExtensionRecords {
 contract OrderedIndexReplay {
     @invariant AdoptedEventCoverage
         -- Ordered-index maintenance checks its flushed inputs against the captured table's adopted L0 inventory.
-        -- If a data object is missing, a native local database can rebuild from a retained journal from the first block through the captured checkpoint.
-        -- The journal admits the captured boundary and transaction head, confirms the intervening blocks, and reproduces the event count of each recorded nonempty block.
+        -- If a data object is missing, a native local database can rebuild from a retained log from the first block through the captured checkpoint.
+        -- The log admits the captured boundary and transaction head, confirms the intervening blocks, and reproduces the event count of each recorded nonempty block.
         -- Publication requires complete inventory and total row coverage.
 
     @invariant ErasureBeforePublication
-        -- A journal rebuild identifies the last erase of each entity across the captured inputs before projecting events into the ordered index.
+        -- A log rebuild identifies the last erase of each entity across the captured inputs before projecting events into the ordered index.
         -- The rebuilt historical roots exclude events from before that erase.
 }
 
@@ -2551,17 +2551,17 @@ contract LocalCheckpointRepair {
     @invariant ExactLocalAnchor
         -- The operator selects a known-good base and a later target by block number and root SHA-256.
         -- The base binds all its table blocks and has its live and nascent primary data and metadata available, including when retained as a separate snapshot export.
-        -- The same stopped local replica journal covers both checkpoint boundaries.
-        -- Repair holds the journal's writer lock throughout the rebuild.
+        -- The same stopped local replica log covers both checkpoint boundaries.
+        -- Repair holds the log's writer lock throughout the rebuild.
 
     @invariant RetainedRepairBase
-        -- With the serving journal locked, the operator can install an independently stored export of the current checkpoint as its retained repair base.
-        -- Admission verifies the serving and exported root publications, the export's complete primary inventory, and the matching record in the local journal.
+        -- With the serving log locked, the operator can install an independently stored export of the current checkpoint as its retained repair base.
+        -- Admission verifies the serving and exported root publications, the export's complete primary inventory, and the matching record in the local log.
         -- Installation follows synchronization of the exported files and their directory entries.
         -- The store preserves block catalogs, per-table block files and offloaded replica payloads at and beyond that block across restarts.
-        -- An operator advances protection by installing a newer verified base in the same replica journal.
+        -- An operator advances protection by installing a newer verified base in the same replica log.
         -- The collector synchronizes the replacement anchor before removing files covered by the previous anchor.
-        -- A repair can reopen the persisted anchor under the original journal lock and select it as its base.
+        -- A repair can reopen the persisted anchor under the original log lock and select it as its base.
         -- The detached checkpoint must match the anchor's block, digest and replica boundary.
 
     @invariant ReplayThroughSelectedCut
@@ -3163,7 +3163,7 @@ surface QueryAccess {
 
 -- RTDB has no blocks.
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
--- Journal records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
+-- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
 -- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
@@ -3285,7 +3285,7 @@ value RootPublish {
     -- A pin, folded from a `HistoryPin` record and dropped by its `HistoryPinReleased`, holds from a time at or above the floor when it was taken until its folded expiry, at most 35 days after that time; it stops holding once the folded head's system time reaches its expiry, so every replica drops it alike.
     -- Widening the window therefore cannot bring back history below the floor, nor a definition already evicted against it; narrowing it raises the floor at the next root.
     -- A replica that opens from a root folds that root's own publication as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's publication folded.
-    -- The floor is a function of `RootPublish`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained journal, so the writer, every follower and every root agree on it.
+    -- The floor is a function of `RootPublish`, `HistoryWindow` and pin records alone, never of a clock or a replica's retained log, so the writer, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate, definition eviction and compaction's drop test all read it.
     -- The compaction horizon is the floor lowered to the floor recorded with each folded scoped hold and each folded Store hold, the floor when that hold was decided or applied, and to the oldest pin still holding.
     -- Both kinds of hold are folded into the fold metadata, which every root carries, so a residence opened from a root computes the horizon its writer had; a Store hold record at or below the root's `through` is not folded again.
@@ -3299,7 +3299,7 @@ value RootPublish {
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer
-    chain: Bytes                     -- the journal chain digest at the head the cut was taken from
+    chain: Bytes                     -- the log chain digest at the head the cut was taken from
     fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys
     t_through: Timestamp             -- the system time of the newest transaction the image folds
 }
@@ -3324,14 +3324,14 @@ rule WriterFlushCut {
     -- The writer uploads one L0 file per table with frozen rows off the writer, without holding the database, while later groups go on committing.
     -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an RootPublish names it.
     -- Once the upload completes, the writer appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
-    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the journal through its previous root and registers its newest root.
+    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the log through its previous root and registers its newest root.
     -- A trim reaches at most the `through` of a root whose object it read back from the store and whose RootPublish it read back committed, so every trimmed position is in a durable, published root, as a keeper's `Feed::History { floor }` assumes; a root written whose RootPublish never committed holds nothing back and lets nothing go.
     -- Every trim, the epoch trim's included, goes through that certificate; it is the only way to name a trim's position.
     -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
     -- In the gap after each RootPublish, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
     -- A cap rewrite is a publication that replaces one capped file under a new trie key.
     -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unpublished budget with the rows written since.
-    -- A writer that stops between `FlushCut` and its RootPublish leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and publishes it.
+    -- A writer that stops between `FlushCut` and its RootPublish leaves the cut pending in the log; its successor uploads the frozen rows not yet published and publishes it.
     -- Every publication is sealed under a keyring of its own in its database's fork family's lineage: a cut's L0 files for each table, a root's pages, a job's outputs and an erasure notice with its pages.
     -- Each unit's header names its lineage, its keyring and its object ordinal in that keyring, and the unit opens only under the name it was written at.
     -- Before it appends the Publish or RootPublish that names a publication's objects, its writer records their names in the publication's keyring; a keyring that fails to record them fails the publication, and nothing is appended.
@@ -3353,7 +3353,7 @@ rule WriterFlushCut {
 }
 
 rule FoldPublish {
-    -- Every node folds every Publish at its journal position, in order, so every node reaches the same catalog at the same position.
+    -- Every node folds every Publish at its log position, in order, so every node reaches the same catalog at the same position.
     -- A Publish names its table by the oid the table registry gave it and never by name; the catalog resolves the oid through the registry, and refuses one the registry gives no table.
     -- A file publication applies when its inputs are live and admitted at or below its base, its outputs are fresh, and any tail it claims starts at the table's flushed position.
     -- A publication of any kind, ordinary compaction, horizon rewrite, cap rewrite or derived file, is refused when it was planned before its table's latest erase, or when it consumes or extends a file admitted before that erase, unless it witnesses that erase as the one whose mask it applied.
@@ -3368,7 +3368,7 @@ rule FoldPublish {
 }
 
 rule ReaderInstallsPublishedRoot {
-    -- Opening, recovery and a reader that does not fold the journal all install a root an RootPublish names, then replay the records after its `through`, so none the image already folds is folded twice.
+    -- Opening, recovery and a reader that does not fold the log all install a root an RootPublish names, then replay the records after its `through`, so none the image already folds is folded twice.
     -- Transaction and control records after `through` apply, those between a data root's `FlushCut` and its RootPublish included; catalog records at or before the RootPublish are in the image and are skipped.
     -- Installation checks the codec, the top page's digest against `root`, and σ_cat of the installed image against `fold`, and restores FoldMeta before replay.
     -- An image whose flush coverage falls short of `through`, or whose FoldMeta runs past it, is refused.
@@ -3425,7 +3425,7 @@ rule ForkReincarnatesCatalog {
 rule RestoreInPlace {
     -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the writer over a head flushed and published through it.
     -- Folding it rolls the definitions and custody groups back to those set by c and adds a cap at the record's position, so every file admitted before it is read under c, as a fork reads its parent's; erases are never capped.
-    -- Everything else in the fold, erase deadlines, ancestors, holds, pins and the Store floors, carries through, and the journal and its descendants go on.
+    -- Everything else in the fold, erase deadlines, ancestors, holds, pins and the Store floors, carries through, and the log and its descendants go on.
     -- The writer refuses a compaction planned at or before the record, compaction rewrites the capped files in the background, and `ForkMaterialized` drops the cap once none remains.
     -- The fold keeps the newest restores for the change feeds: a feed reading across one marks the first batch above it, and one resuming after a batch it undid is refused `rtdb/feed-restored` with c.
     when: Restored(database, cap, position, at)

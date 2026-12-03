@@ -2,12 +2,12 @@
 //!
 //! A booking publishes at its own position. An original that spends an offer reserves the adjacent terminal and stays
 //! pending until it: signed time admits its append while the keepers' upper bound precedes the decision's close, and
-//! the terminal settles it only if a fresh stamp after the acknowledgement places it within the journal cutoff.
+//! the terminal settles it only if a fresh stamp after the acknowledgement places it within the log cutoff.
 //! Otherwise it refuses with `LATE_DURABILITY`, and a term that finds it still pending refuses it the same way.
 
 use std::sync::Arc;
 
-use rtdb_format::journal::Record;
+use rtdb_format::db_log::Record;
 use rtdb_query::{ReadSet, prefetch};
 use rtdb_tx::{
     DecisionClock,
@@ -22,7 +22,7 @@ use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
 use super::{Lsn, MultiDatabase, Tenure, no_writer};
-use crate::replay::JournalCoordinates;
+use crate::replay::LogCoordinates;
 
 pub(super) enum Ordered {
     Published(Receipt),
@@ -34,13 +34,13 @@ pub(super) enum Ordered {
 pub(super) struct PendingOriginal {
     at: Lsn,
     tenure: Tenure,
-    coordinates: JournalCoordinates,
+    coordinates: LogCoordinates,
     guarded: bool,
     /// The `hi` the keepers witnessed at the original's own append, which decides its terminal.
     witnessed: Timestamp,
 }
 
-/// Funded records leave this much of the journal's record limit for the envelope around the transaction.
+/// Funded records leave this much of the log's record limit for the envelope around the transaction.
 const ENVELOPE_BYTES: usize = 1024;
 
 impl MultiDatabase {

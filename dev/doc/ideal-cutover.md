@@ -40,7 +40,7 @@ Step 1b, done in part 4b, unverified:
 
 - Custody group keys live in the key home at `lineage/<lineage>/custody/<origin>/<group>`, sealed under the fork family's lineage key, so every fork reads an inherited group under one key.
   The origin's writer revokes a group by writing a tombstone in both buckets once its revocation commits, retried at the next writer start or reclaim pass; a child cannot revoke a group it inherited.
-- Journal records are sealed under the keepers' daily epoch key of the appending pool (`KeyHomeEpochKeys`), narrowed to the database by HKDF, and name the pool and day they are sealed under (`db/src/journal/epoch_keys.rs`).
+- Log records are sealed under the keepers' daily epoch key of the appending pool (`KeyHomeEpochKeys`), narrowed to the database by HKDF, and name the pool and day they are sealed under (`db/src/log/epoch_keys.rs`).
 - Token keys still use `crypt::KeyService`, at generation 1 and never rotated; nothing else does in Multi.
 
 ## Step 2: footprints and successors
@@ -99,7 +99,7 @@ Collection punctures each object it deletes in its keyring and retires a keyring
 
 Part 4b deleted:
 
-- Key rotation (`db/src/multi/rotation.rs`), key reclamation (`key_reclaim.rs`), and the `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey` journal records with the fold's grants; an erase is armed by an `EraseRecorded` record once its erase-ledger entry is written.
+- Key rotation (`db/src/multi/rotation.rs`), key reclamation (`key_reclaim.rs`), and the `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey` log records with the fold's grants; an erase is armed by an `EraseRecorded` record once its erase-ledger entry is written.
 - The key ledger with its sessions (`storage/src/reclaim/key_ledger.rs`), the ledger key, grant signatures, `retiredGenerationGrace` and the `data/<domain>/ledger` and `unit-keys/` key families.
 - The erasure observer and its `rtdb_erasure_forced_unreadable_total` metric, and `ReclaimedKeys.retired_generation` and `forced_unreadable`.
 - `σ_cat`'s armed key generations: it is `rtdb.fold.catalog.v2`, in the Lean model as in the code.
@@ -124,7 +124,7 @@ A byte-range erase resolves its ranges to the keys present at the latest cut, re
 
 ## The Logkeeper log adapter
 
-`rtdb_journal_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.
+`rtdb_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.
 It adds only the `DbRef` around a `DbId`, from the `{cell, pool}` a handle is bound to.
 Segment geneses, ids, members, loss evidence and `Appended` are Logkeeper's own types, re-exported by the mirror, so a segment id is always the digest of Logkeeper's canonical genesis bytes.
 `LogTier` hands out one handle per pool for the process's life, because Logkeeper's `Log` keeps the writer state of the segments its own seal installed.
@@ -146,7 +146,7 @@ The node wires it in `cell::LogkeeperLogs`:
 - fence certificates verify under `transport::CaIdentityVerifier` over the `--trust` anchors, the cell CA that issues the keepers' certificates with the keeper role, so no key is configured per keeper;
 - each pool's log signs the floors it attests (`Log::seal_floor`) with the node's own cell-CA identity (`LogTier::set_identity`), set again on renewal;
 - the head registers live in the node's `--registers` store, under Logkeeper's `head/<pool>/<hh>/<db>` keys;
-- `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--journal` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
+- `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--log` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
 - the certificate renewal hook installs a renewed chain into the keepers' transport.
 
 The log is pinned at Logkeeper `82749f98` (log format 7, head v7, wire `0xF9`, WAL `LKSEGW08`, proof v5, history export 8).

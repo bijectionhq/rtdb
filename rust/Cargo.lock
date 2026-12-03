@@ -5050,7 +5050,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-journal-logkeeper",
+ "rtdb-logkeeper",
  "rtdb-lineage",
  "rtdb-maintenance",
  "rtdb-query",
@@ -5203,7 +5203,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
- "rtdb-journal-logkeeper",
+ "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
@@ -5375,7 +5375,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-journal-logkeeper"
+name = "rtdb-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
@@ -5526,7 +5526,7 @@ dependencies = [
  "rtdb-directory",
  "rtdb-flight-sql",
  "rtdb-identity",
- "rtdb-journal-logkeeper",
+ "rtdb-logkeeper",
  "rtdb-lineage",
  "rtdb-metrics",
  "rtdb-node",
@@ -5574,7 +5574,7 @@ dependencies = [
  "rtdb-gcs",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-journal-logkeeper",
+ "rtdb-logkeeper",
  "rtdb-kafka",
  "rtdb-maintenance",
  "rtdb-pg-source",

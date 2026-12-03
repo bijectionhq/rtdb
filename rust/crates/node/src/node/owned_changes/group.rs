@@ -1,4 +1,4 @@
-//! Decisions over the next entries of the held relation journals.
+//! Decisions over the next entries of the held relation logs.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

@@ -1,11 +1,11 @@
 //! The writer's flush cut (bounded-writer-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
-//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and trims the journal through the previous `RootPublish`.
+//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and trims the log through the previous `RootPublish`.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_format::{PublishRecord, journal::Record, keys::published_object_key};
+use rtdb_format::{PublishRecord, db_log::Record, keys::published_object_key};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
     catalog::{BoundedCatalog, Decision, PageCache, pages::root_key, pressure::Limits},
@@ -16,7 +16,7 @@ use rtdb_index::{
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
-use rtdb_stream_journal::Lsn;
+use rtdb_stream_log::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     TableRef,
@@ -25,7 +25,7 @@ use rtdb_types::{
 
 use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
 use crate::domain::{Retirement, record_retirement};
-use crate::journal::next;
+use crate::db_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
@@ -47,7 +47,7 @@ pub(super) enum RootCut {
 }
 
 /// Passive: when to cut and the bounded resources a cut runs in.
-/// It holds no journal state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
+/// It holds no log state; the applied `RootPublish` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
     policy: FlushPolicy,
     memory: Arc<MemoryBudget>,
@@ -180,7 +180,7 @@ impl CutUpload {
             Vec::new()
         } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
-                .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
+                .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?
                 .into_iter()
                 .map(Record::Publish)
@@ -224,7 +224,7 @@ impl MultiDatabase {
         }
     }
 
-    /// Runs one flush cut if policy calls for it, and reports the journal position of its `RootPublish`.
+    /// Runs one flush cut if policy calls for it, and reports the log position of its `RootPublish`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
         let tenure = self.authority()?;
@@ -242,7 +242,7 @@ impl MultiDatabase {
         let now = (self.clock)();
         let micros = i64::try_from(EPOCH.as_micros()).unwrap_or(i64::MAX);
         let cadence = self.writer.as_ref().is_some_and(|writer| now.0.saturating_sub(writer.trimmed_at.0) >= micros);
-        let aged = self.stream.oldest_epoch_held().is_some_and(|day| day < rtdb_stream_journal::log::day_of(now.0));
+        let aged = self.stream.oldest_epoch_held().is_some_and(|day| day < rtdb_stream_log::log::day_of(now.0));
         let due = self.writer.is_some() && (cadence || aged);
         if !due || !self.settled_for_flush(tenure)? {
             return Ok(());
@@ -288,7 +288,7 @@ impl MultiDatabase {
                 return Ok(None);
             }
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
-            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?;
+            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let tx_lsn = state.coordinates.lsn(position)?;
             self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
         }
@@ -651,7 +651,7 @@ impl MultiDatabase {
     pub(super) async fn trim_to_previous_root(&mut self, tenure: Tenure) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().root_publishes.clone() else { return Ok(()) };
         let covered = self.state().coordinates.lsn(newest.root_publish.through.0)?;
-        if previous.at > covered || previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
+        if previous.at > covered || previous.at < self.state().log_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
         let durable = super::roots::durable_root(self.store.as_ref(), self.options.database, covered).await?;
@@ -676,23 +676,23 @@ impl MultiDatabase {
             }
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
-            None if state.journal_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(crate::head::incarnation(self.options.database)), state.journal_floor)
+            None if state.log_floor == Lsn(1) || state.forked.is_some() => {
+                (chain_seed(crate::head::incarnation(self.options.database)), state.log_floor)
             }
-            None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no published root")),
+            None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };
         while from <= target {
-            let page = self.stream.read(from).await.map_err(crate::journal::journal_error)?;
+            let page = self.stream.read(from).await.map_err(crate::db_log::db_log_error)?;
             let start = from;
             for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= target) {
                 if lsn != from {
-                    return Err(Anomaly::fault("rtdb/flush-chain", "The journal page skips a record of the chain"));
+                    return Err(Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"));
                 }
                 chain = chain_link(chain, stored_frame_digest(&bytes));
                 from = next(lsn)?;
             }
             if from == start {
-                return Err(Anomaly::fault("rtdb/flush-chain", "The journal page holds no record"));
+                return Err(Anomaly::fault("rtdb/flush-chain", "The log page holds no record"));
             }
         }
         Ok(chain)

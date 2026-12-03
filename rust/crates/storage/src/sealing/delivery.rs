@@ -140,7 +140,7 @@ pub struct InheritedRootRankProof {
     pub cut: InheritedRootRankCut,
     pub valid: rtdb_types::Timestamp,
     pub carrier: rtdb_types::OwnedPointVersion,
-    pub journal: rtdb_types::OwnedPointVersion,
+    pub db_log: rtdb_types::OwnedPointVersion,
     pub rank: rtdb_types::OwnedPointVersion,
     pub allocation: Arc<MemoryReservation>,
 }

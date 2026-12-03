@@ -31,7 +31,7 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
 
 == Coordinates
 
-A batch's identity and serialization order use its database incarnation and journal position.
+A batch's identity and serialization order use its database incarnation and log position.
 Its recorded system time strictly increases in batch order (TS1, TS6).
 Automatic assignment uses the observed time at genesis and the maximum of the observation and the preceding system time plus one microsecond thereafter (TS2).
 An explicit request preserves the requested time if it follows its predecessor, fits the configured lead bound and is addressable (TS3).
@@ -63,7 +63,7 @@ Every selectable recovery path authenticates a checkpoint fold and a contiguous 
 The certificate binds ancestry, codec, catalog, terminal publication and coverage. Restore preserves original slots, selected effects and recorded readings, with authenticated omissions and shadows where authorized.
 Missing required frames, slots or dependencies refuse release. Writable handoff requires predecessor exclusion and continuity through the certified terminal, including the retained outcome horizon.
 Replacing a path preserves reconstruction of the acknowledged history within the supported fault model and fences superseded dependencies.
-A pointer in a fenced journal range confers no access to a detached payload, including when that journal returns or is restored.
+A pointer in a fenced log range confers no access to a detached payload, including when that log returns or is restored.
 
 LIVE-2::
 An unreachable name becomes eligible once its final root ends.
@@ -121,7 +121,7 @@ The receiver keeps unresolved obligations charged across receipt expiry and tran
 |Volatile admission, window-based settlement and public reuse of source offsets.
 
 |Directory leases, idle cost and fresh reads
-|The active journal quorum supplies a certified decision cut on demand.
+|The active log quorum supplies a certified decision cut on demand.
 The serving attachment holds and applies the exact selected cut before capture.
 |Directory authority over log serving, speculative payload-tip sampling and periodic freshness writes.
 
@@ -134,7 +134,7 @@ Corpus-relative scores take the corpus statistics as arguments.
 |One conditional-write ledger per incarnation.
 Readers register their session before opening storage.
 Live roots and digest-bearing edges define physical reachability.
-The logical history floor controls read admission, and the recovery-root closure bounds journal trim.
+The logical history floor controls read admission, and the recovery-root closure bounds log trim.
 The installed writer orders grants against prospective references in the same ledger update.
 |`garbage_lifetime`, the fixed read lease and its collector wait, the reaper grace and wall-clock release stamps, the unbounded in-process registry.
 
@@ -217,37 +217,37 @@ Renewal across other entry points, full recovery-root integration, provider drai
 |Multi binds checkpoint metadata and startup suffix holds.
 Coordinated native local startup retains its recovery media through checkpoint discovery and cursor admission under the same filesystem gate used by trie and metadata deletion.
 Standalone and hosted startup check fresh root and table bytes and verify every required primary extent before admitting the checkpoint. Exact held business views verify the same inventory without opening the receipt tables. Snapshot export, retained local repair enrollment and compactor reset reuse the primary check. A local repair anchor commits the bytes of its complete primary inventory. Retained replay and compactor reset verify the staged copy against that digest before replay. A coordinated export keeps its source catalog hold through the last provider copy.
-Pending archive suffix pins protect their certified journal interval until archive publication or expiry.
+Pending archive suffix pins protect their certified log interval until archive publication or expiry.
 Recovery checks the plaintext extents declared by a checkpoint for its trie data and active search runs. It can verify members of the same pack against a shared fresh provider observation.
 Hosted storage collects covered exact versions and supports isolated terminal S3 enrollment.
 Enrolled terminal storage can retire loose files with a write witness and an installed release.
 The versioned S3 replay broker orders an exact provider deletion grant after the certified recovery exclusion and relevant reads and uploads drain.
-An unreachable historical journal cannot delay settlement. Active-journal trim and journal-key retirement are separate work.
+An unreachable historical log cannot delay settlement. Active-log trim and log-key retirement are separate work.
 Normal readers register bounded replay holds and retain delivered pointers through provider drain. Archive and transfer reads require an admitted region covering the certified pointer's position.
 The offload retirement record binds the certified sealed frame digest and original replica position to the observed physical publication.
-Installed journal delivery resolves the one payload authenticated at its replica position through the serving lease and unit-key owner.
+Installed log delivery resolves the one payload authenticated at its replica position through the serving lease and unit-key owner.
 Directory-managed serving writes publish detached bodies through the replay broker. Serving tails and ranges redeem the committed reference through the broker under a durable replay ticket.
-The broker verifies the committed position without opening the sealed journal frame and holds its own admission through delivery and drain. It opens only the detached object namespace and unit-key vault.
+The broker verifies the committed position without opening the sealed log frame and holds its own admission through delivery and drain. It opens only the detached object namespace and unit-key vault.
 Archive suffix capture, terminal transfer replay and timestamp-fork reads redeem their detached references through the same broker.
 Checkpoint transfer seeds detached bodies through a separate transfer credential and binds the destination provider publication into the re-sealed pointer.
-Cross-cell handoff retains the original replay interval and republishes each detached body under the destination broker before seeding its journal.
+Cross-cell handoff retains the original replay interval and republishes each detached body under the destination broker before seeding its log.
 The hosted configuration gives the broker distinct object and key custody and grants ordinary workers scoped RPC access.
-The detached broker retains an ordinary S3 writer upload until a certified frame adopts its exact pointer or a newer journal epoch excludes it.
+The detached broker retains an ordinary S3 writer upload until a certified frame adopts its exact pointer or a newer log epoch excludes it.
 The staging ledger covers lost upload or append replies and settles the recorded publication after provider drain, key withdrawal and exact absence.
 Both transfer producers also stage detached uploads at their exact destination positions and confirm them against certified pages. Retries recover the recorded provider attempt or the exact already certified version. A discarded checkpoint transfer or abandoned cell generation closes broker access before unresolved staging can settle.
-Cell storage transfer checks each inherited S3 publication against its declared fork witness. Detached journal objects travel only through the position-scoped broker.
-Each cell transfer generation opens a distinct destination journal stream. Its first detached upload enrolls the broker's exact object namespace and key vault before publication.
-After generation closure and drain the broker withdraws that exact key scope and settles the full physical prefix, including bodies already adopted by the excluded journal. Standalone settlement reopens the vault's local lock witnesses and confirms the closed prefix is empty before selecting a successor.
-The detached dependency fence advances independently of physical journal trim and older finite replay holds. Old tickets preserve only their admitted positions. New replay admissions start above the fence, and the broker grants only positions outside every remaining dependency.
+Cell storage transfer checks each inherited S3 publication against its declared fork witness. Detached log objects travel only through the position-scoped broker.
+Each cell transfer generation opens a distinct destination log stream. Its first detached upload enrolls the broker's exact object namespace and key vault before publication.
+After generation closure and drain the broker withdraws that exact key scope and settles the full physical prefix, including bodies already adopted by the excluded log. Standalone settlement reopens the vault's local lock witnesses and confirms the closed prefix is empty before selecting a successor.
+The detached dependency fence advances independently of physical log trim and older finite replay holds. Old tickets preserve only their admitted positions. New replay admissions start above the fence, and the broker grants only positions outside every remaining dependency.
 Unbounded recovery routes still keep their required ranges in custody.
-Installed checkpoint preparations publish the names of their immutable destination members and manifest to the journal.
+Installed checkpoint preparations publish the names of their immutable destination members and manifest to the log.
 Inline appends without new provider dependencies publish an empty reference set.
 Installed upload, trie, artefact and detached-body appends resolve their dependencies against the admitted replay catalog and attest the observed S3 publication addresses.
 Search replay references name the published run's physical key. A retirement-only search change adds no replay member.
-Unidentified provider addresses or unknown record types keep the journal fence closed.
+Unidentified provider addresses or unknown record types keep the log fence closed.
 Ordered checkpoint transfer can seed its bounded replica pages and their detached payloads under independently verified target custody.
 The default compactor reset verifies the adopted checkpoint's primary inventory, retains the projected dependency set through file relocation, and publishes a new naming epoch. Retained-base reset keeps source recovery custody through replay of the selected interval and applies ordered table retirements.
-The retained-base reset can reconstruct the cut from a detached root and its journal suffix.
+The retained-base reset can reconstruct the cut from a detached root and its log suffix.
 Checkpoint-metadata packs in an enrolled terminal allocation require a release for every indexed member of the same publication and a successor root that matches the published checkpoint digest.
 For parked installations an independently sealed replay archive can cover mixed packs on local and S3 storage, including enrolled terminal S3. Each carried member must match the archive's authenticated plaintext or have the existing receipt L0 coverage. Hosted S3 can also retire a pack while it has serving readers that were admitted through the same archive. In that case the archive must cover every payload member, including receipt L0. This route uses the replay fence and drain evidence.
 Enrolled terminal S3 extends the archive-covered route to active writers. The directory excludes competing uploads to the exact pack key and the conditional tombstone prevents recreation.
@@ -272,7 +272,7 @@ Classic object roots may enroll a separate key vault for local and built-in remo
 Classic local source and replica logs use independent publication slots under their enrolled log lineages.
 Coordinated Classic trie retirement withdraws slots behind its exact release authority.
 Primary and replay stages keep their members and manifest in a separate destination inventory with independent slots. Transfer activation opens that inventory, writes its verified serving closure and withdraws the stage namespace through the original vault after directory activation. Detached replay bodies stay with the credential-separated broker.
-Directory-managed replica journal frames use independently registered slots. A cross-cell move or transfer seed verifies the source pages and reseals them at their original offsets under destination slots. Directory trim persists the certified frame census before truncation and withdraws those slots under the exact directory grant. Residence disposal also sweeps orphan slots.
+Directory-managed replica log frames use independently registered slots. A cross-cell move or transfer seed verifies the source pages and reseals them at their original offsets under destination slots. Directory trim persists the certified frame census before truncation and withdraws those slots under the exact directory grant. Residence disposal also sweeps orphan slots.
 Classic Kafka database logs seal frames before enqueueing and use the original vault lineage bound to the broker topic ID. The vault records the exact frame at each acknowledged offset and retires recorded slots below a confirmed broker floor.
 Classic offline repair-anchor reclamation withdraws the exact sealed local-log frame slots before overwriting their ciphertext and preserves the replica boundary.
 Directory-managed ordered-index pages use per-page slots in their admitted generation. The index custodian withdraws the entire generation, including unplaced slots, before ciphertext collection.
@@ -305,14 +305,14 @@ The verification programme tracks the composed erasure proof, key-service eviden
 Earlier implementation evidence:
 
 The operation-only local archive broker persists scheduled capture-key revocation and attests physical settlement on the original media.
-Installed serving reads enforce their journal lease through body delivery, and installed payload cryptography bounds each provider operation.
+Installed serving reads enforce their log lease through body delivery, and installed payload cryptography bounds each provider operation.
 Installed recovery opens independently sealed checkpoint closures before their publication, then serves and replays from the selected closure.
-The installed journal orders clean checkpoint publication, key rotation, and old-root and replay admission closure together. Its accepting quorum reads back both durable voter slots and the installed RTDB custodian verifies the signed evidence before it asks for a deadline.
+The installed log orders clean checkpoint publication, key rotation, and old-root and replay admission closure together. Its accepting quorum reads back both durable voter slots and the installed RTDB custodian verifies the signed evidence before it asks for a deadline.
 Plaintext delivery inherits the originating object read lease and cannot extend it through a separate key check. Ordered SQL also carries the original serving lease for in-memory results. PostgreSQL releases expired suspended portals, and Flight SQL ticket expiry respects the same cutoff. Installed checkpoint discovery and copying use an ordered root hold and a bounded read lease, and provider tasks keep the hold through drain.
 An exact-head clean provider allocation binds the erasure operation, custody domain and rotation identity into its preparation and sealed manifest. Recovery opens that selected root at the chosen head without replaying an earlier upload confirmation.
-The coordinator distinguishes the current provider's 120-second operational target from a signed fixed commitment. A fixed request requires an authenticated deadline reservation before the switch. The original authority's separate destruction evidence binds the switch, retiring key inventory, closed custody roster and provider disposition. The custody owner persists duties by incumbent key generation and freezes the durable roster at the certified switch. It keeps independently signed worker observations outside the retiring checkpoint allocation. Destruction confirmation reopens the observations, settles the incumbent journal key through the original provider, and records the aggregate signed result. Serving and checkpoint retirement require the joined custody record and Logkeeper readback of the old holds before withdrawing keys.
+The coordinator distinguishes the current provider's 120-second operational target from a signed fixed commitment. A fixed request requires an authenticated deadline reservation before the switch. The original authority's separate destruction evidence binds the switch, retiring key inventory, closed custody roster and provider disposition. The custody owner persists duties by incumbent key generation and freezes the durable roster at the certified switch. It keeps independently signed worker observations outside the retiring checkpoint allocation. Destruction confirmation reopens the observations, settles the incumbent log key through the original provider, and records the aggregate signed result. Serving and checkpoint retirement require the joined custody record and Logkeeper readback of the old holds before withdrawing keys.
 The installed placement records checkpoint provider dispositions before ordered settlement and attests its serving-prefix census from the original vault receipts.
-The signed completion binds both records and the incumbent journal-key disposition.
+The signed completion binds both records and the incumbent log-key disposition.
 The credential-separated replay broker owns the durable domain membership and admission ledger.
 One broker decision freezes the enrolled roots and current duties for an exact operation.
 The broker checks root-signed switch and drain evidence and each duty's own signed join before admitting destruction.
@@ -353,7 +353,7 @@ An exact record erase co-orders erasure of transaction metadata explicitly assoc
 Classic local repair-base maintenance settles covered log payloads and skip diagnostics, and pack retirement accepts an independent successor that omits covered receipt members.
 New held-world suffixes authenticate exact business effects before leaving receipt state with its original authority. Held checkpoint reads open only business members of the authenticated manifest.
 Classic S3 can settle an exact compacted receipt version bound to an installed release and the publication recorded by compaction.
-Active installed grants submit receipt trie and witnessed compacted primary publications with their exact installed removal. The S3 consumer verifies the successor and asks the journal for an exact object fence before withdrawing the key slot and settling the version or terminal publication.
+Active installed grants submit receipt trie and witnessed compacted primary publications with their exact installed removal. The S3 consumer verifies the successor and asks the log for an exact object fence before withdrawing the key slot and settling the version or terminal publication.
 The v3 suffix cutover requires exact copied-payload evidence and reset installations. The reaper requires both the target and release publication and leaves unbound copies outside its grant.
 Installed checkpoint and replay producers submit the S3 allocation references used by the fence.
 Active files remain pending when any selected dependency lacks a complete reference or the provider lacks an exact publication witness.
@@ -363,7 +363,7 @@ Quiet histories depend on the ordered clock work in T4.
 |Capabilities, the composed residence model and trace validation, extended as each increment lands.
 |Catalog holds bind pool residence and physical cut through queries, compaction and stored artefact builds.
 Checkpoint discovery at startup and coordinated Classic checkpoint loads carry their existing recovery holds into provider drain.
-Local and remote object stores, the disk cache, S3 inventory, local journals and remote vault discovery bind their opened owner and exact target at I/O admission.
+Local and remote object stores, the disk cache, S3 inventory, local logs and remote vault discovery bind their opened owner and exact target at I/O admission.
 PostgreSQL rows and COPY, Flight statements and materialized Flight actions carry delivery grants for the originating unit, deployment or archive keys.
 Local vault locks retain exact custody through delivery, and remote key providers drain bounded grants after fencing.
 PostgreSQL and Flight enforce the original answer cutoff on socket writes and flushes, including on gateway egress.
@@ -372,9 +372,9 @@ Held-world replies carry the original replay dependencies across the archive wor
 Hosted PostgreSQL feedback follows the exact published recovery root.
 The bounded replay includes quorum publication before acknowledgement, recovery exclusion before deletion, and refusal of a paused answer at its transport deadline.
 Native replay joins portable T1 decisions to the applied catalog and frontend answer, and checks the covering decision for directory checkpoint publication.
-It correlates broker reads with both replay holds and installed receipt removal with the exact journal fence.
+It correlates broker reads with both replay holds and installed receipt removal with the exact log fence.
 For detached bodies, native replay joins the active-quorum frame census and certified replacement checkpoint to the directory fence, broker grant, key withdrawal, exact provider version removal and directory settlement.
-The bounded model and native fixture cover deletion before physical journal trim with an unrelated finite hold and an unavailable historical journal.
+The bounded model and native fixture cover deletion before physical log trim with an unrelated finite hold and an unavailable historical log.
 The broker can redeem a pre-fence hold for its exact position. A grant requires that position's reads and uploads to drain.
 Fork replay compares the selected and verified checkpoint inventories before directory publication, and requires an exact matching loose object or pack member before withdrawing an inherited edge.
 Retained repair and reset replay bind staged primary bytes to the durable enrollment before opening the repair interval.
@@ -401,8 +401,8 @@ See link:../../verification/redesign/R8-metadata-retention.md[receipt retention 
 === Certified decisions and fresh reads
 
 A placed append receipt names an exact decided prefix of the authoritative history.
-The fenced writer obtains durable payload votes, then installs the decision certificate on a quorum of distinct physical journals in the active configuration before releasing the append receipt.
-Each vote binds the original configuration, journal and exact digest of the recoverable prefix.
+The fenced writer obtains durable payload votes, then installs the decision certificate on a quorum of distinct physical logs in the active configuration before releasing the append receipt.
+Each vote binds the original configuration, log and exact digest of the recoverable prefix.
 A certificate binds the certified predecessor and the admission evidence for the suffix.
 A synchronous transaction reply also requires application of the exact batch and outcome.
 Provisional intake receipts only name an attempt.
@@ -418,7 +418,7 @@ An enrolled cold reader of an ordered placement acquires and renews a serving le
 Ordinary Flight release checks durable range evidence and point and control equalities on a protected applied cut, under the original history and deadline.
 The serving attachment acquires protection for the original checkpoint and suffix, waits for same-history application and captures catalog and data at the selected cut.
 Freshness is retryably unavailable when authority, quorum installation, custody or exact application cannot be established.
-With a stable active quorum, recoverable data and sufficient apply and query service, a reader can serve without the writer or silent journals.
+With a stable active quorum, recoverable data and sufficient apply and query service, a reader can serve without the writer or silent logs.
 Gateway routing may refresh and retry a replay-safe unpinned read within the same history before output, preserving its audience and causal constraints.
 A transaction or explicit basis keeps its original cut.
 
@@ -429,7 +429,7 @@ An authenticated handoff binds both configurations, including disjoint rosters.
 Trim retains decision and dependency evidence or a certified covering checkpoint.
 
 Strict physical admission has a separate settlement rule and uses the same decision installation.
-Acceptance requires original durable votes from distinct journals of the recorded roster whose authenticated post-sync upper samples, under the installed clock bound, are strictly before the exclusive cutoff.
+Acceptance requires original durable votes from distinct logs of the recorded roster whose authenticated post-sync upper samples, under the installed clock bound, are strictly before the exclusive cutoff.
 Copies and later samples carry no original vote.
 An accepted guarded tip is certified and installed before transfer or visibility.
 Recovery fences original issuance and can exclude the attempt only with durable evidence that too few original voters could have qualified.

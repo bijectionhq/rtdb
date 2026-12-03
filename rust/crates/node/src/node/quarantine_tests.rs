@@ -37,7 +37,7 @@ async fn node() -> (Node, NodeDriver) {
 fn refused(position: u64) -> Anomaly {
     Anomaly::fault(INSTALL_REFUSED, "The record cannot be folded")
         .with_context("position", position.into())
-        .with_context("reason", "rtdb/journal-regressed".into())
+        .with_context("reason", "rtdb/log-regressed".into())
 }
 
 async fn open(node: &Node, name: &str) -> OpenedDatabase {

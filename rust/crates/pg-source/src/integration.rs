@@ -165,7 +165,7 @@ async fn native_source_reconnects_without_reapplying_or_confirming_beyond_the_ad
 
 #[tokio::test]
 #[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
-async fn native_source_recovers_confirmed_local_journal_transactions_before_the_first_publication() {
+async fn native_source_recovers_confirmed_local_log_transactions_before_the_first_publication() {
     use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
     use rtdb_storage::{LocalStore, cache::BufferPool, log::{LocalLog, LocalLogOptions}};
     use rtdb_types::StorageEpoch;
@@ -177,9 +177,9 @@ async fn native_source_recovers_confirmed_local_journal_transactions_before_the_
         let open_log = |name| LocalLog::open(&directory.path().join(name),
             LocalLogOptions { maximum_message_bytes: 4 << 20, queue_capacity: 32 }).unwrap();
         let (source, intake) = open_log("source");
-        let (replica, journal) = open_log("replica");
+        let (replica, db_log) = open_log("replica");
         let stop_logs = CancellationToken::new();
-        let logs_jobs = [tokio::spawn(intake.run(stop_logs.clone())), tokio::spawn(journal.run(stop_logs.clone()))];
+        let logs_jobs = [tokio::spawn(intake.run(stop_logs.clone())), tokio::spawn(db_log.run(stop_logs.clone()))];
         let store = Arc::new(LocalStore::open(directory.path().join("objects")).unwrap());
         let cache = Arc::new(BufferPool::new(store.clone(), 1 << 25));
         let logs = PartitionLogs::new(source, replica, StorageEpoch(0), StorageEpoch(0),

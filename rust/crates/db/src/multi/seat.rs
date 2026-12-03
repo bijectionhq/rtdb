@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use rtdb_stream_journal::{
+use rtdb_stream_log::{
     Epoch, Lsn,
     log::{
         DbId, ForkFrom, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, continues,
@@ -15,7 +15,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 
 use super::{MultiDatabase, Tenure, fork::ParentRoot, roots::{ColdImage, ColdRoot, root_key}};
-use crate::{journal::Seat, replay::Committed};
+use crate::{db_log::Seat, replay::Committed};
 
 /// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
 #[derive(Clone)]
@@ -177,7 +177,7 @@ impl MultiDatabase {
             super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
         }
         let first = match cold {
-            ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::journal::Record::Forked {
+            ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
                 parent: fork.parent, at: fork.at, root: fork.root, cap: fork.cap().map(|cap| cap.0),
             }),
             _ => None,
