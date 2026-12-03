@@ -2134,6 +2134,7 @@ surface ConnectionLifecycle {
 -- Coarsening replaces regions by their containing table or branch when a claim exceeds its size or region limits.
 -- A branch-wide footprint conservatively covers row changes, changes to shared declarations and valid-time boundaries.
 -- A transaction applies the selected effects and receipt atomically.
+-- After the first receipt-bearing transaction is applied, transaction status can return its receipt by the exact scoped key.
 -- The ordered receipt records Then, Otherwise with its failed guard positions, or Refused with its error.
 
 ---- RTDB adapter v1 (target design)

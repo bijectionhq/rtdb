@@ -350,12 +350,22 @@ impl ReceiptRow {
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
     fn append(self, cut: Cut, buffer: &mut TransactionBuffer) -> Result<()> {
         let table = receipts_table();
-        buffer.declare_document_types(&table, receipts_columns().iter())?;
         let iid = self.iid();
-        buffer.append(table, StoredEvent {
-            position: None, origin: None, entity_key: None, iid, system_from: cut.system_time, commit_position: 0,
-            valid_time: Interval::ALL, operation: StoredOperation::Put(self.cells()), recency: None,
-        })
+        buffer.append(
+            table.clone(),
+            StoredEvent {
+                position: None,
+                origin: None,
+                entity_key: None,
+                iid,
+                system_from: cut.system_time,
+                commit_position: 0,
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(self.cells()),
+                recency: None,
+            },
+        )?;
+        buffer.declare_document_types(&table, receipts_columns().iter())
     }
 }
 

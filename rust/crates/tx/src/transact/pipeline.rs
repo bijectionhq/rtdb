@@ -733,6 +733,35 @@ mod reclaim_tests {
     }
 
     #[tokio::test]
+    async fn receipt_row_is_readable_after_the_first_ordered_write() -> Result<()> {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let key = [1; 16];
+        let decision = decide_at(&mut pipeline, &store, Frame::at(5), &delete(&key)).await?;
+        assert!(matches!(decision, Decision::Append { position: 5, .. }));
+        let committed = pipeline.acknowledge(5)?.remove(0);
+        let head = pipeline.durable().head();
+        let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
+        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let prefetched =
+            rtdb_query::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
+
+        let Lookup::Found(found) = pipeline.tx_status(&prefetched, &key, None)? else {
+            panic!("the receipt was already prefetched");
+        };
+        assert_eq!(
+            found,
+            Receipt {
+                replayed: true,
+                ..committed
+            }
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn exact_basis_uses_a_retained_predecessor_and_refuses_a_missing_positive_cut()
     -> Result<()> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
