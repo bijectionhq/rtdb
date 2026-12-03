@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use rtdb_types::kernel::{Incarnation, ObjectName};
-use rtdb_types::{Anomaly, BlockIndex, CivilDate, Result, StorageEpoch, StorageVersion, TableRef};
+use rtdb_types::{Anomaly, CivilDate, Result, StorageEpoch, StorageVersion, TableRef, kernel::Pos};
 use serde::Serialize;
 use uuid::{Uuid, Variant};
 
@@ -320,34 +320,34 @@ pub struct TrieKey {
     level: i64,
     recency: Option<CivilDate>,
     part: Vec<u8>,
-    block_index: BlockIndex,
+    /// The `hi` of the tail the trie's rows were first flushed from.
+    through: Pos,
     /// The naming epoch the trie was planned in; a compactor reset starts a new one, so no name is ever published twice.
     epoch: u64,
 }
 
 impl TrieKey {
-    pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, block_index: BlockIndex) -> Result<Self> {
+    pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Pos) -> Result<Self> {
         nonnegative(level, "trie level")?;
-        nonnegative(block_index.0, "block index")?;
         if part.iter().any(|bucket| *bucket > 3) || recency.is_some_and(|date| date.year() < 0) {
             return Err(Anomaly::incorrect("rtdb.format/invalid-trie-key", "Trie partitions use base-four buckets and recency years must be non-negative"));
         }
-        Ok(Self { level, recency, part, block_index, epoch: 0 })
+        Ok(Self { level, recency, part, through, epoch: 0 })
     }
 
     /// The same position planned in `epoch`.
     pub fn with_epoch(self, epoch: u64) -> Self { Self { epoch, ..self } }
     pub fn epoch(&self) -> u64 { self.epoch }
 
-    pub fn l0(block_index: BlockIndex) -> Result<Self> { Self::new(0, None, Vec::new(), block_index) }
+    pub fn l0(through: Pos) -> Result<Self> { Self::new(0, None, Vec::new(), through) }
     pub fn level(&self) -> i64 { self.level }
     pub fn recency(&self) -> Option<CivilDate> { self.recency }
     pub fn part(&self) -> &[u8] { &self.part }
-    pub fn block_index(&self) -> BlockIndex { self.block_index }
+    pub fn through(&self) -> Pos { self.through }
 
     /// The precedence of this persisted source when event IID and system time are equal.
-    pub fn scan_precedence(&self) -> (i64, BlockIndex, CivilDate, &[u8]) {
-        (self.level, self.block_index, self.recency.unwrap_or(CivilDate::MAX), &self.part)
+    pub fn scan_precedence(&self) -> (i64, Pos, CivilDate, &[u8]) {
+        (self.level, self.through, self.recency.unwrap_or(CivilDate::MAX), &self.part)
     }
 
     /// The partition group of a tiered trie: a current trie at level 2 and up, or a historical one at level 3 and up (trie-cat.allium: InsertTrie_General).
@@ -371,7 +371,7 @@ pub struct PartGroup { parent: TrieKey }
 impl PartGroup {
     pub fn level(&self) -> i64 { self.parent.level }
     pub fn recency(&self) -> Option<CivilDate> { self.parent.recency }
-    pub fn block_index(&self) -> BlockIndex { self.parent.block_index }
+    pub fn through(&self) -> Pos { self.parent.through }
     /// In bucket order.
     pub fn members(&self) -> Vec<TrieKey> {
         (0..BRANCH_FACTOR).map(|bucket| {
@@ -487,7 +487,7 @@ impl fmt::Display for TrieKey {
             output.write_str("-p")?;
             for bucket in &self.part { write!(output, "{bucket}")?; }
         }
-        write!(output, "-b{}", lex_hex(self.block_index.0 as u64))?;
+        write!(output, "-b{}", lex_hex(self.through.0))?;
         if self.epoch != 0 { write!(output, "-e{}", lex_hex(self.epoch))?; }
         Ok(())
     }
@@ -527,24 +527,16 @@ impl FromStr for TrieKey {
             if digits.is_empty() || !digits.bytes().all(|c| (b'0'..=b'3').contains(&c)) { return Err(invalid_key(key)); }
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
-        let block = signed_position(parts.last().unwrap().strip_prefix('b').ok_or_else(|| invalid_key(key))?)?;
-        Ok(Self::new(level, recency, part, BlockIndex(block))?.with_epoch(epoch))
+        let through = parse_lex_hex(parts.last().unwrap().strip_prefix('b').ok_or_else(|| invalid_key(key))?)?;
+        Ok(Self::new(level, recency, part, Pos(through))?.with_epoch(epoch))
     }
 }
 
-pub fn oversized_key(block: BlockIndex, payload_id: &str) -> Result<String> {
+pub fn oversized_key(payload_id: &str) -> Result<String> {
     if payload_id.is_empty() || payload_id.contains(['/', '\\', '\0']) || matches!(payload_id, "." | "..") {
         return Err(invalid_key(payload_id));
     }
-    Ok(format!("oversized/b{}-{payload_id}.binpb", lex_hex(nonnegative(block.0, "block index")?)))
-}
-
-pub fn oversized_block_index(key: &str) -> Option<BlockIndex> {
-    let name = key.rsplit('/').next()?;
-    let name = name.strip_prefix('b')?.strip_suffix(".binpb")?;
-    let (index, payload) = name.split_once('-')?;
-    if payload.is_empty() { return None; }
-    signed_position(index).ok().map(BlockIndex)
+    Ok(format!("oversized/{payload_id}.binpb"))
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ fn a_naming_epoch_is_part_of_the_name_and_round_trips() {
     assert_eq!(after.to_string(), "l02-rc-p1-b05-e01");
     assert_ne!(after, before, "the same position in a later epoch is a different trie");
     assert_eq!(after.to_string().parse::<TrieKey>().unwrap(), after);
-    assert_eq!((after.level(), after.recency(), after.part(), after.block_index()), (before.level(), before.recency(), before.part(), before.block_index()));
+    assert_eq!((after.level(), after.recency(), after.part(), after.through()), (before.level(), before.recency(), before.part(), before.through()));
 }
 
 #[test]

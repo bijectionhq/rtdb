@@ -6,11 +6,11 @@ use rtdb_format::{
     data::{EventBatch, StoredEvent, StoredOperation, build_event_batch_with_recency, copy_encoded_batch_with_recency},
     entity_history::{HistoryRoot, HistoryWriter, ranges},
 };
-use rtdb_types::{BlockIndex, EventOrigin, Iid, Interval, Timestamp};
+use rtdb_types::{kernel::Pos, EventOrigin, Iid, Interval, Timestamp};
 
 #[test]
 fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
-    let stable = EventOrigin::at([3; 16], 11, BlockIndex(8));
+    let stable = EventOrigin::at([3; 16], 11, Pos(8));
     let events = [None, Some(stable)].into_iter().enumerate().map(|(row, origin)| StoredEvent { position: None,
         iid: Iid([row as u8; 16]), system_from: Timestamp(40), valid_time: Interval::ALL,
         operation: StoredOperation::Delete, recency: None, entity_key: None, commit_position: 0, origin,
@@ -19,7 +19,7 @@ fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
     let rewritten = EventBatch::new(copy_encoded_batch_with_recency(&page.page_events().unwrap(), None, None, false).unwrap()).unwrap();
     assert_eq!(rewritten.origin(0).unwrap(), None);
     assert_eq!(rewritten.origin(1).unwrap(), Some(stable));
-    assert_eq!(stable.source_block(), BlockIndex(8));
+    assert_eq!(stable.source(), Pos(8));
 
     let owner = [42; 32];
     let mut writer = HistoryWriter::new(Vec::new(), owner, &MemoryBudget::new(1 << 20)).unwrap();
@@ -43,7 +43,7 @@ fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {
 
 #[test]
 fn forward_witness_projects_one_revision_and_requires_the_same_logical_event() {
-    let origin = EventOrigin::at([3; 16], 11, BlockIndex(8));
+    let origin = EventOrigin::at([3; 16], 11, Pos(8));
     let events: Vec<_> = (0..128).map(|row| StoredEvent { position: None,
         iid: Iid([row; 16]), system_from: Timestamp(40), valid_time: Interval::ALL, operation: StoredOperation::Delete,
         recency: None, entity_key: None, commit_position: 0, origin: (row != 2).then_some(origin),
@@ -65,7 +65,7 @@ fn forward_witness_projects_one_revision_and_requires_the_same_logical_event() {
     assert_eq!(witness.revision(0, events[0].iid, origin).unwrap(), Some([83; 32]));
     assert_eq!(witness.revision(1, events[1].iid, origin).unwrap(), None);
     assert!(witness.revision(0, events[1].iid, origin).is_err());
-    assert!(witness.revision(0, events[0].iid, EventOrigin::at([3; 16], 12, BlockIndex(8))).is_err());
+    assert!(witness.revision(0, events[0].iid, EventOrigin::at([3; 16], 12, Pos(8))).is_err());
     assert!(witness.revision(2, events[2].iid, origin).is_err());
     drop(witness);
     assert_eq!(memory.used_bytes(), 0);

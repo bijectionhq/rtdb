@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_types::{Anomaly, BlockIndex, Result};
+use rtdb_types::{kernel::Pos, Anomaly, Result};
 
 use crate::{keys::TableSlug, log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt}};
 
@@ -56,8 +56,9 @@ impl SearchRun {
         Ok(())
     }
 
-    pub fn blocks(&self) -> impl Iterator<Item = BlockIndex> + '_ {
-        self.blocks.iter().copied().map(BlockIndex)
+    /// The tail positions of the L0 tries the run covers; `validate` admits only non-negative ones.
+    pub fn sources(&self) -> impl Iterator<Item = Pos> + '_ {
+        self.blocks.iter().map(|&source| Pos(source as u64))
     }
 
     pub fn pending_key(&self, slug: &TableSlug) -> Result<String> {

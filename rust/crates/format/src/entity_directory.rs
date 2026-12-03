@@ -284,7 +284,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{BlockIndex, EntityId};
+    use rtdb_types::{kernel::Pos, EntityId};
 
     #[test]
     fn a_frontier_key_covers_its_exact_typed_identity() {
@@ -300,7 +300,7 @@ mod tests {
                 valid_time: Interval::ALL,
                 op,
             },
-            origin: EventOrigin::at([1; 16], 7, BlockIndex(12)),
+            origin: EventOrigin::at([1; 16], 7, Pos(12)),
             entity_key: Some(entity_key),
             payload_hint: None,
         };

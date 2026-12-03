@@ -33,7 +33,7 @@ fn seeded_checkpoint_envelopes() {
             let level = (seed + index as u64) % 3;
             let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_types::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
             let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
-            let key = crate::keys::TrieKey::new(level as i64, recency, part, rtdb_types::BlockIndex((seed % 1024) as i64)).unwrap();
+            let key = crate::keys::TrieKey::new(level as i64, recency, part, rtdb_types::kernel::Pos((seed % 1024) as i64)).unwrap();
             crate::log::proto::publication::File {
                 data: Some(crate::log::proto::publication::PhysicalObject {
                     name: Some(object.name.into()), sha256: Some(object.digest.to_vec()), length: Some(seed), version: None,

@@ -2,7 +2,7 @@ use prost::{Message, bytes::Bytes};
 use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, replica_uses_extension};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 use rtdb_format::generated::xtdb::log::proto as pb;
-use rtdb_types::{BlockIndex, PlacedAttemptScope, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{PlacedAttemptScope, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 #[test]
 fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
@@ -10,7 +10,7 @@ fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
         ReplicaBody::ResolvedTx(pb::ResolvedTx { tx_id: Some(1), system_time_micros: Some(0), committed: Some(true), src_msg_id: Some(1), ..Default::default() }),
         ReplicaBody::NoOp(pb::NoOp::default()),
         ReplicaBody::TriesDeleted(pb::TriesDeleted { table_name: Some("public/foo".into()), trie_keys: vec!["trie".into()] }),
-        ReplicaBody::OversizedMessage(pb::OversizedMessage { storage_version: Some(1), storage_epoch: Some(0), block_index: Some(0), payload_id: Some("payload".into()), ..Default::default() }),
+        ReplicaBody::OversizedMessage(pb::OversizedMessage { storage_version: Some(1), storage_epoch: Some(0), payload_id: Some("payload".into()), ..Default::default() }),
     ];
     for message in messages {
         let stamped = ReplicaEnvelope { term: Term(3), term_sequence: Some(TermSequence(5)), message: message.clone() };
@@ -73,7 +73,7 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     assert_eq!(stage.clock_upper, Timestamp(198));
     assert_eq!(stage.cutoff, Timestamp(200));
 
-    let proxy = strict.offloaded(StorageVersion(6), StorageEpoch(0), BlockIndex(1), "strict".into(), &encoded);
+    let proxy = strict.offloaded(StorageVersion(6), StorageEpoch(0), "strict".into(), &encoded);
     assert_eq!(
         proxy.unwrap_payload_bytes(Bytes::copy_from_slice(&encoded)).unwrap_err().message.as_deref(),
         Some("Strict acceptance requires an inline replica record"),
@@ -195,7 +195,7 @@ fn a_claim_position_of_zero_reads_back_as_zero_distinct_from_unsequenced() {
 #[test]
 fn an_oversized_payload_cannot_replace_an_admitted_term_or_sequence() {
     let envelope = ReplicaEnvelope { term: Term(3), term_sequence: Some(TermSequence(4)), message: ReplicaBody::OversizedMessage(pb::OversizedMessage {
-        storage_version: Some(6), storage_epoch: Some(0), block_index: Some(1), payload_id: Some("uuid".into()), ..Default::default()
+        storage_version: Some(6), storage_epoch: Some(0), payload_id: Some("uuid".into()), ..Default::default()
     }) };
     let payload = ReplicaEnvelope { term: Term(4), term_sequence: Some(TermSequence(4)), message: ReplicaBody::NoOp(pb::NoOp::default()) };
     assert_eq!(envelope.unwrap_payload(&payload.encode()).unwrap_err().code, "rtdb.format/oversized-term-mismatch");
@@ -212,10 +212,10 @@ fn a_collectable_offload_binds_an_exact_provider_version() {
 
     let body = ReplicaEnvelope { term: Term(3), term_sequence: Some(TermSequence(4)), message: ReplicaBody::NoOp(pb::NoOp::default()) };
     let bytes = body.encode();
-    let mut pointer = body.offloaded(StorageVersion(6), StorageEpoch(0), BlockIndex(1), "payload".into(), &bytes);
+    let mut pointer = body.offloaded(StorageVersion(6), StorageEpoch(0), "payload".into(), &bytes);
     let version = PhysicalObjectVersion {
         namespace: S3ObjectNamespace { bucket: "replica".into(), endpoint: None, region: None },
-        key: "objects/oversized/b01-payload.binpb".into(), version: "exact-allocation".into(),
+        key: "objects/oversized/payload.binpb".into(), version: "exact-allocation".into(),
     };
     assert_eq!(pointer.offload_publication().unwrap(), None);
     pointer.bind_offload_publication(version.clone()).unwrap();
@@ -224,7 +224,7 @@ fn a_collectable_offload_binds_an_exact_provider_version() {
     assert!(!rtdb_format::envelope::ReplicaFrame::has_external_payload(&bytes).unwrap());
     let decoded = ReplicaEnvelope::decode(&encoded).unwrap().unwrap();
     assert_eq!(decoded.offload_publication().unwrap(), Some((StorageVersion(6), version)));
-    assert_eq!(decoded.oversized_payload(StorageVersion(6), StorageEpoch(0)).unwrap().as_deref(), Some("oversized/b01-payload.binpb"));
+    assert_eq!(decoded.oversized_payload(StorageVersion(6), StorageEpoch(0)).unwrap().as_deref(), Some("oversized/payload.binpb"));
     assert_eq!(decoded.unwrap_payload(&bytes).unwrap(), body);
     let mut other_bytes = bytes;
     other_bytes.extend([0xa0, 0x06, 0x01]);
@@ -285,7 +285,6 @@ fn xtdb_oversized_message_without_sha256_decodes_and_unwraps_and_plain_rtdb_offl
         message: ReplicaBody::OversizedMessage(pb::OversizedMessage {
             storage_version: Some(6),
             storage_epoch: Some(0),
-            block_index: Some(1),
             payload_id: Some("xtdb-payload".into()),
             payload_sha256: None,
             publication: None,
@@ -294,18 +293,18 @@ fn xtdb_oversized_message_without_sha256_decodes_and_unwraps_and_plain_rtdb_offl
     let xtdb_encoded = xtdb_proxy.encode();
     assert_eq!(xtdb_encoded[0], PROTOBUF_LOG_HEADER);
     let decoded = ReplicaEnvelope::decode(&xtdb_encoded).unwrap().unwrap();
-    assert_eq!(decoded.oversized_payload(StorageVersion(6), StorageEpoch(0)).unwrap().as_deref(), Some("oversized/b01-xtdb-payload.binpb"));
+    assert_eq!(decoded.oversized_payload(StorageVersion(6), StorageEpoch(0)).unwrap().as_deref(), Some("oversized/xtdb-payload.binpb"));
     assert_eq!(decoded.unwrap_payload(&payload_bytes).unwrap(), body);
     assert_eq!(decoded.unwrap_payload_bytes(payload_bytes.clone().into()).unwrap(), body);
 
     // A plain RTDB offload keeps XTDB framing (0x03) with payload_sha256 only as an unknown annotation field.
-    let mut rtdb_proxy = body.offloaded(StorageVersion(6), StorageEpoch(0), BlockIndex(1), "rtdb-payload".into(), &payload_bytes);
+    let mut rtdb_proxy = body.offloaded(StorageVersion(6), StorageEpoch(0), "rtdb-payload".into(), &payload_bytes);
     assert_eq!(rtdb_proxy.encode()[0], PROTOBUF_LOG_HEADER);
 
     // Binding an RTDB-only publication frames the record for XTDB to refuse loudly.
     rtdb_proxy.bind_offload_publication(rtdb_types::PhysicalObjectVersion {
         namespace: rtdb_types::S3ObjectNamespace { bucket: "replica".into(), endpoint: None, region: None },
-        key: "objects/oversized/b01-rtdb-payload.binpb".into(),
+        key: "objects/oversized/rtdb-payload.binpb".into(),
         version: "v1".into(),
     }).unwrap();
     assert_eq!(&rtdb_proxy.encode()[..2], &[RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX[0]]);

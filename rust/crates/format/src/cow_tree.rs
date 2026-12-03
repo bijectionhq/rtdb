@@ -19,7 +19,7 @@ use arrow_ipc::{
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, Result};
+use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
@@ -36,7 +36,7 @@ const ALLOCATION_BYTES: usize = 24;
 
 #[derive(Clone, Copy, Debug)]
 pub enum PageGeneration {
-    Block(BlockIndex),
+    Position(Pos),
     Attempt(Uuid),
 }
 
@@ -321,7 +321,7 @@ fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result
             std::collections::HashMap::from([(
                 PAGE_GENERATION.to_owned(),
                 match generation {
-                    PageGeneration::Block(block) => block.0.to_string(),
+                    PageGeneration::Position(at) => at.0.to_string(),
                     PageGeneration::Attempt(attempt) => attempt.to_string(),
                 },
             )]),
@@ -1772,7 +1772,7 @@ mod tests {
             (0..MAX_LEAF_ROWS + 1).map(put).collect(),
             &NoSummary,
             &memory,
-            Some(PageGeneration::Block(BlockIndex(1))),
+            Some(PageGeneration::Position(Pos(1))),
         )
         .await
         .unwrap();
@@ -1786,7 +1786,7 @@ mod tests {
             })],
             &NoSummary,
             &memory,
-            Some(PageGeneration::Block(BlockIndex(2))),
+            Some(PageGeneration::Position(Pos(2))),
         )
         .await
         .unwrap();

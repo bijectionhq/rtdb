@@ -7,7 +7,7 @@ use rtdb_format::envelope::{
 };
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
-use rtdb_types::{BlockIndex, StorageEpoch, StorageVersion, Term, TermSequence};
+use rtdb_types::{StorageEpoch, StorageVersion, Term, TermSequence};
 
 const LOG_PROTO: &str = include_str!("../proto/xtdb/log/proto/log.proto");
 const REPLICA_PROTO: &str = include_str!("../proto/xtdb/log/proto/replica-log.proto");
@@ -118,7 +118,7 @@ fn resolved(edit: impl FnOnce(&mut pb::ResolvedTx)) -> ReplicaBody {
 
 fn oversized(edit: impl FnOnce(&mut pb::OversizedMessage)) -> ReplicaBody {
     let mut message = pb::OversizedMessage {
-        storage_version: Some(6), storage_epoch: Some(0), block_index: Some(1), payload_id: Some("payload".into()), ..Default::default()
+        storage_version: Some(6), storage_epoch: Some(0), payload_id: Some("payload".into()), ..Default::default()
     };
     edit(&mut message);
     ReplicaBody::OversizedMessage(message)
@@ -258,7 +258,7 @@ fn an_offloaded_extension_record_unwraps_from_its_proxy() {
     let (_, message) = extension_replica_bodies().remove(2);
     let payload = envelope(message);
     let bytes = payload.encode();
-    let proxy = payload.offloaded(StorageVersion(6), StorageEpoch(0), BlockIndex(1), "retired".into(), &bytes);
+    let proxy = payload.offloaded(StorageVersion(6), StorageEpoch(0), "retired".into(), &bytes);
     assert!(!replica_uses_extension(&proxy.message));
     assert_eq!(proxy.encode()[0], PROTOBUF_LOG_HEADER);
     assert_eq!(proxy.unwrap_payload(&bytes).unwrap(), payload);

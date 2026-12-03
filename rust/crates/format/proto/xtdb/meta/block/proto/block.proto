@@ -17,7 +17,7 @@ message Partition {
   // The `table_name` field on each TrieDetails is left unset inside a block —
   // the table is fixed by the enclosing TableBlock's path. See #5512.
   repeated xtdb.log.proto.TrieDetails tries = 4;
-  int64 max_block_index = 5;
+  reserved 5;
 }
 
 message TableBlock {
@@ -66,7 +66,7 @@ message TableBlockManifest {
 }
 
 message Block {
-    int64 block_index = 1;
+    reserved 1;
     TxKey latest_completed_tx = 2;
     int64 latest_processed_msg_id = 4;
     reserved 3;

@@ -6,7 +6,7 @@ use arrow_array::Array;
 use prost::Message;
 use rtdb_format::{basis, columns, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, envelope::SourceMessage, ipc, keys::*};
 use rtdb_format::generated::xtdb::log::proto as pb;
-use rtdb_types::{BlockIndex, EventOp, Iid, Interval, ListKind, LogicalType, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, TxBasis, TxId, Value};
+use rtdb_types::{kernel::Pos, EventOp, Iid, Interval, ListKind, LogicalType, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, TxBasis, TxId, Value};
 
 #[test]
 fn partition_roots_preserve_the_single_partition_namespace() {
@@ -47,10 +47,10 @@ fn trie_keys_and_recorded_slugs_retain_existing_object_paths() {
     let key: TrieKey = "l02-r20260501-p03-b110".parse().unwrap();
     assert_eq!(key.level(), 2);
     assert_eq!(key.part(), [0, 3]);
-    assert_eq!(key.block_index(), BlockIndex(16));
+    assert_eq!(key.through(), Pos(16));
     assert_eq!(key.to_string(), "l02-r20260501-p03-b110");
     assert_eq!(slug.data_key(&key), "tables/public$a$b$c/data/l02-r20260501-p03-b110.arrow");
-    assert_eq!(oversized_block_index("oversized/b110-a-b.binpb"), Some(BlockIndex(16)));
+    assert_eq!(oversized_key("a-b").unwrap(), "oversized/a-b.binpb");
     assert!(TableSlug::recorded("../other").is_err());
 }
 
@@ -125,12 +125,12 @@ fn trie_recency_keys_preserve_the_nonnegative_java_calendar_range() {
         (CivilDate::from_ymd(280_000, 2, 29).unwrap(), "l01-r2800000229-b00"),
         (CivilDate::MAX, "l01-r9999999991231-b00"),
     ] {
-        let key = TrieKey::new(1, Some(date), vec![], BlockIndex(0)).unwrap();
+        let key = TrieKey::new(1, Some(date), vec![], Pos(0)).unwrap();
         assert_eq!(key.to_string(), text);
         assert_eq!(text.parse::<TrieKey>().unwrap(), key);
         assert_eq!(serde_json::to_value(&key).unwrap()["recency"], serde_json::Value::String(date.to_string()));
     }
-    assert!(TrieKey::new(1, Some(CivilDate::MIN), vec![], BlockIndex(0)).is_err());
+    assert!(TrieKey::new(1, Some(CivilDate::MIN), vec![], Pos(0)).is_err());
     for key in ["l01-r10000000000101-b00", "l01-r-00010101-b00"] {
         assert!(key.parse::<TrieKey>().is_err(), "{key}");
     }

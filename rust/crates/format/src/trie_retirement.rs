@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, BlockIndex, CatalogCut, PhysicalObjectVersion, ReplicaPosition, Result, TableRef, TerminalObjectPublication};
+use rtdb_types::{kernel::Pos, Anomaly, CatalogCut, PhysicalObjectVersion, ReplicaPosition, Result, TableRef, TerminalObjectPublication};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -41,13 +41,14 @@ pub struct RetirementIntent {
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct ResetRetirementCut {
-    pub block: BlockIndex,
+    pub through: Pos,
     pub naming_epoch: u64,
 }
 
 impl ResetRetirementCut {
-    pub fn admits(self, block: BlockIndex, naming_epoch: u64, still_retained: bool) -> bool {
-        reset::reset_allows_retirement(self.block.0, self.naming_epoch, block.0, naming_epoch, still_retained)
+    pub fn admits(self, through: Pos, naming_epoch: u64, still_retained: bool) -> bool {
+        let signed = |at: Pos| i64::try_from(at.0).unwrap_or(-1);
+        reset::reset_allows_retirement(signed(self.through), self.naming_epoch, signed(through), naming_epoch, still_retained)
     }
 }
 

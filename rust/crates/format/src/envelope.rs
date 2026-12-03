@@ -1,6 +1,6 @@
 use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
-use rtdb_types::{Anomaly, BlockIndex, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 use crate::stage_binding::{InvalidStageJournal, checked_journal_fields, stage_coordinates};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
@@ -359,18 +359,17 @@ impl ReplicaEnvelope {
         self
     }
 
-    pub fn offloaded(&self, version: StorageVersion, epoch: StorageEpoch, block: BlockIndex, payload_id: String, bytes: &[u8]) -> Self {
-        Self::offloaded_body(self.term, self.term_sequence, version, epoch, block, payload_id, bytes)
+    pub fn offloaded(&self, version: StorageVersion, epoch: StorageEpoch, payload_id: String, bytes: &[u8]) -> Self {
+        Self::offloaded_body(self.term, self.term_sequence, version, epoch, payload_id, bytes)
     }
 
-    pub fn offloaded_body(term: Term, term_sequence: Option<TermSequence>, version: StorageVersion, epoch: StorageEpoch, block: BlockIndex, payload_id: String, bytes: &[u8]) -> Self {
+    pub fn offloaded_body(term: Term, term_sequence: Option<TermSequence>, version: StorageVersion, epoch: StorageEpoch, payload_id: String, bytes: &[u8]) -> Self {
         Self {
             term,
             term_sequence,
             message: ReplicaBody::OversizedMessage(crate::log::proto::OversizedMessage {
                 storage_version: Some(version.0),
                 storage_epoch: Some(epoch.0),
-                block_index: Some(block.0),
                 payload_id: Some(payload_id),
                 payload_sha256: Some(Sha256::digest(bytes).to_vec()),
                 publication: None,
@@ -391,10 +390,7 @@ impl ReplicaEnvelope {
                 format!("Oversized payload belongs to version {} epoch {}, reader is version {} epoch {}", message_version.0, message_epoch.0, version.0, epoch.0),
             ));
         }
-        let key = crate::keys::oversized_key(
-            BlockIndex(message.block_index.unwrap_or_default()),
-            message.payload_id.as_deref().unwrap_or_default(),
-        )?;
+        let key = crate::keys::oversized_key(message.payload_id.as_deref().unwrap_or_default())?;
         Ok(Some(key))
     }
 
