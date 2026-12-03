@@ -10,6 +10,7 @@ publish.workspace = true
 bytes.workspace = true
 journal-contract.workspace = true
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 journal-history.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", features = ["stream"] }
 uuid.workspace = true
@@ -18,6 +19,7 @@ uuid.workspace = true
 # Test constructors that wrap a testing cluster's writers.
 testing = ["signed-logkeeper/testing"]
 dst = ["testing"]
+system-trace = ["journal-contract/serde", "dep:serde_json"]
 
 [dev-dependencies]
 journal-contract = { workspace = true, features = ["conformance"] }
