@@ -3186,12 +3186,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "journal-contract"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+dependencies = [
+ "bytes",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "journal-history"
 version = "0.1.0"
 source = "git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b#b14c9c1dee84e31ed30d7020a350510496211a5b"
 dependencies = [
  "bytes",
- "journal-contract",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
+ "ring",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "journal-history"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+dependencies = [
+ "bytes",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d)",
  "ring",
  "serde",
  "sha2 0.10.9",
@@ -3232,6 +3255,7 @@ dependencies = [
  "bytes",
  "futures",
  "libc",
+ "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d)",
  "object_store",
  "parking_lot",
  "ring",
@@ -3397,8 +3421,8 @@ dependencies = [
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract",
- "journal-history",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
  "libc",
  "parking_lot",
  "prost",
@@ -3411,6 +3435,34 @@ dependencies = [
  "tokio-util",
  "uuid",
  "x509-parser",
+]
+
+[[package]]
+name = "logkeeper"
+version = "0.2.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+dependencies = [
+ "aws-config",
+ "aws-sdk-s3",
+ "bytes",
+ "crc32fast",
+ "fs2",
+ "futures",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d)",
+ "libc",
+ "parking_lot",
+ "prost",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tokio-util",
+ "uuid",
+ "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -5369,9 +5421,9 @@ name = "rtdb-journal-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "journal-contract",
- "journal-history",
- "logkeeper",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
+ "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b)",
  "rtdb-identity",
  "serde_json",
  "tokio",

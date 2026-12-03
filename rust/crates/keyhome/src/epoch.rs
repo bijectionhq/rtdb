@@ -1,5 +1,5 @@
 //! The keepers' daily epoch keys, at `keys/<cell>/logkeeper/<pool>/epoch/<day>`, wrapped under the keeper role's own
-//! KMS key. Logkeeper's `EpochKeys` trait is implemented over these methods once the crate moves into its workspace.
+//! KMS key. With the `logkeeper` feature, Logkeeper's `EpochKeys` is implemented over these methods.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -46,11 +46,20 @@ impl KeyHomeEpochKeys {
     /// A forgotten epoch refuses [`Error::Punctured`] and is never created again.
     /// Concurrent callers in a process share one unwrap, and a key is used at most [`L_KEY`] past it.
     pub async fn epoch_key(&self, cell: &str, pool: &str, day: u32) -> Result<Key32> {
+        Ok(self.leased_epoch_key(cell, pool, day).await?.0)
+    }
+
+    /// [`Self::epoch_key`] with the time left on its lease, at most [`L_KEY`]: a key served from the cache late in its
+    /// lease reports the short remainder.
+    pub async fn leased_epoch_key(&self, cell: &str, pool: &str, day: u32) -> Result<(Key32, std::time::Duration)> {
         let path = self.path(cell, pool, day)?;
         let slot = self.slot(pool, day);
         let mut held = slot.lock().await;
-        if let Some(key) = held.as_ref().and_then(|leased| leased.live(self.clock.as_ref())) {
-            return Ok(key);
+        if let Some(leased) = held.as_ref() {
+            let now = self.clock.now();
+            if let Some(key) = leased.live(self.clock.as_ref()) {
+                return Ok((key, leased.until.saturating_sub(now)));
+            }
         }
         let started = self.clock.now();
         let context = Self::context(&path);
@@ -66,8 +75,9 @@ impl KeyHomeEpochKeys {
             }
         };
         let key = self.keeper_kms.unwrap(&context, &stored.payload).await?;
-        *held = Some(Leased { value: key.clone(), until: started + L_KEY });
-        Ok(key)
+        let until = started + L_KEY;
+        *held = Some(Leased { value: key.clone(), until });
+        Ok((key, until.saturating_sub(self.clock.now())))
     }
 
     /// Overwrites the epoch key of `(cell, pool)` for `day` with a tombstone in both buckets; forgetting a forgotten key
@@ -81,6 +91,88 @@ impl KeyHomeEpochKeys {
         drop(held);
         self.slots.lock().remove(&(pool.to_owned(), day));
         Ok(())
+    }
+}
+
+#[cfg(feature = "logkeeper")]
+mod logkeeper_keys {
+    use futures::future::BoxFuture;
+    use logkeeper::stream::log::epoch::{EpochKey, EpochKeyError, EpochKeys, EpochScope, Key32 as LogkeeperKey32};
+
+    use super::KeyHomeEpochKeys;
+    use crate::Error;
+
+    fn epoch_error(error: Error) -> EpochKeyError {
+        match error {
+            Error::Punctured => EpochKeyError::Punctured,
+            Error::Unavailable(message) => EpochKeyError::Unavailable(message),
+            Error::Versioned(bucket) => EpochKeyError::Unavailable(format!("the key-home bucket {bucket} keeps object versions")),
+            Error::Busy(message) => EpochKeyError::Busy(message),
+            Error::Conflict => EpochKeyError::Busy("a concurrent write changed the epoch key".into()),
+            Error::Corrupt(message) | Error::Unsupported(message) => EpochKeyError::Corrupt(message),
+            Error::Invalid(message) => EpochKeyError::Invalid(message),
+        }
+    }
+
+    impl EpochKeys for KeyHomeEpochKeys {
+        fn epoch_key<'a>(&'a self, scope: &'a EpochScope, day: u32) -> BoxFuture<'a, Result<EpochKey, EpochKeyError>> {
+            Box::pin(async move {
+                let (key, valid_for) = self.leased_epoch_key(&scope.cell, &scope.pool, day).await.map_err(epoch_error)?;
+                Ok(EpochKey { key: LogkeeperKey32::new(*key.as_bytes()), valid_for })
+            })
+        }
+
+        fn forget_epoch<'a>(&'a self, scope: &'a EpochScope, day: u32) -> BoxFuture<'a, Result<(), EpochKeyError>> {
+            Box::pin(async move { self.forget_epoch(&scope.cell, &scope.pool, day).await.map_err(epoch_error) })
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::sync::Arc;
+
+        use super::*;
+        use crate::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+
+        #[tokio::test]
+        async fn an_epoch_key_round_trips_through_logkeepers_trait_and_is_punctured_once_forgotten() {
+            let home = Arc::new(KeyHome::open("cell-1", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")))
+                .await.unwrap());
+            let keys: Arc<dyn EpochKeys> = Arc::new(KeyHomeEpochKeys::new(home, Arc::new(MemoryKms::new(Key32::new([3; 32])))));
+            let scope = EpochScope { cell: "cell-1".into(), pool: "p".into() };
+
+            let first = keys.epoch_key(&scope, 7).await.unwrap().key;
+            assert_eq!(keys.epoch_key(&scope, 7).await.unwrap().key, first, "the day's key is the one created first");
+            assert_ne!(keys.epoch_key(&scope, 8).await.unwrap().key, first, "each day has its own key");
+
+            keys.forget_epoch(&scope, 7).await.unwrap();
+            keys.forget_epoch(&scope, 7).await.unwrap();
+            assert_eq!(keys.epoch_key(&scope, 7).await.unwrap_err(), EpochKeyError::Punctured);
+            assert!(keys.epoch_key(&scope, 8).await.is_ok(), "forgetting a day leaves the others");
+            let elsewhere = EpochScope { cell: "cell-2".into(), pool: "p".into() };
+            assert!(matches!(keys.epoch_key(&elsewhere, 7).await, Err(EpochKeyError::Invalid(_))));
+        }
+
+        struct Manual(parking_lot::Mutex<std::time::Duration>);
+
+        impl crate::LeaseClock for Manual {
+            fn now(&self) -> std::time::Duration { *self.0.lock() }
+        }
+
+        #[tokio::test]
+        async fn a_key_fetched_late_in_its_lease_reports_the_remainder() {
+            let home = Arc::new(KeyHome::open("cell-1", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")))
+                .await.unwrap());
+            let clock = Arc::new(Manual(parking_lot::Mutex::new(std::time::Duration::ZERO)));
+            let keys = KeyHomeEpochKeys::with_clock(home, Arc::new(MemoryKms::new(Key32::new([3; 32]))), clock.clone());
+            let scope = EpochScope { cell: "cell-1".into(), pool: "p".into() };
+
+            assert_eq!(EpochKeys::epoch_key(&keys, &scope, 7).await.unwrap().valid_for, crate::L_KEY, "a fresh unwrap has the whole lease");
+            let late = crate::L_KEY - std::time::Duration::from_secs(2);
+            *clock.0.lock() = late;
+            assert_eq!(EpochKeys::epoch_key(&keys, &scope, 7).await.unwrap().valid_for, std::time::Duration::from_secs(2),
+                "a cached key reports what is left of its lease, not a fresh L_KEY");
+        }
     }
 }
 
