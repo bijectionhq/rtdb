@@ -638,6 +638,7 @@ verification/rtdb/RTDB/Link/member_probe.lean	eg-multi-route
 verification/rtdb/RTDB/Link/native_acknowledgement.lean	r-w2-fold
 verification/rtdb/RTDB/Link/native_append_projection.lean	r-w2-fold
 verification/rtdb/RTDB/Link/ordered_replay.lean	eg-multi-serve
+verification/rtdb/RTDB/Link/OrderedReplayModel.lean	eg-multi-serve
 verification/rtdb/RTDB/Link/owned_change_group.lean	r-w9-retire-docs
 verification/rtdb/RTDB/Link/owned_flight_decision.lean	r-w9-retire-docs
 verification/rtdb/RTDB/Link/page_summary.lean	r-w5-compaction
