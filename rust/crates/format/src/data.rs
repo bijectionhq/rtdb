@@ -566,7 +566,9 @@ impl EventBatch {
         if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
             return Err(invalid("Event origins have an invalid binary width"));
         }
-        if entity_keys.is_some() && commit_positions.is_none() {
+        if schema.index_of(EVENT_ORDINAL_FIELD).is_ok() {
+            EventCoordinates::new(&batch)?;
+        } else if entity_keys.is_some() && commit_positions.is_none() {
             return Err(invalid("Governed event pages require commit positions"));
         }
         if let Some(index) = entity_keys
@@ -1046,19 +1048,31 @@ pub fn copy_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<
 #[derive(Clone, Copy)]
 enum PutLeg { First, Last }
 
+#[derive(Clone, Copy)]
+enum EventOrder {
+    Legacy,
+    Ordinal,
+}
+
 struct EventLayout {
     put_leg: PutLeg,
     redacted_leg: bool,
+    order: EventOrder,
 }
 
 impl EventLayout {
     const LIVE: Self = Self {
         put_leg: PutLeg::Last,
         redacted_leg: false,
+        order: EventOrder::Legacy,
     };
 
     const fn compaction(redacted_leg: bool) -> Self {
-        Self { put_leg: PutLeg::First, redacted_leg }
+        Self { put_leg: PutLeg::First, redacted_leg, order: EventOrder::Legacy }
+    }
+
+    const fn canonical_compaction(redacted_leg: bool) -> Self {
+        Self { order: EventOrder::Ordinal, ..Self::compaction(redacted_leg) }
     }
 }
 
@@ -1302,7 +1316,9 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     }).transpose()?;
     let plain = event_columns(&headers, op, iid_encoding, recencies)?;
     let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
+    let legacy_order = matches!(layout.order, EventOrder::Legacy);
+    let has_commit_positions = legacy_order
+        && (has_entity_keys || headers.iter().any(|header| header.commit_position != 0));
 
     let batch = if has_entity_keys || has_commit_positions {
         let mut fields = plain.schema().fields().to_vec();
@@ -1329,7 +1345,12 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     } else {
         plain
     };
-    with_event_positions(with_event_origins(batch, events)?, headers.iter().map(|header| header.position))
+    let batch = with_event_origins(batch, events)?;
+    if legacy_order {
+        with_event_positions(batch, headers.iter().map(|header| header.position))
+    } else {
+        Ok(batch)
+    }
 }
 
 pub const ENTITY_KEY_FIELD: &str = "_entity_key";
@@ -1632,7 +1653,8 @@ pub fn copy_canonical_compaction_batch(
         let reference_bytes = events.len().checked_mul(std::mem::size_of::<CompactionEventRef<'_>>()).ok_or_else(event_size)?;
         let _references = memory.reserve(reference_bytes)?;
         let payload: Vec<_> = events.iter().map(|event| CompactionEventRef(&event.event)).collect();
-        copy_compaction_batch(&payload, put_fields, iid_encoding, recency, redacted_leg, memory)?
+        copy_compaction_batch_in_layout(&payload, put_fields, iid_encoding, recency,
+            EventLayout::canonical_compaction(redacted_leg), memory)?
     };
     append_ordinals(&batch, events.iter().map(|event| event.coordinate().ord), memory)
 }
@@ -1767,6 +1789,56 @@ mod tests {
         assert_eq!(decoded.iter().map(CanonicalPageEvent::header).collect::<Vec<_>>(), fragments.map(|row| row.header()));
         assert!(copy_canonical_compaction_batch(&[events[0].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
         assert!(copy_canonical_compaction_batch(&[events[1].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_compaction_preserves_governed_identity_and_origin() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 20);
+        let origin = EventOrigin::at([7; 16], 12, rtdb_types::kernel::Pos(19));
+        let entity = b"complete identity".as_slice();
+        let events = [StoredEvent {
+            position: None,
+            origin: Some(origin),
+            entity_key: Some(Arc::from(entity)),
+            iid: Iid([5; 16]),
+            system_from: Timestamp(10),
+            commit_position: 0,
+            valid_time: Interval::from_micros(1, 3)?,
+            operation: StoredOperation::Redacted,
+            recency: None,
+        }];
+        let legacy = build_event_batch(&events, None, None)?;
+        assert!(EventBatch::new(legacy.clone())?.has_commit_positions());
+        let mut fields = legacy.schema().fields().to_vec();
+        let mut columns = legacy.columns().to_vec();
+        fields.push(Arc::new(event_ordinal_field()));
+        columns.push(Arc::new(UInt64Array::from(vec![u64::MAX])));
+        let mixed = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
+        assert!(EventBatch::new(mixed).is_err());
+
+        let mut fields = legacy.schema().fields().to_vec();
+        let mut columns = legacy.columns().to_vec();
+        let commit_position = legacy.schema().index_of(COMMIT_POSITION_FIELD).map_err(invalid)?;
+        fields.remove(commit_position);
+        columns.remove(commit_position);
+        let missing_order = RecordBatch::try_new(Arc::new(Schema::new(fields.clone())), columns.clone()).map_err(invalid)?;
+        assert!(EventBatch::new(missing_order).is_err());
+        fields.push(Arc::new(event_ordinal_field()));
+        columns.push(Arc::new(UInt64Array::from(vec![u64::MAX])));
+        let source = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
+        let source = EventBatch::new(source)?;
+        let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
+
+        let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), false, true, &memory)?;
+        let view = EventBatch::new(output.batch().clone())?;
+        assert!(!view.has_commit_positions());
+        assert!(!view.has_position_column());
+        assert_eq!(view.entity_key(0)?, Some(entity));
+        assert_eq!(view.origin(0)?, Some(origin));
+        let decoded = view.canonical_page_events()?.next().expect("one copied event")?;
+        assert_eq!(decoded.piece_key(), events[0].piece_key());
+        assert_eq!(decoded.header().op, EventOp::Redacted);
         Ok(())
     }
 
