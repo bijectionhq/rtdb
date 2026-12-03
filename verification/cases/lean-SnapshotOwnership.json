@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/SnapshotOwnership.lean"
+      "verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean"
     ],
     "files": [
-      "verification/lean/SnapshotOwnership.lean"
+      "verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SnapshotOwnership.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean",
           "find": "published := false\n    references := s.references - 1",
           "replace": "published := true\n    references := s.references - 1"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SnapshotOwnership.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean",
           "find": "readers := s.readers - 1\n    references := s.references - 1\n    released := s.released || s.references == 1",
           "replace": "readers := s.readers - 1\n    references := s.references - 1\n    released := s.released || s.references == 2"
         }
@@ -61,7 +61,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SnapshotOwnership.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean",
           "find": "s.published = true → Step s (openReader s)",
           "replace": "s.published = s.published → Step s (openReader s)"
         }

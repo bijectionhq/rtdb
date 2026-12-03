@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/GenerationRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean"
     ],
     "files": [
-      "verification/lean/GenerationRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/GenerationRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean",
           "find": "dependencies generation object → state.present object ∧ ¬ state.pendingDeletion object) →",
           "replace": "dependencies generation object → state.present object) →"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/GenerationRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean",
           "find": "state with readers := state.readers.erase generation }",
           "replace": "state with readers := state.readers.erase generation, inflight := [] }"
         }
@@ -59,7 +59,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/GenerationRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean",
           "find": "(∀ generation, entitled state generation → ¬ dependencies generation object) →",
           "replace": "(¬ dependencies state.current object) →"
         }
@@ -76,7 +76,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/GenerationRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean",
           "find": "inflight := state.inflight.erase generation",
           "replace": "inflight := state.inflight.filter (· != generation)"
         }

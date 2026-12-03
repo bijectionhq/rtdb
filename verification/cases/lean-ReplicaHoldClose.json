@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ReplicaHoldClose.lean"
+      "verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean"
     ],
     "files": [
-      "verification/lean/ReplicaHoldClose.lean"
+      "verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReplicaHoldClose.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean",
           "find": "revision := registry.revision + 1",
           "replace": "revision := registry.revision"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReplicaHoldClose.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean",
           "find": "else registry.holds current",
           "replace": "else none"
         }
