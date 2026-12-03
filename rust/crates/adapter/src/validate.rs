@@ -482,8 +482,9 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     )
 }
 
+/// A restore to the head undoes nothing, records nothing and carries no marker.
 pub(super) fn restore_done(done: &proto::RestoreDone, keeps: bool) -> Result<(), Status> {
-    let marked = done.restored.as_ref().is_some_and(|marker| match (marker.cap, marker.at) {
+    let marked = done.restored.as_ref().is_none_or(|marker| match (marker.cap, marker.at) {
         (Some(cap), Some(at)) => cap < at,
         _ => false,
     });
@@ -497,4 +498,19 @@ pub(super) fn restore_done(done: &proto::RestoreDone, keeps: bool) -> Result<(),
         return Err(Status::internal("adapter restore returned an invalid marker"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn a_restore_without_a_marker_is_a_no_op_and_a_marker_must_lie_before_its_record() {
+        let done = |restored| proto::RestoreDone { restored, kept_database_id: None };
+        assert!(restore_done(&done(None), false).is_ok(), "a restore to the head undoes nothing");
+        let marker = |cap, at| Some(proto::ChangesRestored { cap: Some(cap), at: Some(at), ..Default::default() });
+        assert!(restore_done(&done(marker(3, 9)), false).is_ok());
+        assert!(restore_done(&done(marker(9, 9)), false).is_err());
+        assert!(restore_done(&done(None), true).is_err(), "a kept fork is named when keep_undone was given");
+    }
 }

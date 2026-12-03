@@ -517,7 +517,8 @@ message RestoreRequest {
 }
 
 message RestoreDone {
-  // The marker every feed crossing it receives.
+  // The marker every feed crossing it receives. Absent for a restore to the
+  // head, which undoes nothing and records nothing.
   ChangesRestored restored = 1;
   // The fork that keeps the undone head, when keep_undone was given.
   optional bytes kept_database_id = 2;
