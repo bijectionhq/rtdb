@@ -12,6 +12,7 @@ mod ceiling_step;
 mod event_step;
 mod order_step;
 pub mod repr;
+pub mod time_map;
 
 pub fn event_applies_at_cut(header: &EventHeader, through: rtdb_types::TxId) -> Result<bool> {
     event_step::position_visible(header.position.map(|position| position.transaction.0), through.0, header.op == EventOp::Erase)
