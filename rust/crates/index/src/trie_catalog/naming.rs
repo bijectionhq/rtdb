@@ -54,7 +54,6 @@ impl TrieCatalog {
             if let Some(retired) = old.retired {
                 table.retire(retired);
             }
-            table.directory = Arc::clone(&old.directory);
             for (shard, old) in old.shards.iter().filter(|(shard, _)| shard.level == 0) {
                 let new = table.shards.entry(shard.clone()).or_default();
                 new.max_through = new.max_through.max(old.max_through);
