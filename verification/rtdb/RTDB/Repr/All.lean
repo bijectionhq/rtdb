@@ -16,6 +16,7 @@ import RTDB.Repr.Floor
 import RTDB.Repr.Heap
 import RTDB.Repr.HistoryTime
 import RTDB.Repr.Layout
+import RTDB.Repr.Lookup
 import RTDB.Repr.Merge
 import RTDB.Repr.PointTrace
 import RTDB.Repr.Range
