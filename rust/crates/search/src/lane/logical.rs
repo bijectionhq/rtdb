@@ -1147,6 +1147,13 @@ mod tests {
         }
     }
 
+    #[async_trait::async_trait]
+    impl rtdb_index::DerivedPublisher for CatalogPublisher<'_> {
+        async fn publish_derived(&self, _: rtdb_format::PublishRecord) -> Result<rtdb_index::catalog::Decision> {
+            unreachable!("logical runs publish through the source log")
+        }
+    }
+
     fn replay_builder(events: &[StoredOperation]) -> SearchBuilder {
         let batches = events.iter().enumerate().map(|(block, operation)| {
             let fields = matches!(operation, StoredOperation::Put(_))

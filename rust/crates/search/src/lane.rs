@@ -172,12 +172,6 @@ impl ArtefactBuilder for SearchBuilder {
                     Err(error) => return Err(error),
                 }
             }
-            let job = ArtefactJob { definition, owner: ArtefactOwner::Trie(trie.clone()) };
-            match self.build(&job, rtdb_maintenance::ArtefactSource::Local { data: file, size }, snapshot, cancellation).await {
-                Ok(record) => records.push(record),
-                Err(error) if is_search_gap(&error, cancellation) => self.runtime.record_serving_gap(),
-                Err(error) => return Err(error),
-            }
         }
         Ok(records)
     }
