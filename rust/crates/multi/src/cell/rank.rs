@@ -34,12 +34,17 @@ pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, format: Option<
 /// while workers (or records gone since the listing) left it short of `k` nodes and the ring has more. Each record is
 /// read once; a pool without workers costs one listing and `k` reads, as before.
 pub async fn rank(registers: &Registers, pool: &Pool, key: &str, k: usize, now: Millis, format: Option<FormatVersion>) -> Result<Vec<Candidate>> {
-    let from = ring_position(key);
+    Ok(order(key, nodes_from(registers, pool, &ring_position(key), k).await?, now, format))
+}
+
+/// The first `k` node members clockwise from ring position `from`, in ring order, each record read once. Fewer only
+/// when the ring holds fewer.
+async fn nodes_from(registers: &Registers, pool: &Pool, from: &str, k: usize) -> Result<Vec<Candidate>> {
     let mut seen: HashSet<MemberKey> = HashSet::new();
     let mut nodes = Vec::new();
     let mut window = k.max(1);
     loop {
-        let ring = registers.ring_from(pool, &from, window).await?;
+        let ring = registers.ring_from(pool, from, window).await?;
         // Each listing extends the last one clockwise, so the members not yet read are the new ones, in ring order.
         for member in &ring {
             if nodes.len() >= k { break; }
@@ -53,7 +58,106 @@ pub async fn rank(registers: &Registers, pool: &Pool, key: &str, k: usize, now: 
         if nodes.len() >= k || ring.len() < window { break; }
         window = window.saturating_mul(2);
     }
-    Ok(order(key, nodes, now, format))
+    Ok(nodes)
+}
+
+/// The member key of a node advertised without a cache: its ring position is its node id's.
+pub fn uncached(node: &str) -> MemberKey { MemberKey { ring: ring_position(node), node: NodeId::new(node) } }
+
+fn position(ring: &str) -> u64 { u64::from_str_radix(ring, 16).unwrap_or(0) }
+
+/// How far clockwise `to` lies from `from`.
+fn clockwise(from: u64, to: u64) -> u64 { to.wrapping_sub(from) }
+
+/// The ring around one member: its node neighbours, enough to decide every key it ranks first for without reading
+/// another record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Neighbourhood {
+    /// Node candidates in clockwise order: from the `k`-th predecessor, or by position when `whole`.
+    nodes: Vec<Candidate>,
+    /// `nodes` is the whole ring, so a walk from any key wraps within it.
+    whole: bool,
+    /// The positions whose first `k` nodes include the member: `(after, through]` clockwise. Unused when `whole`.
+    after: u64,
+    through: u64,
+}
+
+impl Neighbourhood {
+    /// `me`'s neighbourhood: the `k` node members counter-clockwise of it, it, and the `k − 1` clockwise. A key whose
+    /// ring position lies after the `k`-th predecessor and at or before `me` has `me` among its first `k` nodes, and
+    /// all of those `k` are in the neighbourhood; at any other key `me` is not among them. It reads O(k) member records
+    /// and, while members are spread by their hashes, lists O(k) keys: the arc behind `me` doubles until it holds `k`
+    /// nodes.
+    pub async fn of(registers: &Registers, pool: &Pool, me: &MemberKey, k: usize) -> Result<Self> {
+        let k = k.max(1);
+        let successors = nodes_from(registers, pool, &me.ring, k).await?;
+        if successors.len() < k {
+            return Ok(Self::whole(successors));
+        }
+        let mine = position(&me.ring);
+        let reach = successors.last().map_or(1, |last| clockwise(mine, position(&last.key.ring)).max(1));
+        let mut span = reach.saturating_mul(2);
+        let predecessors = loop {
+            let before = nodes_between(registers, pool, mine.wrapping_sub(span), mine).await?;
+            if before.len() >= k {
+                break before[before.len() - k..].to_vec();
+            }
+            if span == u64::MAX {
+                return Ok(Self::whole(before.into_iter().chain(successors).collect()));
+            }
+            span = span.saturating_mul(2);
+        };
+        if successors.iter().any(|successor| predecessors.iter().any(|predecessor| predecessor.key == successor.key)) {
+            return Ok(Self::whole(predecessors.into_iter().chain(successors).collect()));
+        }
+        let after = position(&predecessors[0].key.ring);
+        Ok(Self { nodes: predecessors.into_iter().chain(successors).collect(), whole: false, after, through: mine })
+    }
+
+    fn whole(mut nodes: Vec<Candidate>) -> Self {
+        nodes.sort_by(|a, b| a.key.cmp(&b.key));
+        nodes.dedup_by(|a, b| a.key == b.key);
+        Self { nodes, whole: true, after: 0, through: 0 }
+    }
+
+    /// Whether `me` ranks first for `key` among the first `k` nodes clockwise from it, as [`rank`] would decide with
+    /// no format required. Pure.
+    pub fn ranks_first(&self, me: &MemberKey, key: &str, k: usize, now: Millis) -> bool {
+        let at = position(&ring_position(key));
+        let k = k.max(1);
+        let candidates: Vec<Candidate> = if self.whole {
+            let start = self.nodes.iter().position(|node| position(&node.key.ring) >= at).unwrap_or(0);
+            self.nodes.iter().cycle().skip(start).take(k.min(self.nodes.len())).cloned().collect()
+        } else {
+            let from = clockwise(self.after, at);
+            if from == 0 || from > clockwise(self.after, self.through) { return false; }
+            self.nodes.iter().filter(|node| clockwise(self.after, position(&node.key.ring)) >= from).take(k).cloned().collect()
+        };
+        order(key, candidates, now, None).first().is_some_and(|first| first.key == *me)
+    }
+}
+
+/// The node members whose ring positions lie in `[from, to)` clockwise, in clockwise order.
+async fn nodes_between(registers: &Registers, pool: &Pool, from: u64, to: u64) -> Result<Vec<Candidate>> {
+    let end = clockwise(from, to);
+    let start = format!("{from:016x}");
+    let mut window = K;
+    loop {
+        let ring = registers.ring_from(pool, &start, window).await?;
+        let inside = ring.iter().take_while(|member| clockwise(from, position(&member.ring)) < end).count();
+        if inside < ring.len() || ring.len() < window {
+            let mut nodes = Vec::new();
+            for member in &ring[..inside] {
+                if let Some(record) = registers.member(pool, member).await?
+                    && record.role == MemberRole::Node
+                {
+                    nodes.push(Candidate { key: member.clone(), record });
+                }
+            }
+            return Ok(nodes);
+        }
+        window = window.saturating_mul(2);
+    }
 }
 
 /// `key`'s [`rank`] candidates in `pool` other than the member `me`, in rank order: where this node sends a database it
@@ -134,5 +238,35 @@ mod tests {
             registers.advertise_member(&small, &NodeId::new(name), &member(name, role, false, 100).record).await.unwrap();
         }
         assert_eq!(rank(&registers, &small, "db-1", K, 5, None).await.unwrap().len(), 1);
+    }
+
+    /// Every node decides from its own neighbourhood exactly the timer prefixes `rank` gives it, workers and small
+    /// pools included, so each prefix has one runner and none is left without.
+    #[tokio::test]
+    async fn a_neighbourhood_decides_every_prefix_as_rank_does() {
+        for (nodes, workers) in [(1, 0), (3, 2), (K - 1, 3), (K, 0), (K + 1, 4), (2 * K - 1, 0), (5 * K, 7)] {
+            let registers = Registers::new(Arc::new(FileStore::in_memory()));
+            let pool = Pool::new("p");
+            for index in 0..nodes {
+                let node = format!("node-{index}");
+                registers.advertise_member(&pool, &NodeId::new(&node), &member(&node, MemberRole::Node, false, 100).record).await.unwrap();
+            }
+            for index in 0..workers {
+                let worker = format!("worker-{index}");
+                registers.advertise_member(&pool, &NodeId::new(&worker), &member(&worker, MemberRole::Worker, false, 100).record).await.unwrap();
+            }
+            let mut runners = vec![0usize; 256];
+            for index in 0..nodes {
+                let me = uncached(&format!("node-{index}"));
+                let around = Neighbourhood::of(&registers, &pool, &me, K).await.unwrap();
+                for prefix in 0..=255u8 {
+                    let key = prefix_key(&pool, prefix);
+                    let first = rank(&registers, &pool, &key, K, 5, None).await.unwrap().into_iter().next().map(|first| first.key);
+                    assert_eq!(around.ranks_first(&me, &key, K, 5), first.as_ref() == Some(&me), "{nodes} nodes, {key}");
+                    if around.ranks_first(&me, &key, K, 5) { runners[prefix as usize] += 1; }
+                }
+            }
+            assert!(runners.iter().all(|count| *count == 1), "{nodes} nodes: every prefix has exactly one runner");
+        }
     }
 }

@@ -112,12 +112,9 @@ impl Edge {
         }
     }
 
-    /// The member whose writer key is `writer`, among `pool`'s members (a full listing: redirects are rare).
+    /// The member whose writer key is `writer`, through its writer alias: two reads, never a listing of the pool.
     pub async fn writer(&self, pool: &Pool, writer: WriterKey) -> Result<Option<Candidate>> {
-        let digest = writer_digest(writer);
-        Ok(self.registers.members(pool).await?.into_iter()
-            .find(|(_, record)| record.key_digest == digest)
-            .map(|(key, record)| Candidate { key, record }))
+        Ok(self.registers.member_by_writer(pool, &writer_digest(writer)).await?.map(|(key, record)| Candidate { key, record }))
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.

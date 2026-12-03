@@ -3,7 +3,7 @@
 //! released, a tenure ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
 //! delete (OD-SP14).
 //!
-//! Every `collection_every`, jittered, the node that `rank`s first for the domain over its own pool's node members runs
+//! Every `collection_every`, jittered, the node that `rank`s first for the domain over its pool's bounded ring runs
 //! `DomainStorage::audit`: per-database counts of pending retirement records and tenure tags, and of disposed
 //! databases, and the strays, the stored objects nothing accounts for, each logged as an incident. Naming strays walks
 //! every database's current roots. The audit deletes nothing and starts no pass.
@@ -15,7 +15,7 @@ use rtdb_directory::{Domain, now_ms};
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
-use crate::cell::rank::{self, Candidate};
+use crate::cell::rank;
 
 impl Agent {
     pub(crate) async fn run_audit(self: Arc<Self>, cancellation: CancellationToken) {
@@ -28,8 +28,8 @@ impl Agent {
                 _ = tokio::time::sleep(jittered(self.options.collection_every)) => {}
             }
             if self.is_draining() { continue; }
-            match self.registers.members(&self.pool).await {
-                Ok(members) if collector(domain.as_str(), members).is_some_and(|first| first == self.member) => {}
+            match rank::rank(&self.registers, &self.pool, domain.as_str(), rank::K, now_ms(), None).await {
+                Ok(ranked) if ranked.first().is_some_and(|first| first.key.node == self.member) => {}
                 Ok(_) => continue,
                 Err(error) => {
                     tracing::warn!(code = %error.code, "Could not read the pool's members to pick the domain's collector");
@@ -59,13 +59,6 @@ impl Agent {
             }
         }
     }
-}
-
-/// The node member that ranks first for the domain: every node of the pool, not only the bounded ring, since an audit
-/// is rare and the listing is one request.
-fn collector(domain: &str, members: Vec<(rtdb_directory::MemberKey, rtdb_directory::MemberRecord)>) -> Option<rtdb_directory::NodeId> {
-    let candidates = members.into_iter().map(|(key, record)| Candidate { key, record }).collect();
-    rank::order(domain, candidates, now_ms(), None).into_iter().next().map(|first| first.key.node)
 }
 
 /// `base` scaled by a factor drawn from [0.5, 1.5), so auditors of different pools do not list in step.

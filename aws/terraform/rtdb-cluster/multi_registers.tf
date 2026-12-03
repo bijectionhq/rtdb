@@ -4,6 +4,7 @@
 #   head/<pool>/<hh>/<db>           Hot | Cold | End; `seal`'s CAS      that pool's nodes; create-only or if-match
 #   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
+#   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
@@ -46,26 +47,26 @@ locals {
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
   multi_keeper_prefix  = local.multi_services ? "keeper/${local.multi_config.cell}/" : null
-  multi_pool_registers = ["head", "name", "member", "due"]
+  multi_pool_registers = ["head", "name", "member", "alias", "due"]
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
         [for pool in local.multi_pools : "head/${pool}/"],
-        [for kind in ["name", "member", "due"] : "${kind}/${unit.pool}/"],
+        [for kind in ["name", "member", "alias", "due"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix],
       )
       create = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"]
-      swap   = [for kind in ["head", "name", "member"] : "${kind}/${unit.pool}/"]
-      delete = ["member/${unit.pool}/", "due/${unit.pool}/"]
+      swap   = [for kind in ["head", "name", "member", "alias"] : "${kind}/${unit.pool}/"]
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
       swap   = ["member/${unit.pool}/"]
       delete = ["member/${unit.pool}/"]
       } : {
-      read   = concat([local.multi_route_prefix], [for pool in local.multi_pools : "name/${pool}/"], [for pool in local.multi_pools : "member/${pool}/"])
+      read   = concat([local.multi_route_prefix], [for pool in local.multi_pools : "name/${pool}/"], [for pool in local.multi_pools : "member/${pool}/"], [for pool in local.multi_pools : "alias/${pool}/"])
       create = []
       swap   = []
       delete = []

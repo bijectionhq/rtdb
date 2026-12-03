@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, ParentRoot, Won};
-use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
+use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
@@ -256,7 +257,9 @@ impl Agent {
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
         let storage: Arc<dyn Storage> = Arc::new(NodeStorage { agent: OnceLock::from(self.me.clone()) });
         let runner = Arc::new(Runner {
-            registers: self.registers.clone(), pool: self.pool.clone(), me: self.member.clone(), log: Arc::clone(&self.log),
+            registers: self.registers.clone(), pool: self.pool.clone(),
+            me: MemberKey { ring: ring_position(self.member_record().rank_id(&self.member)), node: self.member.clone() },
+            log: Arc::clone(&self.log),
             requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&self.cell), storage }),
             awake: self.options.timing.awake, batch: 64,
         });
@@ -357,22 +360,19 @@ impl Agent {
             _ => return Ok(false),
         };
         let now = now_ms();
-        let digest = writer_digest(writer);
-        let members = self.registers.members(&self.pool).await.unwrap_or_default();
-        Ok(!members.iter().any(|(_, record)| record.key_digest == digest && record.expires_at > now))
+        let advertised = self.registers.member_by_writer(&self.pool, &writer_digest(writer)).await.ok().flatten();
+        Ok(!advertised.is_some_and(|(_, record)| record.expires_at > now))
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
     async fn node_of(&self, writer: WriterKey) -> Option<NodeRef> {
-        let digest = writer_digest(writer);
-        self.registers.members(&self.pool).await.ok()?.into_iter()
-            .find(|(_, record)| record.key_digest == digest)
-            .map(|(key, record)| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
+        let (key, record) = self.registers.member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
+        Some(NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
     /// The writer key and address of the member whose node id is `node`.
     async fn member_named(&self, node: &str) -> Option<(WriterKey, String)> {
-        let (_, record) = self.registers.members(&self.pool).await.ok()?.into_iter().find(|(key, _)| key.node.as_str() == node)?;
+        let (_, record) = self.registers.member_by_node(&self.pool, &MemberNode::new(node)).await.ok()??;
         Some((parse_writer(&record.key_digest)?, record.addr))
     }
 

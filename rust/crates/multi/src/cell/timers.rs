@@ -17,7 +17,7 @@
 //! fold then says it owes nothing.
 //!
 //! **The runner.** Each pool node runs [`Runner::pass`]: for each of the 256 hashed prefixes it is `rank(hh)[0]` of,
-//! it lists the markers due and fires each one by re-reading the head and sending the act into the pool
+//! decided from its own ring neighbourhood ([`Neighbourhood`]), it lists the markers due and fires each one by re-reading the head and sending the act into the pool
 //! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
 
 use std::sync::Arc;
@@ -25,14 +25,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
-use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers, SegmentSubject, SubjectMember};
+use rtdb_directory::{Db, DueKind, DueMarker, MemberKey, Millis, Pool, Registers, SegmentSubject, SubjectMember};
 use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, RootBasis, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::lifecycle::{CellLifecycle, Outcome, checked, log_error, millis};
-use super::rank::{self, K};
+use super::rank::{self, K, Neighbourhood};
 use super::seam::{Fut, Owed};
 use super::db_id;
 use rtdb_directory::now_ms;
@@ -204,7 +204,8 @@ pub fn seal_floor_failures() -> u64 { SEAL_FLOOR_FAILURES.load(Ordering::Relaxed
 pub struct Runner {
     pub registers: Registers,
     pub pool: Pool,
-    pub me: NodeId,
+    /// This node's place on the ring, as its member record advertises it.
+    pub me: MemberKey,
     pub log: Arc<dyn Log>,
     pub requests: Arc<dyn Requests>,
     /// How far ahead a live writer's `awake` timer is re-armed.
@@ -227,18 +228,15 @@ impl Runner {
         }
     }
 
-    /// Whether this node runs prefix `hh`: it is first by `rank` over the bounded ring.
-    async fn runs(&self, prefix: u8, now: Millis) -> Result<bool> {
-        let ranked = rank::rank(&self.registers, &self.pool, &rank::prefix_key(&self.pool, prefix), K, now, None).await?;
-        Ok(ranked.first().is_some_and(|first| first.key.node == self.me))
-    }
-
-    /// One pass over the prefixes this node runs; returns how many markers it fired.
+    /// One pass over the prefixes this node runs, those it is first for by `rank` over the bounded ring; returns how
+    /// many markers it fired. Which prefixes it runs is decided from its own neighbourhood on the ring, read once per
+    /// pass, so a pass reads O(k) member records and lists only the prefixes it owns.
     pub async fn pass(&self, now: Millis) -> Result<usize> {
+        let around = Neighbourhood::of(&self.registers, &self.pool, &self.me, K).await?;
         let mut fired = 0;
         for prefix in 0..DUE_PREFIXES {
             let prefix = prefix as u8;
-            if !self.runs(prefix, now).await? { continue; }
+            if !around.ranks_first(&self.me, &rank::prefix_key(&self.pool, prefix), K, now) { continue; }
             fired += self.pass_prefix(prefix, now).await?;
         }
         Ok(fired)
@@ -286,7 +284,7 @@ impl Runner {
                         // failover): cover it again under a new key; this one goes. A second cover is harmless.
                         Outcome::Redirect { .. } | Outcome::Writing { .. } => {
                             let later = awake_marker(&self.pool, db, now, self.awake);
-                            self.registers.arm(&later, self.me.as_str()).await?;
+                            self.registers.arm(&later, self.me.node.as_str()).await?;
                         }
                         _ => {}
                     },
@@ -318,7 +316,7 @@ impl Runner {
                 match self.head(db).await? {
                     Some(Head::End { successor: None, lost: false, .. }) => {
                         if let Some(at) = self.requests.dispose(db).await? {
-                            self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.as_str()).await?;
+                            self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }
                     }
                     // Not ended: the drop that armed this before its seal is still running or never sealed. A timer
@@ -380,7 +378,7 @@ impl Runner {
         if !retry { return; }
         let later = awake_marker(&self.pool, db, now, self.awake);
         let name = format!("{SEAL_FLOOR_TRY}{}", tries + 1);
-        if let Err(error) = self.registers.arm_named(&later, self.me.as_str(), Some(&name)).await {
+        if let Err(error) = self.registers.arm_named(&later, self.me.node.as_str(), Some(&name)).await {
             tracing::warn!(target: "rtdb_multi::timers", %db, code = %error.code, "A floor signature's retry was not armed");
         }
     }
@@ -394,7 +392,7 @@ impl Runner {
         if !matches!(head, Some(Head::End { successor: None, lost: false, .. })) { return Ok(()); }
         match self.requests.disposed(db).await {
             Ok(true) => Ok(()),
-            Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.as_str()).await,
+            Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,
             Err(error) if error.code == super::seam::DISPOSED_UNKNOWN => {
                 tracing::warn!(target: "rtdb_multi::timers", %db, "Storage cannot say whether an ended database is disposed; no backstop marker");
                 Ok(())

@@ -238,6 +238,37 @@ pub fn records_format_gate<'a>(members: impl IntoIterator<Item = &'a MemberRecor
     members.into_iter().filter(|member| member.expires_at > now).map(|member| member.reads_up_to).min()
 }
 
+/// What a member alias is keyed by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AliasKind {
+    /// The node's writer key digest, as a `Hot` head names it.
+    Writer,
+    /// The node id, as its certificate names it.
+    Node,
+}
+
+impl AliasKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Writer => "writer",
+            Self::Node => "node",
+        }
+    }
+}
+
+/// `alias/<pool>/<kind>/<id>`: a node's self-written pointer to its own member key, so a lookup by writer key or node
+/// id reads two records rather than the pool. A hint like the member record it points at (T9).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemberAlias {
+    ring: String,
+    node: String,
+}
+
+impl MemberAlias {
+    fn points_at(&self, key: &MemberKey) -> bool { self.ring == key.ring && self.node == key.node.as_str() }
+}
+
 /// One member's place on its pool's ring, from a listing alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MemberKey {
@@ -586,20 +617,66 @@ impl Registers {
         Ok(members)
     }
 
-        /// A node writes its own member record, at the ring position of its rank id.
+        /// A node or worker writes its own member record, at the ring position of its rank id. A node also writes its two
+    /// aliases ([`Registers::member_by_writer`], [`Registers::member_by_node`]).
     pub async fn advertise_member(&self, pool: &Pool, node: &NodeId, record: &MemberRecord) -> Result<MemberKey> {
         let ring = ring_position(record.rank_id(node));
         let key = Self::member_key(pool, &ring, node)?;
         // One writer per key: put over whatever is there. A conflict is only this node racing itself; its next
         // refresh lands.
-        let observed = self.store.get(&key).await?.map(|(_, tag)| tag);
-        let _ = self.cas(&key, observed.as_ref(), record).await?;
-        Ok(MemberKey { ring, node: node.clone() })
+        self.put_over(&key, record).await?;
+        let member = MemberKey { ring, node: node.clone() };
+        if record.role == MemberRole::Node {
+            let alias = MemberAlias { ring: member.ring.clone(), node: member.node.as_str().to_owned() };
+            self.put_over(&Self::alias_key(pool, AliasKind::Writer, &record.key_digest)?, &alias).await?;
+            self.put_over(&Self::alias_key(pool, AliasKind::Node, node.as_str())?, &alias).await?;
+        }
+        Ok(member)
     }
 
-    /// A node removes its own member record as the last step of a drain, or when its rank id changes.
+    async fn put_over<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
+        let observed = self.store.get(key).await?.map(|(_, tag)| tag);
+        let _ = self.cas(key, observed.as_ref(), value).await?;
+        Ok(())
+    }
+
+    /// A node removes its own member record as the last step of a drain, or when its rank id changes, and the aliases
+    /// that still point at it.
     pub async fn withdraw_member(&self, pool: &Pool, key: &MemberKey) -> Result<()> {
-        self.store.delete(&Self::member_key(pool, &key.ring, &key.node)?).await
+        let record = self.member(pool, key).await?;
+        self.store.delete(&Self::member_key(pool, &key.ring, &key.node)?).await?;
+        let Some(record) = record.filter(|record| record.role == MemberRole::Node) else { return Ok(()) };
+        for alias in [Self::alias_key(pool, AliasKind::Writer, &record.key_digest)?, Self::alias_key(pool, AliasKind::Node, key.node.as_str())?] {
+            if self.read::<MemberAlias>(&alias).await?.is_some_and(|held| held.value.points_at(key)) {
+                self.store.delete(&alias).await?;
+            }
+        }
+        Ok(())
+    }
+
+    // alias/<pool>/writer/<key_digest>, alias/<pool>/node/<node>
+
+    pub fn alias_key(pool: &Pool, kind: AliasKind, id: &str) -> Result<String> {
+        component("pool", pool.as_str())?;
+        component("alias", id)?;
+        Ok(format!("alias/{pool}/{}/{id}", kind.as_str()))
+    }
+
+    async fn aliased(&self, pool: &Pool, kind: AliasKind, id: &str) -> Result<Option<(MemberKey, MemberRecord)>> {
+        let Some(alias) = self.read::<MemberAlias>(&Self::alias_key(pool, kind, id)?).await? else { return Ok(None) };
+        let key = MemberKey { ring: alias.value.ring, node: NodeId::new(alias.value.node) };
+        Ok(self.member(pool, &key).await?.map(|record| (key, record)))
+    }
+
+    /// The node member whose writer key digest is `key_digest`: two reads, an alias and its member record, never a
+    /// listing. A stale alias, one whose record names another digest, answers `None`.
+    pub async fn member_by_writer(&self, pool: &Pool, key_digest: &str) -> Result<Option<(MemberKey, MemberRecord)>> {
+        Ok(self.aliased(pool, AliasKind::Writer, key_digest).await?.filter(|(_, record)| record.key_digest == key_digest))
+    }
+
+    /// The node member whose node id is `node`: two reads, never a listing.
+    pub async fn member_by_node(&self, pool: &Pool, node: &NodeId) -> Result<Option<(MemberKey, MemberRecord)>> {
+        Ok(self.aliased(pool, AliasKind::Node, node.as_str()).await?.filter(|(key, _)| key.node == *node))
     }
 
     // due/<pool>/<hh>/<at>/<kind>/<id>
@@ -883,6 +960,45 @@ mod tests {
         let orphan = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Orphan, 0xabc);
         assert_eq!(DueMarker::parse(&orphan.key()).unwrap(), orphan);
         assert_eq!(orphan.db(), None, "a segment id is not a database id");
+    }
+
+    fn node_record(digest: &str, cache: Option<&str>) -> MemberRecord {
+        MemberRecord {
+            role: MemberRole::Node, zone: "a".into(), addr: "n:1".into(), key_digest: digest.into(), peer_cache: None,
+            cache: cache.map(str::to_owned), reads_up_to: 1, draining: false, utilization: 0.0, expires_at: 10,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_node_is_found_by_its_writer_key_or_its_id_without_listing_the_pool() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let node = NodeId::new("n1");
+        let key = registers.advertise_member(&pool, &node, &node_record("ab12", Some("cache-1"))).await.unwrap();
+        assert_eq!(key.ring, ring_position("cache-1"), "the ring follows the cache's lifetime, not the node id");
+        let (found, record) = registers.member_by_writer(&pool, "ab12").await.unwrap().unwrap();
+        assert_eq!((found.clone(), record.key_digest.as_str()), (key.clone(), "ab12"));
+        assert_eq!(registers.member_by_node(&pool, &node).await.unwrap().map(|(found, _)| found), Some(key.clone()));
+        assert_eq!(registers.member_by_writer(&pool, "cd34").await.unwrap(), None);
+
+        // A rank id change moves the member; the stale record goes and the aliases follow the new one.
+        let moved = registers.advertise_member(&pool, &node, &node_record("ab12", None)).await.unwrap();
+        registers.withdraw_member(&pool, &key).await.unwrap();
+        assert_eq!(registers.member_by_node(&pool, &node).await.unwrap().map(|(found, _)| found), Some(moved.clone()),
+            "withdrawing the old key leaves the aliases that point at the new one");
+        registers.withdraw_member(&pool, &moved).await.unwrap();
+        assert_eq!(registers.member_by_writer(&pool, "ab12").await.unwrap(), None);
+        assert_eq!(registers.member_by_node(&pool, &node).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_worker_writes_no_alias() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let worker = MemberRecord { role: MemberRole::Worker, ..node_record("ef56", None) };
+        registers.advertise_member(&pool, &NodeId::new("w1"), &worker).await.unwrap();
+        assert_eq!(registers.member_by_writer(&pool, "ef56").await.unwrap(), None);
+        assert_eq!(registers.member_by_node(&pool, &NodeId::new("w1")).await.unwrap(), None);
     }
 
     #[tokio::test]
