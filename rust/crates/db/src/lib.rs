@@ -1,6 +1,7 @@
 mod acknowledged;
 mod commissioning;
 mod head;
+pub use head::{FormatFloor, InstallRefusal};
 mod journal;
 pub use commissioning::ActivationScope;
 mod multi;
