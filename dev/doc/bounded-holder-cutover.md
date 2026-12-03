@@ -479,7 +479,8 @@ The register of formats:
 | 9 | root objects and `Cold` root bytes in root format 3, whose empty root and `ForkRoot` carry the history window the database is born with, and every database's birth root written as its root object before its head; refused. |
 | 10 | `store.keys` nominations stored under their key's keyed iid rather than its first 16 bytes; refused. |
 | 11 | catalog page format 5, whose schema page records the oid allocator's high-water mark, and oids that follow transaction order and are renewed when a dropped table is redeclared; refused. |
-| 12 | written: stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded. |
+| 12 | stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded; refused. |
+| 13 | written: stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

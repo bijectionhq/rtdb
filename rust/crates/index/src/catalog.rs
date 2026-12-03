@@ -181,6 +181,13 @@ impl TableCatalog {
         next.next_oid = oid;
         Ok(next)
     }
+    /// This registry with `table`'s column sketches dropped, as an erase leaves it: a register may hold an erased
+    /// value's hash, and a sketch cannot take one out. Its row count and column types, which no value derives, stay.
+    pub fn without_sketches(&self, table: &TableRef) -> Self {
+        let mut next = self.clone();
+        if let Some(meta) = next.tables.get_mut(table) { meta.hlls.clear(); }
+        next
+    }
     pub fn with_seeded_table(&self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<Self> {
         let mut next = self.with_entries_for([table.clone()])?;
         next.tables.entry(table).or_insert_with(|| {

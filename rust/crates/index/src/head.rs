@@ -189,6 +189,8 @@ impl HeadState {
             let (metadata, _reservation) = live.block_metadata(seed)?;
             delta = delta.fold(&metadata)?;
         }
+        // Rows the tail holds from before an erase may be the erased ones, which a sketch must not take in.
+        if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
         let schema = catalog.table_catalog().fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
         Ok(catalog.with_table_catalog(Arc::new(schema)))
     }
@@ -220,6 +222,8 @@ impl HeadState {
                 Some((lo, hi)) => self.with_tail_statistics(catalog, &record.publication().table, lo, hi)?,
                 None => catalog,
             },
+            CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some_and(|meta| !meta.hlls.is_empty()) =>
+                catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
             _ => catalog,
         };
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);

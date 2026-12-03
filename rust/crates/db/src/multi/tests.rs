@@ -955,6 +955,30 @@ async fn a_flush_writes_its_rows_statistics_to_the_stats_page_and_a_follower_fol
 }
 
 #[tokio::test]
+async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_subject(1, 0)).await.unwrap();
+    writer.transact(&put(2, 2, "kept")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let sketches = |writer: &MultiDatabase| writer.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.clone());
+    assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
+
+    writer.transact(&put(3, 3, "before the erase")).await.unwrap();
+    writer.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "the erase dropped every sketch of its table");
+    writer.flush().await.unwrap().expect("live rows are due");
+    assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");
+    let follower = cell.reader(DATABASE).await;
+    assert_eq!(follower.head().catalog.table_catalog().metadata(&table()).map(|meta| meta.hlls.len()), Some(0));
+
+    writer.transact(&put(5, 5, "after the erase")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "rows written after the erase are sketched again");
+}
+
+#[tokio::test]
 async fn a_fork_child_derives_the_same_iids_as_its_parent() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
