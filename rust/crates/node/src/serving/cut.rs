@@ -30,6 +30,15 @@ impl Reads {
             }
         }
     }
+
+    /// The tables the read names, or `None` where it names none up front.
+    fn named(&self, head: &HeadState) -> Result<Option<Vec<TableRef>>> {
+        match self {
+            Self::Tables(tables) => Ok(Some(tables.clone())),
+            Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql).map(Some),
+            Self::Unknown => Ok(None),
+        }
+    }
 }
 
 /// The most tables a read that cannot name its tables loads beyond those already resident.
@@ -79,6 +88,33 @@ pub fn within_history(cut: Cut, floor: Timestamp) -> Result<()> {
         .with_context("earliest-system-time", floor.0.into()))
 }
 
+/// Refuses `cut` below `head` when a table `reads` names, or any table where it names none, has a definition, or a
+/// revoked custody group covering it, newer than the cut: a read is served under the head's definitions, not the cut's.
+pub fn within_definitions(head: &HeadState, cut: Cut, reads: &Reads) -> Result<()> {
+    if cut == head.cut() { return Ok(()); }
+    within_definitions_of(head, cut, reads.named(head)?.as_deref())
+}
+
+fn within_definitions_of(head: &HeadState, cut: Cut, tables: Option<&[TableRef]>) -> Result<()> {
+    let meta = &*head.meta;
+    let current = head.cut().basis;
+    let defined = meta.tables(cut.basis).chain(meta.tables(current))
+        .filter_map(|(table, _)| Some((table, meta.defined_at(table)?)));
+    // Only revocation is positional here: a group created after the cut places nothing the cut can read.
+    let revoked = meta.custody_revocations().filter(|(_, revoked)| *revoked > cut.basis).flat_map(move |(group, revoked)| {
+        meta.custody_placements(current).filter(move |entry| entry.group == group)
+            .filter_map(|entry| entry.occurrence).map(move |occurrence| (&occurrence.target.table, revoked))
+    });
+    let newest = defined.chain(revoked)
+        .filter(|(table, at)| *at > cut.basis && tables.is_none_or(|tables| tables.contains(table)))
+        .max_by_key(|(_, at)| *at);
+    let Some((table, at)) = newest else { return Ok(()) };
+    Err(Anomaly::incorrect("rtdb/history-definition-changed",
+        format!("The definition of {table} changed after the read's cut; the earliest readable position is {}", at.position()))
+        .with_context("table", table.to_string().into())
+        .with_context("earliest-position", at.position().into()))
+}
+
 /// The head's snapshot with the files of the tables `reads` scans, capped at the cut's system time below the head.
 pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snapshot> {
     let snapshot = head.make_resident(&reads.tables(head)?).await?.snapshot;
@@ -90,6 +126,9 @@ pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snaps
 pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Snapshot> {
     if let Some(lease) = &read.root_lease {
         lease.check().await?;
+    }
+    if read.cut != read.head.cut() {
+        within_definitions_of(&read.head, read.cut, Some(tables))?;
     }
     let snapshot = snapshot(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
     // `snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
