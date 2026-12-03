@@ -40,7 +40,24 @@ struct FakeWriter {
     end: Mutex<Lsn>,
     /// The history window, shared with the storage double (storage keeps it in the database's fold).
     window: Arc<Mutex<Duration>>,
+    /// Each database's birth window, shared with the storage double.
+    born: Arc<Mutex<HashMap<Db, Duration>>>,
     witness: Arc<Witness>,
+}
+
+/// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
+fn birth_window(window: Duration) -> Result<Duration> {
+    if window.is_zero() || window > rtdb_db::MAX_HISTORY_WINDOW {
+        return Err(Anomaly::incorrect("rtdb.multi/history-window", "birth window out of bounds"));
+    }
+    Ok(window)
+}
+
+/// A fork child's root: its resolved window, recorded as its birth window.
+fn born_child(born: &Mutex<HashMap<Db, Duration>>, child: Db, parent: Duration, window: ChildWindow) -> Fut<'static, ForkPoint> {
+    let resolved = birth_window(window.of(parent));
+    if let Ok(resolved) = resolved { born.lock().insert(child, resolved); }
+    Box::pin(async move { resolved.map(|_| ForkPoint { fork_root: Bytes::from_static(b"fork") }) })
 }
 
 /// The keeper witness of a writer's newest append, waiting for an append to fold it (storage's `witnessed`).
@@ -76,7 +93,10 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
-    fn fork_root(&self, _child: Db, _as_of: Option<i64>, _window: ChildWindow) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
+    fn fork_root(&self, child: Db, _as_of: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
+        let parent = *self.window.lock();
+        born_child(&self.born, child, parent, window)
+    }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
@@ -107,6 +127,8 @@ struct FakeStorage {
     owed: Arc<Mutex<Vec<Owed>>>,
     /// The history window every database's fold holds.
     window: Arc<Mutex<Duration>>,
+    /// Each database's birth window: the one its `Cold{Empty}` or `ForkRoot` names.
+    born: Arc<Mutex<HashMap<Db, Duration>>>,
     /// The pending keeper witness every writer shares.
     witness: Arc<Witness>,
     /// `lost/<from> = successor` (`DomainStorage::lost_successor`).
@@ -127,13 +149,17 @@ impl FakeStorage {
         let segment = won.head.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
-            window: Arc::clone(&self.window), witness: Arc::clone(&self.witness),
+            window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
         })
     }
 }
 
 impl Storage for FakeStorage {
-    fn empty_root(&self, _db: Db, _window: Duration) -> Fut<'_, Bytes> { ok(Bytes::from_static(b"empty")) }
+    fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
+        let window = birth_window(window);
+        if let Ok(window) = window { self.born.lock().insert(db, window); }
+        Box::pin(async move { window.map(|_| Bytes::from_static(b"empty")) })
+    }
 
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
         ok(self.writer(db, log, &won))
@@ -155,8 +181,9 @@ impl Storage for FakeStorage {
 
     fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, ()> { ok(()) }
 
-    fn cold_fork_root(&self, _parent: Db, _from: Rooted, _child: Db, _as_of: Option<i64>, _window: ChildWindow) -> Fut<'_, ForkPoint> {
-        ok(ForkPoint { fork_root: Bytes::from_static(b"fork") })
+    fn cold_fork_root(&self, parent: Db, _from: Rooted, child: Db, _as_of: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
+        let parent = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
+        born_child(&self.born, child, parent, window)
     }
 
     fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
@@ -666,48 +693,63 @@ async fn an_idle_writer_with_a_pending_witness_beacons_within_beta() {
 
 const DAY: Duration = Duration::from_secs(86_400);
 
-/// A `free` route makes a create's window 1 day, and the node refuses a wider one: at set, at create and at fork.
+/// A `free` create is born keeping 1 day, with no second step; a create asking 2 days is refused and nothing exists;
+/// the node refuses a wider window at set and at fork too.
 #[tokio::test]
-async fn a_free_database_keeps_one_day_and_the_node_refuses_more() {
+async fn a_free_database_is_born_at_one_day_and_the_node_refuses_more() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
-    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let log: Arc<dyn Log> = Arc::new(MemoryLog::default().as_writer(key(1)));
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::clone(&log))], "x", key(1));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.route_new("n", &p, Tier::Free).await.expect("route");
     assert_eq!(x.lifecycle.tier("n").await.expect("tier"), Tier::Free);
     let Outcome::Created { db } = x.lifecycle.create_windowed("n", None).await.expect("create") else { panic!("not created") };
-    assert_eq!(*storage.window.lock(), DAY, "a free create defaults to 1 d");
-    assert_eq!(x.lifecycle.writing(), vec![db], "the window was set on the new database's writer");
+    assert_eq!(storage.born.lock().get(&db), Some(&DAY), "a free create is born at 1 d");
+    assert!(x.lifecycle.writing().is_empty(), "nothing woke to set the window after the create");
+    assert!(matches!(head(&log, db).await.head, Head::Cold { .. }), "the new database is still cold");
     // The control process checks too, but the node re-reads the route and refuses on its own.
     let refused = x.lifecycle.set_history_window("n", 2 * DAY).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
-    assert_eq!(*storage.window.lock(), DAY);
+
     control.route_new("m", &p, Tier::Free).await.expect("route");
+    let before = storage.born.lock().len();
     assert_eq!(x.lifecycle.create_windowed("m", Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
-    assert!(registers.name(&p, "m").await.expect("name").is_none(), "refused before anything was created");
+    assert!(registers.name(&p, "m").await.expect("name").is_none(), "no name");
+    assert_eq!(storage.born.lock().len(), before, "no root was written: nothing exists");
+
     control.route_new("c", &p, Tier::Free).await.expect("route");
     assert_eq!(x.lifecycle.fork_windowed("n", "c", None, Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
     assert!(registers.name(&p, "c").await.expect("name").is_none());
+    assert_eq!(storage.born.lock().len(), before, "the refused fork wrote no root");
 }
 
-/// A `free` fork of a `standard` parent with no window narrows the 7 d it inherits to 1 d; a `standard` create keeps
-/// storage's default and wakes nothing.
+/// A fork with no window is born keeping the parent's, capped by the child's tier: a `standard` child of a 3 d parent
+/// keeps 3 d, a `free` one 1 d. Neither wakes anything to narrow it afterwards.
 #[tokio::test]
-async fn a_free_fork_narrows_the_window_it_inherits() {
+async fn a_fork_inherits_the_parents_window_capped_by_the_childs_tier() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     control.route_new("n", &p, Tier::Standard).await.expect("route");
-    assert!(matches!(x.lifecycle.create_windowed("n", None).await.expect("create"), Outcome::Created { .. }));
-    assert!(x.lifecycle.writing().is_empty(), "a standard create keeps storage's default without a wake");
-    assert_eq!(x.lifecycle.set_history_window("n", 7 * DAY).await.expect("set"), Outcome::Done);
-    control.route_new("c", &p, Tier::Free).await.expect("route");
-    assert!(matches!(x.lifecycle.fork_windowed("n", "c", None, None).await.expect("fork"), Outcome::Created { .. }));
-    // The double keeps one window for every database: the child's narrowing is what it holds now.
-    assert_eq!(*storage.window.lock(), DAY);
+    let Outcome::Created { db: parent } = x.lifecycle.create_windowed("n", Some(3 * DAY)).await.expect("create") else { panic!("not created") };
+    assert_eq!(storage.born.lock().get(&parent), Some(&(3 * DAY)));
+
+    control.route_new("s", &p, Tier::Standard).await.expect("route");
+    let Outcome::Created { db: standard } = x.lifecycle.fork_windowed("n", "s", None, None).await.expect("fork") else { panic!("no child") };
+    assert_eq!(storage.born.lock().get(&standard), Some(&(3 * DAY)), "a standard child keeps the parent's window");
+
+    control.route_new("f", &p, Tier::Free).await.expect("route");
+    let Outcome::Created { db: free } = x.lifecycle.fork_windowed("n", "f", None, None).await.expect("fork") else { panic!("no child") };
+    assert_eq!(storage.born.lock().get(&free), Some(&DAY), "a free child is born at its tier's cap");
+    assert!(x.lifecycle.writing().is_empty(), "no child woke for a second step");
+
+    control.route_new("k", &p, Tier::Free).await.expect("route");
+    let Outcome::Created { db: asked } = x.lifecycle.fork_windowed("n", "k", None, Some(DAY / 2)).await.expect("fork") else { panic!("no child") };
+    assert_eq!(storage.born.lock().get(&asked), Some(&(DAY / 2)), "an asked window within the cap is the child's");
 }
 
 /// `set_tier`: a downgrade rewrites the route and then narrows a 7 d window to the 1 d cap; an upgrade rewrites only

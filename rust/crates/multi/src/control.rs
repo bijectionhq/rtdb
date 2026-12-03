@@ -70,7 +70,7 @@ pub enum Request {
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
     /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool. `tier`
-    /// defaults to the parent's; `window_secs` to the parent's window, narrowed to the child's tier's cap.
+    /// defaults to the parent's; `window_secs` to the parent's window, capped by the child's tier.
     Fork {
         parent: String,
         child: String,
@@ -448,9 +448,9 @@ mod tests {
     fn a_free_create_defaults_to_one_day() {
         use crate::cell::lifecycle::create_window;
         let day = Duration::from_secs(86_400);
-        assert_eq!(create_window(Tier::Free, None).unwrap(), Some(day), "a free database is set to 1 d at birth");
-        assert_eq!(create_window(Tier::Standard, None).unwrap(), None, "a standard one keeps storage's 7 d default");
-        assert_eq!(create_window(Tier::Standard, Some(35 * day)).unwrap(), Some(35 * day));
+        assert_eq!(create_window(Tier::Free, None).unwrap(), day, "a free database is born at 1 d");
+        assert_eq!(create_window(Tier::Standard, None).unwrap(), 7 * day, "a standard one at 7 d");
+        assert_eq!(create_window(Tier::Standard, Some(35 * day)).unwrap(), 35 * day);
         assert_eq!(create_window(Tier::Free, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
     }
 

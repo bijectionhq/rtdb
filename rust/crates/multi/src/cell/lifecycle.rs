@@ -632,7 +632,9 @@ impl CellLifecycle {
         };
         // Step 0: keep the undone head as a fork, name included.
         let kept = match keep_as {
-            Some(keep_as) => match self.fork(name, keep_as, None, ChildWindow { asked: None, cap: self.tier(keep_as).await?.max_history_window() }).await? {
+            // The kept fork's route carries the restored name's tier (the control process writes it so), and its window
+            // is the restored name's, capped by that tier.
+            Some(keep_as) => match self.fork(name, keep_as, None, ChildWindow { asked: None, cap: self.tier(name).await?.max_history_window() }).await? {
                 Outcome::Created { db } => Some(db),
                 other => return Ok((other, None)),
             },
@@ -679,47 +681,21 @@ impl CellLifecycle {
         Ok(self.registers.route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
     }
 
-    /// Create with a history window: `window`, or the route's tier's default. The window is checked against the tier
-    /// before anything is created; a window other than storage's default is then set on the new database's writer
-    /// (waking it here), applying from its birth.
+    /// Create with a history window: `window`, or the route's tier's default, checked against the tier before anything
+    /// is written. The database is born keeping it from its first record ([`CellLifecycle::create`]): a create either
+    /// exists with its window or does not exist.
     pub async fn create_windowed(&self, name: &str, window: Option<Duration>) -> Result<Outcome> {
         let window = create_window(self.tier(name).await?, window)?;
-        let outcome = self.create(name, window.unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW)).await?;
-        if let (Outcome::Created { .. }, Some(window)) = (&outcome, window) { self.apply_window(name, window).await?; }
-        Ok(outcome)
+        self.create(name, window).await
     }
 
-    /// Fork with a history window. With `window`, checked against the child's tier first and set once the child is
-    /// bound. Without one, the child keeps the window it inherits from the parent (storage's fork), narrowed to the
-    /// child's tier's cap when wider.
+    /// Fork with a history window: `window`, checked against the child's tier first, else the parent's window at the
+    /// fork point; either way at most the child's tier's cap. The child is born keeping it ([`ChildWindow`]): a fork
+    /// either exists with its window or does not exist.
     pub async fn fork_windowed(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>) -> Result<Outcome> {
         let tier = self.tier(child).await?;
         if let Some(window) = window { check_window(tier, window)?; }
-        let outcome = self.fork(parent, child, as_of_micros, ChildWindow { asked: window, cap: tier.max_history_window() }).await?;
-        if !matches!(outcome, Outcome::Created { .. }) { return Ok(outcome); }
-        match window {
-            Some(window) => self.apply_window(child, window).await?,
-            None if tier.max_history_window() < rtdb_db::MAX_HISTORY_WINDOW => {
-                let cap = tier.max_history_window();
-                if let (Outcome::Done, Some(points)) = self.restore_points(child).await?
-                    && Duration::from_secs(points.readable_floor.history_window_secs) > cap
-                {
-                    self.apply_window(child, cap).await?;
-                }
-            }
-            None => {}
-        }
-        Ok(outcome)
-    }
-
-    /// Sets the window of a database this node just created and bound.
-    async fn apply_window(&self, name: &str, window: Duration) -> Result<()> {
-        match self.set_history_window(name, window).await? {
-            Outcome::Done => Ok(()),
-            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/history-window-unapplied", format!(
-                "{name} exists, but its history window of {} s was not set ({other:?}); run set_history_window", window.as_secs(),
-            ))),
-        }
+        self.fork(parent, child, as_of_micros, ChildWindow { asked: window, cap: tier.max_history_window() }).await
     }
 
     /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
@@ -881,17 +857,15 @@ pub fn check_window(tier: Tier, window: Duration) -> Result<()> {
     Ok(())
 }
 
-/// The window a new database is set to after its create: `asked` (checked against `tier`), else the tier's default.
-/// `None` when that is storage's own default, which a new database already keeps, so nothing is appended.
-pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Option<Duration>> {
-    let window = match asked {
+/// The window a new database is born with: `asked` (checked against `tier`), else the tier's default.
+pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Duration> {
+    match asked {
         Some(window) => {
             check_window(tier, window)?;
-            window
+            Ok(window)
         }
-        None => tier.default_history_window(),
-    };
-    Ok((window != rtdb_db::DEFAULT_HISTORY_WINDOW).then_some(window))
+        None => Ok(tier.default_history_window()),
+    }
 }
 
 /// The code a declared-loss successor answers until `lost/<parent>` names it.

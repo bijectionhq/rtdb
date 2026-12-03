@@ -28,8 +28,8 @@ pub enum Act {
     },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
-    /// Fork `parent → child`, as of `as_of_micros` or at the head. The child keeps `window_secs` of history, or the
-    /// parent's window narrowed to the child's tier's cap.
+    /// Fork `parent → child`, as of `as_of_micros` or at the head. The child is born keeping `window_secs` of history,
+    /// or the parent's window, at most the child's tier's cap.
     Fork {
         parent: String,
         child: String,
