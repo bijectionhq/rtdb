@@ -26,10 +26,9 @@ use crate::open::Announced;
 use crate::admission::AdmittedReplica;
 use crate::sequencer::Reservation;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
-use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, ReplicaFrameAttestation, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
+use crate::logs::{APPEND_CAPACITY, DecodedReplica, KernelRecord, PartitionReplay, ReplicaFrameAttestation, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
 use crate::readback_identity::{TransactionEvent, matching_present_integer, own_readback_term, readback_matches_transaction, transaction_completion};
-use crate::applied_prefix::AppliedPrefix;
 use crate::state::fail_pending;
 use crate::serving::{self, NativeRequest, NativeServing, NativeServingAuthority, NativeServingHandle, SourceRequest};
 use rtdb_tx::transact::{Erasure, Outcome as ServingOutcome, Receipt as ServingReceipt};
@@ -435,7 +434,7 @@ async fn pending_resolution(resolution: &mut Option<Resolution>) -> (TxResolver,
 
 struct LeaderState {
     term: Term, resolver: Option<TxResolver>, resolution: Option<Resolution>, flushing: Option<Flushing>, confirmed: bool,
-    held: VecDeque<AdmittedReplica>, held_bytes: usize, pending: VecDeque<Arc<PendingWrite>>,
+    held: VecDeque<DeferredReplica>, held_bytes: usize, pending: VecDeque<Arc<PendingWrite>>,
     source_tail: Option<PartitionReplay>, source_poll: Option<Poll>, source_head: Option<ReplayHead>,
     waiting_strict_source: Option<StrictSource>,
     awaiting_placed: Option<SourceInput>,
@@ -556,7 +555,7 @@ pub struct ReplicationDriver {
     serving: Option<NativeServing>,
     track_catalog_cut: bool,
     recognized_prefix: bool,
-    applied_prefix: AppliedPrefix,
+    applied_position: ReplicaPosition,
     installed: Option<InstalledPrefix>,
     first_erasure: Option<CommittedErasure>,
     fence: TermFence, read_position: ReplicaPosition,
@@ -575,6 +574,36 @@ struct OrderedPlaced {
     reservation: PlacedReservation,
     term: Term,
     reserved_at: ReplicaPosition,
+}
+
+enum PreparedReplica {
+    Ordinary(AdmittedReplica),
+    Kernel(KernelRecord),
+    Inert(ReplicaPosition),
+}
+
+struct DeferredReplica {
+    effect: PreparedReplica,
+    inert_through: Option<ReplicaPosition>,
+    debt_witness: Option<ReplicaPosition>,
+}
+
+impl PreparedReplica {
+    fn position(&self) -> ReplicaPosition {
+        match self {
+            Self::Ordinary(record) => record.metadata.position,
+            Self::Kernel(record) => record.metadata.position,
+            Self::Inert(position) => *position,
+        }
+    }
+
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Ordinary(record) => record.retained_bytes(),
+            Self::Kernel(record) => record.retained_bytes(),
+            Self::Inert(_) => 0,
+        }
+    }
 }
 impl ReplicationDriver {
     pub fn new(config: ReplicationConfig, logs: Arc<PartitionLogs>, recovered: RecoveredPartition, progress: Arc<ProgressMonitor>, resolve: Arc<ResolveContext>, effects: Arc<dyn DatabaseEffects>, cancellation: CancellationToken) -> Result<(ReplicationHandle, Self)> {
@@ -613,11 +642,10 @@ impl ReplicationDriver {
         pressure.set_live(recovered.partition.value().live().live_batch_bytes());
         let handle = ReplicationHandle { logs: Arc::clone(&logs), progress: Arc::clone(&progress), status: receiver, commands: sender, cancellation: cancellation.clone(), clock: Arc::clone(&clock), partition: Arc::clone(&recovered.partition), pressure: Arc::clone(&pressure), replay_through };
         let flush_policy = FlushPolicy::for_budget(config.limits.unannounced_bytes, config.flush_max_age);
-        let applied_prefix = AppliedPrefix::at(read_position.0);
         let replica_tail = recovered.take_replay_tail(&logs, read_position)?;
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
-            restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, fence: recovered.fence,
+            restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_position: read_position, installed: None, first_erasure: None, fence: recovered.fence,
             read_position, replay_through, replay_held: false, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
     }
 
@@ -771,7 +799,7 @@ impl ReplicationDriver {
                     match result {
                         Err(error) if matches!(error.code.as_str(), STRICT_DISPATCH_CUTOFF | STRICT_DISPATCH_UNAVAILABLE) => {
                             // Drop the speculative suffix before the source can be resolved again.
-                            for held in self.demote().await? { self.apply_admitted(held).await?; }
+                            self.finish_term_replay().await?;
                             self.start_claim()?;
                         }
                         Err(error) if error.code == APPEND_CAPACITY => {
@@ -780,7 +808,7 @@ impl ReplicationDriver {
                             // The refusal is ordered and the rejected append never entered replay.
                             // Reuse the same journal grant and rebuild the local term from its applied prefix.
                             self.logs.suspend_data(true);
-                            for held in self.demote().await? { self.apply_admitted(held).await?; }
+                            self.finish_term_replay().await?;
                             self.required_append_bytes = Some(required_bytes);
                             self.start_claim()?;
                         }
@@ -940,7 +968,6 @@ impl ReplicationDriver {
         let started = write_path_trace::start(&self.resolve.database);
         let position = ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, raw.metadata.offset.0)?;
         if position <= self.read_position { return Err(invalid("Replica reader did not advance")); }
-        if !self.applied_prefix.admit(position.0) { return Err(invalid("Replica record regressed the applied prefix")); }
         if self.claim.as_ref().is_some_and(|claim| claim.committed.position < position) {
             return Err(invalid("The replica reader passed the committed claim"));
         }
@@ -959,8 +986,7 @@ impl ReplicationDriver {
                     "The barrier disagrees with the authenticated selector",
                 ));
             }
-            self.record_applied(position)?;
-            self.require_transferred_debt(position)?;
+            self.apply_or_hold(PreparedReplica::Inert(position)).await?;
             self.read_position = position;
             self.update_installed_prefix()?;
             self.publish_status(self.role());
@@ -980,13 +1006,18 @@ impl ReplicationDriver {
                 }
                 let admission = self.fence.admit(record.frame.term, Some(record.frame.sequence))?;
                 if self.leader.as_ref().is_some_and(|leader| admission.highest_term > leader.term || admission.verdict == Verdict::Voided) {
-                    let held = self.demote().await?;
-                    for held in held { self.apply_admitted(held).await?; }
+                    self.finish_term_replay().await?;
                 }
                 if admission.verdict == Verdict::Apply {
-                    self.apply_kernel(record).await?;
+                    if let ChainedBody::FormatFloor { version } = &record.frame.body {
+                        rtdb_format::require_format(*version)?;
+                    }
+                    let at = crate::open::kernel_position(position, &self.logs)?;
+                    let header = self.fold.check_kernel_link(&record.frame, at, record.stored)?;
+                    self.apply_or_hold(PreparedReplica::Kernel(record)).await?;
+                    self.fold.advance_header(header);
                 } else {
-                    self.record_applied(position)?;
+                    self.apply_or_hold(PreparedReplica::Inert(position)).await?;
                 }
                 self.read_position = position;
                 self.update_installed_prefix()?;
@@ -1051,16 +1082,17 @@ impl ReplicationDriver {
             return Err(invalid("The replica record differs from the committed claim"));
         }
         if self.leader.as_ref().is_some_and(|leader| lost_prefix || admission.highest_term > leader.term || admission.verdict == Verdict::Voided) {
-            let held = self.demote().await?;
-            for held in held { self.apply_admitted(held).await?; }
+            self.finish_term_replay().await?;
         }
         if let Some(record) = record {
-            if !matches!(&record.envelope.message, ReplicaBody::NoOp(noop) if noop == &proto::NoOp::default()) {
+            let neutral = matches!(&record.envelope.message, ReplicaBody::NoOp(noop) if noop == &proto::NoOp::default());
+            if !neutral && self.applied_position == self.read_position {
                 rtdb_format::require_format(self.fold.meta().format_floor())?;
             }
-            if let Some((header, stored)) = record.link {
-                self.fold.link_ordinary(header, stored)?;
-            }
+            let header = record
+                .link
+                .map(|(header, stored)| self.fold.check_ordinary_link(header, stored))
+                .transpose()?;
             let sequence = record.envelope.term_sequence;
             let expected = if immediate && Some(observed_term) == own_term {
                 self.own_pending_tx_at(observed_term, sequence).and_then(|pending| pending.append_stamp()?.fingerprint)
@@ -1071,11 +1103,16 @@ impl ReplicationDriver {
                 }
             })?;
             self.validate_own_readback(&record)?;
-            self.apply_admitted(record).await?;
+            let prepared = if neutral {
+                PreparedReplica::Inert(position)
+            } else {
+                PreparedReplica::Ordinary(record)
+            };
+            self.apply_or_hold(prepared).await?;
+            if let Some(header) = header { self.fold.advance_header(header); }
         } else {
-            self.record_applied(position)?;
+            self.apply_or_hold(PreparedReplica::Inert(position)).await?;
         }
-        self.require_transferred_debt(position)?;
         self.read_position = position;
         self.update_installed_prefix()?;
         if wins { self.try_promote().await?; }
@@ -1095,6 +1132,12 @@ impl ReplicationDriver {
                 && PlacedReservation::decode(&debt.reservation)? == slot.reservation => Ok(()),
             _ => Err(invalid("The installed transfer differs from its sealed placed debt census")),
         }
+    }
+
+    fn is_transferred_debt_cut(&self, position: ReplicaPosition) -> bool {
+        self.logs.placed_transfer().is_some_and(|transfer| {
+            position.after_offset(self.logs.replica_epoch) == transfer.through
+        })
     }
 
     async fn command(&mut self, command: Command) -> Result<()> {

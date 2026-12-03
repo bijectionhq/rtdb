@@ -47,7 +47,11 @@ pub(crate) struct KernelRecord {
     pub frame: ChainedReplicaFrame,
     /// The digest of the frame's stored bytes, which the next kernel frame chains from.
     pub stored: rtdb_types::kernel::Digest,
-    _reservation: Arc<MemoryReservation>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl KernelRecord {
+    pub(crate) fn retained_bytes(&self) -> usize { self.reservation.bytes() }
 }
 
 enum OversizedDecode {
@@ -601,7 +605,7 @@ impl PartitionLogs {
             check_selector(frame.term, Some(frame.sequence))?;
             let ChainedBody::Replica(body) = frame.body else {
                 return Ok(DecodedReplica::Kernel(KernelRecord {
-                    metadata, frame, stored: attestation.digest, _reservation: reservation,
+                    metadata, frame, stored: attestation.digest, reservation,
                 }));
             };
             let ordinary = ReplicaFrame { term: frame.term, term_sequence: Some(frame.sequence), message: Some(body) };

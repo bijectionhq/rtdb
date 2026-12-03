@@ -5,7 +5,6 @@ mod crash_log;
 mod replay_floor;
 mod driver;
 pub mod flush;
-mod applied_prefix;
 mod logs;
 mod open;
 mod maintenance_class;

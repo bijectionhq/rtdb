@@ -31,7 +31,7 @@ pub(super) struct CatalogFold {
     head: HeadState,
     announced: Option<Announced>,
     root: Arc<BoundedCatalog>,
-    /// The next kernel header, seeded from read-back when reopening a retained prefix.
+    /// The next kernel header at the read frontier, including prepared records.
     header: Option<Header>,
     live: BTreeMap<Pos, LiveTransaction>,
 }
@@ -84,14 +84,16 @@ impl CatalogFold {
     /// The newest live transaction and its log position: the cut a flush freezes at.
     fn head(&self) -> Option<(Pos, LiveTransaction)> { self.live.last_key_value().map(|(at, tx)| (*at, *tx)) }
 
-    fn link(&mut self, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<()> {
-        self.header = Some(link_header(self.header, frame, at, stored)?);
-        Ok(())
+    pub(super) fn check_kernel_link(&self, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<Header> {
+        link_header(self.header, frame, at, stored)
     }
 
-    pub(super) fn link_ordinary(&mut self, header: Header, stored: Digest) -> Result<()> {
-        self.header = Some(link_stored_frame(self.header, header, None, stored)?);
-        Ok(())
+    pub(super) fn check_ordinary_link(&self, header: Header, stored: Digest) -> Result<Header> {
+        link_stored_frame(self.header, header, None, stored)
+    }
+
+    pub(super) fn advance_header(&mut self, header: Header) {
+        self.header = Some(header);
     }
 
     /// Steps the catalog and its file view over the partition's live rows, loading the leaf pages the event decides
@@ -372,7 +374,7 @@ impl ReplicationDriver {
 
     /// Every node folds a read-back kernel frame into its catalog; only the writer announces and trims.
     pub(super) async fn apply_kernel(&mut self, record: KernelRecord) -> Result<()> {
-        let KernelRecord { metadata, frame, stored, .. } = record;
+        let KernelRecord { metadata, frame, .. } = record;
         match &frame.body {
             ChainedBody::Claim(_) => {}
             ChainedBody::FormatFloor { version } => rtdb_format::require_format(*version)?,
@@ -405,7 +407,6 @@ impl ReplicationDriver {
                 own_root = Some(Arc::clone(&expected.image));
             }
         }
-        self.fold.link(&frame, at, stored)?;
         let ChainedReplicaFrame { term, sequence, body, .. } = frame;
         let own = self.leader.as_ref().is_some_and(|leader| leader.term == term);
         let outcome = if at <= self.fold.head.catalog.at() {
@@ -485,7 +486,6 @@ impl ReplicationDriver {
         if own && let Some(leader) = &mut self.leader {
             crate::appender::complete_record(&mut leader.pending, Some(sequence), outcome);
         }
-        self.record_applied(metadata.position)?;
         if self.flush_due() { self.start_flush()?; }
         Ok(())
     }
@@ -589,11 +589,12 @@ mod tests {
             body: ChainedBody::Removed(Removed { names: vec![] }),
         };
         let stored = [0x17; 32];
-        assert!(fold.link(&frame, Pos(5), stored).is_err());
+        assert!(fold.check_kernel_link(&frame, Pos(5), stored).is_err());
         assert_eq!(fold.header(), expected);
 
         frame.header = expected;
-        fold.link(&frame, Pos(5), stored).unwrap();
+        let next = fold.check_kernel_link(&frame, Pos(5), stored).unwrap();
+        fold.advance_header(next);
         assert_eq!(
             fold.header(),
             Header {

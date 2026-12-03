@@ -124,25 +124,20 @@ impl ReplicationDriver {
                 }
             }
         }
-        // Records read back meanwhile stay held while the next record of the batch resolves.
-        self.continue_source_batch().await?;
         let Some(leader) = self.leader.as_mut() else {
             return Ok(());
         };
-        if leader.resolution.is_some() {
-            return Ok(());
-        }
         let held = std::mem::take(&mut leader.held);
         leader.held_bytes = 0;
         for record in held {
-            self.apply_admitted(record).await?;
+            self.apply_deferred(record).await?;
         }
         let previous = self.installed;
         self.update_installed_prefix()?;
         if self.installed != previous {
             self.publish_status(self.role());
         }
-        Ok(())
+        self.continue_source_batch().await
     }
     pub(super) async fn resolve_next_source(&mut self) -> Result<()> {
         #[cfg(feature = "checkpoint-bench")]

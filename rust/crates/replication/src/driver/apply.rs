@@ -40,17 +40,68 @@ impl ReplicationDriver {
         serving.rebase(self.partition.snapshot(), Arc::clone(self.fold.catalog()), Arc::clone(self.fold.meta()))
     }
 
-    /// Records may apply out of replica order (held behind an in-flight resolution),
-    /// so `applied_prefix` completes only once every earlier admitted position has applied too.
-    pub(super) fn record_applied(&mut self, position: ReplicaPosition) -> Result<()> {
-        if self.applied_prefix.applied(position.0) {
-            self.pressure.set_live(self.partition.value().live().live_batch_bytes());
-            Ok(())
-        } else {
-            Err(invalid(
-                "Replica record was applied twice or without admission to the applied prefix",
-            ))
+    pub(super) async fn apply_or_hold(&mut self, record: PreparedReplica) -> Result<()> {
+        let at = record.position();
+        let transferred_debt_cut = self.is_transferred_debt_cut(at);
+        if let Some(leader) = &mut self.leader
+            && leader.resolution.is_some()
+        {
+            if matches!(&record, PreparedReplica::Inert(_)) {
+                if let Some(last) = leader.held.back_mut() {
+                    last.inert_through = Some(at);
+                    if transferred_debt_cut {
+                        last.debt_witness = Some(at);
+                    }
+                    return Ok(());
+                }
+                return self.apply_prepared(record).await;
+            }
+            let bytes = leader.held_bytes.checked_add(record.retained_bytes())
+                .ok_or_else(|| invalid("Resolution read-back buffer size overflow"))?;
+            if leader.held.len() >= self.config.pending_block_records
+                || bytes > self.config.pending_block_bytes
+            {
+                return Err(Anomaly::fault(
+                    "xtdb.indexer/leader-buffer-overflow",
+                    "In-flight resolution exceeded its retained read-back limit",
+                ));
+            }
+            leader.held_bytes = bytes;
+            leader.held.push_back(DeferredReplica {
+                effect: record,
+                inert_through: None,
+                debt_witness: None,
+            });
+            return Ok(());
         }
+        self.apply_prepared(record).await
+    }
+
+    pub(super) async fn apply_deferred(&mut self, record: DeferredReplica) -> Result<()> {
+        self.apply_prepared(record.effect).await?;
+        if let Some(through) = record.inert_through {
+            if let Some(witness) = record.debt_witness.filter(|witness| *witness < through) {
+                self.require_transferred_debt(witness)?;
+            }
+            self.apply_prepared(PreparedReplica::Inert(through)).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn apply_prepared(&mut self, record: PreparedReplica) -> Result<()> {
+        let at = record.position();
+        if at <= self.applied_position {
+            return Err(invalid("Replica apply did not advance"));
+        }
+        match record {
+            PreparedReplica::Ordinary(record) => self.apply_admitted(record).await?,
+            PreparedReplica::Kernel(record) => self.apply_kernel(record).await?,
+            PreparedReplica::Inert(_) => {}
+        }
+        self.require_transferred_debt(at)?;
+        self.pressure.set_live(self.partition.value().live().live_batch_bytes());
+        self.applied_position = at;
+        Ok(())
     }
 
     /// Times a record this node applies as a follower, however its handling ends, as the reference's `FollowerLogProcessor` does.
@@ -72,32 +123,14 @@ impl ReplicationDriver {
         })
     }
 
-    pub(super) async fn apply_admitted(&mut self, record: AdmittedReplica) -> Result<()> {
+    async fn apply_admitted(&mut self, record: AdmittedReplica) -> Result<()> {
+        rtdb_format::require_format(self.fold.meta().format_floor())?;
         if let ReplicaBody::NoOp(message) = &record.envelope.message
             && message.src_msg_id.is_none()
             && message.placed_slot_reservation.is_none()
             && message.serving_record.is_none()
         {
-            return self.record_applied(record.metadata.position);
-        }
-        if let Some(leader) = &mut self.leader {
-            if leader.resolution.is_some() {
-                let bytes = leader
-                    .held_bytes
-                    .checked_add(record.retained_bytes())
-                    .ok_or_else(|| invalid("Resolution read-back buffer size overflow"))?;
-                if leader.held.len() >= self.config.pending_block_records
-                    || bytes > self.config.pending_block_bytes
-                {
-                    return Err(Anomaly::fault(
-                        "xtdb.indexer/leader-buffer-overflow",
-                        "In-flight resolution exceeded its retained read-back limit",
-                    ));
-                }
-                leader.held_bytes = bytes;
-                leader.held.push_back(record);
-                return Ok(());
-            }
+            return Ok(());
         }
         let mut work = VecDeque::from([record]);
         while let Some(record) = work.pop_front() {
@@ -108,7 +141,6 @@ impl ReplicationDriver {
                 }
             }
             if self.stale(&record) {
-                self.record_applied(record.metadata.position)?;
                 self.complete_control(&record);
                 continue;
             }
@@ -153,7 +185,6 @@ impl ReplicationDriver {
                                 }
                             }
                             let result = Arc::new(head.result().clone());
-                            self.record_applied(record.metadata.position)?;
                             #[cfg(feature = "checkpoint-bench")]
                             write_path_trace::record(&self.resolve.database, head.source_position().0, "applied", write_path_trace::start(&self.resolve.database));
                             self.progress.applied(Some(head.source_position()), Some(AppliedTransaction::new(Arc::clone(&result), head.placed_attempt())), head.external_token().map(<[u8]>::to_vec))?;
@@ -207,7 +238,6 @@ impl ReplicationDriver {
                                 }
                             }
                         }
-                        self.record_applied(record.metadata.position)?;
                         self.progress.applied(
                             Some(source_position),
                             Some(AppliedTransaction::new(Arc::new(result), placed_attempt)),
@@ -370,7 +400,6 @@ impl ReplicationDriver {
                             None,
                         )?;
                     }
-                    self.record_applied(record.metadata.position)?;
                     self.complete_control(&record);
                     if released_source && self.flush_due() {
                         self.start_flush()?;
@@ -387,7 +416,6 @@ impl ReplicationDriver {
                         let batch = DropTableBatch::new(tables, Timestamp(message.as_of_micros.unwrap_or_default()))?;
                         self.apply_table_retirements(at, batch).await?;
                     }
-                    self.record_applied(record.metadata.position)?;
                     self.complete_control(&record);
                 }
                 ReplicaBody::TriesDeleted(_) => {

@@ -278,6 +278,10 @@
 --   The source and replica cursors each prepare one record at a time and advance on delivery under a caller reservation.
 --   The driver uses the durable tip to bound a group of source resolutions or replica deliveries.
 --   The leader resolves ready source records in that group while holding replica records read back during resolution.
+--   The reader follows the stored frame chain while resolution runs, and holds state-changing effects for ordered application.
+--   A fence ends the in-flight resolution and the new term applies after the prepared predecessor effects.
+--   A consecutive run of inert records advances applied coverage after its preceding effect, including any exact transferred-debt boundary in that run.
+--   The driver applies the prepared effects before starting the next source resolution in the group.
 --   The driver applies ready replica records in log order before selecting new work, so the writers whose records one flush made durable are answered together.
 --   Staging, ownership and the durability handles: live-index.allium. The role lifecycle, the claim and the term: log-processor-lifecycle.allium.
 --

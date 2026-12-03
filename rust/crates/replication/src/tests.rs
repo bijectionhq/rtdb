@@ -808,14 +808,12 @@ async fn recovery_readiness_waits_for_the_applied_prefix_to_reach_the_reader() {
     let start = fixture.driver.installed.unwrap();
     assert_eq!(start.replica, ReplicaPosition(-1));
 
-    assert!(fixture.driver.applied_prefix.admit(0));
-    assert!(fixture.driver.applied_prefix.admit(1));
     fixture.driver.read_position = ReplicaPosition(1);
-    fixture.driver.record_applied(ReplicaPosition(1)).unwrap();
+    fixture.driver.apply_prepared(super::PreparedReplica::Inert(ReplicaPosition(0))).await.unwrap();
     fixture.driver.update_installed_prefix().unwrap();
     assert_eq!(fixture.driver.installed, Some(start));
 
-    fixture.driver.record_applied(ReplicaPosition(0)).unwrap();
+    fixture.driver.apply_prepared(super::PreparedReplica::Inert(ReplicaPosition(1))).await.unwrap();
     fixture.driver.update_installed_prefix().unwrap();
     assert_eq!(fixture.driver.installed.unwrap().replica, ReplicaPosition(1));
 }
@@ -869,6 +867,10 @@ impl rtdb_tx::TransactionWriter for WaitingWriter {
 
 #[tokio::test]
 async fn higher_term_drops_an_inflight_external_writer_and_replays_held_prefix_before_the_new_term() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_types::kernel::{Pos, Removed};
+
     let mut fixture = fixture(ReplicationConfig { may_lead: false, external_source: true, ..Default::default() }, 1 << 27).await;
     fixture.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
     fixture.driver.promote().await.unwrap();
@@ -882,10 +884,28 @@ async fn higher_term_drops_an_inflight_external_writer_and_replays_held_prefix_b
     }
     receiver.await.unwrap();
     fixture.driver.consume(raw(0, 1, 1, ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(0), ..Default::default() }))).await.unwrap();
+    let catalog_cut = fixture.driver.fold.catalog().at();
+    let header = fixture.driver.fold.header();
+    let frame = ChainedReplicaFrame {
+        header,
+        term: Term(1),
+        sequence: TermSequence(2),
+        body: ChainedBody::Removed(Removed { names: vec![] }),
+    }.encode().unwrap();
+    let stored = rtdb_fold::digest::stored_frame_digest(&frame);
+    let record = LogRecord::new(LogMetadata { offset: LogOffset(1), timestamp: Timestamp(1) }, frame.into());
+    fixture.driver.consume_record(record, Some(ReplicaFrameAttestation { digest: stored, authenticated: None }), None).await.unwrap();
+    assert_eq!(fixture.driver.fold.catalog().at(), catalog_cut);
+    assert_eq!(fixture.driver.fold.header().prev, rtdb_fold::digest::chain_link(header.prev, stored));
     assert_eq!(fixture.handle.progress().current().source_position, SourcePosition(-1));
-    fixture.driver.consume(raw(1, 2, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(1), ..Default::default() }))).await.unwrap();
+    assert_eq!(fixture.driver.applied_position, ReplicaPosition(-1));
+    fixture.driver.consume(raw(2, 1, 3, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    fixture.driver.consume(raw(3, 1, 4, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    fixture.driver.consume(raw(4, 2, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(1), ..Default::default() }))).await.unwrap();
     assert!(dropped.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(result.await.unwrap().unwrap_err().code, "xtdb/leader-term-ended");
+    assert_eq!(fixture.driver.fold.catalog().at(), Pos(2));
+    assert_eq!(fixture.driver.applied_position, ReplicaPosition(4));
     assert_eq!(fixture.handle.progress().current().source_position, SourcePosition(1));
     assert!(fixture.handle.progress().fault().is_none());
 }

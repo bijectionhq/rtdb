@@ -4,14 +4,10 @@ use rtdb_types::CatalogCheckpoint;
 
 impl ReplicationDriver {
     pub(super) fn update_installed_prefix(&mut self) -> Result<()> {
-        let apply_deferred = self
-            .leader
-            .as_ref()
-            .is_some_and(|leader| !leader.held.is_empty());
-        if !self.recognized_prefix || apply_deferred {
+        if !self.recognized_prefix {
             return Ok(());
         }
-        let through = ReplicaPosition(self.applied_prefix.through());
+        let through = self.applied_position;
         let cut = crate::open::kernel_prefix(through, &self.logs)?.0;
         let announced = self.fold.announced();
         let head = crate::open::kernel_prefix(self.read_position, &self.logs)?.0;

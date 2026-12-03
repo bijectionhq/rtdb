@@ -10,7 +10,7 @@ impl ReplicationDriver {
         Ok(())
     }
     pub(super) fn start_claim(&mut self) -> Result<()> {
-        if !self.recognized_prefix {
+        if !self.recognized_prefix || self.applied_position != self.read_position {
             return Ok(());
         }
         if self.logs.placed_transfer().is_some_and(|transfer| {
@@ -77,7 +77,7 @@ impl ReplicationDriver {
         Ok(())
     }
     pub(super) async fn try_promote(&mut self) -> Result<()> {
-        if !self.recognized_prefix {
+        if !self.recognized_prefix || self.applied_position != self.read_position {
             return Ok(());
         }
         if let Err(error) = self.promote().await {
@@ -90,10 +90,7 @@ impl ReplicationDriver {
     }
 
     pub(super) async fn promotion_failed(&mut self, error: Anomaly) -> Result<()> {
-        let held = self.demote().await?;
-        for held in held {
-            self.apply_admitted(held).await?;
-        }
+        self.finish_term_replay().await?;
         self.status
             .send_modify(|status| status.promotion_failure = Some(error));
         Ok(())
@@ -184,7 +181,14 @@ impl ReplicationDriver {
         self.publish_status(self.role());
         Ok(())
     }
-    pub(super) async fn demote(&mut self) -> Result<VecDeque<AdmittedReplica>> {
+    pub(super) async fn finish_term_replay(&mut self) -> Result<()> {
+        for record in self.demote().await? {
+            self.apply_deferred(record).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn demote(&mut self) -> Result<VecDeque<DeferredReplica>> {
         if let Some(serving) = &mut self.serving {
             serving.withdraw();
         }
