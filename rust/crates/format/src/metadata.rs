@@ -356,7 +356,29 @@ impl MetadataBuilder {
 
     /// The returned reservation covers the retained leaf through serialization.
     pub fn write_leaf_reserved(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
-        let mut reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        self.write_charged_leaf(batch, reservation)
+    }
+
+    /// Writes a leaf and summarizes its stored event headers under the same reservation.
+    pub fn write_leaf_with_summary_reserved(
+        &mut self,
+        batch: &RecordBatch,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(usize, Arc<MemoryReservation>, Option<rtdb_trie::Summary>)> {
+        let reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
+            u64::try_from(header.position?.transaction.0).ok().map(rtdb_types::kernel::Pos)
+        })?;
+        let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
+        Ok((index, reservation, summary))
+    }
+
+    fn write_charged_leaf(
+        &mut self,
+        batch: &RecordBatch,
+        mut reservation: Arc<MemoryReservation>,
+    ) -> Result<(usize, Arc<MemoryReservation>)> {
         let index = self.write_leaf(batch)?;
         let retained = retained_node_bytes(&self.nodes[index])?;
         let reserved = Arc::get_mut(&mut reservation).expect("metadata construction owns its reservation");
@@ -1175,6 +1197,47 @@ mod metadata_wave_tests {
         builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
         builder.write_leaf(&page(&[[6; 16]])).unwrap();
         assert_eq!(builder.iid_prefixes(), Some(crate::IidPrefixRange::covering(Iid([1; 16]), Iid([7; 16]))));
+    }
+
+    #[test]
+    fn metadata_page_summary_preserves_the_exact_position_range_or_leaves_it_unknown() {
+        use rtdb_types::{EventPosition, TxId, kernel::Pos};
+
+        let event = |iid, transaction: Option<i64>, operation| StoredEvent {
+            position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: Iid([iid; 16]),
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation,
+            recency: None,
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let mut builder = MetadataBuilder::new(false, false, StatsSeed::for_tests());
+        let positioned = crate::data::build_event_batch(&[
+            event(1, Some(4), StoredOperation::Delete),
+            event(2, Some(7), StoredOperation::Erase),
+        ], None, None).unwrap();
+        let (first, first_charge, summary) = builder.write_leaf_with_summary_reserved(&positioned, &memory).unwrap();
+        let known = summary.unwrap();
+        assert_eq!(first, 0);
+        assert_eq!(known.iid_range(), (Iid([1; 16]), Iid([2; 16])));
+        assert_eq!(known.position_range(), Some((Pos(4), Pos(7))));
+        assert!(known.may_hold_erase());
+
+        let incomplete = crate::data::build_event_batch(&[
+            event(3, None, StoredOperation::Delete),
+            event(4, None, StoredOperation::Delete),
+        ], None, None).unwrap();
+        let (second, second_charge, summary) = builder.write_leaf_with_summary_reserved(&incomplete, &memory).unwrap();
+        assert_eq!(second, 1);
+        let unknown = summary.unwrap();
+        assert_eq!(unknown.position_range(), None);
+        assert_eq!(rtdb_trie::summarize_derived([known, unknown]).unwrap().position_range(), None);
+        drop((first_charge, second_charge));
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

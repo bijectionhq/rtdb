@@ -1,6 +1,6 @@
 use rtdb_types::{
     Result, SourcePosition, TableRef, Timestamp,
-    kernel::{Incarnation, Op},
+    kernel::{Incarnation, Op, Pos},
 };
 
 use crate::log::proto;
@@ -67,6 +67,10 @@ impl ControlBatch {
 
     pub fn operation(&self) -> &ControlOp {
         &self.operation
+    }
+
+    pub fn outcome_position(&self) -> Pos {
+        Pos(self.outcome.tx_id.expect("validated replica position") as u64)
     }
 
     pub fn source_position(&self) -> SourcePosition {
@@ -344,6 +348,7 @@ mod tests {
                 panic!("expected database control record");
             };
             assert_eq!(decoded.operation(), &operation);
+            assert_eq!(decoded.outcome_position(), Pos(outcome.tx_id.unwrap() as u64));
             assert_eq!(decoded.history_op(), expected);
             let observed = decoded.into_legacy_effect();
             assert_eq!(observed.db_op, Some(legacy));
