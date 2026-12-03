@@ -36,7 +36,8 @@ The [reclamation gate](../rtdb/evidence/W3-S14-snapshot.md) records its baseline
 The consolidated residence profile checks drain before disposal, verified source retargeting to the fork's copied dependencies and exact absence before settlement.
 Its reachability witness settles a residence after trimming at the successor checkpoint and copying the selected fork. [Residence configuration](../tla/RTDBReclaim-residence.cfg) · [Consolidated reclamation checks](../rtdb/evidence/W3-residence-profiles-landed.md)
 
-[ResidenceComposition](../tla/ResidenceComposition.tla) uses one state for the serving catalog, installed checkpoint, admitted query, provider read, recovery cursor, shared fork and directory phase.
+The earlier standalone model used one state for the serving catalog, installed checkpoint, admitted query, provider read, recovery cursor, shared fork and directory phase. [Historical source at `95d00e7403`](https://github.com/bijectionhq/rtdb/blob/95d00e7403b4c290b15ee852aaded764e6f8d293/verification/tla/ResidenceComposition.tla).
+The registered cases now run the maintained reclamation profiles. [Residence composition cases](../cases/tla-ResidenceComposition.json) · [Logical floor gate](../rtdb/evidence/W3-residence-logical-floor-landed.md).
 A provider read retains its own dependency after the query closes.
 An installed successor updates the trim bound, while an admitted recovery keeps the older suffix and publications readable.
 The retirement transition needs the floor and all applicable dependencies before it can remove one immutable publication.

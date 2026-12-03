@@ -248,7 +248,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/SystemClock.tla` explores timestamp assignment across staged transactions, ordered publication, crash and restart.
   Its bounds admit two pending outcomes and four timestamps.
   TLC exhausts the model, and a historical symbolic run checked the order law through eight transitions.
-* `tla/CacheGeneration.tla` models the cache pathname ownership race independently from the shared artefact reference counts.
+* The cache profile checks pathname ownership when a late loader publishes after another generation. link:tla/RTDBReclaim-cache.cfg[Cache baseline], link:rtdb/evidence/W3-cache-profile-landed.md[Late loader control].
 * `tla/ReadBack.tla` separates append, record delivery, apply, and acknowledgement across a crash and restart.
   The link:verus/fold/area.json[fold area] checks the shipped read-back identity and transaction completion decisions.
   The link:verus/native_acknowledgement/README.md[R12 correspondence] relates those decisions to the Lean model.
@@ -385,15 +385,14 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `lean/HostedTrieRelease.lean` checks release authority and complete accounting for arbitrary file plans over finite histories.
 * The earlier currency-anchor studies checked competing clock and tip observations for catalog read leases.
   The kernel's link:rtdb/RTDB/Read/Fresh.lean[fresh read law] covers earlier acknowledgements from a linearizable head observation.
-* `tla/ResidenceComposition.tla` models snapshot admission, log trimming, exact-version retirement and whole-residence disposal in a common state.
-  Its controls test cross-domain dependencies, including a canceled query's provider read, an older recovery cursor, fork publication and transfer before erasure.
+* The registered composition cases check retained reads across a logical floor advance, admitted recovery during trimming, and provider drain before disposal. link:cases/tla-ResidenceComposition.json[Residence composition cases], link:rtdb/evidence/W3-residence-logical-floor-landed.md[Logical floor gate].
 * The authored residence cases replay through the reclaim transition relation and reject invalid transitions at their first unmatched step. link:tla/RTDBReclaimReplay.tla[Reclaim replay model]
   The expanded fixture adds the append clock, retry lifetime, naming epoch, active read index, upstream confirmation and erasure.
   The fixture projects scoped identities before replay, and mutation controls exercise the additional transitions. link:cases/tla-ResidenceCompositionReplay.json[Registered replay cases]
   The historical native replay captures copy and removal under an actual directory disposal permit and checks a control that moves removal ahead of the required copy. link:results/2026-11-22.adoc[Native disposal results]
 * The consolidated residence profile checks provider drain before disposal, publication of a verified fork, exact copy identity and provider absence before settlement. link:tla/RTDBReclaim-residence.cfg[Residence configuration]
   The clean gate covers nine positive profiles and checks all 55 negative controls at their declared property. link:rtdb/evidence/W3-residence-profiles-landed.md[Consolidated reclamation checks]
-* `tla/ResidenceRetirement.tla` composes durable intent and exact-identity deletion with a serving view, an in-flight provider request, a recovery cursor, a checkpoint, and a fork.
+* The retirement profile composes durable intent and exact-identity deletion with a serving view, an in-flight provider request, a recovery cursor, a checkpoint and a fork. link:tla/RTDBReclaim-residence-retirement.cfg[Residence retirement], link:rtdb/evidence/W3-residence-retirement-landed.md[Retirement controls].
   It includes three generations, one shared file, one pair of physical versions of a logical key, and one delayed deletion grant per file.
   Its controls drop each hold or fence independently and include loss of a durable intent both before and after installation.
   Its reachability check collects and reuses a physical key.

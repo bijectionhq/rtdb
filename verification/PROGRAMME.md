@@ -168,7 +168,7 @@ Administrative paths still need verification across old snapshots, overlapping p
 
 The bounded open reads the newest retained announcement, loads its named root and checks the installed catalog against the announced cut. [Replication open](../rust/crates/replication/src/open.rs)
 The recovery proof binds the selected announcement to its committed frame and the exact installed suffix. [Announcement selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
-The listing and retry studies remain available in `tla/{RecoveryReplay,Checkpoint,ResidenceRetirement}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
+The listing and retry studies remain available in `tla/{RecoveryReplay,Checkpoint}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
 The installed checkpoint and admitted readers stay reachable through a current-head advance and retirement. [Residence retirement](tla/RTDBReclaim-residence-retirement.cfg)
 
 **Open obligations:**
@@ -426,7 +426,7 @@ This evidence covers vote identity and intersection for one configured ensemble.
 
 | ID | Increment | Depends on | Exit test |
 | --- | --- | --- | --- |
-| [R4](redesign/R4-residence-ledger.md) | Residence ledger (Multi directory record; classic conditional-write object) with renewable holds and a collection floor; delete `garbage_lifetime`, the fixed lease and collector wait, the reaper grace, wall-clock release stamps and the unbounded in-process registry | Peer model `verification/tla/ResidenceRetirement.tla` | A follower behind the log tip serves a held generation; the collector never deletes below a live hold |
+| [R4](redesign/R4-residence-ledger.md) | Residence ledger (Multi directory record; classic conditional-write object) with renewable holds and a collection floor; delete `garbage_lifetime`, the fixed lease and collector wait, the reaper grace, wall-clock release stamps and the unbounded in-process registry | [Residence retirement configuration](tla/RTDBReclaim-residence-retirement.cfg) | A follower behind the log tip serves a held generation; the collector never deletes below a live hold |
 | [R5](redesign/R5-recovery-roots.md) | Recovery roots as holds; L0 becomes collectable; compactor reset starts a new epoch from a root | R4 | Crash during compaction and reset recovers from a root plus the log suffix |
 | [R6](redesign/R6-sealing.md) | Seal every durable unit under a publication-bound key slot in its custody domain | — | No recoverable source key survives revocation; independent copies use independent key slots |
 | [R7](redesign/R7-eraser.md) | Separate horizon collection from privacy erasure; publish readable successors and arm revocation before committing | R5, R6 | A held view survives ordinary collection; privacy revocation meets its committed deadline while clean roots and independent exports remain readable |

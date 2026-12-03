@@ -56,8 +56,8 @@ The [Lean comparison](../rtdb/RTDB/Reclaim/ReaderRetention.lean) explains why an
 
 - **Peer work, Multi side (extend it, do not duplicate it):**
   - `dd5a0b0fa` registers held catalog captures with the serving residence: `rust/crates/multi/src/catalog_readers.rs`, the directory's `catalog_readers` map (`CatalogReader { owner, storage_root, replica_epoch, cut }` in `rust/crates/directory/src/lib.rs`), and Verus area `verification/verus/catalog_reader_admission`.
-  - `aa52621d3` models residence retirement and holds: `verification/tla/ResidenceRetirement.tla`.
-  - `b3adb3df5` compares retention policies: `verification/tla/ResidenceReaderRetention.tla` and the Lean laws above.
+  - The earlier residence model checks retirement and holds. [Historical source at `aa52621d3`](https://github.com/bijectionhq/rtdb/blob/aa52621d3dd39d8ddcd349dae262d31c9170071c/verification/tla/ResidenceRetirement.tla).
+  - The earlier reader model compares retention policies alongside the Lean laws above. [Historical source at `b3adb3df5`](https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/tla/ResidenceReaderRetention.tla).
 - **Certificate and renewal evidence:** the [Lean certificate model](../lean/RetirementCertificate.lean) proves exact identity and hold preservation across arbitrary histories, under an authenticated retirement premise.
   The [TLC renewal model](../tla/RenewedResidenceHold.tla) checks two observations of one ticket, a delayed renewal reply and bounded in-flight work.
   The [reclamation reader configuration](../tla/RTDBReclaim-reader.cfg) keeps the root through in-flight I/O, and its [early-release control](../tla/RTDBReclaim-release-during-io.cfg) exposes premature collection.
@@ -100,7 +100,7 @@ A coordinated hold through hosted term placement and live-provider qualification
 
 ## Handoff notes
 
-1. Start by reading the peer's `CatalogReaders` and `ResidenceRetirement.tla`, and the last day of commits touching `multi/src`, `directory/src` and `maintenance/src/gc.rs`. If a peer session is mid-way, coordinate through the programme rather than branching the design.
+1. Start with the checked residence retirement configuration and the current Multi reader and reclamation call sites. [Residence retirement](../tla/RTDBReclaim-residence-retirement.cfg).
 2. Define the ledger operations once, as a small trait both deployments implement (admit hold, renew, release, observe, advance floor), and implement it for Multi on the directory and for classic on conditional writes. Avoid making classic depend on the whole `Directory` trait.
 3. Move physical retirement behind the grant owner, then remove each timer when the corresponding admission and recovery paths are covered.
 4. Carry each catalog hold through the query context, the cursor's I/O region and served scan fragments.
