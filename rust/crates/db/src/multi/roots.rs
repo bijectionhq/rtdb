@@ -330,7 +330,8 @@ pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root
 /// Writes a database's birth root, a fork child's `ForkRoot` or an empty database's root, as its root object at position
 /// zero, before its `Cold` head is created: the head will name the root by digest alone once the database wakes, and
 /// a failover that walks back to it finds the bytes, and the window they carry, here.
-/// It carries no tenure tag; collection retires it once the child has a root at or below its
+/// Its birth record goes first: it outlives this object, and is what places it in a fork family.
+/// Like every root object it carries no tenure tag; collection retires it once the child has a root at or below its
 /// read floor, and the child's disposal sweeps it otherwise.
 /// Until the child cuts a root of its own, collection walks the parent's root it names, so the pages it reads through
 /// stay whether or not the parent's fork edge remains.
@@ -338,13 +339,11 @@ pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root
 /// its birth root can name anything.
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()> {
-    let fork = match cold.decode()? {
-        ColdRoot::Fork(fork) => Some(fork),
-        ColdRoot::Empty { .. } => None,
-        ColdRoot::Root(_) => return Err(Anomaly::incorrect("rtdb/birth-root",
-            "Only a birth root, a fork child's or an empty database's, is written before its head")),
+    let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
+        return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
-    if let Some(fork) = fork {
+    crate::domain::record_birth(store, child, &root).await?;
+    if let ColdRoot::Fork(fork) = &root {
         crate::domain::record_child(store, fork.parent, child).await?;
     }
     store.put(&root_key(child, Lsn(0))?, cold.root.clone()).await?;
@@ -500,7 +499,7 @@ mod tests {
 
     fn announce(through: u64) -> Announce {
         Announce {
-            through: Pos(through), root: [3; 32], codec: 1, keys: Vec::new(), chain: [4; 32], fold: [5; 32],
+            through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
         }
     }

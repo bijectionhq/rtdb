@@ -299,7 +299,7 @@ A plaintext cached from a page expires with the key lease it was decrypted under
 
 A sealer seals each page under `PageKey::seal_key(salt)`, with a salt fresh to that sealing, never under the page key itself.
 Unit frames take counter nonces, which are safe only while each frame key seals once; a re-sealed page therefore gets a new key.
-`LineageKeys::lineage_secret` derives a secret shared by a fork family from its lineage key, for keyed iids; the lineage key itself never leaves the `keyhome` crate.
+`LineageSecrets::lineage_secret` derives a secret shared by a fork family from its lineage key, for keyed iids; the lineage key itself never leaves the `keyhome` crate.
 
 ### 2.1 State
 

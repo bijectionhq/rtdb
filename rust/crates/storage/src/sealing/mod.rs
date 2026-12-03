@@ -1,8 +1,8 @@
 //! Sealed immutable objects with provider-owned data key slots.
 
 pub mod cipher;
+pub mod keyrings;
 pub mod unit;
-pub mod unit_keys;
 pub mod unit_store;
 pub mod plaintext_cache;
 mod classic;

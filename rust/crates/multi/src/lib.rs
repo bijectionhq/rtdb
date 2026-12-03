@@ -23,6 +23,5 @@ mod replay_admission;
 mod replay_deadline;
 pub mod residence;
 pub mod session;
-pub mod waker;
 pub mod worker;
 pub mod zone_peers;

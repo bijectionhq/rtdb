@@ -140,6 +140,33 @@ pub struct KeyName {
     pub generation: u64,
 }
 
+/// A fork family, named by the id of the database that founded it. Its lineage key seals every keyring its publications
+/// use, so every fork in it opens every object any of them shares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct LineageId(pub [u8; 16]);
+
+/// What a unit is sealed under: object `object` of the publication keyring `keyring` in the fork family `lineage`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnitSeal {
+    pub lineage: LineageId,
+    pub keyring: [u8; 16],
+    pub object: u16,
+}
+
+impl UnitSeal {
+    /// The publication keyring this unit's object belongs to.
+    pub fn ring(&self) -> KeyringId {
+        KeyringId { lineage: self.lineage, keyring: self.keyring }
+    }
+}
+
+/// One publication keyring: `keyring` in the fork family `lineage`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct KeyringId {
+    pub lineage: LineageId,
+    pub keyring: [u8; 16],
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Name {
     Obj(ObjectName),
@@ -232,7 +259,6 @@ pub struct Announce {
     pub through: Pos,
     pub root: Digest,
     pub codec: u64,
-    pub keys: Vec<KeyName>,
     pub chain: Digest,
     pub fold: Digest,
     pub t_through: Time,
@@ -304,7 +330,7 @@ pub struct Hold {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Lineage {
+pub struct ForkEdge {
     pub predecessor: Cut,
     pub evidence: Digest,
 }
@@ -318,7 +344,7 @@ pub enum Entry<V> {
     Claim(Claim),
     Release(Release),
     Hold(Hold),
-    Lineage(Lineage),
+    Lineage(ForkEdge),
 }
 
 impl<V> Entry<V> {

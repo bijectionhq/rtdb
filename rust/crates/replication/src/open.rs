@@ -657,7 +657,6 @@ mod tests {
                 through,
                 root: [1; 32],
                 codec: 1,
-                keys: vec![],
                 chain: [2; 32],
                 fold: [3; 32],
                 t_through: Timestamp(42),
@@ -798,7 +797,7 @@ mod tests {
             header: Header { prev: chain, replay_from: None },
             term: Term(1), sequence: TermSequence(3),
             body: ChainedBody::Announce(Announce {
-                through, root: root.digest, codec: 1, keys: vec![], chain,
+                through, root: root.digest, codec: 1, chain,
                 fold: candidate.fold_digest(), t_through: recorded_time,
             }),
         };
@@ -880,7 +879,6 @@ mod tests {
             through: at,
             root: [0; 32],
             codec: 1,
-            keys: vec![],
             chain: [0; 32],
             fold: [0; 32],
             t_through: Timestamp(42),

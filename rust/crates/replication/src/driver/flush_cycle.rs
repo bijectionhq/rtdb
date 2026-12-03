@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -10,7 +10,7 @@ use rtdb_index::{
     head::{CatalogApplyOutcome, HeadState},
 };
 use rtdb_types::{
-    ReplicaPosition, Result, SourcePosition, TermSequence, TransactionKey,
+    ReplicaPosition, Result, SourcePosition, TableRef, TermSequence, TransactionKey,
     kernel::{Announce, Digest, Header, Pos, Removed},
     rtdb_v1::Basis,
 };
@@ -283,7 +283,8 @@ impl ReplicationDriver {
         let memory = Arc::clone(&self.resolve.memory);
         let seed = self.fold.head.snapshot.stats_seed();
         leader.flushing = Some(Flushing::Writing { cut, files: Box::pin(async move {
-            flush_cut(&frozen, through, &catalog, &store, &memory, seed).await
+            let stores = |_: &TableRef| Arc::clone(&store);
+            flush_cut(&frozen, through, &catalog, &stores, &memory, seed).await
         }) });
         Ok(())
     }
@@ -318,10 +319,6 @@ impl ReplicationDriver {
     /// since the previous root, and announces the new one.
     fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
         let hi = cut.hi;
-        let current_key = self
-            .serving
-            .as_ref()
-            .and_then(|serving| serving.checkpoint_key());
         let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
         let intake_hw = u64::try_from(cut.source.0).map_err(|_| invalid("A flushed transaction precedes the source log"))?;
         let catalog = Arc::new(
@@ -339,10 +336,6 @@ impl ReplicationDriver {
         if !catalog.image_complete(through) {
             return Err(invalid("The flush publications do not cover the announced cut"));
         }
-        let keys: BTreeSet<_> = current_key.into_iter()
-            .chain(catalog.fold().sealed_keys())
-            .chain(catalog.fold().page_keys())
-            .collect();
         let since = Arc::clone(&self.fold.root);
         let live_schema = Arc::clone(self.partition.value().table_catalog());
         self.fold.head.catalog = Arc::new(catalog.with_table_catalog(live_schema));
@@ -355,7 +348,6 @@ impl ReplicationDriver {
             through,
             root: catalog.top_digest(),
             codec: CATALOG_CODEC,
-            keys: keys.into_iter().collect(),
             chain: cut.chain,
             fold: catalog.fold_digest(),
             t_through: hi.system_time,
@@ -711,7 +703,6 @@ mod tests {
             through: Pos(5),
             root: head.catalog.top_digest(),
             codec: CATALOG_CODEC,
-            keys: vec![],
             chain: [0x12; 32],
             fold: head.catalog.fold_digest(),
             t_through: Timestamp(42),

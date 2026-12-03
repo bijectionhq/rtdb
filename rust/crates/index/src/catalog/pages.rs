@@ -15,10 +15,7 @@
 //! A top page is stored under its digest as well ([`root_key`]), since a catalog-only announce names a second root at
 //! the same `through`; the name carries the digest keyed by the lineage's [`ObjectNameKey`], so it confirms no guess at
 //! the page's plaintext.
-//!
-//! Each table records the key generations its pages may be sealed under. When an announce moves to a later generation,
-//! the pages still sealed under an earlier one are re-sealed under new names a bounded number of bytes per root
-//! ([`RESEAL_BYTES`]), until no page names an earlier generation.
+//! Every page an announce writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, sync::{Arc, Weak}};
 
@@ -31,7 +28,7 @@ use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
     Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
-    ObjectNameKey, kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},
+    ObjectNameKey, kernel::{Coord, Digest, Incarnation, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -42,10 +39,7 @@ use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 5;
-
-/// The most page bytes one announce re-seals under its generation.
-pub const RESEAL_BYTES: usize = if cfg!(test) { 256 } else { 8 << 20 };
+const PAGE_FORMAT: u32 = 6;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -82,7 +76,6 @@ pub fn root_name(incarnation: Incarnation, through: Pos) -> ObjectName { ObjectN
 pub struct CatalogChanges {
     pub retired_pages: BTreeSet<ObjectKey>,
     pub retired_objects: BTreeSet<ObjectName>,
-    pub retired_generations: BTreeSet<KeyName>,
     pub added_pages: BTreeSet<ObjectKey>,
     pub added_objects: BTreeSet<ObjectName>,
 }
@@ -174,30 +167,10 @@ pub struct FoldImage {
     pub t_through: i64,
     /// The high-water coordinate `(t, ord)` of each external intake source, by its id.
     pub external_intake: BTreeMap<String, (i64, u64)>,
-    /// The reference digest of each armed key, by `(domain, generation)`.
-    pub armed: BTreeMap<(Digest, u64), Digest>,
-    /// How many live objects are sealed under each incarnation key generation, by `(incarnation, generation)`: the
-    /// image names a generation for its files exactly when it counts one here. One entry per generation not yet drained.
-    pub sealed: BTreeMap<(Digest, u64), u64>,
-    /// The generations the image's pages may be sealed under, by `(incarnation, generation)`.
-    pub pages: BTreeSet<(Digest, u64)>,
-    /// The generation the image's newest pages were sealed under: the one its last announce named.
-    pub sealing: Option<(Digest, u64)>,
-    /// Set while some pages are still sealed under a generation other than `sealing`.
-    pub resealing: Option<Resealing>,
     /// The history floor folded from the roots announced before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
     pub readable_from: Option<i64>,
-}
-
-/// Pages moving to the generation `(domain, generation)`. A page of the image's own incarnation named at or after `from`
-/// is already sealed under that generation; any other page may still be sealed under an earlier one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Resealing {
-    pub domain: Digest,
-    pub generation: u64,
-    pub from: u64,
 }
 
 impl FoldImage {
@@ -225,28 +198,6 @@ impl FoldImage {
             .map(|(id, (t, ord))| (Src::External(id.clone()), Coord { t: Timestamp(*t), ord: *ord }));
         Watermarks::from_checkpoint(std::iter::once(source).chain(external).collect())
     }
-
-    /// The generations the image's live files are sealed under.
-    pub fn sealed_keys(&self) -> impl Iterator<Item = KeyName> + '_ {
-        self.sealed.keys().map(|(domain, generation)| KeyName { domain: Incarnation(*domain), generation: *generation })
-    }
-
-    /// The generations the image's pages may be sealed under.
-    pub fn page_keys(&self) -> impl Iterator<Item = KeyName> + '_ {
-        self.pages.iter().map(|(domain, generation)| KeyName { domain: Incarnation(*domain), generation: *generation })
-    }
-
-    fn count_sealed(&mut self, changes: BTreeMap<(Digest, u64), i64>) {
-        for (key, change) in changes {
-            let count = self.sealed.get(&key).copied().unwrap_or(0).saturating_add_signed(change);
-            if count == 0 { self.sealed.remove(&key); } else { self.sealed.insert(key, count); }
-        }
-    }
-
-    pub fn armed_keys(&self) -> BTreeMap<KeyName, Digest> {
-        self.armed.iter().map(|((domain, generation), reference)| (KeyName { domain: Incarnation(*domain), generation: *generation }, *reference))
-            .collect()
-    }
 }
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
@@ -254,8 +205,6 @@ impl FoldImage {
 struct MetaImage {
     bytes: Arc<Vec<u8>>,
     pages: Vec<PageRef>,
-    /// The generations `pages` are sealed under.
-    sealed: BTreeSet<(Digest, u64)>,
 }
 
 /// The encoded stats page and the page it is stored as, `None` while no table has counted anything.
@@ -263,8 +212,6 @@ struct MetaImage {
 struct StatsImage {
     bytes: Bytes,
     page: Option<PageRef>,
-    /// The generations `page` may be sealed under.
-    sealed: BTreeSet<(Digest, u64)>,
 }
 
 /// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
@@ -274,8 +221,6 @@ struct SchemaImage {
     page: Option<PageRef>,
     /// The fold metadata's name-bearing part, CBOR-encoded; empty while it records nothing.
     names: Arc<Vec<u8>>,
-    /// The generations `page` may be sealed under.
-    sealed: BTreeSet<(Digest, u64)>,
 }
 
 const INLINE_META_BYTES: usize = if cfg!(test) { 16 } else { 64 << 10 };
@@ -313,18 +258,6 @@ struct TableSlot {
     scalars: Scalars,
     page: PageRef,
     body: Option<Arc<TableBody>>,
-    /// The generations the table page and its leaf pages may be sealed under; a page named since the last announce
-    /// joins them at the next.
-    sealed: BTreeSet<(Digest, u64)>,
-}
-
-/// The pages a re-sealing named whose tables are not resident, held until the root naming them is written, with the
-/// memory they are charged to.
-#[derive(Debug, Default)]
-struct Rewrites {
-    pages: Vec<(ObjectName, Bytes)>,
-    #[allow(dead_code)]
-    charges: Vec<Arc<MemoryReservation>>,
 }
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
@@ -363,9 +296,8 @@ pub struct BoundedCatalog {
     stats_page: StatsImage,
     tables: OrdMap<TableRef, TableSlot>,
     cache: Arc<PageCache>,
-    /// `next_page` when the last announce sealed the image: pages named from here on are its next announce's.
-    announced: u64,
-    rewrites: Arc<Rewrites>,
+    /// The successors [`BoundedCatalog::tries`] follows from each file to the descriptor a reader opens.
+    successors: Arc<dyn super::Successors>,
 }
 
 /// The per-table file view handed to scans and point reads: the table's live files.
@@ -392,6 +324,21 @@ impl TableTries {
             admitted: live().map(|file| life(file).map_or(Pos(0), |life| life.admitted)).collect(),
             last_erase }
     }
+    /// The view through `successors`: each file's descriptor as the reading database opens it, and no file an erase
+    /// emptied. The catalog's own names stay in [`TableTries::files`].
+    async fn follow(self, successors: &dyn super::Successors) -> Result<Self> {
+        let Self { table, files, descriptors, firsts, admitted, last_erase } = self;
+        let mut followed = Self { table, files: Vec::new(), descriptors: Vec::new(), firsts: Vec::new(), admitted: Vec::new(), last_erase };
+        for (((file, descriptor), first), admitted) in files.into_iter().zip(descriptors).zip(firsts).zip(admitted) {
+            if let Some(descriptor) = successors.follow(&descriptor).await? {
+                followed.files.push(file);
+                followed.descriptors.push(descriptor);
+                followed.firsts.push(first);
+                followed.admitted.push(admitted);
+            }
+        }
+        Ok(followed)
+    }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn files(&self) -> &[FileMeta] { &self.files }
     /// The descriptor of each of [`TableTries::files`], in the same order.
@@ -415,8 +362,7 @@ impl BoundedCatalog {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore { objects: Arc::clone(store), names }, incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(),
-            stats_page: StatsImage::default(), tables: OrdMap::new(), cache,
-            announced: 0, rewrites: Arc::default() }
+            stats_page: StatsImage::default(), tables: OrdMap::new(), cache, successors: Arc::new(super::NoSuccessors) }
     }
 
     /// Installs the image an `Announce` names: `root` is `root_name(incarnation, announce.through)` and the announced digest.
@@ -478,15 +424,12 @@ impl BoundedCatalog {
                 floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
                 l0: wire.l0, retiring: wire.retiring,
             };
-            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None, sealed: wire.sealed.into_iter().collect() }))
+            Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
-        let schema_page = SchemaImage {
-            bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names), sealed: top.schema_sealed.into_iter().collect(),
-        };
-        let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref, sealed: top.stats_sealed.into_iter().collect() };
-        let meta_sealed: BTreeSet<_> = top.fold_meta_sealed.into_iter().collect();
+        let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
+        let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
         let fold_meta = match top.fold_meta {
-            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new(), sealed: meta_sealed },
+            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new() },
             TopMeta::Paged(pages) => {
                 let pages: Vec<PageRef> = pages.into_iter().map(WireRef::into_ref).collect();
                 let mut bytes = Vec::new();
@@ -494,12 +437,11 @@ impl BoundedCatalog {
                     let MetaPage { bytes: chunk } = decode(&store.fetch(*page).await?)?;
                     bytes.extend_from_slice(&chunk);
                 }
-                MetaImage { bytes: Arc::new(bytes), pages, sealed: meta_sealed }
+                MetaImage { bytes: Arc::new(bytes), pages }
             }
         };
         Ok(Self { store, incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
-            fold_meta, schema: Arc::new(schema), schema_page, stats_page, tables, cache, announced: top.next_page,
-            rewrites: Arc::default() })
+            fold_meta, schema: Arc::new(schema), schema_page, stats_page, tables, cache, successors: Arc::new(super::NoSuccessors) })
     }
 
     /// The object key of every page `root` reaches: the top page, its fold-metadata, schema and stats pages, and each
@@ -551,10 +493,6 @@ impl BoundedCatalog {
             changes.retired_objects.extend(was_objects.difference(&is_objects).copied());
             changes.added_objects.extend(is_objects.difference(&was_objects).copied());
         }
-        let generations = |catalog: &BoundedCatalog| -> BTreeSet<KeyName> {
-            catalog.fold.sealed_keys().chain(catalog.fold.page_keys()).collect()
-        };
-        changes.retired_generations = generations(self).difference(&generations(next)).copied().collect();
         Ok(changes)
     }
 
@@ -563,155 +501,7 @@ impl BoundedCatalog {
     /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
     /// The image must be one whose pages are all stored, as an installed one's are.
     pub fn reincarnate(&self, child: Incarnation) -> Self {
-        Self { incarnation: child, next_page: 0, announced: 0, ..self.clone() }
-    }
-
-    /// The image an `Announce` journalled under `key` names, its pages sealed under `key` when written.
-    ///
-    /// Every page named since the last announce joins `key`'s pages. Pages are create-only, so moving a page to a new
-    /// generation takes a new name: an announce under `key` while some page is sealed under another generation, an
-    /// earlier one of this incarnation or one a fork child inherited from its parent, starts re-sealing, and each
-    /// announce under `key` then re-seals at most [`RESEAL_BYTES`] of the pages still sealed under another generation,
-    /// the tables whose oldest generation is oldest first. Re-sealing ends once no page is sealed under anything but
-    /// `key`.
-    /// Holder and replay both derive the announced image through this, and the choice depends only on the image and the
-    /// stored pages, so it is a function of the image and `key`.
-    pub async fn sealed_under(&self, key: KeyName) -> Result<Self> {
-        let entry = (key.domain.0, key.generation);
-        let mut next = Self { rewrites: Arc::default(), ..self.clone() };
-        let (incarnation, announced) = (self.incarnation, self.announced);
-        for (table, slot) in &self.tables {
-            if slot.page.name.incarnation == incarnation && slot.page.name.seq & !LEAF_PAGE_SEQ >= announced {
-                next.tables.get_mut(table).expect("cloned table").sealed.insert(entry);
-            }
-        }
-        if let Some(page) = self.schema_page.page
-            && page.name.incarnation == incarnation && page.name.seq & !LEAF_PAGE_SEQ >= announced
-        {
-            next.schema_page.sealed.insert(entry);
-        }
-        if let Some(page) = self.stats_page.page
-            && page.name.incarnation == incarnation && page.name.seq & !LEAF_PAGE_SEQ >= announced
-        {
-            next.stats_page.sealed.insert(entry);
-        }
-        let other = next.page_generations().iter().any(|sealed| *sealed != entry);
-        next.fold.resealing = match self.fold.resealing {
-            Some(resealing) if (resealing.domain, resealing.generation) == entry => Some(resealing),
-            _ if other => Some(Resealing { domain: entry.0, generation: entry.1, from: announced }),
-            _ => None,
-        };
-        if let Some(resealing) = next.fold.resealing {
-            next.reseal(resealing, entry).await?;
-        }
-        let mut pages = next.page_generations();
-        pages.insert(entry);
-        if pages.len() == 1 {
-            next.fold.resealing = None;
-        }
-        next.fold.pages = pages;
-        next.fold.sealing = Some(entry);
-        next.announced = next.next_page;
-        Ok(next)
-    }
-
-    /// Whether an announce under `key` would still re-seal pages.
-    pub fn reseal_pending(&self, key: KeyName) -> bool {
-        let entry = (key.domain.0, key.generation);
-        self.fold.resealing.is_some_and(|resealing| (resealing.domain, resealing.generation) == entry)
-            || self.fold.pages.iter().any(|sealed| *sealed != entry)
-    }
-
-    /// The generations some page of the image may be sealed under.
-    fn page_generations(&self) -> BTreeSet<(Digest, u64)> {
-        self.tables.values().flat_map(|slot| slot.sealed.iter().copied()).chain(self.fold_meta.sealed.iter().copied())
-            .chain(self.schema_page.sealed.iter().copied()).chain(self.stats_page.sealed.iter().copied()).collect()
-    }
-
-    /// Re-seals up to [`RESEAL_BYTES`] of the pages not yet sealed under `entry`. The fold metadata, schema and stats pages are
-    /// already in memory and move whole; a table's leaves come from its resident body when it has one and from the store
-    /// otherwise, one page at a time, and its table page is renamed with them.
-    async fn reseal(&mut self, resealing: Resealing, entry: (Digest, u64)) -> Result<()> {
-        if self.fold_meta.sealed.iter().any(|sealed| *sealed != entry) {
-            if self.fold_meta.pages.is_empty() {
-                self.fold_meta.sealed.clear();
-            } else {
-                let bytes = Arc::clone(&self.fold_meta.bytes);
-                let pages = bytes.chunks(META_PAGE_BYTES).map(|chunk| self.name_page(&MetaPage { bytes: chunk.to_vec() })).collect();
-                self.fold_meta = MetaImage { bytes, pages, sealed: [entry].into() };
-            }
-        }
-        if self.schema_page.sealed.iter().any(|sealed| *sealed != entry) {
-            if let Some(page) = self.schema_page.page { self.schema_page.page = Some(self.rename(page.digest)); }
-            self.schema_page.sealed = [entry].into();
-        }
-        if self.stats_page.sealed.iter().any(|sealed| *sealed != entry) {
-            if let Some(page) = self.stats_page.page { self.stats_page.page = Some(self.rename(page.digest)); }
-            self.stats_page.sealed = [entry].into();
-        }
-        let mut order: Vec<((Digest, u64), TableRef)> = self.tables.iter()
-            .filter_map(|(table, slot)| slot.sealed.iter().filter(|sealed| **sealed != entry).min().map(|oldest| (*oldest, table.clone())))
-            .collect();
-        order.sort();
-        let incarnation = self.incarnation;
-        let old = |page: &PageRef| page.name.incarnation != incarnation || page.name.seq & !LEAF_PAGE_SEQ < resealing.from;
-        let store = self.store.clone();
-        let mut rewrites = Rewrites::default();
-        let mut spent = 0usize;
-        for (_, table) in order {
-            if spent >= RESEAL_BYTES { break; }
-            let slot = self.tables[&table].clone();
-            let refs: Vec<(Vec<u8>, PageRef)> = match &slot.body {
-                Some(body) => body.leaves.iter().map(|(prefix, page)| (prefix.clone(), *page)).collect(),
-                None => {
-                    let page: TablePage = decode(&store.fetch(slot.page).await?)?;
-                    page.leaves.into_iter().map(|(prefix, leaf)| (prefix, leaf.into_ref())).collect()
-                }
-            };
-            let mut leaves = OrdMap::new();
-            let mut complete = true;
-            for (prefix, page) in refs {
-                if !old(&page) {
-                    leaves.insert(prefix, page);
-                    continue;
-                }
-                if spent >= RESEAL_BYTES {
-                    complete = false;
-                    leaves.insert(prefix, page);
-                    continue;
-                }
-                let bytes = match &slot.body {
-                    Some(body) => encode(&LeafPage::of(body.cat.leaves.get(&prefix)
-                        .ok_or_else(|| Anomaly::fault("rtdb.catalog/reseal", "A leaf page has no leaf"))?))?,
-                    None => store.fetch(page).await?,
-                };
-                spent = spent.saturating_add(bytes.len());
-                let renamed = self.rename(page.digest);
-                if slot.body.is_none() {
-                    rewrites.charges.push(self.cache.charge(bytes.len())?);
-                    rewrites.pages.push((renamed.name, bytes));
-                }
-                leaves.insert(prefix, renamed);
-            }
-            let table_page = TablePage::of(&leaves);
-            let encoded = encode(&table_page)?;
-            spent = spent.saturating_add(encoded.len());
-            let page = self.rename(sha256(&encoded));
-            if slot.body.is_none() {
-                rewrites.charges.push(self.cache.charge(encoded.len())?);
-                rewrites.pages.push((page.name, encoded));
-            }
-            let next = self.tables.get_mut(&table).expect("a table of the image");
-            next.page = page;
-            next.body = slot.body.as_ref().map(|body| Arc::new(TableBody { cat: body.cat.clone(), leaves }));
-            if complete {
-                next.sealed = [entry].into();
-            } else {
-                next.sealed.insert(entry);
-            }
-        }
-        self.rewrites = Arc::new(rewrites);
-        Ok(())
+        Self { incarnation: child, next_page: 0, ..self.clone() }
     }
 
     /// A new name for a page whose bytes are unchanged.
@@ -719,11 +509,6 @@ impl BoundedCatalog {
         let name = ObjectName { incarnation: self.incarnation, seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
         PageRef { name, digest }
-    }
-
-    /// The image without the re-sealed pages it holds for writing, once the root naming them is stored.
-    pub fn written(&self) -> Self {
-        Self { rewrites: Arc::default(), ..self.clone() }
     }
 
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
@@ -746,6 +531,9 @@ impl BoundedCatalog {
     }
 
     pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
+
+    /// The same image, whose [`BoundedCatalog::tries`] follows `successors` for the reading database.
+    pub fn with_successors(&self, successors: Arc<dyn super::Successors>) -> Self { Self { successors, ..self.clone() } }
 
     /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window` and
     /// the oldest pin `pin`.
@@ -781,15 +569,11 @@ impl BoundedCatalog {
         let mut next = self.clone();
         let named = meta.named();
         let names = if named.is_empty() { Vec::new() } else { cbor(&named)? };
-        let renamed = if *next.schema_page.names != names {
+        if *next.schema_page.names != names {
             next.schema_page.names = Arc::new(names);
-            next.rename_schema()
-        } else {
-            next.schema_page.page.is_none() && next.rename_schema()
-        };
-        if renamed {
-            // Written by the announce that sealed the image, under its generation.
-            next.schema_page.sealed.extend(self.fold.sealing);
+            next.rename_schema();
+        } else if next.schema_page.page.is_none() {
+            next.rename_schema();
         }
         // Self-describing, so the fields `FoldMeta` skips while empty decode as their defaults.
         let bytes = cbor(meta)?;
@@ -797,9 +581,7 @@ impl BoundedCatalog {
         let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
             bytes.chunks(META_PAGE_BYTES).map(|chunk| next.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
         };
-        // Written by the announce that sealed the image, under its generation.
-        let sealed = if pages.is_empty() { BTreeSet::new() } else { self.fold.sealing.into_iter().collect() };
-        next.fold_meta = MetaImage { bytes: Arc::new(bytes), pages, sealed };
+        next.fold_meta = MetaImage { bytes: Arc::new(bytes), pages };
         Ok(next)
     }
     /// The fold metadata of the installed image, if one was recorded.
@@ -811,12 +593,11 @@ impl BoundedCatalog {
         Ok(Some(meta.with_named(named)))
     }
 
-    /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks, the history
-    /// floor and the armed keys the top page carries, so replay to the same position reproduces it.
+    /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks and the history
+    /// floor, so replay to the same position reproduces it.
     pub fn fold_digest(&self) -> Digest {
         sigma_cat(&CatalogMetadata {
             catalog: self.top_digest(), intake: &self.fold.intake(), history_floor: Pos(self.fold.history_floor),
-            armed: &self.fold.armed_keys(),
         })
     }
 
@@ -1010,7 +791,7 @@ impl BoundedCatalog {
             Ok(Some(body)) => body,
             _ => self.load(table).await?,
         };
-        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
+        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase).follow(self.successors.as_ref()).await?))
     }
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
@@ -1020,8 +801,12 @@ impl BoundedCatalog {
 
     /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
     /// has no files.
+    /// Following successors reads keyrings, which this cannot wait on, so a catalog whose reader follows any answers
+    /// only for a table it does not hold: every other view goes through [`Self::tries`], and no sync path ever shows a
+    /// descriptor an erase replaced.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, None))); };
+        if !self.successors.none_apply() { return None; }
         let body = self.resident(table).ok().flatten()?;
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
     }
@@ -1036,10 +821,9 @@ impl BoundedCatalog {
             return Err(Anomaly::incorrect("rtdb.catalog/root-cut", "A catalog root's cut exceeds the top-page name space"));
         }
         let fresh = |page: &PageRef| page.name.incarnation == self.incarnation && page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
-        let mut pages = self.rewrites.pages.clone();
-        let rewritten: std::collections::HashSet<ObjectName> = pages.iter().map(|(name, _)| *name).collect();
+        let mut pages = Vec::new();
         for slot in self.tables.values() {
-            if !fresh(&slot.page) || rewritten.contains(&slot.page.name) { continue; }
+            if !fresh(&slot.page) { continue; }
             let body = slot.body.as_ref().ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A changed table's leaves are not resident"))?;
             for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
                 let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A leaf page has no leaf"))?;
@@ -1070,9 +854,7 @@ impl BoundedCatalog {
             fold_meta: if self.fold_meta.pages.is_empty() { TopMeta::Inline(self.fold_meta.bytes.as_ref().clone()) }
                 else { TopMeta::Paged(self.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
             schema: self.schema_page.page.map(WireRef::of),
-            schema_sealed: self.schema_page.sealed.iter().copied().collect(),
             stats: self.stats_page.page.map(WireRef::of),
-            stats_sealed: self.stats_page.sealed.iter().copied().collect(),
             tables: self.tables.iter().map(|(table, slot)| Ok(TopTable {
                 oid: self.schema.entry(table).map(|entry| entry.oid)
                     .ok_or_else(|| Anomaly::fault("rtdb.catalog/unregistered-table", format!("The catalog table {table} has no oid")))?,
@@ -1080,9 +862,8 @@ impl BoundedCatalog {
                 last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
                 retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
                 l0: slot.scalars.l0, retiring: slot.scalars.retiring,
-                page: WireRef::of(slot.page), sealed: slot.sealed.iter().copied().collect(),
+                page: WireRef::of(slot.page),
             })).collect::<Result<_>>()?,
-            fold_meta_sealed: self.fold_meta.sealed.iter().copied().collect(),
         };
         let bytes = encode(&top)?;
         let digest = sha256(&bytes);
@@ -1158,7 +939,6 @@ impl BoundedCatalog {
             else { encode(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.schema_page.bytes { return false; }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
-        self.schema_page.sealed = BTreeSet::new();
         self.schema_page.bytes = bytes;
         true
     }
@@ -1176,7 +956,6 @@ impl BoundedCatalog {
             else { encode(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.stats_page.bytes { return; }
         self.stats_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
-        self.stats_page.sealed = BTreeSet::new();
         self.stats_page.bytes = bytes;
     }
 
@@ -1184,7 +963,7 @@ impl BoundedCatalog {
         if self.tables.contains_key(table) { return; }
         let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new() };
         let page = self.name_page(&TablePage::of(&body.leaves));
-        self.tables.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)), sealed: BTreeSet::new() });
+        self.tables.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
     }
 
     fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
@@ -1207,7 +986,6 @@ impl BoundedCatalog {
             };
             leaves.insert(prefix.clone(), page);
         }
-        self.fold.count_sealed(cat.sealed_changes(previous.as_ref().map(|body| &body.cat)));
         let page = self.name_page(&TablePage::of(&leaves));
         let slot = self.tables.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
@@ -1312,14 +1090,6 @@ impl PageCache {
         inner.held.get(reference).and_then(Weak::upgrade)
     }
 
-    /// Charges `bytes` held outside the cache to its share, evicting cached tables to make room.
-    fn charge(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        let mut inner = self.inner.lock();
-        loop {
-            if let Some(charge) = self.share.try_reserve(bytes) { return Ok(charge); }
-            if !inner.evict_oldest() { return self.share.reserve(bytes); }
-        }
-    }
 
     fn insert_table(&self, reference: PageRef, body: &Arc<TableBody>, bytes: usize) {
         let mut inner = self.inner.lock();
@@ -1362,7 +1132,6 @@ struct TopTable {
     l0: u32,
     retiring: u64,
     page: WireRef,
-    sealed: Vec<(Digest, u64)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1374,11 +1143,8 @@ struct TopPage {
     fold: FoldImage,
     fold_meta: TopMeta,
     schema: Option<WireRef>,
-    schema_sealed: Vec<(Digest, u64)>,
     stats: Option<WireRef>,
-    stats_sealed: Vec<(Digest, u64)>,
     tables: Vec<TopTable>,
-    fold_meta_sealed: Vec<(Digest, u64)>,
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the fold metadata's
@@ -1590,7 +1356,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return crate::catalog::Taint::erased(Pos(at), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0),
+            8 => return crate::catalog::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1654,7 +1420,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
-            crate::catalog::Taint::erased(at, vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0)
+            crate::catalog::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0)
         };
         let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
         let digest = erased.top_digest();
@@ -1678,7 +1444,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let event = crate::catalog::Taint::erased(Pos(3), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0);
+        let event = crate::catalog::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Pos(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
@@ -1821,37 +1587,6 @@ mod tests {
         assert_eq!(&second_edges[&second.root().unwrap().name], children);
         assert_eq!(first_edges.len(), 1 + children.len());
         assert_eq!(second_edges.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn publish_counts_sealed_objects_per_generation_and_retire_drains_them_after_reopen() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(
-            incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)),
-        );
-        let mut catalog = empty.clone();
-        let sealed = |seq: u64, generation: u64| {
-            let mut file = l0(seq);
-            file.data.as_mut().unwrap().sealed =
-                Some(publication::SealedUnder { incarnation: Some(incarnation().0.to_vec()), generation: Some(generation) });
-            file
-        };
-        for seq in 1..=200u64 {
-            let publication = Publication { table_oid: oid(&table()), base: Pos(seq), inputs: vec![], tail: Some((Pos(seq - 1), Pos(seq))),
-                outputs: vec![output(seq)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-            let record = rtdb_format::PublishRecord::new(&publication, vec![sealed(seq, 1 + seq / 101)]).unwrap();
-            catalog = catalog.step(Pos(seq + 1), &CatalogEvent::Publish(record)).unwrap();
-        }
-        let expected = BTreeMap::from([((incarnation().0, 1), 100), ((incarnation().0, 2), 100)]);
-        assert_eq!(catalog.fold().sealed, expected);
-
-        let root = written(&catalog, &empty, &store).await;
-        let reopened = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0))).await.unwrap();
-        assert_eq!(reopened.fold().sealed, expected);
-        assert!(!reopened.is_resident(&table()));
-        let retire = CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(0)).unwrap());
-        let retired = reopened.step_loaded(Pos(202), &retire).await.unwrap().unwrap();
-        assert!(retired.fold().sealed.is_empty());
     }
 
     #[tokio::test]
@@ -2012,96 +1747,6 @@ mod tests {
         assert!(reached.iter().any(|key| key.as_str().starts_with(&format!("catalog/{parent}/"))), "the child still reaches the parent's pages");
     }
 
-    /// A catalog of `tables` tables, one flushed file each, announced under `key` and installed from the store.
-    async fn announced(tables: u64, key: KeyName, store: &Arc<dyn ObjectStore>, cache: &Arc<PageCache>) -> BoundedCatalog {
-        let names: Vec<TableRef> = (0..tables).map(|table| TableRef::new("public", &format!("t{table}"))).collect();
-        let registry = TableCatalog::default().with_entries_for(names.iter().cloned()).unwrap();
-        let empty = BoundedCatalog::empty(incarnation(), registry, store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(cache));
-        let mut catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: names.clone(), at: Pos(1) }).unwrap();
-        for (offset, table) in names.iter().enumerate() {
-            let publication = Publication { table_oid: registry.entry(table).unwrap().oid, base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
-                outputs: vec![output(100 + offset as u64)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-            let record = rtdb_format::PublishRecord::new(&publication, vec![l0(100 + offset as u64)]).unwrap();
-            catalog = catalog.step(Pos(2 + offset as u64), &CatalogEvent::Publish(record)).unwrap();
-        }
-        let sealed = catalog.sealed_under(key).await.unwrap();
-        let root = written(&sealed, &empty, store).await;
-        BoundedCatalog::install(root, store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(cache)).await.unwrap()
-    }
-
-    /// Announces `catalog` under `key` as the next root at its own position, and installs it.
-    async fn reannounced(catalog: &BoundedCatalog, key: KeyName, store: &Arc<dyn ObjectStore>, cache: &Arc<PageCache>) -> BoundedCatalog {
-        let sealed = catalog.sealed_under(key).await.unwrap();
-        assert_eq!(sealed.top_digest(), catalog.sealed_under(key).await.unwrap().top_digest(), "holder and replay derive one image");
-        let root = written(&sealed, catalog, store).await;
-        BoundedCatalog::install(root, store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(cache)).await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn an_announce_under_the_generation_every_page_counts_changes_nothing() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let first = KeyName { domain: incarnation(), generation: 1 };
-        let installed = announced(1, first, &store, &cache).await;
-        assert_eq!(installed.fold().page_keys().collect::<Vec<_>>(), [first]);
-        assert!(!installed.reseal_pending(first));
-        let again = installed.sealed_under(first).await.unwrap();
-        assert_eq!(again.fold().page_keys().collect::<Vec<_>>(), [first]);
-        assert!(again.write_delta(&installed, installed.at()).unwrap().pages.len() == 1, "only the top page is written");
-    }
-
-    #[tokio::test]
-    async fn a_rotation_reseals_a_catalog_larger_than_the_budget_over_several_roots_within_the_budget() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let budget = MemoryBudget::new(4 * RESEAL_BYTES);
-        let cache = PageCache::new(Arc::clone(&budget));
-        let (first, second) = (KeyName { domain: incarnation(), generation: 1 }, KeyName { domain: incarnation(), generation: 2 });
-        let mut catalog = announced(8, first, &store, &cache).await;
-        let root = |catalog: &BoundedCatalog| ObjectRef { name: root_name(catalog.incarnation(), catalog.at()), digest: catalog.top_digest() };
-        let reach = |catalog: &BoundedCatalog| {
-            use futures::TryStreamExt as _;
-            BoundedCatalog::reachable_pages(root(catalog), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
-                .try_collect::<std::collections::BTreeSet<_>>()
-        };
-        let before = reach(&catalog).await.unwrap();
-        let mut roots = 0;
-        while catalog.reseal_pending(second) {
-            catalog = reannounced(&catalog, second, &store, &cache).await;
-            roots += 1;
-            assert!(roots <= 16, "re-sealing makes progress every root");
-        }
-        assert!(roots > 1, "eight tables do not fit one root's budget");
-        assert_eq!(catalog.fold().page_keys().collect::<Vec<_>>(), [second], "no page names the retired generation");
-        assert!(catalog.fold().resealing.is_none());
-        assert!(budget.peak_bytes() <= budget.limit_bytes());
-        let after = reach(&catalog).await.unwrap();
-        let tables: std::collections::BTreeSet<_> = before.iter().filter(|key| !key.as_str().contains('-')).collect();
-        assert!(after.iter().all(|key| !tables.contains(key)), "every leaf and table page of the first root was renamed");
-        for table in 0..8 {
-            assert_eq!(catalog.tries(&TableRef::new("public", &format!("t{table}"))).await.unwrap().files().len(), 1);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_fork_child_drains_its_parents_generation_without_rotating() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let parent = KeyName { domain: incarnation(), generation: 1 };
-        let installed = announced(8, parent, &store, &cache).await;
-        let child = Incarnation([4; 32]);
-        let own = KeyName { domain: child, generation: 1 };
-        let mut catalog = installed.reincarnate(child);
-        let mut roots = 0;
-        loop {
-            catalog = reannounced(&catalog, own, &store, &cache).await;
-            roots += 1;
-            if !catalog.fold().page_keys().any(|key| key == parent) { break; }
-            assert!(roots <= 16, "the child drains its parent's generation within a bounded number of its own roots");
-        }
-        assert_eq!(catalog.fold().page_keys().collect::<Vec<_>>(), [own]);
-        assert!(!catalog.reseal_pending(own));
-    }
-
     #[tokio::test]
     async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top() {
         use futures::TryStreamExt as _;
@@ -2217,8 +1862,7 @@ mod tests {
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
-            armed: BTreeMap::from([(([9; 32], 1), [8; 32])]), sealed: BTreeMap::from([(([7; 32], 2), 3)]),
-            pages: BTreeSet::from([([6; 32], 3)]), readable_from: Some(4), ..FoldImage::default() };
+            readable_from: Some(4), ..FoldImage::default() };
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();

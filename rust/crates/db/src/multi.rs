@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
 
-use rtdb_crypt::{KeyFailure, tokens::TokenAuthority};
+use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_format::journal::Record;
 use rtdb_index::{
     catalog::pressure::{Limits, UnannouncedBudget},
@@ -10,7 +10,7 @@ use rtdb_index::{
 };
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn, StreamId};
-use rtdb_store::{ObjectStore, StoredTokenKeys};
+use rtdb_store::{DatabaseKeys, ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
@@ -28,13 +28,12 @@ mod flush;
 mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod funded;
-mod key_reclaim;
-pub(crate) mod notices;
+mod reclaim;
+mod erase_ledger;
 mod obligations;
 mod obligation_sink;
 pub use obligation_sink::ObligationSink;
 pub use obligations::{Obligation, ObligationReason, ObligationSet};
-pub use notices::{DescendantWaker, WakeReason};
 pub(crate) mod fork;
 pub mod adapter_erase;
 pub mod backup;
@@ -53,7 +52,6 @@ pub use log_cell::LogCell;
 pub mod due;
 pub(crate) mod hold;
 mod pipeline;
-mod rotation;
 mod replay_protection;
 mod store_floor;
 pub(crate) mod store_hold;
@@ -63,9 +61,7 @@ use flush::FlushCut;
 pub(crate) use flush::page_cache;
 pub use pipeline::WritePipeline;
 use pipeline::{Append, AttemptError, Planned, receipt_for};
-use rotation::ArmedRotation;
-pub use rotation::RotationReceipt;
-pub use key_reclaim::{CopyRetention, ErasureObserver, ReclaimedKeys};
+pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
@@ -116,20 +112,6 @@ impl AppliedWatch {
     }
 }
 
-#[derive(Clone)]
-pub struct GenerationChecker {
-    keys: DatabaseKeys,
-}
-
-impl GenerationChecker {
-    pub async fn check(&self, generation: u64) -> Result<()> {
-        if self.keys.service().destroyed(self.keys.name(generation)).await? {
-            return Err(KeyFailure::Destroyed.into());
-        }
-        Ok(())
-    }
-}
-
 /// Passive handle that checks live journal quorum head without holding `MultiDatabase`.
 #[derive(Clone)]
 pub struct ExactQuorumHeadProbe {
@@ -164,12 +146,11 @@ impl QuorumHead {
     }
 }
 
-/// The committed head, the generation it reads with and the root it was built on, swapped whole on each install.
+/// The committed head and the root it was built on, swapped whole on each install.
 #[derive(Clone)]
 struct VerifiedExactState {
     incarnation: [u8; 16],
     head: HeadState,
-    generation: u64,
     root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
 }
@@ -177,7 +158,6 @@ struct VerifiedExactState {
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
 pub struct ExactMirrorView {
     pub head: HeadState,
-    pub generation: u64,
     pub root: Option<rtdb_maintenance::jobs::JobRoot>,
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
@@ -203,7 +183,6 @@ impl ExactQuorumMirror {
         }
         Some(ExactMirrorView {
             head: state.head.clone(),
-            generation: state.generation,
             root: state.root,
             committed_head: state.committed_head,
             probe: ExactQuorumHeadProbe { stream: self.stream.clone(), fresh: self.fresh.clone() },
@@ -212,6 +191,9 @@ impl ExactQuorumMirror {
 }
 
 pub use rtdb_index::fold_meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW};
+
+/// The erase backlog a deployment that names none runs with (`MultiOptions::erase_backlog`).
+pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 
 pub struct MultiOptions {
     pub database: Uuid,
@@ -225,8 +207,6 @@ pub struct MultiOptions {
     pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
-    /// How long the holder waits before waking the same lagging fork descendant again.
-    pub notice_cadence: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.
@@ -236,20 +216,21 @@ pub struct MultiOptions {
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
     pub stamps: Option<Arc<dyn crate::StampSource>>,
-    pub ledgers: Arc<crate::domain::Ledgers>,
+    /// The domain's key service narrowed to this database, which holds its token keys.
+    pub token_key_service: DatabaseKeys,
+    /// This database's custody group keys, in the key home under its fork family's lineage.
+    pub custody_keys: Arc<dyn rtdb_crypt::CustodyKeys>,
+    /// The most erases of this database that may wait for their erase job before a new one is refused
+    /// `Overloaded{erase}`.
+    pub erase_backlog: usize,
     /// The domain's units, which a writer seals through `sealing`.
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
-    /// The storage domain, whose objects the database's erasure notices are named under.
+    /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
-    pub erasure_observer: Option<Arc<dyn ErasureObserver>>,
-    /// The control plane's port for starting a parked descendant that owes one of this database's erasure notices.
-    pub waker: Option<Arc<dyn notices::DescendantWaker>>,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
     pub obligation_sink: Option<Arc<dyn ObligationSink>>,
     /// The pool's format gate, which a writer's format may not run past.
     pub format_gate: Option<Arc<dyn FormatGate>>,
-    /// How long past its retirement deadline a retired generation may wait for what still needs it: the erasure deadline.
-    pub retired_generation_grace: Duration,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
     pub domain_storage: crate::domain::DomainStorage,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
@@ -320,7 +301,6 @@ struct Writer {
     acknowledged: Lsn,
     recovering: bool,
     flush_pressure: bool,
-    rotation: Option<ArmedRotation>,
     /// When this writer last trimmed its log to records of the current epoch, by this node's clock: liveness only.
     trimmed_at: Timestamp,
 }
@@ -383,6 +363,11 @@ pub struct MultiDatabase {
     parking: bool,
     committed: Option<Committed>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
+    /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
+    ledger_reads: crate::domain::erase_ledger::LedgerReads,
+    /// The oldest erase-ledger state that a version written into this database's files since its newest root was
+    /// masked under: the next root's announce covers every erase newer than it.
+    unrooted: Option<rtdb_maintenance::jobs::LedgerMark>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
     assigned_follower: Weak<()>,
@@ -391,11 +376,6 @@ pub struct MultiDatabase {
     /// later catch-up refuses with it: nothing rebuilds a rewound journal.
     regressed: Option<Anomaly>,
     /// A scratch residence's lease on the root it installed last.
-    /// When each laggard descendant was last woken, so it is woken at most once per collection grace.
-    woken: std::collections::BTreeMap<Uuid, i64>,
-    /// While an ancestor's notice is applied, its `erase_by`: the erase applying it writes its own notice before the
-    /// `NoticeApplied` that folds the bound, and that notice has to carry it on to this incarnation's descendants.
-    applying_erase_by: Option<Timestamp>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -416,12 +396,14 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
         }
         let token_keys = Arc::new(StoredTokenKeys::new(
-            Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), stream.keys.domain(), 1,
+            Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.token_key_service.domain(), 1,
         ));
-        let tokens = TokenAuthority::new(options.database, Arc::clone(stream.keys.service()), stream.keys.domain(), token_keys.clone());
+        let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone())
+            .with_custody_keys(Arc::clone(&options.custody_keys));
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
+            database: options.database, keyrings: Arc::clone(options.units.keys()),
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
@@ -448,13 +430,13 @@ impl MultiDatabase {
             parking: false,
             committed: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
+            ledger_reads: crate::domain::erase_ledger::LedgerReads::default(),
+            unrooted: None,
             applied: tokio::sync::watch::channel(0).0,
             writer: None,
             assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
-            woken: std::collections::BTreeMap::new(),
-            applying_erase_by: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -462,11 +444,10 @@ impl MultiDatabase {
         })
     }
 
-    /// Creates the incarnation's first key generation and token keys; both are idempotent.
+    /// Creates the database's token keys; idempotent. Its units' keys
+    /// need no creating here: a publication creates its keyring, and the fork family's lineage key, at its first upload.
     pub(crate) async fn create_keys(&self) -> Result<()> {
-        self.stream.create_keys().await?;
-        self.options.units.keys().create(self.stream.keys.name(1)).await?;
-        self.token_keys.install(&self.stream.keys, 1).await
+        self.token_keys.install(&self.options.token_key_service, 1).await
     }
 
     pub fn retained_journal_bytes(&self) -> Option<u64> {
@@ -494,28 +475,13 @@ impl MultiDatabase {
     /// zero keeps only what is current.
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
-    /// Row erasure completes by rotating past the generation that sealed the erased rows and destroying it under a
-    /// reclamation grant; custody groups are generations of their own in the same key service.
+    /// Custody groups are keyed in the key home, by their fork family's lineage.
     pub fn with_row_custody(mut self) -> Result<Self> {
         self.row_custody = true;
         Ok(self)
     }
 
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
-
-    /// Token key `n` lives and dies with data generation `n`: `rotate_keys` installs the next one, and
-    /// `destroy_retired_generation` destroys both together.
-    pub async fn finish_token_rotation(&mut self, generation: u64, _unreadable_by: i64) -> Result<()> {
-        self.refresh().await?;
-        if self.state().generation < generation { return Err(no_writer()); }
-        self.token_keys.install(&self.stream.keys, generation).await.map(drop)
-    }
-
-    /// Token keys retire with their data generation, which only a reclamation grant destroys.
-    pub async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
-        Err(Anomaly::unsupported("rtdb/token-key-destruction",
-            "A token key is destroyed with its data generation, under a reclamation grant (destroy_retired_generation)"))
-    }
 
     pub fn incarnation(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -536,7 +502,6 @@ impl MultiDatabase {
             acknowledged: self.state().head,
             recovering: false,
             flush_pressure: false,
-            rotation: None,
             trimmed_at: (self.clock)(),
         });
         Ok(())
@@ -574,6 +539,10 @@ impl MultiDatabase {
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
         } else if obligation_sink::revokes_custody(request) {
+            // A failed revocation of the key is left to the due item the obligations arm.
+            if let Err(error) = self.revoke_custody_keys().await {
+                tracing::warn!(inc = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
+            }
             self.arm_obligations().await;
         }
         self.project_receipt(result?, scope)
@@ -597,18 +566,11 @@ impl MultiDatabase {
             Planned::Append(write) => write,
         };
         let tenure = self.authority()?;
-        if request.uses_erasure() && write_erases(&write)?
-            && let Err(error) = self.check_erase_storage(tenure).await
-        {
-            let pipeline = self.new_pipeline()?;
-            self.writer.as_mut().ok_or_else(no_writer)?.pipeline = pipeline;
-            return Err(error);
-        }
         let original = write.at;
         let (upper, receipts) = self.commit_one(tenure, write).await?;
-        // Before the rotation that `complete_erase_receipt` runs starts the erasure deadline.
+        // Before `complete_erase_receipt` arms the receipt.
         if request.uses_erasure() {
-            self.write_owed_notice(self.state().coordinates.position(original)?).await?;
+            self.write_owed_ledger_entry(self.state().coordinates.position(original)?).await?;
         }
         if request.window.before.is_none() {
             let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
@@ -690,10 +652,46 @@ impl MultiDatabase {
     /// The applied head: the live index over the current catalog, and the fold metadata.
     /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
     pub fn head(&self) -> HeadState {
-        match &self.committed {
+        let head = match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
             None => crate::head::empty(self.options.database, &self.catalogs),
+        };
+        head.with_lineage_erasures(self.ledger_reads.current())
+    }
+
+    /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next announce.
+    pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
+        self.unrooted = Some(match self.unrooted.take() {
+            Some(unrooted) => unrooted.earliest(mark),
+            None => mark.clone(),
+        });
+    }
+
+    /// Covers this database's newest root for every erase of its chain newer than what its unrooted versions were
+    /// masked under: an entry written while a cut uploaded, or after a job was planned, is run by this writer for its
+    /// own new root, since the issuer's Erasure timer does not know the root exists.
+    pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
+        let Some(mark) = self.unrooted.take() else { return Ok(()) };
+        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect();
+        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        for issuer in chain {
+            let newest = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, issuer).await?.last().copied();
+            if newest > mark.newest(*issuer.as_bytes()) {
+                self.options.domain_storage.run_erasures(issuer).await?;
+            }
         }
+        Ok(())
+    }
+
+    /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost incarnations
+    /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
+    pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
+        let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect()).unwrap_or_default();
+        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, &chain).await?;
+        Ok(())
     }
 
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
@@ -708,14 +706,15 @@ impl MultiDatabase {
                 "The requested basis has not applied"));
         }
         Ok(HeadState {
-            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?,
+            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?
+                .with_lineage_erasures(self.ledger_reads.current()),
             catalog: Arc::clone(&head.catalog),
             meta: Arc::clone(&head.meta),
         })
     }
 
     /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
-    /// as its first record, then raises the format floor and finishes a pending erasure.
+    /// as its first record, then raises the format floor, finishes a pending erasure and destroys revoked custody keys.
     /// Registering under the new tenure ends every earlier one, so it collects what an earlier tenure uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
@@ -730,7 +729,8 @@ impl MultiDatabase {
                 self.collect_or_warn().await;
             }
             self.raise_format_floor(tenure).await?;
-            self.finish_pending_erasure().await
+            self.finish_pending_erasure().await?;
+            self.revoke_custody_keys().await.map(drop)
         }.await;
         if started.is_err() {
             self.withdraw_writer();
@@ -754,8 +754,7 @@ impl MultiDatabase {
     fn publish_exact_mirror(&self) {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
             incarnation: self.incarnation(),
-            head: self.durable_transactions().head().clone(),
-            generation: state.generation,
+            head: self.durable_transactions().head().with_lineage_erasures(self.ledger_reads.current()),
             root: self.job_root(),
             committed_head: state.head.0,
         });
@@ -771,10 +770,10 @@ impl MultiDatabase {
         Ok(())
     }
 
-    /// The assigned follower's applied head and key generation.
-    pub fn follower_head(&self, owner: &Arc<()>) -> Result<(HeadState, u64)> {
+    /// The assigned follower's applied head.
+    pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
         let state = self.follower_state(owner)?;
-        Ok((state.transactions.head().clone(), state.generation))
+        Ok(state.transactions.head().with_lineage_erasures(self.ledger_reads.current()))
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
@@ -791,7 +790,6 @@ impl MultiDatabase {
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
         state.require_retained_store_delivery(&self.stream, turn.retained_from(), basis, ranges).await?;
-        self.check_generation(state.generation).await?;
         turn.require_unexpired(self.upper())
     }
 
@@ -808,18 +806,6 @@ impl MultiDatabase {
         let state = self.follower_state(owner)?;
         let cut = state.transactions.head().cut();
         Ok((cut.basis, state.coordinates.position(state.head)?))
-    }
-
-    pub async fn check_generation(&self, generation: u64) -> Result<()> {
-        self.generation_checker().check(generation).await
-    }
-
-    pub fn generation_checker(&self) -> GenerationChecker {
-        GenerationChecker { keys: self.stream.keys.clone() }
-    }
-
-    pub fn generation(&self) -> Option<u64> {
-        self.committed.as_ref().map(|state| state.generation)
     }
 
     /// Watches the journal position this residence has applied, and the journal past it.
@@ -877,7 +863,6 @@ impl MultiDatabase {
         let at = next(self.state().head)?;
         let mut entry = Entry {
             epoch: tenure.epoch,
-            generation: self.state().generation,
             record,
             witnessed: Vec::new(),
         };
@@ -951,24 +936,14 @@ impl MultiDatabase {
     }
 
     async fn append_control(&mut self, tenure: Tenure, record: Record) -> Result<()> {
-        self.append_control_in_generation(tenure, self.state().generation, record)
-            .await
-    }
-
-    async fn append_control_in_generation(
-        &mut self,
-        tenure: Tenure,
-        generation: u64,
-        record: Record,
-    ) -> Result<()> {
         Box::pin(async move {
-        let write = self.reserve_control(tenure, generation, record)?;
+        let write = self.reserve_control(tenure, record)?;
         self.commit_one(tenure, write).await?;
         Ok(())
         }).await
     }
 
-    fn reserve_control(&mut self, tenure: Tenure, generation: u64, record: Record) -> Result<Append> {
+    fn reserve_control(&mut self, tenure: Tenure, record: Record) -> Result<Append> {
         self.authority()?;
         let at = self.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
@@ -978,7 +953,6 @@ impl MultiDatabase {
             settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
-                generation,
                 record,
                 witnessed: Vec::new(),
             },
@@ -1000,6 +974,7 @@ impl MultiDatabase {
     async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         self.replay(None).await?;
+        self.refresh_ledgers().await?;
         if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.tenure.epoch) {
             self.tenure = None;
             self.withdraw_writer();
@@ -1162,18 +1137,8 @@ fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
 }
 
-fn write_erases(write: &Append) -> Result<bool> {
-    let Record::Tx { payload, .. } = &write.entry.record else {
-        return Err(missing_receipt());
-    };
-    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
-        return Err(missing_receipt());
-    };
-    Ok(tx.erases())
-}
-
 fn erasure_pending() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending", "The erase receipt is waiting for durable key retirement")
+    Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending", "The erase receipt is waiting for its erase-ledger entry")
 }
 
 fn missing_receipt() -> Anomaly {

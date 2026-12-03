@@ -1,7 +1,7 @@
 //! Restoring a database in place, to a time in its own history.
 //!
 //! A restore keeps the incarnation, its journal, its keys and every piece of monotone or erasure state: erase
-//! deadlines, notices, ancestors, holds and pins, grants, custody revocations and transfers, and the Store floors.
+//! deadlines, notices, ancestors, holds and pins, custody revocations and transfers, and the Store floors.
 //! It rolls the definitions back to those set by the restore's time, drops the custody groups created after it that
 //! nothing has revoked or released, and caps every file the catalog admitted up to the restore as a fork caps its
 //! parent's, so the history after that time reads as never written; erases are never capped, so an erase between that
@@ -91,6 +91,7 @@ impl FoldMeta {
         let FoldMeta {
             head,
             lineage,
+            edge,
             store_history_floor,
             last_store_reading,
             store_writer_fences,
@@ -104,12 +105,10 @@ impl FoldMeta {
             store_holds,
             attached,
             format_floor,
-            grants,
             history_window_micros,
             fork_depth,
             succeeds_loss,
             ancestors,
-            successors,
             fork_pins,
             pins,
             mut fork_caps,
@@ -139,6 +138,7 @@ impl FoldMeta {
         Ok(Self {
             head,
             lineage,
+            edge,
             store_history_floor,
             last_store_reading,
             store_writer_fences,
@@ -152,12 +152,10 @@ impl FoldMeta {
             store_holds,
             attached,
             format_floor,
-            grants,
             history_window_micros,
             fork_depth,
             succeeds_loss,
             ancestors,
-            successors,
             fork_pins,
             pins,
             fork_caps,
@@ -294,6 +292,7 @@ mod tests {
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
         assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.restores(), &[restore::<[u8; 16]>(300)]);
+        assert_eq!(restored.lineage(), rtdb_types::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
         Ok(())
     }
@@ -308,18 +307,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn restore_keeps_later_successor_notice_cursors() -> Result<()> {
-        use crate::fold_meta::FoldMetaEffect;
-        let (ancestor, successor) = ([7; 16], [8; 16]);
-        let meta = at(9, 900).with_ancestors(ancestor, 1, 1, &FoldMeta::new(ancestor))
-            .apply(FoldMetaEffect::NoticeApplied { ancestor: successor, position: 12, erase_by: Timestamp(1200) })?;
-
-        let restored = meta.restored(restore(300))?;
-        assert_eq!(restored.successors(), meta.successors());
-        assert_eq!(restored.successor_applied(successor), 12);
-        Ok(())
-    }
 
     #[test]
     fn a_revocation_after_the_restores_time_stays_in_force_and_a_group_created_after_it_is_gone() -> Result<()> {

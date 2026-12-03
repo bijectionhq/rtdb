@@ -24,16 +24,14 @@ impl CatalogMetrics for NodeMetrics {
         let (Some(catalog), Some(factory)) = (self.catalog.upgrade(), self.factory.upgrade()) else { return Ok(CatalogRows::new(Vec::new(), self.memory.reserve(0)?)); };
         let databases = catalog.open_database_snapshot(&self.memory)?;
         let metrics_per_database = if cfg!(feature = "checkpoint-bench") { 14 } else { 12 };
-        let forced = factory.forced_unreadable.len();
         let restoring: Vec<_> = databases.rows().iter().map(|database| database.trie_catalog().restoring_indexes()).collect();
         let restoring_tables: usize = restoring.iter().map(|restoring| restoring.tables().count()).sum();
         let bound = databases.rows().iter().try_fold(8192usize, |bytes, database| database.name().len().checked_add(1024).and_then(|size| size.checked_mul(metrics_per_database)).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow))?;
-        let bound = forced.checked_mul(1024).and_then(|size| bound.checked_add(size)).ok_or_else(overflow)?;
         let bound = restoring.iter().flat_map(|restoring| restoring.tables())
             .try_fold(bound, |bytes, (table, _)| table.schema.len().checked_add(table.table.len()).and_then(|size| size.checked_add(1024)).and_then(|size| bytes.checked_add(size)))
             .ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bound)?;
-        let mut rows = Vec::with_capacity(15 + databases.rows().len() * metrics_per_database + forced + restoring_tables);
+        let mut rows = Vec::with_capacity(15 + databases.rows().len() * metrics_per_database + restoring_tables);
         let push_allocator = |rows: &mut Vec<CatalogMetric>, allocator: &str, database: &str, allocated: usize, limit: usize| {
             let tags = BTreeMap::from([("allocator".into(), allocator.into()), ("database".into(), database.into())]);
             rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: allocated as f64 });
@@ -86,7 +84,6 @@ impl CatalogMetrics for NodeMetrics {
         }
         rows.push(CatalogMetric::Gauge { name: "rtdb.cache.retained.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: factory.cache.retained_bytes() as f64 });
         rows.push(CatalogMetric::Gauge { name: "rtdb.cache.limit.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: factory.cache.limit_bytes() as f64 });
-        rows.extend(factory.forced_unreadable.rows());
         if let Some(plans) = self.shared_plans.upgrade() {
             let stats = plans.stats();
             for (name, count) in [

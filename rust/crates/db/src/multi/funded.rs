@@ -87,7 +87,7 @@ impl MultiDatabase {
         if !self.supports_funded_transact() || !clock.funded_offers_for(self.incarnation()).await {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
-        self.require_armed_rotation()?;
+        self.require_armed_erasure()?;
         let mut held = self.admit(request)?;
         let buffers = Arc::clone(&self.options.buffers);
         let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);
@@ -112,7 +112,6 @@ impl MultiDatabase {
         if let Some(appointment) = managed {
             self.check_managed_appointment(tenure.epoch, appointment, observed).await?;
         }
-        let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
         let features = if managed.is_some() { MANAGED_APPOINTMENT_FEATURES }
@@ -123,7 +122,7 @@ impl MultiDatabase {
             pipeline.decide_funded(frame, request, reads, now, features, &claims, scope, funding, record_limit);
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
-        let mut write = match plan(decision, tenure, generation, coordinates)?.holding(held) {
+        let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return self.project_receipt(receipt, scope).map(Ordered::Published),
             Planned::Append(write) => write,
         };

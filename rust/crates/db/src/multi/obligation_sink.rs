@@ -7,8 +7,7 @@ use uuid::Uuid;
 use super::{MultiDatabase, ObligationSet};
 
 /// Arms the control plane's due items for a database. A holder calls it after each durable commit that changes what
-/// the database owes (an erase, the start of a key rotation, a `KeyRetirement`, an applied erasure notice, a custody
-/// revocation) and before that commit is acknowledged to its caller.
+/// the database owes (an erase, or the `EraseRecorded` that arms it) and before that commit is acknowledged to its caller.
 pub trait ObligationSink: Send + Sync {
     /// `set` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner sets each
     /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline

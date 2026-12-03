@@ -764,7 +764,6 @@ mod tests {
             },
             intake: base.history().intake().clone(),
             version: announcement.codec,
-            keys: announcement.keys.clone(),
             root: BASE_IMAGE_ROOT,
             fold: announcement.fold,
             tables: vec![],
@@ -808,7 +807,6 @@ mod tests {
                 &checkpoint,
             ),
             codec: 1,
-            keys: vec![],
             fold: [5; 32],
             t_through: Timestamp(0),
         }

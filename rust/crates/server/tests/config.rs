@@ -298,7 +298,6 @@ const DOMAIN_STORAGE: &str = "domainStorage:
   prefix: cells/one
   domain: pool-a
   collectionInterval: PT5M
-  retiredGenerationGrace: P2D
   jobInterval: PT10S
   keyService:
     primaryBucket: keys-primary
@@ -315,7 +314,6 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.prefix.as_deref(), Some("cells/one"));
     assert_eq!(settings.domain.as_str(), "pool-a");
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
-    assert_eq!(settings.retired_generation_grace, Duration::from_secs(2 * 24 * 60 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
     let rtdb_server::config::KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } = &settings.key_service
     else { panic!("expected bucket key media") };
@@ -327,11 +325,12 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(replica_kms_key.region(), "eu-west-1");
 
     let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "")
-        .replace("  retiredGenerationGrace: P2D\n", "").replace("  jobInterval: PT10S\n", "");
+        .replace("  jobInterval: PT10S\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
     assert_eq!(settings.prefix, None);
     assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
-    assert_eq!(settings.retired_generation_grace, Duration::from_secs(7 * 24 * 60 * 60));
+    assert!(decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", "  jobInterval: PT10S\n  retiredGenerationGrace: P2D\n")).is_err(),
+        "key generations are gone, and so is their grace");
     assert_eq!(settings.job_interval, Duration::from_secs(30));
     assert!(decode(&DOMAIN_STORAGE.replace("jobInterval: PT10S", "jobInterval: PT0S")).is_err());
     assert!(decode("server: null").unwrap().domain_storage.is_none());

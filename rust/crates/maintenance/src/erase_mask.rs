@@ -1,6 +1,18 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
-use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, kernel::Pos};
+use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, kernel::Pos};
+
+/// An erase a successor applies (IDEAL §6.2): every version of its subjects at or below its admission time `t_e` is
+/// dropped, whichever database wrote it, and every later version is new data and kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedErase {
+    pub t_e: Timestamp,
+    pub iids: Arc<BTreeSet<Iid>>,
+}
+
+impl ScopedErase {
+    pub fn erases(&self, iid: Iid, system_from: Timestamp) -> bool { system_from <= self.t_e && self.iids.contains(&iid) }
+}
 
 /// One erase of a table: where it committed, and how many pages of the subjects it removed its source holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

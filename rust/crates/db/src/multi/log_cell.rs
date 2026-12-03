@@ -148,7 +148,7 @@ impl LogCell {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let mut database = self.storage.residence(inc, rtdb_identity::NodeKey::generate()?.signer()).await?;
+        let mut database = self.storage.residence(inc).await?;
         database.open_writer(won).await?;
         Ok(database)
     }

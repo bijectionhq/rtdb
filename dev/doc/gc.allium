@@ -45,7 +45,20 @@ use "./db.allium" as db
 -- An object in the storage domain: a published file under the object prefix, or a catalog page under the catalog prefix.
 -- See: rtdb_format::keys::published_object_key, index/src/catalog/pages.rs (page_key)
 value StoredObject {
+    -- Each is a unit whose header names the publication keyring it is sealed under.
     key: String
+    keyring: PublicationKeyring
+}
+
+entity PublicationKeyring {
+    -- One publication's page keys, in the key home under its fork family's lineage key: a cut's files for one table, a root's pages, a job's outputs or an erasure notice with its pages.
+    -- Its writer creates it before the first object it covers is uploaded, and records the name of every object it covers in one update before the Publish or Announce that names them is appended.
+    -- A retired keyring opens nothing, and a node stops opening its objects, from a cache or anywhere else, once its lease of the keyring ends.
+    -- See: storage/src/sealing/keyrings.rs (UnitKeyrings, PublicationKeys)
+    lineage: Bytes
+    id: Bytes
+    names: Set<String>
+    retired: Boolean
 }
 
 value RootRef {
@@ -110,9 +123,19 @@ entity LineageManifest {
     edges: Set<ForkEdge>
 }
 
+entity BirthRecord {
+    -- One per database, `family/<database>`, written before its birth root: the parent it was forked from, or itself for a database that founded its fork family.
+    -- Following birth records from a database to the one that names itself finds the founder, whose lineage keys every fork of the family shares.
+    -- A disposed database's record goes with its lineage manifest, once its last fork child's disposal has finished, so a descendant's walk to the founder never meets a gap.
+    -- There is no backfill: a database born before birth records existed has none, and refuses an operation that needs its family's keys.
+    -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), db/src/domain/collection.rs (forget_ended)
+    database: Bytes
+    parent: Bytes
+}
+
 entity RetirementRecord {
     -- Written by the holder that cuts a root, as `collection/retired/<database>/<at>-<root>`, before the root is registered and before its `Announce`.
-    -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page, published objects and unit keys.
+    -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the holder's committed catalog, so it is true whether or not the `Announce` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them.
@@ -138,10 +161,12 @@ entity TenureTag {
     -- Written as `tags/<database>/<epoch>/<key>` before a published object, catalog page or root object is uploaded, by the unit store a writer of `database` under tenure `epoch`, or a worker on its job, seals through.
     -- A pass removes the tag of an object an announced root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
     -- A disposal sweeps its database's tags.
+    -- A tag names the keyring its object is sealed under, so a pass finds the keyring of an upload that was never published.
     -- See: db/src/domain/tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
     object: StoredObject
     database: Bytes
     epoch: Integer
+    keyring: PublicationKeyring
 }
 
 rule HolderRegistersRoots {
@@ -178,14 +203,13 @@ rule CollectionPass {
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once the registry records that root as announced.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
-    -- A unit key goes only if its generation is already destroyed; one that is not is left to the keyring step and does not hold its record.
     -- A record goes once nothing it retires is left.
     -- An object the database uploaded under a tenure that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
     -- A tenure has ended once its database is disposed or a later tenure has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
-    -- Tags do not bound an erase: an erasure rewrite condemns each file of a fork ancestor it supersedes, and the eraser's reclaim pass deletes a condemned file from its δ_e's destroy time (`erase_condemned`).
-    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4), but a copy an erase condemned.
-    -- The keyring step, puncturing the keys of what the pass deleted and deleting a keyring once its objects are gone, is the `puncture_retired` hook.
+    -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
+    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
+    -- Each deletion punctures the deleted object's subtree in the keyring it was sealed under (`puncture_retired`), and a keyring left with no stored object is retired (RetireEmptiedKeyring).
     -- See: db/src/domain/collection.rs (collect_db)
     when: CollectionPass(database)
 
@@ -258,6 +282,7 @@ rule DisposalPass {
     -- A disposal writes its final `RetirementRecord` before it deregisters the database's roots, keeping each pin whose child is neither disposed nor registered.
     -- Once no pin is needed and every record is carried out, the pass sweeps the database's own prefixes, keeping what a lineage member's current root reaches.
     -- The swept database then leaves its parent's children, and a disposed parent left childless and swept leaves its own parent's in turn.
+    -- A database's lineage manifest and its BirthRecord go together, once it is swept and childless.
     when: DisposalPass(database)
 
     requires: disposed(database)
@@ -321,6 +346,22 @@ deferred recorded
 deferred reached_by_any_current_root
     -- Whether a current root of any database reaches the object.
 
+rule RetireEmptiedKeyring {
+    -- A pass that deletes an object retires the keyring the object was sealed under, or that its tag names, once nothing that keyring covers is stored.
+    -- A published keyring is emptied once none of the objects it names remains; one that names none, its publication never published, once every tenure that tagged an upload with it has ended.
+    -- A keyring leaves only with its objects, so an object a root reaches always opens.
+    -- A disposed incarnation's sweep deletes its erase ledger and its erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
+    -- See: db/src/domain/collection.rs (puncture_retired, sweep_disposed)
+    when: DeleteUnreachable(o)
+
+    let ring = o.keyring
+
+    requires: not StoredObject.all.any(x => x.keyring = ring)
+
+    ensures:
+        ring.retired = true
+}
+
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.
     -- Registration precedes announcement, so a reader that installs an announced root finds every page and file it names.
@@ -338,29 +379,14 @@ deferred live_descriptor_objects
     -- A derived file a `Retirement` dropped is in no descriptor and so in no root after the one that dropped it.
     -- See: db/src/domain/collection.rs (DomainStorage::reach)
 
-contract KeyLedgerGrant {
-    @invariant ExclusiveRevision
-        -- A writer updates a key register by claiming the next revision exclusively.
-        -- Within `data/<domain>/`, `erasures/` stores generation-sealed notices and `ledger/` stores control revisions.
-        -- Every committed revision occupies its slot for the lifetime of the register.
-        -- With server-side offsets, remote head lookup requests one key per revision probe.
-        -- Other remote backends walk the revision prefix once per head lookup.
-
-    @invariant KeyRetention
-        -- A live lease or a foreign reference in the key register retains the named key.
-        -- A committed grant closes the key to allocation, leases and new references in that register.
-        -- The register commits the holder's signature with the grant.
-        -- A retry observes the durable settlement, or reissues an unsettled grant after checking live retention.
-        -- A holder attests a legacy grant missing a signature or signing key at its installed epoch after the same retention check.
+contract ErasureObjects {
+    @invariant CreateOnly
+        -- Within `data/<domain>/`, `erase-ledger/` stores erase ledger entries and `patches/` erasure patches, each sealed under its publication's keyring and written once.
 }
 
 contract UnitCacheRevocation {
-    @invariant RevokedGeneration
-        -- Local generation eviction removes the unit key and its resident or spilled cache entries before completion.
-        -- An unwrap or a plaintext cache fill started before revocation cannot reinstall that generation locally.
-
     @invariant LiveUnwrap
-        -- A unit-key lease starts before the provider unwrap.
+        -- A keyring lease starts before the provider unwrap.
         -- An unwrap that finishes at or after the lease cutoff is discarded and reopened under a fresh lease.
         -- If the fresh unwrap also finishes at or after its cutoff, the caller gets a retryable provider error.
 }

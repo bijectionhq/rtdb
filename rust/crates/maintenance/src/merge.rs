@@ -812,6 +812,12 @@ impl SegmentCompactor {
                     events.retain(|event| latest.get(&event.iid).is_none_or(|erased| *erased <= admitted));
                 }
             }
+            if !job.scoped_erases.is_empty() {
+                for (_, events) in &mut pages {
+                    events.retain(|event| event.op == EventOp::Erase
+                        || !job.scoped_erases.iter().any(|erase| erase.erases(event.iid, event.system_from)));
+                }
+            }
             for (segment, events) in pages {
                 if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
@@ -1075,7 +1081,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                revoked_custody: Default::default(), erasure: None, horizon: None,
+                revoked_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             };
             let path = directory.path().join(format!("{}.arrow", job.table.table));
             let initial = MergeOutput::pending(path, None, &[], schema.clone());
@@ -1124,7 +1130,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Pos(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), erasure: None, horizon,
+            revoked_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -1181,7 +1187,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("public", "docs"), base: Pos(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            revoked_custody: Default::default(), erasure: Some(erasure), horizon: None,
+            revoked_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
         };
         let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
         let mut output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;

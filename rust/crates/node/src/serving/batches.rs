@@ -295,10 +295,11 @@ mod tests {
             live.freeze(key(txs[1])).unwrap()
         };
         let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
-        for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
+        let stores = |_: &TableRef| Arc::clone(&store);
+        for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_replication::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
+        let later = rtdb_replication::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap();
         let data = later.iter().find(|record| catalog.published_table(record).unwrap() == &docs()).unwrap().publication().outputs[0].name;
         for (at, record) in (7..).zip(later) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();

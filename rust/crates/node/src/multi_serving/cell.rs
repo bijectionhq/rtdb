@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
-use rtdb_storage::cache::BufferPool;
+use rtdb_storage::{cache::BufferPool, sealing::keyrings::UnitKeyrings};
 use rtdb_store::{MemoryStore, ObjectStore};
 use rtdb_stream_journal::{JournalId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
@@ -45,15 +45,15 @@ impl TestCell {
             buffer_bytes: 1 << 20,
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
-            notice_cadence: Duration::from_secs(5 * 60),
-            retired_generation_grace: Duration::from_secs(7 * 24 * 60 * 60),
             artefact_kinds: Vec::new(),
-            erasure_observer: None,
             read_cache: None,
             plaintext_cache: None,
+            lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
+            journal_keys: rtdb_db::KeyHomeJournalKeys::in_memory(),
+            erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
         };
         let storage = DomainStorage::new(
-            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), options,
+            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
         ).unwrap().with_stamps(stamps);
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));

@@ -710,6 +710,10 @@ impl Storage for NodeStorage {
             Ok(())
         })
     }
+
+    fn erase(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move { self.agent()?.residences.storage().run_erasures(db.0).await.map(drop) })
+    }
 }
 
 /// One database this node writes, as the cell lifecycle acts on it.

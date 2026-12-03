@@ -99,11 +99,10 @@ impl ReadTiers {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::SocketAddr, ops::Range, path::Path, sync::atomic::{AtomicUsize, Ordering}, time::{Duration, Instant}};
+    use std::{net::SocketAddr, ops::Range, path::Path, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
     use async_trait::async_trait;
-    use rtdb_crypt::{KeyService as _, LocalKeyService};
-    use rtdb_types::{MemoryBudget, kernel::{Incarnation, KeyName}};
+    use rtdb_types::MemoryBudget;
 
     use super::*;
     use crate::{
@@ -113,12 +112,12 @@ mod tests {
         object_store::sha256,
         peer_cache::MAX_PEER_RANGE_BYTES,
         peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection},
-        sealing::{unit_keys::{UNIT_KEY_LEASE, UnitKeys}, unit_store::UnitStore},
+        sealing::{keyrings::{ManualClock, UnitKeyrings}, unit::UnitHeader, unit_store::UnitStore},
     };
 
-    const GENERATION: KeyName = KeyName { domain: Incarnation([6; 32]), generation: 1 };
+    const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
 
-    /// A provider that counts its requests for objects other than unit keys, heads included.
+    /// A provider that counts its requests, heads included.
     #[derive(Default)]
     struct Provider { inner: MemoryStore, reads: AtomicUsize }
 
@@ -130,14 +129,14 @@ mod tests {
     impl ObjectStore for Provider {
         fn permits_shared_read_cache(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-            if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
+            self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.head(key).await
         }
-        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); } self.inner.get_expecting(key, sha256).await }
-        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); } self.inner.get_expecting_sealed(key, expected).await }
+        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting_sealed(key, expected).await }
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-            if !key.as_str().starts_with("unit-keys/") { self.reads.fetch_add(1, Ordering::SeqCst); }
+            self.reads.fetch_add(1, Ordering::SeqCst);
             self.inner.get(key).await
         }
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
@@ -182,36 +181,29 @@ mod tests {
     /// One node or worker of the zone: its disk cache, and the domain's units read through it.
     struct Node { _directory: tempfile::TempDir, cache: Arc<DiskCache>, tiers: Arc<ReadTiers>, units: UnitStore }
 
-    struct Domain { provider: Arc<Provider>, service: Arc<LocalKeyService>, clock: Arc<parking_lot::Mutex<Duration>>, memory: Arc<MemoryBudget> }
+    struct Domain { provider: Arc<Provider>, keys: Arc<UnitKeyrings>, clock: Arc<ManualClock>, memory: Arc<MemoryBudget> }
 
     impl Domain {
         async fn new() -> Self {
-            let service = Arc::new(LocalKeyService::default());
-            service.create(GENERATION).await.unwrap();
-            let domain = Self {
-                provider: Arc::new(Provider::default()), service, clock: Arc::default(), memory: MemoryBudget::new(1 << 30),
-            };
-            domain.node().await.units.keys().create(GENERATION).await.unwrap();
-            domain
+            let clock = Arc::new(ManualClock::default());
+            let keys = UnitKeyrings::memory(clock.clone()).await.unwrap();
+            Self { provider: Arc::new(Provider::default()), keys, clock, memory: MemoryBudget::new(1 << 30) }
         }
 
         async fn node(&self) -> Node {
             let directory = tempfile::tempdir().unwrap();
             let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default()).unwrap();
-            let (start, clock) = (Instant::now(), Arc::clone(&self.clock));
-            let keys = UnitKeys::new(self.provider.clone(), self.service.clone(), Arc::clone(&self.memory))
-                .with_clock(Arc::new(move || start + *clock.lock()));
             let provider: Arc<dyn ObjectStore> = self.provider.clone();
             let tiers = Arc::new(ReadTiers::new(Arc::clone(&cache), ObjectKey::new("domain/test").unwrap(), Arc::clone(&provider)).unwrap());
-            let units = UnitStore::new(provider, Arc::new(keys)).with_read_tiers(Arc::clone(&tiers));
+            let units = UnitStore::new(provider, Arc::clone(&self.keys)).with_read_tiers(Arc::clone(&tiers));
             Node { _directory: directory, cache, tiers, units }
         }
 
-        /// A catalog page written under the domain's generation, and the digest its parent records for it.
+        /// A catalog page written under a publication keyring, and the digest its parent records for it.
         async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
             let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
             let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-            node.units.untagged_sealing(GENERATION).put(&key, body.clone()).await.unwrap();
+            node.units.untagged_publication(LINEAGE).put(&key, body.clone()).await.unwrap();
             let digest = sha256(&body);
             (key, body, digest)
         }
@@ -234,7 +226,7 @@ mod tests {
         let node = domain.node().await;
         let key = ObjectKey::new("~objects/a/0").unwrap();
         let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-        node.units.untagged_sealing(GENERATION).put(&key, body.clone()).await.unwrap();
+        node.units.untagged_publication(LINEAGE).put(&key, body.clone()).await.unwrap();
 
         assert_eq!(node.units.get(&key).await.unwrap(), body);
         let first = domain.provider.reads();
@@ -268,7 +260,7 @@ mod tests {
     async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-        let stored = node.units.untagged_sealing(GENERATION).put_unit(&key, body.clone()).await.unwrap();
+        let stored = node.units.untagged_publication(LINEAGE).put_unit(&key, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.get(&key).await.unwrap();
         assert_eq!((stored.sha256, crate::sealing::unit::sealed_length(stored.length)), (sha256(&at_rest), at_rest.len() as u64));
         (key, body, ExpectedObject { sha256: stored.sha256, length: Some(stored.length) })
@@ -392,17 +384,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_destroyed_generations_cached_copy_does_not_open() {
+    async fn a_punctured_objects_cached_copy_does_not_open() {
         let domain = Domain::new().await;
         let node = domain.node().await;
         let (key, body, digest) = domain.page(&node).await;
         assert_eq!(node.units.get_expecting(&key, &digest).await.unwrap(), body);
         assert!(node.tiers.local(&key).is_some());
 
-        domain.service.destroy(&crate::reclaim::test_grants::condemn(GENERATION)).await.unwrap();
-        *domain.clock.lock() = UNIT_KEY_LEASE;
+        let seal = UnitHeader::parse(&key, &domain.provider.inner.get(&key).await.unwrap()).unwrap().seal;
+        domain.keys.puncture_object(&key, seal).await.unwrap();
+        domain.clock.advance(keyhome::L_KEY);
         let erased = node.units.get_expecting(&key, &digest).await.unwrap_err();
-        assert!(matches!(erased, Error::UnitErased { generation: 1, .. }), "{erased:?}");
+        assert!(matches!(erased, Error::UnitErased { .. }), "{erased:?}");
         assert!(matches!(node.units.get(&key).await.unwrap_err(), Error::UnitErased { .. }));
     }
 }

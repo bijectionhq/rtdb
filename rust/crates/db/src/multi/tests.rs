@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
+use rtdb_storage::sealing::keyrings::UnitKeyrings;
 use rtdb_store::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
@@ -29,33 +30,13 @@ impl crate::StampSource for Stamps {
     }
 }
 
-/// Every `forced_unreadable` call, and every `copy_retained` call, in order.
-#[derive(Default)]
-struct ForcedUnreadable(std::sync::Mutex<Vec<(Uuid, u64, Vec<Uuid>)>>, std::sync::Mutex<Vec<(Uuid, String, Uuid, crate::CopyRetention)>>);
-
-impl crate::ErasureObserver for ForcedUnreadable {
-    fn forced_unreadable(&self, database: Uuid, generation: u64, incarnations: &[Uuid]) {
-        self.0.lock().unwrap().push((database, generation, incarnations.to_vec()));
-    }
-
-    fn copy_retained(&self, eraser: Uuid, object: &str, holder: Uuid, retention: crate::CopyRetention) {
-        self.1.lock().unwrap().push((eraser, object.to_owned(), holder, retention));
-    }
-}
-
-impl ForcedUnreadable {
-    fn calls(&self) -> Vec<(Uuid, u64, Vec<Uuid>)> { self.0.lock().unwrap().clone() }
-
-    fn retained(&self) -> Vec<(Uuid, String, Uuid, crate::CopyRetention)> { self.1.lock().unwrap().clone() }
-}
-
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
-    forced: Arc<ForcedUnreadable>,
     stamps: Arc<Stamps>,
     logs: crate::LogCell,
     store: Arc<MemoryStore>,
     time: Arc<AtomicI64>,
+    keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
 }
 
@@ -69,34 +50,29 @@ impl Cell {
     }
 
     fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
-        Self::with_options(limits, fold_meta_limits, Duration::from_secs(60))
-    }
-
-    /// A cell whose retired generations outlast their retirement deadline by `grace`.
-    fn with_retired_generation_grace(grace: Duration) -> Self {
-        Self::with_options(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), grace)
-    }
-
-    fn with_options(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits, grace: Duration) -> Self {
-        Self::with_secrets(limits, fold_meta_limits, grace, Arc::new(rtdb_types::TestLineageSecret))
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), UnitKeyrings::in_memory())
     }
 
     /// A cell whose databases read their lineage secrets from `secrets`.
     fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
         Self::with_secrets(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), Duration::from_secs(60), secrets)
+            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, UnitKeyrings::in_memory())
+    }
+
+    /// A cell whose units are sealed under `keyrings`.
+    fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
+        Self::with_secrets(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings)
     }
 
     fn with_secrets(
-        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits, grace: Duration,
-        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
+        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>,
     ) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
         let stamps = Arc::new(Stamps::default());
-        let forced = Arc::new(ForcedUnreadable::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             drift_micros: 5,
@@ -108,25 +84,20 @@ impl Cell {
             buffer_bytes: 1 << 20,
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
             disposal_pace: Duration::from_secs(60),
-            notice_cadence: Duration::from_secs(60),
-            retired_generation_grace: grace,
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
-            erasure_observer: Some(forced.clone()),
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
+            journal_keys: crate::KeyHomeJournalKeys::in_memory(),
+            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
         };
-        let early = DomainOptions { retired_generation_grace: Duration::from_secs(59), ..options.clone() };
-        assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), early)
-            .err().map(|error| error.code), Some("rtdb.multi/retired-generation-grace".into()),
-            "a retired generation must outlast the unleased read window");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), options).unwrap().with_stamps(stamps.clone());
+            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_stamps(stamps.clone());
         let logs = crate::LogCell::new(storage.clone(), store.clone());
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { forced, stamps, logs, store, time, storage }
+        Self { stamps, logs, store, time, keyrings, storage }
     }
 
     /// Creates `inc` born `Cold` on the empty root.
@@ -180,37 +151,6 @@ async fn collect_all(cell: &Cell) -> crate::Collected {
         collected.pending += pass.pending;
     }
     collected
-}
-
-use rtdb_storage::reclaim::test_grants::condemn;
-
-#[tokio::test]
-async fn rotation_moves_writes_to_the_next_generation_and_a_grant_destroys_the_old_one_after_its_deadline() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    let receipt = writer.rotate_keys().await.unwrap();
-    assert_eq!((receipt.generation, writer.state().generation), (2, 2));
-    let (old, keys) = (writer.stream.keys.name(1), writer.stream.keys.clone());
-    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb/key-rotation-pending",
-        "the re-announced root still names the old generation");
-
-    for key in [2, 3] {
-        writer.transact(&put(key, key, "after")).await.unwrap();
-        writer.retained_root(None).await.unwrap();
-    }
-    cell.at(receipt.unreadable_by.0 - 1);
-    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb.store/key-retirement-early");
-    cell.at(receipt.unreadable_by.0);
-    assert_eq!(writer.destroy_retired_generation(&condemn(keys.name(2))).await.unwrap_err().code, "rtdb.store/key-grant");
-    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb/key-rotation-pending",
-        "the files and pages written before the rotation are still sealed under the old generation");
-    assert!(!keys.destroyed(1).await.unwrap());
-    assert!(writer.tx_status(&[1; 16]).await.is_ok());
-
-    let writer = writer.with_row_custody().unwrap();
-    assert!(writer.write_features().contains(&rtdb_tx::transact::ROW_CUSTODY));
 }
 
 #[tokio::test]
@@ -519,17 +459,25 @@ async fn a_fork_at_a_position_no_root_announces_refuses_as_basis_retired() {
 }
 
 #[tokio::test]
-async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reaches_their_files() {
+async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reaches_their_files() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let cell = Cell::new();
-    let unit_keys = |cell: &Cell, inc: Uuid| {
-        let (store, hex) = (cell.store.clone(), crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-        async move { store.list(Some(&rtdb_store::ObjectKey::new(format!("unit-keys/{hex}")).unwrap())).await.unwrap().len() }
+    let live = |cell: &Cell, rings: std::collections::BTreeSet<rtdb_types::kernel::KeyringId>| {
+        let keyrings = Arc::clone(&cell.keyrings);
+        async move {
+            let mut live = 0;
+            for ring in rings {
+                if keyrings.recorded_objects(ring).await.unwrap().is_some() { live += 1; }
+            }
+            live
+        }
     };
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited twice")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
+    let parents: std::collections::BTreeSet<_> = unit_rings(&cell).await.into_values().collect();
+    assert!(!parents.is_empty(), "the parent sealed its root's files under keyrings");
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -540,8 +488,6 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     grandchild.transact(&put(3, 3, "grandchild")).await.unwrap();
     grandchild.retained_root(None).await.unwrap();
-    assert!(grandchild.state().transactions.head().catalog.fold().sealed_keys()
-        .any(|key| key.domain == crate::head::incarnation(DATABASE)), "the grandchild's summary names the parent's generation");
 
     cell.storage.dispose(DATABASE).await.unwrap();
     cell.storage.dispose(CHILD).await.unwrap();
@@ -549,16 +495,16 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
         cell.at(10 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(unit_keys(&cell, DATABASE).await > 0, "the grandchild's root keeps the parent's unit key");
+    assert!(live(&cell, parents.clone()).await > 0, "the grandchild's root keeps the parent's keyrings");
     let mut reader = cell.reader(GRANDCHILD).await;
-    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the grandchild still reads the files sealed under its ancestor");
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the grandchild still reads the files sealed under its ancestor's keyrings");
 
     cell.storage.dispose(GRANDCHILD).await.unwrap();
     for step in 3..6 {
         cell.at(10 + step * 60_000_005);
         collect_all(&cell).await;
     }
-    assert!(unit_keys(&cell, DATABASE).await > 0, "a generation not yet destroyed keeps its unit key for the keyring step");
+    assert_eq!(live(&cell, parents).await, 0, "once no walked root reaches their objects, the ancestor's keyrings are retired");
 }
 
 #[tokio::test]
@@ -786,46 +732,11 @@ async fn a_tag_goes_once_a_root_reaches_its_object() {
 }
 
 #[tokio::test]
-async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    let sealed = |writer: &MultiDatabase| writer.state().transactions.head().catalog.fold().sealed_keys()
-        .collect::<std::collections::BTreeSet<_>>();
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    assert_eq!(sealed(&writer), [keys.name(1)].into());
-
-    writer.rotate_keys().await.unwrap();
-    writer.transact(&put(2, 2, "after")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    assert_eq!(sealed(&writer), [keys.name(1), keys.name(2)].into(), "the new flush is sealed under the new generation");
-    assert_eq!(writer.state().transactions.head().catalog.fold().page_keys().collect::<Vec<_>>(), [keys.name(2)],
-        "a catalog within one root's re-sealing budget moves whole at the first root after the rotation");
-    let (_, newest) = writer.state().announces.clone().unwrap();
-    assert_eq!(newest.announce.keys, [keys.name(1), keys.name(2)], "the root names the old generation for its files alone");
-
-    let root = writer.job_root().expect("an announced root");
-    assert_eq!(root.generation, 2, "a job seals under the holder's current generation");
-    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
-        .expect("the flushed L0 files are offered for compaction");
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the root offers the job");
-    let generations = built.wire().outputs.iter().flat_map(rtdb_index::catalog::publish::sealed_under)
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(generations, [(keys.name(2).domain.0, 2)].into(), "the compaction output is sealed under the new generation");
-}
-
-#[tokio::test]
-async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_taint_under_the_new_generation() {
+async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_taint_under_a_new_keyring() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
     writer.transact(&put(1, 1, "erased")).await.unwrap();
@@ -833,7 +744,8 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     writer.flush().await.unwrap().expect("live rows are due");
     let rollup = cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().remove(0);
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let rollup_keyrings = output_keyrings(&built);
+    assert_eq!(writer.accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
 
     let erased = writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.transact(&put(4, 4, "after")).await.unwrap();
@@ -849,102 +761,171 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rewrite = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Compaction { .. }))
         .expect("the tainted file is offered for compaction");
-    assert!(cell.storage.rewrite_requests(DATABASE, root).await.unwrap().is_empty(),
-        "a tainted file is never byte-copied under the new generation");
     let built = worker.build(&rewrite, &cancellation).await.unwrap().expect("offered");
     assert_eq!(built.publication().absorbs_erase, Some(rtdb_types::kernel::Pos(erased)),
         "the rewrite applies the erase's mask and witnesses it");
-    let generations = built.wire().outputs.iter().flat_map(rtdb_index::catalog::publish::sealed_under)
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(generations, [(keys.name(2).domain.0, 2)].into(), "the erase rotated the generation the rewrite seals under");
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let keyrings = output_keyrings(&built);
+    assert_eq!(keyrings.len(), 1, "the rewrite seals its outputs under its own publication's keyring");
+    assert!(keyrings.is_disjoint(&rollup_keyrings), "no output of the rewrite is sealed under the tainted file's keyring");
+    assert_eq!(writer.accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     assert_eq!(tainted(&writer).await, 0);
     assert!(writer.tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
 
+/// The names of the units in `cell`'s store.
+async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    raw.list(None).await.unwrap().into_iter()
+        .filter(|object| rtdb_storage::sealing::unit_store::is_unit(&object.key))
+        .map(|object| object.key.as_str().to_owned()).collect()
+}
+
+/// The keyring each unit in `cell`'s store is sealed under, read from its header.
+async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_types::kernel::KeyringId> {
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let mut rings = std::collections::BTreeMap::new();
+    for name in unit_names(cell).await {
+        let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
+        let sealed = raw.get(&key).await.unwrap();
+        rings.insert(name, rtdb_storage::sealing::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
+    }
+    rings
+}
+
+/// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
+async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let units = rtdb_storage::sealing::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+    let mut opened = Vec::new();
+    for name in unit_names(cell).await.difference(before) {
+        let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
+        opened.push((name.clone(), units.get(&key).await.unwrap()));
+    }
+    opened
+}
+
+/// The keyrings `record`'s output objects are sealed under.
+fn output_keyrings(record: &rtdb_format::PublishRecord) -> std::collections::BTreeSet<Vec<u8>> {
+    record.wire().outputs.iter().flat_map(|file| [&file.data, &file.metadata]).flatten()
+        .filter_map(|object| object.sealed.as_ref()?.keyring.clone()).collect()
+}
+
+/// A key-home bucket that refuses every write while `failing` is set.
+struct FailingBucket {
+    inner: keyhome::MemoryKeyBucket,
+    failing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl keyhome::KeyBucket for FailingBucket {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the key home refuses writes".into())) });
+        }
+        self.inner.put(path, bytes, condition)
+    }
+}
+
+/// Keyrings in memory whose key home refuses every write while the returned flag is set.
+async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::AtomicBool>) {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
+        Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
+    };
+    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
+    (Arc::new(UnitKeyrings::new(lineages)), failing)
+}
+
+#[tokio::test]
+async fn a_cut_whose_keyring_fails_to_record_its_objects_appends_nothing() {
+    let (keyrings, failing) = failing_keyrings().await;
+    let cell = Cell::with_keyrings(keyrings);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "unpublished")).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let uploaded = upload.upload().await.unwrap();
+    let head = writer.stream.head().await.unwrap();
+    let newest = |writer: &MultiDatabase| writer.state().announces.clone().map(|(_, newest)| newest.announce.root);
+    let announced = newest(&writer);
+
+    failing.store(true, Ordering::SeqCst);
+    assert!(writer.finish_cut(tenure, uploaded).await.is_err(), "the cut fails when its keyring cannot name its objects");
+    assert_eq!(writer.stream.head().await.unwrap(), head, "no Publish and no Announce was appended");
+    assert_eq!(newest(&writer), announced, "no root was announced");
+}
+
+#[tokio::test]
+async fn after_a_flush_each_units_keyring_names_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "named")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let rings = unit_rings(&cell).await;
+    assert!(rings.keys().any(|name| name.starts_with("~objects/")) && rings.keys().any(|name| name.starts_with("catalog/")),
+        "the flush sealed data files and catalog pages");
+    for (name, ring) in rings {
+        let recorded = cell.keyrings.recorded_objects(ring).await.unwrap().expect("a published keyring exists");
+        assert!(recorded.contains(&name), "{name}'s keyring names it");
+    }
+}
+
+#[tokio::test]
+async fn a_fork_childs_units_seal_under_its_parents_lineage() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "parent")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let parents = unit_rings(&cell).await;
+    let lineages: std::collections::BTreeSet<_> = parents.values().map(|ring| ring.lineage).collect();
+    assert_eq!(lineages.len(), 1, "one database seals under one fork family's lineage");
+
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let childs: Vec<_> = unit_rings(&cell).await.into_iter().filter(|(name, _)| !parents.contains_key(name)).collect();
+    assert!(!childs.is_empty(), "the child sealed units of its own");
+    for (name, ring) in childs {
+        assert!(lineages.contains(&ring.lineage), "{name} seals under the parent's lineage");
+        assert!(!parents.values().any(|parents| parents.keyring == ring.keyring), "{name} seals under a keyring of its own");
+    }
+}
+
+#[tokio::test]
+async fn a_unit_copied_to_another_name_does_not_open() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "bound to its name")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let units = rtdb_storage::sealing::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+    let name = unit_names(&cell).await.into_iter().find(|name| name.starts_with("~objects/")).expect("a data unit");
+    let (original, copy) = (rtdb_store::ObjectKey::new(name).unwrap(),
+        rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(11).simple())).unwrap());
+    assert!(units.get(&original).await.is_ok());
+    cell.store.put(&copy, raw.get(&original).await.unwrap()).await.unwrap();
+    assert!(units.get(&copy).await.is_err(), "a unit's seal binds it to the name it was written under");
+}
+
 fn erase(key: u8, id: i64) -> Transact {
     request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
-}
-
-fn applied(writer: &MultiDatabase, ancestor: Uuid) -> u64 {
-    writer.state().transactions.head().meta.ancestors().iter()
-        .find(|entry| entry.incarnation == *ancestor.as_bytes()).expect("an ancestor").applied
-}
-
-#[tokio::test]
-async fn a_parents_erase_after_a_fork_reaches_the_childs_copies_through_its_notice() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "erased everywhere")).await.unwrap();
-    parent.transact(&put(2, 2, "kept")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(applied(&child, DATABASE), at, "the child starts its parent's cursor at the fork");
-
-    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&child, DATABASE), erased, "the child applied the parent's notice");
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&child, DATABASE), erased, "a notice is applied once");
-
-    child.transact(&put(4, 4, "child")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
-    let tainted = |writer: &MultiDatabase| {
-        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
-        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
-    };
-    assert!(tainted(&child).await > 0, "the child's own erase taints the inherited copies");
-    let worker = crate::domain::DomainJobs(&cell.storage);
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
-        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            child.accept_job(JobReply::Built(built)).await.unwrap();
-        }
-    }
-    assert_eq!(tainted(&child).await, 0, "the merge dropped the erased rows from the child's copies");
-    assert!(child.tx_status(&[2; 16]).await.is_ok());
-}
-
-#[tokio::test]
-async fn a_notice_names_its_rows_by_oid_and_keyed_iid_and_the_child_erases_the_entity_it_inherited() {
-    use rtdb_maintenance::ErasedSource;
-    use rtdb_types::kernel::Pos;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put_subject(1, 0)).await.unwrap();
-    parent.flush().await.unwrap().expect("live rows are due");
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    let subject = EntityId::String(SUBJECT.into());
-
-    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject.clone()], permit_digest: None })).await.unwrap().basis.position();
-    let directory = rtdb_store::ObjectKey::new(format!("data/{}/erasures", parent.options.domain)).unwrap();
-    let written = parent.store.list(Some(&directory)).await.unwrap();
-    assert!(written.len() >= 2, "the erase wrote its notice and a page");
-    for object in written {
-        let bytes = parent.store.get(&object.key).await.unwrap();
-        assert!(!holds_subject(&bytes), "{} names the erased subject", object.key);
-        assert!(!bytes.windows(4).any(|window| window == b"docs"), "{} names the erased table", object.key);
-    }
-
-    let source = cell.storage.erasures(DATABASE, &parent.state().transactions.head().catalog).unwrap();
-    let erases = source.erases(&table(), Pos(0), Pos(erased)).await.unwrap().expect("the notice is readable");
-    assert_eq!(erases.iter().map(|erase| erase.at).collect::<Vec<_>>(), [Pos(erased)]);
-    let inherited = child.head().snapshot.iids(&table()).of(&subject);
-    assert_eq!(source.subjects(&table(), Pos(erased), 0).await.unwrap(), [inherited],
-        "the parent's notice names the entity the child inherited by the iid the child keys it under");
-
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&child, DATABASE), erased, "the child applied the parent's notice");
-    let owed = child.state().transactions.owed_notice().expect("the child's erase owes its own notice").clone();
-    assert_eq!(owed.erased(), [(table(), inherited)], "the child erased the inherited entity by its iid");
 }
 
 #[tokio::test]
@@ -989,74 +970,6 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "rows written after the erase are sketched again");
 }
 
-#[tokio::test]
-async fn a_fork_child_derives_the_same_iids_as_its_parent() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put_subject(1, 0)).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let child = cell.writer(CHILD, 1).await;
-    let subject = EntityId::String(SUBJECT.into());
-    for table in [table(), TableRef::new("public", "registered_after_the_fork")] {
-        assert_eq!(child.head().snapshot.iids(&table).of(&subject), parent.head().snapshot.iids(&table).of(&subject), "{table}");
-    }
-}
-
-#[tokio::test]
-async fn a_child_that_dropped_the_table_applies_its_parents_notice_and_skips_the_table() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put_subject(1, 0)).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    let dropped = child.transact(&request(2, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
-    assert!(matches!(dropped.outcome, rtdb_tx::transact::Outcome::Then), "{dropped:?}");
-
-    let subject = EntityId::String(SUBJECT.into());
-    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject], permit_digest: None })).await.unwrap().basis.position();
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&child, DATABASE), erased, "the notice is applied, its dropped table skipped rather than refused");
-}
-
-#[tokio::test]
-async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_rows_from_its_copies() {
-    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    write_subject(&mut parent, 1).await;
-    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    let tainted = |writer: &MultiDatabase| {
-        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
-        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
-    };
-    assert!(tainted(&child).await > 0, "the child's copies were admitted before the parent's erase");
-
-    drain(&cell, CHILD, &mut child, 10).await;
-    assert_eq!(tainted(&child).await, 0, "the child's rewrite masked its copies with the parent's pre-fork notice");
-    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(child.stream.keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
-    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
-    let mut opened = 0;
-    for object in raw.list(None).await.unwrap() {
-        if !is_unit(&object.key) { continue; }
-        let sealed = raw.get(&object.key).await.unwrap();
-        if UnitHeader::parse(&object.key, &sealed).unwrap().key.domain != crate::head::incarnation(CHILD) { continue; }
-        assert!(!holds_subject(&units.get(&object.key).await.unwrap()), "{} copies the erased subject under the child's key", object.key);
-        opened += 1;
-    }
-    assert!(opened > 0, "the child sealed its rewrite under its own key");
-}
 
 /// Runs every compaction `writer`'s root offers until no file its fork caps name remains, flushing a write first.
 async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
@@ -1069,7 +982,7 @@ async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8
         if !writer.settle_fork_caps().await.unwrap() { return; }
         for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
             if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-                writer.accept_job(JobReply::Built(built)).await.unwrap();
+                writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
             }
         }
         writer.flush().await.unwrap();
@@ -1132,26 +1045,6 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
 }
 
 #[tokio::test]
-async fn an_erase_after_a_restore_reaches_the_files_from_before_it_and_the_forks_taken_before_it() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, c, _) = written_past(&cell).await;
-    let (at, root) = writer.retained_root(None).await.unwrap();
-    writer.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    writer.restore_to(c, None).await.unwrap();
-
-    let erased = writer.transact(&erase(5, 1)).await.unwrap().basis.position();
-    drain(&cell, DATABASE, &mut writer, 10).await;
-    let catalog = Arc::clone(&writer.state().transactions.head().catalog);
-    assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
-        "the masked rewrite reached the files admitted before the restore");
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&child, DATABASE), erased, "a fork taken before the restore receives the erase's notice");
-}
-
-#[tokio::test]
 async fn a_compaction_planned_right_after_a_restore_publishes() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let cell = Cell::new();
@@ -1167,7 +1060,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     assert!(!requests.is_empty(), "the files the restore caps are offered for rewrite");
     for request in requests {
         let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
-        assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
+        assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied),
             "a job planned at the restore's record read the files under its cap");
     }
 }
@@ -1255,7 +1148,7 @@ async fn compact_all(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase) {
     let cancellation = tokio_util::sync::CancellationToken::new();
     for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
         if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            writer.accept_job(JobReply::Built(built)).await.unwrap();
+            writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
         }
     }
 }
@@ -1364,7 +1257,7 @@ async fn an_export_names_the_files_at_the_pin_and_refuses_as_superseded_after_a_
     let manifest = writer.export_pin("nightly").await.unwrap();
     assert_eq!(manifest.cap, Some(first.system_time), "the export reads as of the pin's time");
     assert!(manifest.definitions.iter().all(|(name, _)| *name == table()));
-    assert!(!manifest.files.is_empty() && !manifest.keys.is_empty(), "it names the current files and their keys");
+    assert!(!manifest.files.is_empty() && !manifest.keyrings.is_empty(), "it names the current files and their keyrings");
     let ticket = manifest.ticket().unwrap();
     assert_eq!(writer.open_export(&ticket).await.unwrap(), manifest);
     assert_eq!(writer.export_pin("other").await.unwrap_err().code, "rtdb/pin-unknown");
@@ -1425,63 +1318,8 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     }
 }
 
-#[tokio::test]
-async fn an_erase_between_the_cut_and_the_fork_moment_never_reaches_the_child_as_rows() {
-    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let written = write_subject(&mut parent, 1).await;
-    let cut = parent.head().cut().system_time;
-    parent.transact(&put(5, 5, "after the cut")).await.unwrap();
-    parent.flush().await.unwrap();
-    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await
-        .unwrap().basis.position();
-    assert!(erased > *written.last().unwrap());
-
-    let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert!(applied(&child, DATABASE) < erased, "the child's cursor starts at the cut, below the erase inside its root");
-    assert!(!child.head().meta.fork_caps().is_empty(), "before its compaction the child reads its inherited files under the cap");
-    child.reclaim_keys().await.unwrap();
-    assert!(applied(&child, DATABASE) >= erased, "the child applied the notice its cap would hide");
-    materialize(&cell, CHILD, &mut child, 10).await;
-
-    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(child.stream.keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
-    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
-    let mut opened = 0;
-    for object in raw.list(None).await.unwrap() {
-        if !is_unit(&object.key) { continue; }
-        let sealed = raw.get(&object.key).await.unwrap();
-        if UnitHeader::parse(&object.key, &sealed).unwrap().key.domain != crate::head::incarnation(CHILD) { continue; }
-        assert!(!holds_subject(&units.get(&object.key).await.unwrap()), "{} holds the erased subject under the child's key", object.key);
-        opened += 1;
-    }
-    assert!(opened > 0, "the child sealed its rewrite under its own key");
-}
-
-#[tokio::test]
-async fn an_erase_after_the_root_is_pinned_and_before_the_child_is_born_reaches_the_child_alike() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    write_subject(&mut parent, 1).await;
-    let cut = parent.head().cut().system_time;
-    parent.transact(&put(5, 5, "after the cut")).await.unwrap();
-    let point = parent.fork_point(cut).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
-    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await
-        .unwrap().basis.position();
-    cell.capped_child(CHILD, DATABASE, point.at, point.root, cut).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.reclaim_keys().await.unwrap();
-    assert!(applied(&child, DATABASE) >= erased, "the notice after the root reaches the child as any later one does");
-    materialize(&cell, CHILD, &mut child, 10).await;
-    assert!(child.tx_status(&[5; 16]).await.is_err(), "the parent's write after the cut is not the child's");
-}
-
-/// Flushes `writer` past its retired generations: a write, every compaction and rewrite its root offers, then two
-/// more cuts so that no retained root names what they replaced.
+/// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
+/// retained root names what they replaced.
 async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let worker = crate::domain::DomainJobs(&cell.storage);
@@ -1489,129 +1327,15 @@ async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
     writer.transact(&put(key, i64::from(key), "drain")).await.unwrap();
     writer.flush().await.unwrap();
     let root = writer.job_root().unwrap();
-    let mut requests = cell.storage.compaction_requests(inc, root).await.unwrap();
-    requests.extend(cell.storage.rewrite_requests(inc, root).await.unwrap());
-    for request in requests {
+    for request in cell.storage.compaction_requests(inc, root).await.unwrap() {
         if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            writer.accept_job(JobReply::Built(built)).await.unwrap();
+            writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
         }
     }
     for key in [key + 1, key + 2] {
         writer.transact(&put(key, i64::from(key), "drain")).await.unwrap();
         writer.flush().await.unwrap();
     }
-}
-
-/// A parent that forked a child, which then moved off the parent's generation without applying any notice, and then
-/// erased a row and drained its own files: only the child's unapplied notice still needs the retired generation.
-async fn erased_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, rtdb_store::DatabaseKeys, i64) {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let keys = parent.stream.keys.clone();
-    parent.transact(&put(1, 1, "erased")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.rotate_keys().await.unwrap();
-    drain(&cell, CHILD, &mut child, 10).await;
-
-    parent.transact(&erase(3, 1)).await.unwrap();
-    let deadline = parent.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    drain(&cell, DATABASE, &mut parent, 20).await;
-    (cell, parent, child, keys, deadline)
-}
-
-#[tokio::test]
-async fn an_erased_generation_outlives_its_own_drain_until_every_descendant_applies_its_notice() {
-    let (cell, mut parent, mut child, keys, deadline) = erased_after_a_fork().await;
-    cell.at(deadline + 1_000_000);
-    assert_eq!(parent.reclaim_keys().await.unwrap().retired_generation, None,
-        "the parent's files drained, but the child has not applied the notice the generation seals");
-    assert!(!keys.destroyed(1).await.unwrap());
-
-    child.reclaim_keys().await.unwrap();
-    child.retained_root(None).await.unwrap();
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1), "once the child applied it, the generation goes before the erasure deadline");
-    assert!(reclaimed.forced_unreadable.is_empty());
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_rotation_with_no_notice_is_not_held_by_a_parked_child() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let keys = parent.stream.keys.clone();
-    parent.transact(&put(1, 1, "shared")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.rotate_keys().await.unwrap();
-    child.transact(&erase(3, 1)).await.unwrap();
-    child.finish_key_rotation().await.unwrap();
-    drain(&cell, CHILD, &mut child, 10).await;
-    child.retained_root(None).await.unwrap();
-    child.park().await.unwrap();
-
-    let deadline = parent.rotate_keys().await.unwrap().unreadable_by.0;
-    drain(&cell, DATABASE, &mut parent, 20).await;
-    assert!(parent.notice_laggards(None).await.unwrap().is_empty(), "the parent wrote no notice");
-    cell.at(deadline + 1_000_000);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1), "the parked child holds nothing the generation seals");
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_notice_holds_only_the_generation_that_seals_it() {
-    let (_cell, parent, _child, _keys, _deadline) = erased_after_a_fork().await;
-    assert_eq!(parent.notice_laggards(Some(1)).await.unwrap(), [CHILD].into(), "the erase's notice is sealed under the retired generation");
-    assert!(parent.notice_laggards(Some(2)).await.unwrap().is_empty(), "no notice is sealed under the current one");
-}
-
-#[derive(Default)]
-struct Wakes(std::sync::Mutex<Vec<(Uuid, crate::WakeReason)>>);
-impl crate::DescendantWaker for Wakes {
-    fn wake(&self, inc: Uuid, reason: crate::WakeReason) { self.0.lock().unwrap().push((inc, reason)); }
-}
-
-#[tokio::test]
-async fn a_lagging_descendant_is_woken_at_most_once_per_notice_cadence() {
-    let (cell, mut parent, _child, _keys, deadline) = erased_after_a_fork().await;
-    let wakes = Arc::new(Wakes::default());
-    parent.options.waker = Some(wakes.clone());
-    cell.at(deadline - 2_000_000);
-    parent.reclaim_keys().await.unwrap();
-    parent.reclaim_keys().await.unwrap();
-    assert_eq!(*wakes.0.lock().unwrap(), [(CHILD, crate::WakeReason::ErasureNotice)], "one wake within the cadence");
-    cell.at(deadline - 2_000_000 + 60_000_000);
-    parent.reclaim_keys().await.unwrap();
-    assert_eq!(wakes.0.lock().unwrap().len(), 2, "a laggard still lagging after the cadence is woken again");
-}
-
-#[tokio::test]
-async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and_storage_folds_the_same_after_a_crash() {
-    use crate::{Obligation, ObligationReason};
-    let (cell, mut parent, _child, _keys, deadline) = erased_after_a_fork().await;
-    let folded = cell.reader(DATABASE).await.obligations().await.unwrap();
-    let parked = parent.park().await.unwrap();
-    assert_eq!(folded.obligations, parked.obligations.obligations, "a crash leaves the control plane what an orderly park would have");
-    assert!(folded.through <= parked.obligations.through, "the park folds at a later head than the storage fold before it");
-    let erasure = rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0;
-    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline }));
-    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline }));
-    assert!(parked.obligations.obligations.iter().any(|obligation| obligation.reason == ObligationReason::WakeLaggards && obligation.at.0 <= erasure),
-        "the child that has not applied the notice is woken again before the deadline");
-
-    let quiet = Cell::new();
-    quiet.create(DATABASE).await;
-    let mut writer = quiet.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "nothing owed")).await.unwrap();
-    assert!(writer.park().await.unwrap().obligations.obligations.is_empty());
 }
 
 /// A durable stub of the control plane's due items: the last set armed for each database, which outlives any holder.
@@ -1648,7 +1372,7 @@ impl DueItems {
 }
 
 #[tokio::test]
-async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erasure_deadline() {
+async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
     use crate::ObligationReason;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1657,9 +1381,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erasure
     writer.options.obligation_sink = Some(due.clone());
     writer.transact(&put(1, 1, "erased")).await.unwrap();
     writer.transact(&erase(2, 1)).await.unwrap();
-    let armed = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the erase's reply waits for the armed deadline");
-    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    assert_eq!(armed, rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0);
+    assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the erase's reply waits for its armed job");
     assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()), "the sink holds the full set, not a delta");
 }
 
@@ -1679,30 +1401,8 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 
     due.failing.store(false, Ordering::SeqCst);
     writer.reclaim_keys().await.unwrap();
-    assert!(due.at(DATABASE, ObligationReason::ErasureDeadline).is_some(), "the next reclaim pass arms what the erase owes");
+    assert!(due.at(DATABASE, ObligationReason::Erase).is_some(), "the next reclaim pass arms what the erase owes");
     assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()));
-}
-
-#[tokio::test]
-async fn an_erasure_deadline_armed_at_commit_outlives_its_holder_and_a_holder_woken_when_it_fires_destroys_the_generation() {
-    use crate::ObligationReason;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    let due = Arc::new(DueItems::default());
-    writer.options.obligation_sink = Some(due.clone());
-    writer.transact(&put(1, 1, "erased")).await.unwrap();
-    writer.transact(&erase(2, 1)).await.unwrap();
-    let retired = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").generation - 1;
-    drop(writer);
-
-    let fires = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the stub holds the erasure deadline");
-    cell.at(fires);
-    let mut woken = cell.writer(DATABASE, 2).await;
-    woken.reclaim_keys().await.unwrap();
-    assert!(keys.destroyed(retired).await.unwrap(), "the erasure deadline destroys the retired generation");
-    assert!(woken.obligations().await.unwrap().obligations.is_empty(), "the woken holder settles what the database owed");
 }
 
 #[tokio::test]
@@ -1732,222 +1432,15 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
 }
 
 #[tokio::test]
-async fn a_park_right_after_an_erase_hands_over_its_erasure_deadline() {
-    use crate::{Obligation, ObligationReason};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "erased")).await.unwrap();
-    writer.transact(&erase(2, 1)).await.unwrap();
-    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    let parked = writer.park().await.unwrap();
-    assert!(parked.obligations.obligations.contains(&Obligation { at: rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)), reason: ObligationReason::ErasureDeadline }));
-}
-
-#[tokio::test]
-async fn a_rotation_that_crashed_before_recording_its_deadline_is_owed_from_storage_no_later_than_that_deadline() {
+async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
     use crate::ObligationReason;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased")).await.unwrap();
-    let tenure = writer.authority().unwrap();
-    writer.begin_key_rotation(tenure).await.unwrap();
-    drop(writer);
-
-    let owed = cell.reader(DATABASE).await.obligations().await.unwrap().obligations;
-    let at = |reason| owed.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0);
-    assert!(at(ObligationReason::FinishRotation).is_some(), "the control plane wakes the database to record the deadline");
-    let floor = at(ObligationReason::ErasureDeadline).expect("the erasure deadline is owed before it is recorded");
-
-    let mut successor = cell.writer(DATABASE, 2).await;
-    let deadline = successor.finish_key_rotation().await.unwrap().expect("the successor finished the rotation").unreadable_by.0;
-    let erasure = successor.park().await.unwrap().obligations.obligations.into_iter()
-        .find(|obligation| obligation.reason == ObligationReason::ErasureDeadline).expect("the recorded deadline").at.0;
-    assert_eq!(erasure, rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0);
-    assert!(floor <= erasure, "the deadline owed before it was recorded is never later than the recorded one");
-}
-
-#[tokio::test]
-async fn at_the_erasure_deadline_a_generation_goes_whatever_notice_a_descendant_has_not_applied() {
-    let (cell, mut parent, _child, keys, deadline) = erased_after_a_fork().await;
-    cell.at(deadline + 61_000_000);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1));
-    assert_eq!(reclaimed.forced_unreadable, [CHILD], "the child that never applied the notice is reported");
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_grandchild_applies_its_grandparents_notice_and_a_fork_after_the_erase_does_not_reapply_it() {
-    const GRANDCHILD: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
-    const LATE: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "erased")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.transact(&put(2, 2, "child")).await.unwrap();
-    let (child_at, child_root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
-    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
-    assert_eq!(applied(&grandchild, DATABASE), at, "the grandchild inherits the child's cursor for the parent");
-
-    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
-    grandchild.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&grandchild, DATABASE), erased, "the grandchild applies the parent's notice itself");
-
-    parent.transact(&put(4, 4, "after the erase")).await.unwrap();
-    let (late_at, late_root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(LATE), late_at).await.unwrap();
-    cell.child(DATABASE, late_at, late_root).await;
-    let mut late = cell.writer(LATE, 1).await;
-    late.reclaim_keys().await.unwrap();
-    assert_eq!(applied(&late, DATABASE), late_at, "a fork after the erase holds no copy of the rows, so it skips the notice");
-}
-
-#[tokio::test]
-async fn a_fork_childs_rewrite_moves_its_inherited_files_to_its_own_generation_so_the_parent_destroys_its_own_cleanly() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let parent_keys = parent.stream.keys.clone();
-    parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    let child_keys = child.stream.keys.clone();
-    child.transact(&put(2, 2, "child")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
-    let sealed = |writer: &MultiDatabase| writer.state().transactions.head().catalog.fold().sealed_keys().collect::<Vec<_>>();
-    assert_eq!(sealed(&child), [parent_keys.name(1), child_keys.name(1)], "the inherited file counts under the parent's generation");
-
-    let request = cell.storage.rewrite_requests(CHILD, child.job_root().unwrap()).await.unwrap().remove(0);
-    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the child's root offers the inherited file");
-    assert_eq!(child.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    child.rotate_keys().await.unwrap();
-    for key in [3, 6] {
-        child.transact(&put(key, key, "after")).await.unwrap();
-        child.flush().await.unwrap().expect("live rows are due");
-    }
-    let (_, newest) = child.state().announces.clone().unwrap();
-    assert!(newest.announce.keys.iter().all(|key| key.domain == crate::head::incarnation(CHILD)),
-        "the child's files and, after its own rotation, its pages name only its own generations");
-    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the inherited row reads from the child's copy");
-
-    let receipt = parent.rotate_keys().await.unwrap();
-    for key in [4, 5] {
-        parent.transact(&put(key, key, "parent")).await.unwrap();
-        parent.retained_root(None).await.unwrap();
-    }
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert!(!reclaimed.forced_unreadable.contains(&CHILD), "the child no longer names the parent's generation");
-}
-
-#[tokio::test]
-async fn a_fork_child_that_did_not_rewrite_by_the_erasure_deadline_is_reported_and_its_inherited_files_are_erased() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let keys = parent.stream.keys.clone();
-    parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.transact(&put(2, 2, "child")).await.unwrap();
-    child.retained_root(None).await.unwrap();
-
-    let receipt = parent.rotate_keys().await.unwrap();
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1), "the deadline destroys the generation the child still names");
-    assert!(reclaimed.forced_unreadable.contains(&CHILD), "the child is reported as made unreadable");
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destroys_it() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let receipt = writer.rotate_keys().await.unwrap();
-    writer.transact(&put(2, 2, "after")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-
-    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
-    assert!(matches!(&requests[..], [request] if matches!(&request.job, JobKind::Rewrite { files, .. } if files.len() == 1)),
-        "the one file sealed under the retired generation is offered");
-    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the root offers the rewrite");
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    writer.transact(&put(3, 3, "drained")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let (_, newest) = writer.state().announces.clone().unwrap();
-    assert_eq!(newest.announce.keys, [keys.name(2)], "nothing the new root reaches is sealed under the retired generation");
-    assert!(cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().is_empty());
-
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-    let reclaimed = writer.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1));
-    assert!(reclaimed.forced_unreadable.is_empty(), "no registered root named the drained generation at its deadline");
-    assert!(keys.destroyed(1).await.unwrap());
-    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rewritten rows still read");
-
-    let unit_key = |generation| {
-        let (store, key) = (cell.store.clone(), rtdb_storage::sealing::unit_keys::unit_key_object(keys.name(generation)).unwrap());
-        async move { store.head(&key).await.is_ok() }
-    };
-    for step in 1..=3 {
-        cell.at(receipt.unreadable_by.0 + 61_000_000 + step * 61_000_000);
-        collect_all(&cell).await;
-    }
-    assert!(!unit_key(1).await, "collection removes the destroyed generation's unit key once no walked root names it");
-    assert!(unit_key(2).await);
-}
-
-#[tokio::test]
-async fn an_idle_database_drains_a_retired_generation_with_no_user_write() {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let through = writer.state().announces.clone().unwrap().1.announce.through;
-    let cut = writer.head().cut();
-    let receipt = writer.rotate_keys().await.unwrap();
-
-    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
-    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the root offers the rewrite");
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    let (_, newest) = writer.state().announces.clone().unwrap();
-    assert!(newest.announce.through > through, "the job pass announces the catalog alone, through the head");
-    assert_eq!(writer.head().cut(), cut, "no user write was flushed");
-    assert_eq!(newest.announce.keys, [keys.name(2)], "it names the rewrite and the re-sealed pages, and nothing under the retired generation");
-    assert!(cell.storage.root_registered(DATABASE, newest.announce.through.0, newest.announce.root).await.unwrap());
-
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1));
-    assert!(keys.destroyed(1).await.unwrap());
-    assert_eq!(writer.head().cut(), cut, "no user write was flushed");
-    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rows read through files and pages drained to the new generation");
-    let mut reader = cell.reader(DATABASE).await;
-    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "a follower opens the catalog-only root");
+    writer.transact(&erase(2, 1)).await.unwrap();
+    let parked = writer.park().await.unwrap();
+    assert!(owed(&parked.obligations.obligations, ObligationReason::Erase).is_some());
 }
 
 #[tokio::test]
@@ -2117,10 +1610,9 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
-    writer.rotate_keys().await.unwrap();
-    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
-    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
-        .await.unwrap().expect("the root offers the rewrite");
+    let request = cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap().remove(0);
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the roll-up");
 
     writer.transact(&put(2, 2, "cut")).await.unwrap();
     let tenure = writer.authority().unwrap();
@@ -2318,7 +1810,7 @@ async fn holder_and_worker_publish_a_compaction_under_the_horizon_the_holder_pla
     let planned = |record: &rtdb_format::PublishRecord| rtdb_types::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
         "a follower folds the same horizon its holder checked the publication against");
 }
@@ -2349,11 +1841,11 @@ async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_co
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
 
-    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    let stale = writer.accept_job(JobReply::Built(lost.clone())).await.unwrap();
+    assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let stale = writer.accept_job(&request, JobReply::Built(lost.clone())).await.unwrap();
     assert!(stale.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied),
         "the same job's second result is an outcome, not a second publication: {stale:?}");
-    assert_eq!(writer.accept_job(JobReply::NotOffered).await.unwrap(), None);
+    assert_eq!(writer.accept_job(&request, JobReply::NotOffered).await.unwrap(), None);
 
     writer.transact(&put(2, 2, "announces the compaction")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
@@ -2470,7 +1962,7 @@ async fn flushed(cell: &Cell) -> (MultiDatabase, crate::domain::RegisteredRoot, 
         .into_iter().map(|object| object.key).collect::<Vec<_>>();
     assert!(!files.is_empty(), "the cut wrote its files");
     let announce = writer.state().announces.clone().unwrap().1.announce;
-    (writer, (announce.through.0, announce.root, announce.keys), files)
+    (writer, (announce.through.0, announce.root), files)
 }
 
 async fn present(cell: &Cell, files: &[rtdb_store::ObjectKey]) -> bool {
@@ -2491,11 +1983,10 @@ async fn a_deregistered_root_leaves_nothing_behind_in_the_registry() {
     cell.create(DATABASE).await;
     let (writer, root, _files) = flushed(&cell).await;
     register(&cell, &writer, vec![root.clone()]).await;
-    assert!(!crate::domain::named_generations(cell.store.as_ref()).await.unwrap().is_empty());
+    assert!(cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
 
     register(&cell, &writer, Vec::new()).await;
     assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
-    assert!(crate::domain::named_generations(cell.store.as_ref()).await.unwrap().is_empty(), "no tombstone names its keys");
 }
 
 #[tokio::test]
@@ -2602,12 +2093,12 @@ async fn a_disposed_incarnations_files_go_in_the_next_pass() {
 }
 
 /// What is left under `inc`'s own prefixes that disposal sweeps: its registry, catalog pages, journal and database
-/// objects, and ledgers. Unit keys are not swept.
+/// objects.
 async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKey> {
     let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", inc.simple()), format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()),
-        format!("db/{inc}"), format!("data/test/ledger/{}", inc.simple())]
+        format!("db/{inc}")]
     {
         left.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
     }
@@ -2615,19 +2106,31 @@ async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKe
 }
 
 #[tokio::test]
-async fn disposal_never_destroys_an_incarnations_unit_keys() {
+async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_goes_after_the_child() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let (_writer, _root, _files) = flushed(&cell).await;
-    let incarnation: String = crate::head::incarnation(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
-    let keys = rtdb_store::ObjectKey::new(format!("unit-keys/{incarnation}")).unwrap();
-    let before = cell.store.list(Some(&keys)).await.unwrap().len();
-    cell.at(1_000_000);
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.park().await.unwrap();
+    drop(parent);
+    let births = |cell: &Cell| {
+        let store = cell.store.clone();
+        async move { store.list(Some(&rtdb_store::ObjectKey::new("family").unwrap())).await.unwrap().len() }
+    };
     cell.storage.dispose(DATABASE).await.unwrap();
-    cell.at(1_000_000 + 120_000_010);
-    collect_all(&cell).await;
+    cell.storage.collect_disposed(DATABASE).await.unwrap();
+    assert_eq!(births(&cell).await, 2, "the child still walks through its disposed parent's birth record");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2, "the child reads what it inherited and its own row");
+
+    cell.storage.dispose(CHILD).await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
-    assert_eq!(cell.store.list(Some(&keys)).await.unwrap().len(), before, "a fork descendant may still read under them");
+    assert_eq!(births(&cell).await, 0, "with no descendant left, both records go");
 }
 
 #[tokio::test]
@@ -2642,24 +2145,6 @@ async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins(
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "no tombstone to wait out");
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
-}
-
-#[tokio::test]
-async fn collection_prunes_the_sessions_whose_leases_lapsed() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let _writer = cell.writer(DATABASE, 1).await;
-    let root = |through| rtdb_storage::reclaim::key_ledger::LeasedRoot { inc: DATABASE, through, digest: [0; 32] };
-    for (session, expires) in [([1; 16], 100), ([2; 16], 10_000)] {
-        cell.storage.ledger(DATABASE).await.unwrap().lease(session, rtdb_storage::reclaim::key_ledger::SessionLease {
-            expires: Timestamp(expires), roots: [root(expires as u64)].into(), keys: Default::default(),
-        }).await.unwrap();
-    }
-    cell.at(100 + 5);
-    collect_all(&cell).await;
-    let ledger = cell.storage.ledger(DATABASE).await.unwrap();
-    assert_eq!(ledger.leased_roots(Timestamp(0)).await.unwrap(), [root(10_000)].into(),
-        "only the lease that lapsed, by the drift margin too, is pruned");
 }
 
 #[tokio::test]
@@ -2679,7 +2164,7 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
 }
 
 #[tokio::test]
-async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs_its_key() {
+async fn a_revoked_custody_groups_key_is_gone_once_the_revocation_commits_and_a_reclaim_pass_finds_nothing_left() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
@@ -2687,47 +2172,14 @@ async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs
     let vault = writer.token_authority().custody_vault();
     vault.create(group).await.unwrap();
     writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let sealed = vault.seal(group, [9; 32], b"protected").await.unwrap();
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let key = vault.generation(group);
-    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [key].into() };
-    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
 
-    writer.retained_root(None).await.unwrap();
-    assert!(vault.check_readable(group).await.is_ok(), "a live session lease keeps the key");
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert_eq!(custody_vault(&writer).open(group, [9; 32], &sealed).await.unwrap_err().code, "rtdb/erased-under-view");
     assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
-
-    cell.at(1_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group], "the lease expired");
-    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
-    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a repeat finds it settled");
-}
-
-#[tokio::test]
-async fn a_revoked_custody_groups_key_is_destroyed_at_its_legal_deadline_despite_a_live_session() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
-    let group = [5; 16];
-    let vault = writer.token_authority().custody_vault();
-    vault.create(group).await.unwrap();
-    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
-    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
-    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let key = vault.generation(group);
-    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [key].into() };
-    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    let (_, destroy_by) = writer.head().meta.custody_destroy_by().find(|(id, _)| *id == group).expect("the revocation's deadline");
-
-    cell.at(destroy_by.0 - 1);
-    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "before its deadline the session keeps the key");
-    cell.at(destroy_by.0);
-    let reclaimed = writer.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.custody_groups, vec![group]);
-    assert_eq!(reclaimed.forced_unreadable, vec![DATABASE]);
-    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
-    assert_eq!(cell.forced.calls(), [(DATABASE, key.generation, vec![DATABASE])]);
+    assert!(vault.create(group).await.is_err(), "a revoked group is never created again");
 }
 
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.
@@ -2745,29 +2197,6 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
     (cell, parent, child, sealed)
-}
-
-#[tokio::test]
-async fn a_forced_custody_destroy_reports_an_unpinned_child_and_its_grandchild_that_still_read_the_group() {
-    const GRANDCHILD: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
-    let group = [5; 16];
-    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
-    let (child_at, child_root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
-    let mut grandchild = cell.writer(GRANDCHILD, 1).await.with_row_custody().unwrap();
-    grandchild.retained_root(None).await.unwrap();
-
-    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
-    parent.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let (_, destroy_by) = parent.head().meta.custody_destroy_by().find(|(id, _)| *id == group).expect("the revocation's deadline");
-    cell.at(destroy_by.0);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.custody_groups, vec![group]);
-    assert!(parent.head().meta.fork_pins().all(|(pinned, _)| pinned != *CHILD.as_bytes()), "the child registered a root, so its pin is released");
-    for descendant in [CHILD, GRANDCHILD] {
-        assert!(reclaimed.forced_unreadable.contains(&descendant), "{descendant} still reads the group: {:?}", reclaimed.forced_unreadable);
-    }
 }
 
 fn custody_vault(writer: &MultiDatabase) -> rtdb_crypt::CustodyVault {
@@ -2792,7 +2221,6 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
 
     child.retained_root(None).await.unwrap();
-    cell.at(1_000_000);
     assert!(child.reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
     assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
     assert!(parent.head().meta.custody_group_live(group).unwrap());
@@ -2807,97 +2235,29 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     let cancellation = tokio_util::sync::CancellationToken::new();
     for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
         if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            child.accept_job(rtdb_maintenance::jobs::JobReply::Built(built)).await.unwrap();
+            child.accept_job(&request, rtdb_maintenance::jobs::JobReply::Built(built)).await.unwrap();
         }
     }
     assert_eq!(tainted(&child).await, 0, "the erasure rewrite wrote the group's versions in the child's files as deletes");
 }
 
 #[tokio::test]
-async fn a_parents_revocation_leaves_the_child_unable_to_read_what_it_inherited() {
+async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inherited() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
     let group = [5; 16];
     let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
-    child.retained_root(None).await.unwrap();
+    let (child_at, child_root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    cell.child(CHILD, child_at, child_root).await;
+    let grandchild = cell.writer(GRANDCHILD, 1).await.with_row_custody().unwrap();
+    assert_eq!(&custody_vault(&grandchild).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
+
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    parent.retained_root(None).await.unwrap();
-    cell.at(1_000_000);
-    assert_eq!(parent.reclaim_keys().await.unwrap().custody_groups, vec![group]);
-    let refused = custody_vault(&child).open(group, [9; 32], &sealed).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/erased-under-view");
-}
-
-#[tokio::test]
-async fn a_grant_anchored_by_an_earlier_tenure_survives_failover_and_trim_and_settles_once_destroyed() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut first = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
-    let group = [5; 16];
-    let vault = first.token_authority().custody_vault();
-    vault.create(group).await.unwrap();
-    first.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
-    let inventory_sha256 = first.head().meta.custody_inventory(group).unwrap().sha256;
-    first.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [vault.generation(group)].into() };
-    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
-
-    first.retained_root(None).await.unwrap();
-    assert_eq!(first.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a live session lease keeps the key");
-    assert_eq!(first.head().meta.anchored_grants(), 1, "the grant is anchored before the ledger is asked");
-    let anchored_at = first.state().head;
-    for key in [7, 8] {
-        first.transact(&put(key, i64::from(key), "after")).await.unwrap();
-        first.flush().await.unwrap().unwrap();
+    for descendant in [&child, &grandchild] {
+        let refused = custody_vault(descendant).open(group, [9; 32], &sealed).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb/erased-under-view");
     }
-    assert!(first.retained_floor().is_some_and(|floor| floor > anchored_at), "the anchor's record is trimmed");
-
-    let mut second = cell.writer(DATABASE, 2).await.with_row_custody().unwrap();
-    assert_eq!(second.head().meta.anchored_grants(), 1, "the root carries the anchor across the failover");
-    cell.at(1_000);
-    assert_eq!(second.reclaim_keys().await.unwrap().custody_groups, vec![group]);
-    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
-    assert_eq!(second.head().meta.anchored_grants(), 0, "settlement prunes the anchor");
-}
-
-#[tokio::test]
-async fn a_flush_past_the_erasure_deadline_destroys_the_retired_generation() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    assert!(crate::domain::named_generations(cell.store.as_ref()).await.unwrap().contains(&keys.name(1)),
-        "the registry reports the generation a registered root names");
-    let receipt = writer.rotate_keys().await.unwrap();
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-
-    for key in [2, 3] {
-        writer.transact(&put(key, key, "after")).await.unwrap();
-        writer.retained_root(None).await.unwrap();
-    }
-    assert!(keys.destroyed(1).await.unwrap(), "the flush past the erasure deadline destroyed it, drained or not");
-    assert_eq!(cell.forced.calls(), [(DATABASE, 1, vec![DATABASE])],
-        "the flush's pass tells the observer once of the incarnation whose root still named it");
-}
-
-#[tokio::test]
-async fn a_generation_its_roots_did_not_drain_by_the_erasure_deadline_is_destroyed_and_its_namers_reported() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    let receipt = writer.rotate_keys().await.unwrap();
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the deadline has not passed");
-
-    cell.at(receipt.unreadable_by.0 + 61_000_000);
-    let reclaimed = writer.reclaim_keys().await.unwrap();
-    assert_eq!(reclaimed.retired_generation, Some(1), "reachability does not postpone the destruction past the deadline");
-    assert_eq!(reclaimed.forced_unreadable, [DATABASE], "the incarnation whose root still named it is reported");
-    assert_eq!(cell.forced.calls(), [(DATABASE, 1, vec![DATABASE])], "the observer is told once, with the pass's list");
-    assert!(keys.destroyed(1).await.unwrap());
 }
 
 #[test]
@@ -3036,8 +2396,8 @@ async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1, horizon: Timestamp::MIN, epoch: 1 },
-        job: JobKind::Compaction { table: table(), output: "unplanned".into() },
+        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
+        ledger: rtdb_maintenance::jobs::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
         "the worker answers a holder of its cell");
@@ -3064,40 +2424,9 @@ async fn a_worker_builds_a_derived_artefact_at_the_holders_root_and_the_holder_r
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
     assert!(built.is_derived(), "an artefact job publishes a derived file");
-    assert_eq!(writer.accept_job(JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    let again = writer.accept_job(JobReply::Built(built)).await.unwrap();
+    assert_eq!(writer.accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let again = writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
     assert!(again.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
-}
-
-#[tokio::test]
-async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
-    use rtdb_maintenance::{EraseMask, Erased, ErasedSource};
-    use rtdb_types::{Iid, kernel::Pos};
-    const SUBJECTS: i64 = 100_000;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, -1, "registers the table")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let keyed = rtdb_types::LineageKeys::for_tests().table(&table());
-    writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), keyed.of(&EntityId::Integer(id)))).collect()).await.unwrap();
-
-    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog).unwrap());
-    let erases = erasures.erases(&table(), Pos(0), Pos(7)).await.unwrap().expect("the notice is readable");
-    let pages = u32::try_from(usize::try_from(SUBJECTS).unwrap().div_ceil(notices::NOTICE_PAGE_SUBJECTS)).unwrap();
-    assert_eq!(erases, [Erased { at: Pos(7), pages }]);
-    let page_bytes = notices::NOTICE_PAGE_SUBJECTS * size_of::<Iid>();
-    let memory = rtdb_types::MemoryBudget::new(page_bytes);
-    let mask = EraseMask::new(Pos(7), table(), erases, erasures);
-    let mut cursor = mask.cursor(&memory);
-    let mut iids: Vec<Iid> = (0..SUBJECTS).map(|id| keyed.of(&EntityId::Integer(id))).collect();
-    iids.sort_unstable();
-    let mut masked = 0;
-    for chunk in iids.chunks(10_000) {
-        masked += cursor.latest(chunk).await.unwrap().len();
-    }
-    assert_eq!(masked, iids.len(), "no subject cap: every erased subject is masked");
-    assert!(memory.peak_bytes() <= page_bytes, "the mask holds one notice page at a time");
 }
 
 const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
@@ -3122,204 +2451,20 @@ fn put_subject(key: u8, flush: usize) -> Transact {
     transact
 }
 
-/// Writes the subject in three flushes, so that it lands in several files and catalog pages; the positions of its
-/// writes.
-async fn write_subject(writer: &mut MultiDatabase, key: u8) -> Vec<u64> {
-    let mut positions = Vec::new();
-    for flush in 0..3 {
-        positions.push(writer.transact(&put_subject(key + flush, usize::from(flush))).await.unwrap().basis.position());
-        writer.flush().await.unwrap().expect("live rows are due");
-    }
-    positions
-}
 
-/// Every object of the cell: none holds the subject in the clear, none that still opens holds it, and every unit sealed
-/// under a generation in `destroyed` refuses `rtdb/unit-erased`. Reports how many units still open.
-async fn assert_store_erased(cell: &Cell, keys: &rtdb_store::DatabaseKeys, destroyed: &[rtdb_types::kernel::KeyName]) -> usize {
-    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
-    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
-    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
-    let mut opened = 0;
-    for object in raw.list(None).await.unwrap() {
-        let sealed = raw.get(&object.key).await.unwrap();
-        assert!(!holds_subject(&sealed), "{} holds the subject in the clear", object.key);
-        if !is_unit(&object.key) { continue; }
-        let sealed_under = UnitHeader::parse(&object.key, &sealed).unwrap().key;
-        match units.get(&object.key).await {
-            Ok(plaintext) => {
-                assert!(!destroyed.contains(&sealed_under), "{} opens under a destroyed generation", object.key);
-                assert!(!holds_subject(&plaintext), "{} holds the subject", object.key);
-                opened += 1;
-            }
-            Err(error) => {
-                assert!(destroyed.contains(&sealed_under), "{} fails to open under a live generation: {error}", object.key);
-                assert_eq!(Anomaly::from(error).code, "rtdb/unit-erased");
-            }
-        }
-    }
-    opened
-}
 
-/// Every retained journal record of `writer`, read through the journal as an archive copy holds the same bytes: each
-/// of `subject_writes` fails to open, and no record that opens holds the subject.
-async fn assert_journal_erased(writer: &MultiDatabase, subject_writes: &[u64]) {
-    let head = writer.stream.head().await.unwrap();
-    let mut from = writer.state().journal_floor;
-    let mut refused = std::collections::BTreeSet::new();
-    while from <= head {
-        let page = writer.stream.read(from).await.unwrap();
-        assert!(!page.records.is_empty());
-        for (lsn, bytes) in page.records {
-            assert!(!holds_subject(&bytes), "journal record {} holds the subject in the clear", lsn.0);
-            match writer.stream.keys.open(rtdb_crypt::Context::Journal { lsn: lsn.0 }, &bytes).await {
-                Ok(plaintext) => {
-                    assert_eq!(plaintext.generation.domain, crate::head::incarnation(writer.options.database),
-                        "a journal record opens under its incarnation's unit-key domain");
-                    assert!(!holds_subject(&plaintext.bytes), "journal record {} holds the subject", lsn.0);
-                }
-                Err(error) => {
-                    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Forbidden, "rtdb/unit-erased"),
-                        "journal record {} fails other than by erasure", lsn.0);
-                    refused.insert(writer.state().coordinates.position(lsn).unwrap());
-                }
-            }
-            from = Lsn(lsn.0 + 1);
-        }
-    }
-    for position in subject_writes.iter().filter(|position| **position >= writer.state().coordinates.position(writer.state().journal_floor).unwrap()) {
-        assert!(refused.contains(position), "the retained write of the subject at {position} still opens");
-    }
-}
 
-/// Erases the subject from `writer`, finishes the rotation, rewrites every tainted file under the mask and drains the
-/// retired generation, then destroys it at its deadline. Returns the deadline.
-async fn erase_subject_and_destroy(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) -> i64 {
-    writer.transact(&request(key, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
-    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    for round in 0..3 {
-        drain(cell, inc, writer, key + 10 + round * 3).await;
-    }
-    deadline
-}
-
-#[tokio::test]
-async fn an_erased_subjects_bytes_are_gone_from_every_object_and_journal_record_once_its_generation_is_destroyed() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    assert_eq!(keys.name(1), rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 },
-        "the journal seals each record under the same (incarnation, generation) key as the incarnation's unit keys");
-    let writes = write_subject(&mut writer, 1).await;
-
-    let deadline = erase_subject_and_destroy(&cell, DATABASE, &mut writer, 4).await;
-    cell.at(deadline + 61_000_000);
-    writer.reclaim_keys().await.unwrap();
-    assert!(keys.destroyed(1).await.unwrap(), "the deadline destroyed the retired generation");
-
-    assert!(assert_store_erased(&cell, &keys, &[keys.name(1)]).await > 0, "the rows the erase spared still open");
-    assert_journal_erased(&writer, &writes).await;
-    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the kept rows still read");
-}
-
-#[tokio::test]
-async fn an_erase_after_a_fork_leaves_neither_prefix_holding_the_subject_once_both_generations_are_destroyed() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    let parent_keys = parent.stream.keys.clone();
-    let writes = write_subject(&mut parent, 1).await;
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    let child_keys = child.stream.keys.clone();
-    child.transact(&put(30, 30, "child")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
-
-    let parent_deadline = erase_subject_and_destroy(&cell, DATABASE, &mut parent, 4).await;
-    child.reclaim_keys().await.unwrap();
-    assert!(applied(&child, DATABASE) > at, "the child applied the parent's notice");
-    let child_deadline = child.finish_key_rotation().await.unwrap().expect("the applied notice's erase rotated the child").unreadable_by.0;
-    for round in 0..3 {
-        drain(&cell, CHILD, &mut child, 40 + round * 3).await;
-    }
-
-    cell.at(parent_deadline.max(child_deadline) + 61_000_000);
-    let reclaimed = parent.reclaim_keys().await.unwrap();
-    assert!(reclaimed.forced_unreadable.is_empty(), "the child rewrote its copies before the parent's deadline");
-    child.reclaim_keys().await.unwrap();
-    assert!(parent_keys.destroyed(1).await.unwrap() && child_keys.destroyed(1).await.unwrap());
-
-    let destroyed = [parent_keys.name(1), child_keys.name(1)];
-    assert_store_erased(&cell, &parent_keys, &destroyed).await;
-    assert_journal_erased(&parent, &writes).await;
-    assert_journal_erased(&child, &[]).await;
-    assert!(child.tx_status(&[30; 16]).await.is_ok(), "the child's own rows still read");
-}
-
-fn legal_deadline(writer: &MultiDatabase, erase: u64) -> Timestamp {
-    match writer.state().transactions.head().meta.erase_by(erase) {
-        rtdb_index::fold_meta::EraseBy::Due(deadline) => deadline,
-        other => panic!("the erase at {erase} has no open legal deadline: {other:?}"),
-    }
-}
 
 fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> Option<i64> {
     obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
 }
 
 #[tokio::test]
-async fn an_erasers_generation_is_destroyed_at_the_legal_deadline_when_its_rotation_would_land_later() {
-    use crate::ObligationReason;
-    let cell = Cell::with_retired_generation_grace(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND * 2);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    writer.transact(&put(1, 1, "erased")).await.unwrap();
-    let receipt = writer.transact(&erase(2, 1)).await.unwrap();
-    let erase_by = legal_deadline(&writer, receipt.basis.position());
-    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    assert_eq!(erase_by, Timestamp(receipt.system_time.0 + bound), "the erase's recorded system time plus the legal bound");
-    let unreadable_by = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    assert!(unreadable_by + bound * 2 > erase_by.0, "the rotation's own erasure deadline would land after the legal one");
-    assert_eq!(writer.erasure_deadline(rtdb_types::kernel::Pos(receipt.basis.position())).unwrap(), erase_by);
-    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by);
-    assert_eq!(owed(&writer.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(destroy_at.0));
-
-    cell.at(destroy_at.0 - 1);
-    writer.reclaim_keys().await.unwrap();
-    assert!(!keys.destroyed(1).await.unwrap(), "the destroy time has not come, and a retained root still names the generation");
-    cell.at(destroy_at.0);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "destroyed a unit-key lease and the margin ahead of the legal deadline");
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_live_session_delays_a_clean_generation_destroy_but_not_the_one_at_its_erasure_deadline() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    let keys = writer.stream.keys.clone();
-    write_subject(&mut writer, 1).await;
-    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [keys.name(1)].into() };
-    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
-    let deadline = erase_subject_and_destroy(&cell, DATABASE, &mut writer, 4).await;
-
-    cell.at(deadline);
-    writer.reclaim_keys().await.unwrap();
-    assert!(!keys.destroyed(1).await.unwrap(), "before the erasure deadline the live session delays the destroy");
-    cell.at(deadline + 60_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "the erasure deadline destroys it regardless");
-    assert!(keys.destroyed(1).await.unwrap());
-}
-
-#[tokio::test]
-async fn a_node_that_cached_a_generation_reads_it_as_erased_by_the_erasure_deadline_of_a_forced_destroy_on_another() {
+async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
     use rtdb_storage::sealing::{
-        plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, unit::UnitHeader, unit_keys::UnitKeys,
-        unit_store::{UnitStore, is_unit},
+        keyrings::{L_KEY, ManualClock},
+        plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig},
+        unit_store::UnitStore,
     };
     struct Granted;
     impl PageLock for Granted {
@@ -3329,141 +2474,30 @@ async fn a_node_that_cached_a_generation_reads_it_as_erased_by_the_erasure_deadl
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut node_a = cell.writer(DATABASE, 1).await;
-    let keys = node_a.stream.keys.clone();
-    node_a.transact(&put(1, 1, "erased")).await.unwrap();
+    node_a.transact(&put(1, 1, "retired")).await.unwrap();
     node_a.retained_root(None).await.unwrap();
-    let receipt = node_a.rotate_keys().await.unwrap();
 
     let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let start = std::time::Instant::now();
-    let time = Arc::clone(&cell.time);
-    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(keys.service()), rtdb_types::MemoryBudget::new(1 << 20))
-        .with_clock(Arc::new(move || start + Duration::from_micros(time.load(Ordering::SeqCst).unsigned_abs())));
+    let clock = Arc::new(ManualClock::default());
+    let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
     let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
     let cache = PlaintextCache::enable(&config, rtdb_types::MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap()
         .expect("the lock is granted");
-    let node_b = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys)).with_plaintext_cache(Arc::clone(&cache));
-    let mut units = Vec::new();
-    for object in raw.list(None).await.unwrap() {
-        if !is_unit(&object.key) { continue; }
-        let sealed = raw.get(&object.key).await.unwrap();
-        if UnitHeader::parse(&object.key, &sealed).unwrap().key == keys.name(1) { units.push(object.key); }
-    }
-    assert!(!units.is_empty(), "the flush sealed units under the generation the rotation retires");
+    let node_b = UnitStore::new(Arc::clone(&raw), keyrings).with_plaintext_cache(Arc::clone(&cache));
+    let rings = unit_rings(&cell).await;
+    let (unit, ring) = rings.iter().find(|(name, _)| name.starts_with("~objects/")).expect("the flush sealed a data unit");
+    let unit = rtdb_store::ObjectKey::new(unit.clone()).unwrap();
+    node_b.get(&unit).await.unwrap();
+    assert!(cache.resident_bytes() > 0, "node B caches the plaintext under its lease of the keyring");
 
-    let erasure_deadline = receipt.unreadable_by.0 + 60_000_000;
-    let destroy_at = rtdb_index::fold_meta::destroy_by(Timestamp(erasure_deadline)).0;
-    cell.at(destroy_at - 1);
-    for unit in &units { node_b.get(unit).await.unwrap(); }
-    assert!(cache.resident_bytes() > 0, "node B caches the plaintext and the unit key that opened it");
-
-    cell.at(destroy_at);
-    assert_eq!(node_a.reclaim_keys().await.unwrap().retired_generation, Some(1), "node A's forced destroy");
-    assert!(keys.destroyed(1).await.unwrap());
-
-    cell.at(erasure_deadline);
-    for unit in &units {
-        assert_eq!(Anomaly::from(node_b.get(unit).await.unwrap_err()).code, "rtdb/unit-erased", "{unit} by the erasure deadline");
-    }
-    assert_eq!(cache.resident_bytes(), 0, "node B keeps no plaintext of the destroyed generation");
+    cell.keyrings.retire(*ring).await.unwrap();
+    assert!(node_b.get(&unit).await.is_ok(), "within its lease node B still serves what it cached");
+    clock.advance(L_KEY);
+    assert_eq!(Anomaly::from(node_b.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased",
+        "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 
 const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
-
-/// A parent whose writer runs at an epoch of at least `parent_epoch`, that wrote row 1 and forked `CHILD`, and `SIBLING`
-/// too where asked, both woken once with registered roots; then the parent is dropped, and the child erases row 1 and drains. Returns the cell, the child, the
-/// sibling, the objects sealed under the parent's generation 1 before the erase, and the destroy time of the child's
-/// erase.
-async fn erased_after_the_parent_ended(sibling: bool, parent_epoch: u64)
-    -> (Cell, MultiDatabase, Option<MultiDatabase>, Vec<rtdb_store::ObjectKey>, i64)
-{
-    use rtdb_storage::sealing::unit::UnitHeader;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    while parent.authority().unwrap().epoch.0 < parent_epoch {
-        parent = cell.writer(DATABASE, 1).await;
-    }
-    parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    if parent_epoch > 1 {
-        let parent_epoch = parent.authority().unwrap().epoch.0;
-        // Its own destroys install the parent's epoch on its key domain in the domain ledger, as a long-lived parent's do.
-        let crate::domain::Ledgers::Holder(ledgers) = parent.options.ledgers.as_ref() else { panic!("the parent holds") };
-        let sign = |message: &[u8]| crate::domain::sign_grant(ledgers.signer.as_ref(), message);
-        let earlier = rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 99 };
-        ledgers.domain.condemn(parent_epoch, crate::head::incarnation(DATABASE), earlier, Timestamp(10), &sign).await.unwrap();
-    }
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.retained_root(None).await.unwrap();
-    let sibling = if sibling {
-        parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
-        cell.child_for(SIBLING, DATABASE, at, root).await;
-        let mut sibling = cell.writer(SIBLING, 1).await;
-        sibling.retained_root(None).await.unwrap();
-        Some(sibling)
-    } else {
-        None
-    };
-    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let parents_generation = rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 };
-    let mut copies = Vec::new();
-    for object in raw.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap() {
-        let sealed = raw.get(&object.key).await.unwrap();
-        if UnitHeader::parse(&object.key, &sealed).unwrap().key == parents_generation { copies.push(object.key); }
-    }
-    assert!(!copies.is_empty(), "the parent published row 1 under its own generation");
-    drop(parent);
-    cell.storage.dispose(DATABASE).await.unwrap();
-
-    let erased = child.transact(&erase(2, 1)).await.unwrap();
-    child.finish_key_rotation().await.unwrap();
-    drain(&cell, CHILD, &mut child, 10).await;
-    let erase_by = child.erasure_deadline(rtdb_types::kernel::Pos(erased.basis.position())).unwrap();
-    (cell, child, sibling, copies, rtdb_index::fold_meta::destroy_by(erase_by).0)
-}
-
-fn parents_generation() -> rtdb_types::kernel::KeyName {
-    rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 }
-}
-
-#[tokio::test]
-async fn an_ended_parents_copies_of_a_childs_erased_rows_go_by_the_erasure_deadline() {
-    use crate::ObligationReason;
-    let (cell, mut child, _, copies, destroy_at) = erased_after_the_parent_ended(false, 1).await;
-    assert!(child.obligations().await.unwrap().obligations.iter()
-        .any(|obligation| obligation.reason == ObligationReason::ErasureDeadline && obligation.at.0 == destroy_at),
-        "the child owes the copies at the destroy time");
-
-    cell.at(destroy_at - 1);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_ok(), "{key} stays until the destroy time"); }
-    cell.at(destroy_at);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} is deleted at the destroy time"); }
-    assert!(child.stream.keys.service().destroyed(parents_generation()).await.unwrap(),
-        "nothing live needs the ended parent's generation any more");
-    assert!(cell.forced.retained().is_empty());
-}
-
-#[tokio::test]
-async fn a_live_sibling_that_still_reaches_an_ended_parents_copy_keeps_it_and_is_named_in_an_incident() {
-    let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
-    let _sibling = sibling.expect("the sibling");
-    cell.at(destroy_at);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_ok(), "{key} is the sibling's to erase"); }
-    assert!(!child.stream.keys.service().destroyed(parents_generation()).await.unwrap());
-    let retained = cell.forced.retained();
-    assert!(!retained.is_empty() && retained.iter()
-        .all(|(eraser, _, holder, retention)| (*eraser, *holder, *retention) == (CHILD, SIBLING, crate::CopyRetention::Expected)),
-        "each kept copy names the live sibling, which holds its own copy as the erase scope expects: {retained:?}");
-    let reported = retained.len();
-    child.reclaim_keys().await.unwrap();
-    assert_eq!(cell.forced.retained().len(), reported, "the same holders are reported once");
-}
 
 #[tokio::test]
 async fn a_declared_loss_root_requires_its_exact_successor_record() {
@@ -3481,116 +2515,6 @@ async fn a_declared_loss_root_requires_its_exact_successor_record() {
     assert!(!cell.storage.admits_cold_root(SIBLING, &loss).await.unwrap());
 }
 
-#[tokio::test]
-async fn an_erase_in_a_lost_databases_successor_reaches_the_forks_taken_before_the_loss() {
-    let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
-    let mut sibling = sibling.expect("the sibling");
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
-    assert!(cell.storage.declare_lost(DATABASE, SIBLING).await.is_err(), "a lost database has one successor");
-    assert_eq!(visible_docs(&sibling).await, 1, "the sibling reads the row it forked with");
-    sibling.reclaim_keys().await.unwrap();
-    assert_eq!(visible_docs(&sibling).await, 0, "the successor's erase reaches the fork taken before the loss");
-    drain(&cell, SIBLING, &mut sibling, 20).await;
-    cell.at(destroy_at);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} goes by the successor's erasure deadline"); }
-    assert!(cell.forced.retained().is_empty(), "the sibling is in the successor's family, so no copy is held outside it");
-}
-
-#[tokio::test]
-async fn an_ended_parents_generation_is_destroyed_by_a_child_at_a_lower_epoch_than_the_parent_ran_at() {
-    let (cell, mut child, _, copies, destroy_at) = erased_after_the_parent_ended(false, 5).await;
-    cell.at(destroy_at);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} is deleted at the destroy time"); }
-    assert!(child.stream.keys.service().destroyed(parents_generation()).await.unwrap(),
-        "the child's lower epoch condemns the generation of a parent that last ran at epoch 5");
-    assert_eq!(crate::domain::copies_owed(cell.store.as_ref(), CHILD).await.unwrap(), None, "nothing about the copies stays owed");
-}
-
-#[tokio::test]
-async fn concurrent_copy_erasers_never_delete_a_reachable_copy_and_count_each_deletion_once() {
-    let (cell, _child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
-    drop(sibling);
-    cell.at(destroy_at);
-    let (first, second) = tokio::join!(cell.storage.erase_condemned(None), cell.storage.erase_condemned(None));
-    assert_eq!(first.unwrap() + second.unwrap(), 0, "the live sibling reaches every copy");
-    for key in &copies { assert!(cell.store.head(key).await.is_ok()); }
-
-    cell.storage.dispose(SIBLING).await.unwrap();
-    let (first, second) = tokio::join!(cell.storage.erase_condemned(None), cell.storage.erase_condemned(None));
-    assert_eq!(first.unwrap() + second.unwrap(), copies.len(), "each copy's deletion is recorded by one pass");
-    for key in &copies { assert!(cell.store.head(key).await.is_err()); }
-    assert_eq!(cell.storage.erase_condemned(None).await.unwrap(), 0, "a later pass finds nothing left");
-}
-
-/// A parent that erased a row its fork child inherited, the child, and the legal deadline of the parent's erase.
-async fn erased_with_a_legal_deadline() -> (Cell, MultiDatabase, MultiDatabase, Timestamp, (u64, [u8; 32])) {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "erased")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    child.transact(&put(2, 2, "child")).await.unwrap();
-    let child_root = child.retained_root(None).await.unwrap();
-    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
-    let erase_by = legal_deadline(&parent, erased);
-    (cell, parent, child, erase_by, child_root)
-}
-
-#[tokio::test]
-async fn a_child_that_applies_a_notice_late_keeps_its_ancestors_legal_deadline() {
-    use crate::ObligationReason;
-    let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
-    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by).0;
-    cell.at(destroy_at - 1_000_000);
-    child.reclaim_keys().await.unwrap();
-    let erasure = owed(&child.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline).expect("the applied erase is owed");
-    assert_eq!(erasure, destroy_at, "δ_e is the ancestor's legal deadline, not the apply time plus the child's own δ_e");
-    let parked = child.park().await.unwrap();
-    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::ErasureDeadline), Some(destroy_at));
-}
-
-#[tokio::test]
-async fn a_grandchild_inherits_the_ancestors_legal_deadline_through_its_parents_notice() {
-    use crate::ObligationReason;
-    const GRANDCHILD: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
-    let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
-    let (child_at, child_root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
-    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
-
-    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by).0;
-    cell.at(destroy_at - 2_000_000);
-    child.reclaim_keys().await.unwrap();
-    cell.at(destroy_at - 1_000_000);
-    grandchild.reclaim_keys().await.unwrap();
-    assert!(applied(&grandchild, CHILD) > child_at, "the grandchild applied its parent's notice");
-    assert_eq!(owed(&grandchild.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(destroy_at),
-        "the child's notice carries the original deadline on");
-}
-
-#[tokio::test]
-async fn a_revoked_custody_groups_key_is_owed_at_its_legal_deadline_when_the_database_parks() {
-    use crate::ObligationReason;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
-    let group = [5; 16];
-    writer.token_authority().custody_vault().create(group).await.unwrap();
-    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
-    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
-    let revoked = writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    let parked = writer.park().await.unwrap();
-    let destroy_at = rtdb_index::fold_meta::destroy_by(Timestamp(revoked.system_time.0 + bound));
-    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::CustodyDestroy), Some(destroy_at.0));
-}
 
 #[test]
 fn a_committed_head_agrees_with_the_journal_until_a_masking_record_passes_it() {
@@ -3855,6 +2779,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
     }
 }
 
+mod erasure;
 mod seated;
 
 /// `inc`'s root objects, oldest first, with the announced position and top digest each names.
@@ -3949,17 +2874,6 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
     assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
-}
-
-#[tokio::test]
-async fn a_key_rotation_without_the_cells_limits_is_refused_as_unavailable() {
-    let cell = unlimited();
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "before")).await.unwrap();
-    let refused = writer.rotate_keys().await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
-    assert_eq!(writer.state().generation, 1, "the old generation still seals new writes");
 }
 
 const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
@@ -4265,16 +3179,23 @@ async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
 }
 
 #[tokio::test]
-async fn an_adapter_erase_while_a_key_retirement_is_pending_is_overloaded_on_erase() {
+async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_the_erase_job_covers_the_waiting_ones() {
+    use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.erase_backlog = 1;
     writer.transact(&put_binary_subject(1)).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
-    writer.rotate_keys().await.unwrap();
-    let error = writer.erase_rows(adapter_erase(9, crate::EraseReach::IssuerAndDescendants)).await.unwrap_err();
+    writer.erase_rows(adapter_erase(3, IssuerAndDescendants)).await.unwrap();
+    writer.erase_rows(adapter_erase(4, IssuerAndDescendants)).await.unwrap();
+    let error = writer.erase_rows(adapter_erase(5, IssuerAndDescendants)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
-        "the retiring generation has not been destroyed, so the erase admission is full");
+        "two erases wait for their erase job, above a backlog of one");
+
+    writer.retained_root(None).await.unwrap();
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    writer.erase_rows(adapter_erase(5, IssuerAndDescendants)).await.expect("the erase job covered the waiting erases");
 }
 
 #[tokio::test]

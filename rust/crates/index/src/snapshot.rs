@@ -34,6 +34,7 @@ struct VisibleState {
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
     lineage_keys: LineageKeys,
+    erased: Arc<crate::LineageErasures>,
     memos: SnapshotMemos,
 }
 
@@ -47,6 +48,7 @@ impl Clone for VisibleState {
             basis: self.basis,
             system_time_cap: self.system_time_cap,
             lineage_keys: self.lineage_keys.clone(),
+            erased: Arc::clone(&self.erased),
             memos: SnapshotMemos::default(),
         }
     }
@@ -119,7 +121,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, lineage_keys, memos: SnapshotMemos::default(),
+                basis, system_time_cap, lineage_keys, erased: crate::LineageErasures::none(), memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
         }
@@ -130,6 +132,16 @@ impl Snapshot {
 
     /// The iids of `table` in this database.
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.lineage_keys.table(table) }
+
+    /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
+    /// reads as absent, unflushed rows included.
+    pub fn lineage_erasures(&self) -> &Arc<crate::LineageErasures> { &self.visible.erased }
+
+    /// The same snapshot reading under `erased`.
+    pub fn with_lineage_erasures(mut self, erased: Arc<crate::LineageErasures>) -> Self {
+        self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
+        self
+    }
 
     /// The seeds this database's meta-file blooms and column sketches are hashed under.
     pub fn stats_seed(&self) -> StatsSeed { self.visible.lineage_keys.stats_seed() }

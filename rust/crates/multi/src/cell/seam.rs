@@ -197,4 +197,6 @@ pub trait Storage: Send + Sync {
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `DomainStorage::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
+    /// `DomainStorage::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
+    fn erase(&self, db: Db) -> Fut<'_, ()>;
 }

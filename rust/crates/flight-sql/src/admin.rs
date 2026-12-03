@@ -346,8 +346,6 @@ fn reclaimed_keys(deployment: String, reclaimed: rtdb_node::ReclaimedKeys) -> pr
     proto::ReclaimedKeys {
         deployment,
         custody_groups: reclaimed.custody_groups.into_iter().map(Vec::from).collect(),
-        retired_generation: reclaimed.retired_generation,
-        forced_unreadable: reclaimed.forced_unreadable.into_iter().map(|inc| inc.as_bytes().to_vec()).collect(),
     }
 }
 
@@ -385,19 +383,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_reclaim_keys_reply_lists_each_forced_unreadable_incarnation_as_16_bytes() {
-        let (child, parent) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let reclaimed = rtdb_node::ReclaimedKeys {
-            custody_groups: vec![[7; 16]],
-            retired_generation: Some(3),
-            forced_unreadable: vec![child, parent],
-        };
+    fn the_reclaim_keys_reply_lists_each_revoked_custody_group_as_16_bytes() {
+        let reclaimed = rtdb_node::ReclaimedKeys { custody_groups: vec![[7; 16], [8; 16]] };
         let reply = proto::ReclaimedKeys::decode(reclaimed_keys("xtdb".into(), reclaimed).encode_to_vec().as_slice()).unwrap();
-        assert_eq!(reply, proto::ReclaimedKeys {
-            deployment: "xtdb".into(),
-            custody_groups: vec![vec![7; 16]],
-            retired_generation: Some(3),
-            forced_unreadable: vec![child.as_bytes().to_vec(), parent.as_bytes().to_vec()],
-        });
+        assert_eq!(reply, proto::ReclaimedKeys { deployment: "xtdb".into(), custody_groups: vec![vec![7; 16], vec![8; 16]] });
     }
 }

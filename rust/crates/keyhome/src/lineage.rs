@@ -28,7 +28,7 @@ impl LineageId {
     fn context(self) -> Vec<u8> { [&b"rtdb/keyhome/lineage/v1/"[..], &self.0].concat() }
 }
 
-pub struct LineageKeys {
+pub struct LineageSecrets {
     home: Arc<KeyHome>,
     kms: Arc<dyn Kms>,
     clock: Arc<dyn LeaseClock>,
@@ -37,7 +37,7 @@ pub struct LineageKeys {
 
 type Slot = Arc<tokio::sync::Mutex<Option<Leased<Key32>>>>;
 
-impl LineageKeys {
+impl LineageSecrets {
     pub fn new(home: Arc<KeyHome>, kms: Arc<dyn Kms>) -> Self { Self::with_clock(home, kms, Arc::new(BootClock)) }
 
     pub fn with_clock(home: Arc<KeyHome>, kms: Arc<dyn Kms>, clock: Arc<dyn LeaseClock>) -> Self {
@@ -121,7 +121,7 @@ mod tests {
     async fn the_lineage_secret_is_stable_per_lineage_and_is_not_the_lineage_key() {
         let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
-        let keys = LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
+        let keys = LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
         let (one, two) = (LineageId([1; 16]), LineageId([2; 16]));
         keys.create(one).await.unwrap();
         keys.create(two).await.unwrap();
@@ -135,7 +135,7 @@ mod tests {
     async fn a_deleted_lineage_refuses_create_and_its_key() {
         let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
-        let keys = LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
+        let keys = LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
         let lineage = LineageId([3; 16]);
         keys.create(lineage).await.unwrap();
         keys.delete(lineage).await.unwrap();

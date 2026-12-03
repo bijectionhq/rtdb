@@ -270,11 +270,6 @@ impl FoldMeta {
             .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
     }
 
-    /// [`Self::custody_erase_by`], at the latest time each group's key may be destroyed: [`super::destroy_by`] of it.
-    pub fn custody_destroy_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
-        self.custody_erase_by().map(|(group, unreadable_by)| (group, super::destroy_by(unreadable_by)))
-    }
-
     pub fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ {
         self.custody.iter().filter_map(|(id, group)| group.revoked.map(|basis| (*id, basis)))
     }

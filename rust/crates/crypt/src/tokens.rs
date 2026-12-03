@@ -112,6 +112,8 @@ pub struct TokenAuthority {
     domain: Incarnation,
     service: Arc<dyn KeyService>,
     keys: Arc<dyn TokenKeys>,
+    /// Where the database's custody group keys live, for a Multi database; a classic one's are generations of `service`.
+    custody: Option<Arc<dyn crate::CustodyKeys>>,
 }
 
 pub struct TokenIssuer {
@@ -267,7 +269,15 @@ impl TokenAuthority {
     }
 
     pub fn custody_vault(&self) -> crate::CustodyVault {
-        crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service))
+        match &self.custody {
+            Some(custody) => crate::CustodyVault::in_home(self.incarnation, Arc::clone(custody)),
+            None => crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service)),
+        }
+    }
+
+    /// This authority, whose custody vault keeps its group keys in `custody` rather than in its key service.
+    pub fn with_custody_keys(self, custody: Arc<dyn crate::CustodyKeys>) -> Self {
+        Self { custody: Some(custody), ..self }
     }
 
     /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
@@ -282,6 +292,7 @@ impl TokenAuthority {
             domain,
             service,
             keys,
+            custody: None,
         }
     }
 

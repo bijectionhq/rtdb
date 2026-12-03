@@ -1352,7 +1352,7 @@ fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_holder() {
         let reply = client.action("rtdb.admin.v1.ReclaimKeys", body).await.unwrap();
         let reclaimed = ReclaimedKeys::decode(reply[0].body.clone()).unwrap();
         assert_eq!(reclaimed, ReclaimedKeys {
-            deployment: "xtdb".into(), custody_groups: Vec::new(), retired_generation: None, forced_unreadable: Vec::new(),
+            deployment: "xtdb".into(), custody_groups: Vec::new(),
         });
         drop(client);
         fixture.shutdown().await.unwrap();
@@ -2644,7 +2644,6 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
         client.update("UPDATE wire_rows SET n = 200 WHERE _id = 2", None).await;
         let latest = v1::QueryRequest { page: None, track: false, ..request.clone() };
         assert_eq!(ints(&query(&mut client, latest).await.0), [10, 200]);
-        assert_eq!(database.destroy_retired_token_key(1).await.unwrap_err().code, "rtdb/token-key-destruction");
         running.stop().await;
         first
     };

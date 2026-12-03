@@ -9,8 +9,6 @@ publish.workspace = true
 [features]
 checkpoint-bench = ["rtdb-types/checkpoint-bench"]
 remote = ["dep:object_store", "dep:percent-encoding"]
-# A destruction grant for a generation no ledger condemned, for tests that destroy a key.
-test-grants = []
 
 [dependencies]
 percent-encoding = { version = "2.3", optional = true }
@@ -20,6 +18,7 @@ rtdb-crypt.workspace = true
 rtdb-format.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-affinity.workspace = true
+keyhome = { path = "../keyhome" }
 async-trait.workspace = true
 bytes.workspace = true
 crc32fast.workspace = true

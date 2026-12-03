@@ -267,7 +267,13 @@ impl<'a> Reader<'a> {
 
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
     async fn visit(&self, table: &TableRef, (lower, upper): (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
-        let mut admitted = |event: StoredEvent| if self.admits(&event) { visit(event) } else { Ok(()) };
+        // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
+        let erased = self.snapshot.lineage_erasures().table(table);
+        let mut admitted = |event: StoredEvent| {
+            let hidden = !matches!(event.operation, StoredOperation::Erase)
+                && erased.is_some_and(|erased| erased.hides(event.iid, event.system_from));
+            if !hidden && self.admits(&event) { visit(event) } else { Ok(()) }
+        };
         for segment in self.snapshot.iter_segments(table) {
             if lower == upper {
                 for located in segment.iid_sources(lower, &self.memory)? { admitted(located?.1.event()?)?; }

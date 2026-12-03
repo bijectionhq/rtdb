@@ -31,7 +31,7 @@
   "deploymentCreatePrincipals": [true],
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
-    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "retiredGenerationGrace": true, "jobInterval": true,
+    "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "jobInterval": true,
     "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true},
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },

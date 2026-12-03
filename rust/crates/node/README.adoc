@@ -168,8 +168,6 @@ Native session contexts carry that observer into cursor execution; direct node c
 Asynchronous submission and synchronous execution have distinct timers, and only the synchronous await contributes to `node.tx.await`.
 The session counts presubmit failures and synchronous abort results; the resolver counts ingestion aborts separately and excludes configured skips.
 `Node::metrics_provider` observes database watermarks, leadership, the most recent successful block upload and the shared cache budget.
-It also publishes `rtdb.erasure.forced_unreadable` (`rtdb_erasure_forced_unreadable_total` in Prometheus), tagged `inc`, raised once for each incarnation a key reclamation pass's erasure deadline left unreadable.
-`Node::erasure_observer` returns the counter as the `rtdb_db::ErasureObserver` the node's storage domain opens its databases with, so admin passes and the pass after every flush both count; `rtdb-db` logs the error for each incarnation.
 It holds weak node-resource references between samples, and each returned catalog snapshot retains its own allocation reservation.
 Runtime metric catalogs await caller-owned live provider samples, including PostgreSQL WAL lag.
 All new Rust fixtures are source-only until the implementation gate permits compilation and execution.

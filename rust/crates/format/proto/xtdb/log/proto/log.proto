@@ -82,10 +82,12 @@ message Publication {
         uint64 upper = 2;
     }
 
-    // An incarnation key generation: the one a unit's stored bytes are sealed under.
+    // What a unit's stored bytes are sealed under: object `object` of the publication keyring `keyring` of the fork
+    // family `lineage`.
     message SealedUnder {
-        bytes incarnation = 1;
-        uint64 generation = 2;
+        bytes lineage = 1;
+        bytes keyring = 2;
+        uint32 object = 3;
     }
 
     // `sha256` covers the stored bytes, which are sealed when `sealed` is set; `length` is the plaintext length readers

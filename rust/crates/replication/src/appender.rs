@@ -609,7 +609,6 @@ mod tests {
             through: Pos(0),
             root: [0x63; 32],
             codec: 1,
-            keys: vec![],
             chain: initial.prev,
             fold: [0x23; 32],
             t_through: Timestamp(42),

@@ -87,14 +87,13 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
-    // The writers' residences are built once the node is open, so that a forced erasure reaches the node's
-    // `ErasureObserver` (the metric `Node::metrics_provider` publishes). Their commit-time obligations become `due/`
-    // timers before the commit is acknowledged (`cell::timers::TimerSink`).
+    // The writers' residences are built once the node is open. Their commit-time obligations become `due/` timers
+    // before the commit is acknowledged (`cell::timers::TimerSink`).
     let pool = crate::peer::own_pool(&settings.identity.scope())?;
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let residences = match crate::residence::residences(
         &storage_configuration, &settings.identity, &settings.memory, &settings.registers, &pool,
-        server.node().erasure_observer(), server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>,
+        server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>,
     ).await {
         Ok(residences) => residences,
         Err(error) => {

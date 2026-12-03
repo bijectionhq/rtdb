@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt::Write};
 use rtdb_types::{
     Timestamp,
     kernel::{
-        Announce, Batch, Coord, Entry, Framed, Header, Incarnation, KeyName, Pos, Src,
+        Announce, Batch, Coord, Entry, Framed, Header, Incarnation, Pos, Src,
         StoredEntry,
     },
 };
@@ -50,13 +50,6 @@ fn install_verdict(error: Refusal) -> &'static str {
     }
 }
 
-fn key(generation: u64) -> KeyName {
-    KeyName {
-        domain: Incarnation([0; 32]),
-        generation,
-    }
-}
-
 fn sigma_encoding(through: u64, variant: u64) -> String {
     let (source, time) = if variant % 2 == 0 {
         (Src::Source, through as i64)
@@ -70,21 +63,10 @@ fn sigma_encoding(through: u64, variant: u64) -> String {
             ord: variant,
         },
     )]));
-    let mut armed = BTreeMap::new();
-    if variant >= 5 {
-        armed.insert(
-            KeyName {
-                domain: Incarnation([27; 32]),
-                generation: through,
-            },
-            [29; 32],
-        );
-    }
     let metadata = CatalogMetadata {
         catalog: [variant as u8; 32],
         intake: &intake,
         history_floor: Pos(through),
-        armed: &armed,
     };
     let mut bytes = String::new();
     sigma_fields(&metadata, |chunk| {
@@ -151,7 +133,6 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         through: Pos(through),
         root: [21; 32],
         codec: 4,
-        keys: vec![],
         chain: base.chain,
         fold: [23; 32],
         t_through: Timestamp(through as i64),
@@ -181,7 +162,6 @@ fn install_sum(through: u64, tail: u64) -> u64 {
             chain: base.chain,
             root: [21; 32],
             codec: 4,
-            keys: &[],
             fold: [23; 32],
         },
         current_codec: 5,
@@ -194,7 +174,6 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         machine: Sum(folded.machine().0),
         intake: Watermarks::default(),
         version: 4,
-        keys: vec![],
         root: [21; 32],
         fold: [23; 32],
         tables: vec![],
@@ -238,19 +217,16 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
         );
         let head = through + 5;
         let incarnation = Incarnation([7; 32]);
-        let keys = [key(12), key(14)];
-        let alternate_keys = [key(12), key(13)];
         let announced = ImageHeader {
             incarnation,
             through,
             chain: [8; 32],
             root: [9; 32],
             codec: 4,
-            keys: &keys,
             fold: [15; 32],
         };
         let decoded = ImageHeader {
-            keys: if variant == 5 { &alternate_keys } else { &keys },
+            chain: if variant == 5 { [11; 32] } else { announced.chain },
             root: if variant == 3 {
                 [10; 32]
             } else {

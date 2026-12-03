@@ -341,15 +341,15 @@ impl WritePipeline {
         self.request(Command::ConfirmRead).await
     }
 
-    /// The applied head and key generation, under the same settled append boundary that the journal confirms.
-    pub async fn confirmed_head(&self) -> Result<(HeadState, u64)> {
+    /// The applied head, under the same settled append boundary that the journal confirms.
+    pub async fn confirmed_head(&self) -> Result<HeadState> {
         let _settlement = self.append_settlement.lock().await;
         let mut database = self.database.lock().await;
         if !matches!(database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
         database.confirm_fresh_read().await?;
-        Ok((database.head(), database.state().generation))
+        Ok(database.head())
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
@@ -463,11 +463,11 @@ impl Authority {
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
             JournalAppend::Transaction
         } else {
-            use rtdb_format::journal::{GrantAnchor, StoreHoldChange};
+            use rtdb_format::journal::StoreHoldChange;
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. } => JournalAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
-                | Record::KeyRotate { .. } | Record::KeyRetirement { .. } | Record::GrantAnchor(GrantAnchor::Settled { .. })
+                | Record::EraseRecorded { .. }
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => JournalAppend::Settlement,
                 _ => JournalAppend::Control,
@@ -753,7 +753,7 @@ async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()
 }
 
 /// Appends an uploaded cut's publications and its `Announce` between append groups, then admits what waited for it:
-/// erasure rewrites, then re-sealing, then the other derived publications.
+/// erasure rewrites, then a catalog-only root, then the other derived publications.
 async fn finish_cut(
     database: &Mutex<MultiDatabase>,
     append_settlement: &Mutex<()>,
@@ -779,7 +779,7 @@ async fn finish_cut(
             && let Ok(tenure) = database.authority()
             && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
         {
-            tracing::warn!(code = %error.code, "Re-sealing after a flush cut did not finish; key reclamation retries it");
+            tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not announced; the next gap retries it");
         }
         let result = Box::pin(database.publish_derived(*record)).await;
         let _ = reply.send(result);
@@ -788,7 +788,7 @@ async fn finish_cut(
         && let Ok(tenure) = database.authority()
         && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
     {
-        tracing::warn!(code = %error.code, "Re-sealing after a flush cut did not finish; key reclamation retries it");
+        tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not announced; the next gap retries it");
     }
 }
 
@@ -799,8 +799,6 @@ pub(super) enum DerivedClass {
     /// A rewrite that absorbs an erase, admitted by that erase's δ_e: a fork child has one open for each erase of its
     /// own and each ancestor notice it applied. An erase whose δ_e cannot be read is due now.
     Erasure { deadline: Timestamp },
-    /// A rewrite that moves files to the current key generation, one for one.
-    Reseal,
     /// A cap rewrite of a table whose files carry derived indexes, which its partition's accelerators wait for.
     RestoreIndexes,
     Compaction,
@@ -832,10 +830,6 @@ impl DerivedClass {
             && publication.outputs.is_empty()
         {
             Self::Horizon
-        } else if publication.tail.is_none() && publication.drop_markers_below.is_none()
-            && publication.inputs.len() == publication.outputs.len()
-        {
-            Self::Reseal
         } else {
             Self::Compaction
         }
@@ -1273,8 +1267,7 @@ impl MultiDatabase {
         let Some(route) = route else { return Ok(()); };
         *after = Some(route);
         let tenure = self.authority()?;
-        self.require_armed_rotation()?;
-        let generation = self.state().generation;
+        self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
         let decision = loop {
@@ -1289,7 +1282,7 @@ impl MultiDatabase {
                 }
             }
         };
-        let result = match plan(decision, tenure, generation, coordinates) {
+        let result = match plan(decision, tenure, coordinates) {
             Ok(Planned::Append(write)) => self.commit_one(tenure, write).await.map(|_| ()),
             Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a journal record")),
             Err(error) => Err(error),
@@ -1335,13 +1328,12 @@ impl MultiDatabase {
             };
         }
         let tenure = self.authority()?;
-        self.require_armed_rotation()?;
-        let generation = self.state().generation;
+        self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let timed = request.takes_terminal(None);
         let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, scope, &mut admission, decide).await?;
-        plan(decision, tenure, generation, coordinates).map(|planned| planned.holding(admission))
+        plan(decision, tenure, coordinates).map(|planned| planned.holding(admission))
     }
 
     /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
@@ -1362,8 +1354,7 @@ impl MultiDatabase {
         claims: &dyn ClaimVerifier,
     ) -> Result<Vec<Result<Planned>>> {
         let tenure = self.authority()?;
-        self.require_armed_rotation()?;
-        let generation = self.state().generation;
+        self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
         let buffers = Arc::clone(&self.options.buffers);
@@ -1378,7 +1369,7 @@ impl MultiDatabase {
                     pipeline.decide(frame, request, reads, now, features, claims);
                 let timed = request.takes_terminal(None);
                 let decision = resolve_at_next(writer, coordinates, timed, &buffers, request, None, &mut admission, decide).await?;
-                plan(decision, tenure, generation, coordinates).map(|planned| planned.holding(admission))
+                plan(decision, tenure, coordinates).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
         }
@@ -1428,7 +1419,7 @@ impl MultiDatabase {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
-        self.require_armed_rotation()?;
+        self.require_armed_erasure()?;
         let mut held = self.admit(&transaction)?;
         let buffers = Arc::clone(&self.options.buffers);
         let mut features = FEATURES.to_vec();
@@ -1451,14 +1442,13 @@ impl MultiDatabase {
         } else {
             now
         };
-        let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
             pipeline.decide_workload(frame, &transaction, reads, now, &features, &claims, &admission);
         let timed = transaction.takes_terminal(Some(&admission));
         let decision = resolve_at_next(writer, coordinates, timed, &buffers, &transaction, None, &mut held, decide).await?;
-        let mut write = match plan(decision, tenure, generation, coordinates)?.holding(held) {
+        let mut write = match plan(decision, tenure, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
         };
@@ -1493,7 +1483,6 @@ impl MultiDatabase {
         at: Lsn,
         upper: Timestamp,
     ) -> Result<(Append, Vec<TxKey>)> {
-        let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let Terminal {
@@ -1516,7 +1505,6 @@ impl MultiDatabase {
                 settled: Some(settled),
                 entry: Entry {
                     epoch: tenure.epoch,
-                    generation,
                     record,
                     witnessed: Vec::new(),
                 },
@@ -1797,7 +1785,7 @@ impl Appended {
     }
 }
 
-pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordinates: JournalCoordinates) -> Result<Planned> {
+pub(super) fn plan(decision: Decision, tenure: Tenure, coordinates: JournalCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
@@ -1808,7 +1796,6 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordina
             settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
-                generation,
                 record: journal_record(record, coordinates)?,
                 witnessed: Vec::new(),
             },
@@ -1817,7 +1804,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordina
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::KeyRetirement { armed: true, .. } | Record::Restored { .. })
+    matches!(record, Record::EraseRecorded { .. } | Record::Restored { .. })
 }
 
 fn journal_record(payload: Bytes, coordinates: JournalCoordinates) -> Result<Record> {
@@ -1858,11 +1845,10 @@ fn pipeline_closed() -> Anomaly {
     )
 }
 
-/// The fold-metadata effect of a control record at `position` that changes no rows: a grant anchor, a fork pin or its
-/// release, or the history window.
+/// The fold-metadata effect of a control record at `position` that changes no rows: a fork pin or its release, a
+/// history pin or the history window.
 fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
     match record {
-        Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
         Record::Fork { child, at, root } => Some(FoldMetaEffect::ForkPinned {
             child: child.into_bytes(), pin: PinnedRoot { at: *at, root: *root },
         }),
@@ -1874,9 +1860,6 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
             after: *after,
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
-        Record::NoticeApplied { ancestor, position, erase_by } => Some(FoldMetaEffect::NoticeApplied {
-            ancestor: ancestor.into_bytes(), position: *position, erase_by: rtdb_types::Timestamp(*erase_by),
-        }),
         _ => None,
     }
 }
@@ -1910,13 +1893,12 @@ mod waiting_tests {
     }
 
     #[test]
-    fn an_erasure_rewrite_is_admitted_before_a_reseal_and_a_compaction_that_waited_longer() {
+    fn an_erasure_rewrite_is_admitted_before_a_compaction_that_waited_longer() {
         let mut waiting = Waiting::default();
         offer(&mut waiting, record(2, None), None);
-        offer(&mut waiting, record(0, None), None);
         offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
-        assert_eq!(classes, [DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Reseal, DerivedClass::Compaction]);
+        assert_eq!(classes, [DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Compaction]);
         assert!(waiting.drain().is_empty(), "one gap admits every waiting publication");
     }
 
@@ -1949,18 +1931,17 @@ mod waiting_tests {
     }
 
     #[test]
-    fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_reseals_and_before_compactions_and_an_unindexed_one_last() {
+    fn an_indexed_tables_cap_rewrite_is_admitted_after_erasures_and_before_compactions_and_an_unindexed_one_last() {
         let mut waiting = Waiting::default();
         offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Unindexed));
         offer(&mut waiting, record(2, None), None);
         let expired = Publication { horizon: Some(Timestamp(5)), ..record(1, None).publication().clone() };
         offer(&mut waiting, Box::new(PublishRecord::new(&expired, Vec::new()).unwrap()), None);
         offer_rewrite(&mut waiting, record(1, None), None, Some(CapRewrite::Indexed));
-        offer(&mut waiting, record(0, None), None);
         offer(&mut waiting, record(0, Some(Pos(1))), Some(Timestamp(10)));
         let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
         assert_eq!(classes, [
-            DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::Reseal, DerivedClass::RestoreIndexes,
+            DerivedClass::Erasure { deadline: Timestamp(10) }, DerivedClass::RestoreIndexes,
             DerivedClass::Compaction, DerivedClass::Horizon, DerivedClass::Materialize,
         ]);
     }

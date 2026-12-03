@@ -31,7 +31,6 @@ pub struct StoreReadTurn {
     change_history: bool,
     deadline: Option<StoreWatchDeadline>,
     epoch: u64,
-    generation: u64,
     writer_fence_position: Option<u64>,
     owner: Arc<()>,
     watch: Option<(StoreVersionHoldKey, OrderedStoreWatchTurn)>,
@@ -81,7 +80,7 @@ impl StoreReadTurn {
 
     pub fn same_writer(&self, other: &Self) -> bool {
         self.basis.incarnation() == other.basis.incarnation()
-            && self.epoch == other.epoch && self.generation == other.generation
+            && self.epoch == other.epoch
             && self.writer_fence_position == other.writer_fence_position
     }
 }
@@ -467,7 +466,6 @@ impl MultiDatabase {
             change_history: matches!(point, StoreReadPoint::Watch(_)) && retained.is_some(),
             deadline,
             epoch: writer.epoch.0,
-            generation: state.generation,
             writer_fence_position: head.meta.store_writer_fence_position(),
             owner: Arc::new(()),
             watch: None,
@@ -575,7 +573,7 @@ impl MultiDatabase {
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
         let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
-            self.state().generation, turn.generation, meta.store_writer_fence_position(),
+            meta.store_writer_fence_position(),
             turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());
@@ -605,8 +603,6 @@ impl MultiDatabase {
             return Err(erasure_pending());
         }
         let head = state.head;
-        let generation = state.generation;
-        self.check_generation(generation).await?;
 
         self.require_store_writer_prefix(tenure, head).await?;
         let upper = self.upper();

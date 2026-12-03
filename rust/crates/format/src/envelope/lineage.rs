@@ -1,6 +1,6 @@
 use rtdb_types::{
     Result,
-    kernel::{Cut, Digest, Incarnation, Lineage, Pos},
+    kernel::{Cut, Digest, Incarnation, ForkEdge, Pos},
 };
 
 use crate::RTDB_EXTENSION_LOG_HEADER;
@@ -11,7 +11,7 @@ const ENCODED_LEN: usize = PREFIX.len() + 3 * size_of::<Digest>() + size_of::<u6
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LineageBootstrap {
     pub prev: Digest,
-    pub lineage: Lineage,
+    pub lineage: ForkEdge,
 }
 
 impl LineageBootstrap {
@@ -38,7 +38,7 @@ impl LineageBootstrap {
         let (through, evidence) = body.split_first_chunk().ok_or_else(invalid)?;
         Ok(Some(Self {
             prev: *prev,
-            lineage: Lineage {
+            lineage: ForkEdge {
                 predecessor: Cut {
                     incarnation: Incarnation(*incarnation),
                     through: Pos(u64::from_be_bytes(*through)),
@@ -57,7 +57,7 @@ mod tests {
     fn envelope_lineage_bootstrap_fixes_the_predecessor_and_evidence() {
         let bootstrap = LineageBootstrap {
             prev: [7; 32],
-            lineage: Lineage {
+            lineage: ForkEdge {
                 predecessor: Cut {
                     incarnation: Incarnation([4; 32]),
                     through: Pos(0x0012_3456_7890_abcd),

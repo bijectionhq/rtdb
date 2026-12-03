@@ -1,0 +1,279 @@
+//! A database's erase ledger (IDEAL §6.2 step 1): one create-only entry per erase it admitted, naming the subjects'
+//! `iid`s by table, the admission time `t_e` and the legal deadline `erase_by`. Its writer writes an entry before the
+//! erase is acknowledged.
+//!
+//! Nothing copies an entry. The issuer's compaction masks its own entries; a descendant reads every ancestor's entries
+//! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
+
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use bytes::Bytes;
+use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
+use rtdb_maintenance::jobs::LedgerMark;
+use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_types::{Anomaly, EntityId, Iid, Result, TableRef, Timestamp, kernel::Pos};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
+pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
+
+/// One erase: the tables it removed subjects from, each with how many pages of them the entry holds.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Entry {
+    pub(crate) tables: Vec<(TableRef, u32)>,
+    pub(crate) t_e: Timestamp,
+    pub(crate) erase_by: Timestamp,
+}
+
+/// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before.
+#[derive(Serialize, Deserialize)]
+struct Page {
+    iids: Vec<[u8; 16]>,
+}
+
+/// The directory of `issuer`'s entries in `domain`.
+fn entries(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/{}", issuer.simple())
+}
+
+/// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 3] {
+    [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
+        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple())]
+}
+
+fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{position:016x}", entries(domain, issuer)))?)
+}
+
+/// Where the erase job records, for `issuer`'s erase at `position`, each database it covered and through which root.
+/// Coverage is per database and per root: a database whose newer root the job has not yet walked is not covered by an
+/// older record, so a flush of rows at or below `t_e` that lands after a pass is walked by the next one.
+fn covered_prefix(domain: &str, issuer: Uuid, position: u64) -> String {
+    format!("data/{domain}/erase-ledger/covered/{}/{position:016x}", issuer.simple())
+}
+
+/// The newest root through which the erase job covered each database for `issuer`'s erase at `position`.
+pub(crate) async fn covered(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeMap<Uuid, u64>> {
+    let prefix = covered_prefix(domain, issuer, position);
+    let mut covered: BTreeMap<Uuid, u64> = BTreeMap::new();
+    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
+        let (Some(Ok(database)), Some(Ok(through))) = (parts.next().map(Uuid::try_parse), parts.next().map(|text| u64::from_str_radix(text, 16)))
+        else { continue };
+        let newest = covered.entry(database).or_default();
+        *newest = (*newest).max(through);
+    }
+    Ok(covered)
+}
+
+/// Records, through `sealing`, that the erase job covered `database` through its root at `through`.
+pub(crate) async fn record_covered(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, through: u64) -> Result<()> {
+    let key = ObjectKey::new(format!("{}/{}/{through:016x}", covered_prefix(domain, issuer, position), database.simple()))?;
+    match sealing.put(&key, Bytes::new()).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Pages live outside the entry directory, so that a listing of it names only entries.
+fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/erase-ledger/pages/{}/{position:016x}/{table:08x}.{page:08x}", issuer.simple()))?)
+}
+
+fn corrupt(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.multi/erase-ledger", error.to_string())
+}
+
+/// The positions of `issuer`'s entries in `domain`, ascending.
+pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(entries(domain, issuer))?)).await?.into_iter()
+        .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
+        .collect();
+    listed.sort_unstable();
+    Ok(listed)
+}
+
+pub(crate) async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
+    let bytes = store.get(&entry_key(domain, issuer, position)?).await?;
+    ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
+}
+
+async fn page(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<Vec<Iid>> {
+    let bytes = store.get(&page_key(domain, issuer, position, table, page)?).await?;
+    let Page { iids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    Ok(iids.into_iter().map(Iid).collect())
+}
+
+/// Every subject of `issuer`'s erase at `position`, with its admission time.
+pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
+    let entry = entry(store, domain, issuer, position).await?;
+    let mut tables: BTreeMap<TableRef, BTreeSet<Iid>> = BTreeMap::new();
+    for (index, (table, pages)) in entry.tables.iter().enumerate() {
+        for number in 0..*pages {
+            tables.entry(table.clone()).or_default().extend(page(store, domain, issuer, position, index, number).await?);
+        }
+    }
+    let subjects = ErasedSubjects { t_e: entry.t_e, tables };
+    Ok((entry, subjects))
+}
+
+/// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
+/// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
+pub(crate) async fn write(
+    sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
+    erased: &[(TableRef, EntityId)], lineage_keys: &rtdb_types::LineageKeys,
+) -> Result<()> {
+    let mut by_table: BTreeMap<TableRef, Vec<Iid>> = BTreeMap::new();
+    for (table, id) in erased {
+        by_table.entry(table.clone()).or_default().push(lineage_keys.table(table).of(id));
+    }
+    let mut tables = Vec::new();
+    for (index, (table, mut iids)) in by_table.into_iter().enumerate() {
+        iids.sort_unstable();
+        iids.dedup();
+        let chunks = iids.chunks(LEDGER_PAGE_SUBJECTS);
+        let count = u32::try_from(chunks.len()).map_err(corrupt)?;
+        for (number, chunk) in (0..count).zip(chunks) {
+            let mut bytes = Vec::new();
+            ciborium::into_writer(&Page { iids: chunk.iter().map(|iid| iid.0).collect() }, &mut bytes).map_err(corrupt)?;
+            sealing.put(&page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
+        }
+        tables.push((table, count));
+    }
+    let mut bytes = Vec::new();
+    ciborium::into_writer(&Entry { tables, t_e, erase_by }, &mut bytes).map_err(corrupt)?;
+    sealing.put(&entry_key(domain, issuer, position)?, Bytes::from(bytes)).await?;
+    Ok(())
+}
+
+/// Passive: one database's read of its lineage chain's erase ledgers (IDEAL §4), each ledger's erases cached by its
+/// newest entry so that a refresh re-reads only a ledger that gained one. Its residence owns it and nobody waits on it.
+#[derive(Debug, Default)]
+pub(crate) struct LedgerReads {
+    ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
+    current: Option<Arc<LineageErasures>>,
+}
+
+impl LedgerReads {
+    /// The erases of the chain as of the last refresh.
+    pub(crate) fn current(&self) -> Arc<LineageErasures> {
+        self.current.clone().unwrap_or_else(LineageErasures::none)
+    }
+
+    /// The newest entry of each ledger of the chain as of the last refresh.
+    pub(crate) fn mark(&self) -> LedgerMark {
+        LedgerMark(self.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect())
+    }
+
+    /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
+    /// whether it was issued before or after the fork.
+    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<Arc<LineageErasures>> {
+        let before = self.ledgers.len();
+        self.ledgers.retain(|db, _| chain.contains(db));
+        let mut changed = self.current.is_none() || self.ledgers.len() != before;
+        for db in chain {
+            let positions = listed(store, domain, *db).await?;
+            let newest = positions.last().copied();
+            if self.ledgers.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
+            let mut erased = LineageErasures::default();
+            for position in positions {
+                erased.add(&subjects(store, domain, *db, position).await?.1);
+            }
+            self.ledgers.insert(*db, (newest, erased));
+            changed = true;
+        }
+        if changed {
+            let mut merged = LineageErasures::default();
+            for (_, erased) in self.ledgers.values() { merged.extend(erased); }
+            self.current = Some(Arc::new(merged));
+        }
+        Ok(self.current())
+    }
+}
+
+/// The newest entry of each ledger of `chain` now.
+pub(crate) async fn mark(store: &dyn ObjectStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
+    let mut mark = Vec::with_capacity(chain.len());
+    for db in chain {
+        mark.push((*db.as_bytes(), listed(store, domain, *db).await?.last().copied()));
+    }
+    mark.sort_unstable();
+    Ok(LedgerMark(mark))
+}
+
+/// Whether some ledger of `chain` holds an entry newer than `mark` records.
+pub(crate) async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<bool> {
+    for db in chain {
+        let newest = listed(store, domain, *db).await?.last().copied();
+        if newest > mark.newest(*db.as_bytes()) { return Ok(true); }
+    }
+    Ok(false)
+}
+
+/// The erases of every ledger of `chain`, read whole: what a job built against them applies.
+pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark) -> Result<LineageErasures> {
+    let mut erased = LineageErasures::default();
+    for db in chain {
+        let through = mark.newest(*db.as_bytes());
+        for position in listed(store, domain, *db).await? {
+            if through.is_none_or(|through| position > through) { continue; }
+            erased.add(&subjects(store, domain, *db, position).await?.1);
+        }
+    }
+    Ok(erased)
+}
+
+/// The ordered erase source of one database: its own entries, then each ancestor's through the position its history
+/// is this database's, read in place.
+pub(crate) struct LedgerErasures {
+    pub(crate) store: Arc<dyn ObjectStore>,
+    pub(crate) domain: String,
+    pub(crate) database: Uuid,
+    pub(crate) ancestors: Vec<rtdb_index::fold_meta::Ancestor>,
+}
+
+impl LedgerErasures {
+    /// The database whose entry the shared position `at` names.
+    fn owner(&self, at: Pos) -> Uuid {
+        let mut owner = self.database;
+        for ancestor in &self.ancestors {
+            if at.0 > ancestor.forked_at { break; }
+            owner = Uuid::from_bytes(ancestor.incarnation);
+        }
+        owner
+    }
+
+    /// Each database of the chain, with the highest of its positions this database shares.
+    fn chain(&self) -> impl Iterator<Item = (Uuid, u64)> + '_ {
+        std::iter::once((self.database, u64::MAX))
+            .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.forked_at)))
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_maintenance::ErasedSource for LedgerErasures {
+    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_maintenance::Erased>>> {
+        let mut erases = Vec::new();
+        for (database, shared) in self.chain() {
+            for position in listed(self.store.as_ref(), &self.domain, database).await? {
+                if position <= since.0 || position > through.0.min(shared) { continue; }
+                let Entry { tables, .. } = entry(self.store.as_ref(), &self.domain, database, position).await?;
+                if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
+                    erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
+                }
+            }
+        }
+        erases.sort_unstable_by_key(|erased| erased.at);
+        Ok(Some(erases))
+    }
+
+    async fn subjects(&self, table: &TableRef, at: Pos, number: u32) -> Result<Vec<Iid>> {
+        let owner = self.owner(at);
+        let Entry { tables, .. } = entry(self.store.as_ref(), &self.domain, owner, at.0).await?;
+        let index = tables.iter().position(|(erased, _)| erased == table)
+            .ok_or_else(|| corrupt(format!("The erase ledger entry at {} names no {table}", at.0)))?;
+        page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await
+    }
+}

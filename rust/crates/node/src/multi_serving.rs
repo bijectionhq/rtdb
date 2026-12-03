@@ -36,7 +36,6 @@ pub use work_gate::WriterWorkGate;
 pub(crate) struct MultiSqlDelivery {
     pub(crate) catalog: Arc<DatabaseCatalog>,
     pub(crate) attachment: Weak<Database>,
-    pub(crate) generation: Option<u64>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
 }
 
@@ -46,7 +45,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
-        driver.check_read_delivery(self.generation, &self.groups, cancellation).await?;
+        driver.check_read_delivery(None, &self.groups, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
@@ -54,7 +53,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
-        let permit = driver.release_read(self.generation, &self.groups, cancellation).await?;
+        let permit = driver.release_read(None, &self.groups, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }
 }
@@ -66,15 +65,8 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
     }
 }
 
-/// Passive value: a head and the key generation it reads with, read as one.
-struct HeadReply {
-    head: HeadState,
-    generation: u64,
-}
-
 pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
-    generations: rtdb_db::GenerationChecker,
     writes: Arc<WritePipeline>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     incarnation: [u8; 16],
@@ -86,7 +78,7 @@ pub struct MultiServing {
     route: Option<Arc<dyn MultiWriteRoute>>,
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
-    heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
+    heads: view_cache::FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
     quorum_head: view_cache::FreshViewCoalescer<rtdb_db::QuorumHead>,
 }
@@ -99,15 +91,12 @@ pub struct MultiFollower {
 #[derive(Debug)]
 pub struct FollowerStoreDelivery {
     basis: Basis,
-    generation: u64,
     owner: Weak<()>,
 }
 
 impl FollowerStoreDelivery {
     pub fn include(&mut self, other: Self) -> Result<()> {
-        if !self.owner.ptr_eq(&other.owner) || self.generation != other.generation
-            || self.basis.incarnation() != other.basis.incarnation()
-        {
+        if !self.owner.ptr_eq(&other.owner) || self.basis.incarnation() != other.basis.incarnation() {
             return Err(interrupted());
         }
         self.basis = self.basis.min(other.basis);
@@ -137,22 +126,21 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
-                let (head, generation) = self.follower_head().await?;
+                let head = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 let page = crate::serving::store_page(&head, &self.serving.storage, selected, &read).await?;
-                let database = self.serving.database.lock().await;
-                database.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
-                database.check_generation(generation).await?;
-                let delivery = FollowerStoreDelivery { basis: page.cut.basis, generation, owner: Arc::downgrade(&self.owner) };
+                self.serving.database.lock().await
+                    .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
+                let delivery = FollowerStoreDelivery { basis: page.cut.basis, owner: Arc::downgrade(&self.owner) };
                 Ok((page, delivery))
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn follower_head(&self) -> Result<(HeadState, u64)> {
-        let (head, generation) = self.serving.database.lock().await.follower_head(&self.owner)?;
+    async fn follower_head(&self) -> Result<HeadState> {
+        let head = self.serving.database.lock().await.follower_head(&self.owner)?;
         require_plain_follower(&head.meta)?;
-        Ok((head, generation))
+        Ok(head)
     }
 
     pub async fn check_store_delivery(
@@ -163,31 +151,27 @@ impl MultiFollower {
                 if !delivery.owner.ptr_eq(&Arc::downgrade(&self.owner)) {
                     return Err(interrupted());
                 }
-                let (head, generation) = self.follower_head().await?;
-                if generation != delivery.generation
-                    || head.cut().basis.incarnation() != delivery.basis.incarnation()
-                {
+                let head = self.follower_head().await?;
+                if head.cut().basis.incarnation() != delivery.basis.incarnation() {
                     return Err(interrupted());
                 }
-                let database = self.serving.database.lock().await;
-                database.check_follower_store_basis(&self.owner, delivery.basis, ranges).await?;
-                database.check_generation(generation).await
+                self.serving.database.lock().await.check_follower_store_basis(&self.owner, delivery.basis, ranges).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, FollowerStoreDelivery)> {
         self.follower_head().await?;
-        let (result, generation) = self.serving.watch_store_with_generation(watch, cancellation).await?;
-        let delivery = FollowerStoreDelivery { basis: watch.after, generation, owner: Arc::downgrade(&self.owner) };
+        let result = self.serving.store_watch(watch, cancellation).await?;
+        let delivery = FollowerStoreDelivery { basis: watch.after, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, &watch.ranges, cancellation).await?;
         Ok((result, delivery))
     }
 
     pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, FollowerStoreDelivery)> {
         self.follower_head().await?;
-        let (page, generation) = self.serving.changed_store_keys_with_generation(changes, cancellation).await?;
-        let delivery = FollowerStoreDelivery { basis: changes.after, generation, owner: Arc::downgrade(&self.owner) };
+        let page = self.serving.store_changed_keys(changes, cancellation).await?;
+        let delivery = FollowerStoreDelivery { basis: changes.after, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
         Ok((page, delivery))
     }
@@ -237,9 +221,9 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
-                let (head, cut, generation) = self.select(&source, now).await?;
+                let (head, cut) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation) })
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -249,42 +233,40 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected, generation) = self.select(&source, now).await?;
+                let (head, selected) = self.select(&source, now).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: Some(generation),
+                    custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut, u64)> {
+    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut)> {
         let at = self.confirmed(source.at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
-        let (head, generation) = self.follower_head().await?;
+        let head = self.follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
         require_history(&head, selected, source)?;
-        Ok((head, selected, generation))
+        Ok((head, selected))
     }
 
-    pub async fn check_delivery(&self, basis: Basis, generation: u64, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
+    pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, _) = self.follower_head().await?;
-                cut::exact(&head, &self.serving.storage, basis).await?;
-                self.serving.database.lock().await.check_generation(generation).await
+                let head = self.follower_head().await?;
+                cut::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    pub async fn check_retained_delivery(&self, generation: u64, cancellation: &CancellationToken) -> Result<()> {
+    pub async fn check_retained_delivery(&self, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                self.follower_head().await?;
-                self.serving.database.lock().await.check_generation(generation).await
+                self.follower_head().await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -311,7 +293,6 @@ struct AdmittedRead {
 }
 
 pub struct ManagedCheckpointRead<'a> {
-    pub generation: u64,
     pub table: &'a TableRef,
     pub id: &'a EntityId,
     pub carrier: &'a [u8],
@@ -336,25 +317,25 @@ pub enum MultiWriteAdmission<'a> {
 }
 
 impl MultiServing {
-    async fn changed_store_keys_with_generation(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, u64)> {
+    async fn store_changed_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation } = self.current_head().await?;
+                let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
                 let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
-                Ok((page, generation))
+                Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn watch_store_with_generation(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, u64)> {
+    async fn store_watch(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let HeadReply { head, generation } = self.current_head().await?;
+                    let head = self.current_head().await?;
                     require_unlabelled_store(&head.meta)?;
                     let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
                     let through = head.cut().basis;
@@ -362,7 +343,7 @@ impl MultiServing {
                     let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;
                     let result = watch.inspect_page(&touches, floor)?;
                     if StoreWatch::answers(&result) || Instant::now() >= watch.deadline {
-                        return Ok((result, generation));
+                        return Ok(result);
                     }
                     drop(head);
                     applied.changed(watch.deadline).await?;
@@ -385,7 +366,7 @@ impl MultiServing {
         let owner = Arc::new(());
         let mut database = self.database.lock().await;
         database.assign_follower(&owner).await?;
-        let (head, _) = database.follower_head(&owner)?;
+        let head = database.follower_head(&owner)?;
         require_plain_follower(&head.meta)?;
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
@@ -432,7 +413,6 @@ impl MultiServing {
             "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
-        let generations = database.generation_checker();
         let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
@@ -442,7 +422,6 @@ impl MultiServing {
             features,
             database,
             storage: buffers,
-            generations,
             writes,
             jobs: Default::default(),
             memory,
@@ -484,26 +463,24 @@ impl MultiServing {
     }
 
     /// The writer's journal-confirmed head; without a writer lease, this residence's head replayed to the journal.
-    async fn current_head(&self) -> Result<HeadReply> {
+    async fn current_head(&self) -> Result<HeadState> {
         match self.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
                 let mut database = self.database.lock().await;
                 // `head_at` replays the journal before it answers; the uncapped head is what is wanted.
                 let applied = database.head().cut();
                 database.head_at(applied).await?;
-                let generation = database.generation().ok_or_else(not_open)?;
-                Ok(HeadReply { head: database.head(), generation })
+                Ok(database.head())
             }
             reply => reply,
         }
     }
 
-    async fn confirmed_head(&self) -> Result<HeadReply> {
-        let (head, generation) = self.writes.confirmed_head().await?;
-        Ok(HeadReply { head, generation })
+    async fn confirmed_head(&self) -> Result<HeadState> {
+        self.writes.confirmed_head().await
     }
 
-    async fn head_for(&self, at: At) -> Result<HeadReply> {
+    async fn head_for(&self, at: At) -> Result<HeadState> {
         match at {
             At::Linearizable => self.linearizable_head().await,
             _ => self.current_head().await,
@@ -511,11 +488,11 @@ impl MultiServing {
     }
 
     /// Flushed files keep every batch, so a change feed reads from position zero.
-    fn change_source<'a>(&'a self, head: &'a HeadState, generation: u64) -> crate::serving::ChangeSource<'a> {
-        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation), recent: crate::serving::batches::Recent::none() }
+    fn change_source<'a>(&'a self, head: &'a HeadState) -> crate::serving::ChangeSource<'a> {
+        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None, recent: crate::serving::batches::Recent::none() }
     }
 
-    async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {
+    async fn coalesced_head(&self) -> Result<Arc<HeadState>> {
         Box::pin(self.heads.run(false, |_| {
             Box::pin(async move { self.current_head().await.map(Arc::new) })
         })).await
@@ -523,7 +500,7 @@ impl MultiServing {
 
     /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
     /// `source` as the confirmed head would, otherwise the confirmed one.
-    async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<HeadReply>, AdmittedRead)> {
+    async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<HeadState>, AdmittedRead)> {
         if let Some(admitted) = self.mirror_admits(source).await? {
             return Ok(admitted);
         }
@@ -538,7 +515,7 @@ impl MultiServing {
     /// The mirrored head and what `admit_read` admitted on it, the history floor of the mirror's own image included.
     /// A floor raised past the mirror only makes a cut refusable from then on: the mirror's files still hold every
     /// version at it.
-    async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<HeadReply>, AdmittedRead)>> {
+    async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<HeadState>, AdmittedRead)>> {
         let Some(reply) = self.mirrored_head(source.at).await? else { return Ok(None) };
         let admitted = self.admit_read(&reply, source).await?;
         Ok(Some((Arc::new(reply), admitted)))
@@ -546,9 +523,9 @@ impl MultiServing {
 
     /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
     /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
-    /// transfer, or a key destruction there, by this writer or a successor, changes them, so the read then takes the
-    /// confirmed path however old its basis.
-    async fn mirrored_head(&self, at: At) -> Result<Option<HeadReply>> {
+    /// transfer there, by this writer or a successor, changes them, so the read then takes the confirmed path however
+    /// old its basis.
+    async fn mirrored_head(&self, at: At) -> Result<Option<HeadState>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
@@ -558,27 +535,26 @@ impl MultiServing {
         if !live.agrees_through(mirrored.committed_head)? {
             return Ok(None);
         }
-        Ok(Some(HeadReply { head: mirrored.head, generation: mirrored.generation }))
+        Ok(Some(mirrored.head))
     }
 
-    /// The gates of an unscoped read, whichever path produced `reply`.
-    async fn admit_read(&self, reply: &HeadReply, source: &QuerySource) -> Result<AdmittedRead> {
-        reply.head.meta.require_local_custody()?;
-        let selected = cut::resolve(&reply.head, &self.storage, source.at).await?;
-        require_history(&reply.head, selected, source)?;
-        cut::require_erasures_rewritten(&reply.head, selected, &source.reads).await?;
-        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()) })
+    /// The gates of an unscoped read, whichever path produced `head`.
+    async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
+        head.meta.require_local_custody()?;
+        let selected = cut::resolve(head, &self.storage, source.at).await?;
+        require_history(head, selected, source)?;
+        cut::require_erasures_rewritten(head, selected, &source.reads).await?;
+        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()) })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (reply, AdmittedRead { selected, custody_scan }) =
+                let (head, AdmittedRead { selected, custody_scan }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
-                self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
-                    head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
-                    custody_scan, key_generation: Some(reply.generation),
+                    head: HeadState::clone(&head), cut: selected, custody_groups: BTreeSet::new(),
+                    custody_scan, key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -596,15 +572,14 @@ impl MultiServing {
     }
 
     #[cfg(test)]
-    async fn open_view(&self, reply: Arc<HeadReply>, source: &QuerySource, track: bool) -> Result<QueryView> {
+    async fn open_view(&self, reply: Arc<HeadState>, source: &QuerySource, track: bool) -> Result<QueryView> {
         let admitted = self.admit_read(&reply, source).await?;
         self.open_admitted(reply, admitted, source, track).await
     }
 
-    async fn open_admitted(&self, reply: Arc<HeadReply>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
+    async fn open_admitted(&self, reply: Arc<HeadState>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
         let AdmittedRead { selected, custody_scan } = admitted;
-        let generation = reply.generation;
-        let snapshot = cut::snapshot(&reply.head, selected, &source.reads).await?;
+        let snapshot = cut::snapshot(&reply, selected, &source.reads).await?;
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -614,21 +589,19 @@ impl MultiServing {
         } else {
             None
         };
-        self.generations.check(generation).await?;
         Ok(QueryView {
             snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
-            key_generation: Some(generation),
+            key_generation: None,
         })
     }
 
-    async fn custody_head(&self, cancellation: &CancellationToken) -> Result<HeadReply> {
+    async fn custody_head(&self, cancellation: &CancellationToken) -> Result<HeadState> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let reply = self.current_head().await?;
-                reply.head.meta.require_local_custody()?;
-                self.database.lock().await.check_generation(reply.generation).await?;
-                Ok(reply)
+                let head = self.current_head().await?;
+                head.meta.require_local_custody()?;
+                Ok(head)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -646,7 +619,7 @@ impl MultiServing {
                 return self.writes.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
             }
             if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
-                let HeadReply { head, .. } = self.current_head().await?;
+                let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
                 crate::serving::custody::prepare(&mut request, &vault).await?;
             }
@@ -792,18 +765,6 @@ impl ServingDriver for MultiServing {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 
-    async fn rotate_keys(&self) -> Result<u64> {
-        self.serve(async {
-            self.database.lock().await.rotate_keys().await.map(|receipt| receipt.generation)
-        }).await
-    }
-
-    async fn destroy_retired_generation(&self, grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
-        self.serve(async {
-            self.database.lock().await.destroy_retired_generation(grant).await.map(drop)
-        }).await
-    }
-
     fn features(&self) -> &[&str] {
         &self.features
     }
@@ -818,7 +779,7 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let HeadReply { head, generation } = self.current_head().await?;
+                    let head = self.current_head().await?;
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
@@ -826,8 +787,6 @@ impl ServingDriver for MultiServing {
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
-                            self.database.lock().await.check_generation(generation).await?;
-                            view.key_generation = Some(generation);
                             return Ok(view);
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
@@ -892,17 +851,15 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let HeadReply { head, generation } = self.current_head().await?;
+                    let head = self.current_head().await?;
                     head.meta.require_local_custody()?;
-                    let mut page = scope.changes(self.change_source(&head, generation), &request).await?;
+                    let mut page = scope.changes(self.change_source(&head), &request).await?;
                     if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
                         scan.open_changes(&mut page).await?;
                     }
                     drop(head);
                     let remaining = request.wait.saturating_sub(start.elapsed());
                     if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
-                        self.database.lock().await.check_generation(generation).await?;
-                        page.key_generation = Some(generation);
                         return Ok(page);
                     }
                     applied.changed(Instant::now() + remaining).await?;
@@ -926,12 +883,10 @@ impl ServingDriver for MultiServing {
     ) -> Result<StorePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation } = self.head_for(at).await?;
+                let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
-                let page = crate::serving::store_page(&head, &self.storage, selected, &read).await?;
-                self.database.lock().await.check_generation(generation).await?;
-                Ok(page)
+                crate::serving::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -977,10 +932,8 @@ impl ServingDriver for MultiServing {
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation, .. } = self.current_head().await?;
-                let sizes = crate::serving::store_size_snapshot(&head, &self.storage).await?;
-                self.database.lock().await.check_generation(generation).await?;
-                Ok(sizes)
+                let head = self.current_head().await?;
+                crate::serving::store_size_snapshot(&head, &self.storage).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1014,7 +967,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation } = self.current_head().await?;
+                let head = self.current_head().await?;
                 head.meta.require_local_custody()?;
                 if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
                     return Err(workload::denied());
@@ -1029,7 +982,6 @@ impl ServingDriver for MultiServing {
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
                 require_history(&head, selected, &source)?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
-                self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -1038,7 +990,7 @@ impl ServingDriver for MultiServing {
                     custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()),
-                    key_generation: Some(generation),
+                    key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1053,7 +1005,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<ChangePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation } = self.current_head().await?;
+                let head = self.current_head().await?;
                 let meta = &head.meta;
                 meta.require_local_custody()?;
                 if meta.has_visibility_history() || cut.incarnation() != self.incarnation
@@ -1068,7 +1020,7 @@ impl ServingDriver for MultiServing {
                 }
                 let until = request.until;
                 request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = change_page(self.change_source(&head, generation), &request).await?;
+                let mut page = change_page(self.change_source(&head), &request).await?;
                 if until.is_some_and(|until| until > cut) { page.complete = false; }
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -1100,24 +1052,21 @@ impl ServingDriver for MultiServing {
         self.check_read_delivery(None, groups, cancellation).await
     }
 
-    async fn check_read_delivery(&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
-        self.release_read(generation, groups, cancellation).await.map(drop)
+    async fn check_read_delivery(&self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
+        self.release_read(None, groups, cancellation).await.map(drop)
     }
 
     async fn release_read(
-        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+        &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
             let started = std::time::Instant::now();
             if !groups.is_empty() {
-                let head = self.current_head().await?.head;
+                let head = self.current_head().await?;
                 head.meta.require_local_custody()?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
-            }
-            if let Some(generation) = generation {
-                self.generations.check(generation).await?;
             }
             if work.is_none() && residence.is_none() { return Ok(None); }
             let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
@@ -1126,7 +1075,7 @@ impl ServingDriver for MultiServing {
     }
 
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        self.custody_head(cancellation).await.map(|reply| reply.head)
+        self.custody_head(cancellation).await
     }
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
@@ -1146,20 +1095,14 @@ impl ServingDriver for MultiServing {
     }
 
     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
-                                            generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
+                                            _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let HeadReply { head, generation: current_generation, .. } = self.current_head().await?;
+                let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
                 for &group in groups { vault.check_readable(group).await?; }
-                let database = self.database.lock().await;
                 head.meta.require_local_custody()?;
-                crate::serving::custody_release::check_release_cut(&head.meta, writer, groups, crate::Clock::now(&crate::SystemClock))?;
-                database.check_generation(current_generation).await?;
-                if let Some(selected) = generation.filter(|selected| *selected != current_generation) {
-                    database.check_generation(selected).await?;
-                }
-                Ok(())
+                crate::serving::custody_release::check_release_cut(&head.meta, writer, groups, crate::Clock::now(&crate::SystemClock))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1205,11 +1148,11 @@ impl ServingDriver for MultiServing {
     }
 
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        self.watch_store_with_generation(watch, cancellation).await.map(|(result, _)| result)
+        self.store_watch(watch, cancellation).await
     }
 
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        self.changed_store_keys_with_generation(changes, cancellation).await.map(|(page, _)| page)
+        self.store_changed_keys(changes, cancellation).await
     }
 
     async fn changes(
@@ -1230,9 +1173,9 @@ impl ServingDriver for MultiServing {
                     let mut applied = self.database.lock().await.watch_applied();
                     loop {
                         applied.mark_seen();
-                        let HeadReply { head, generation } = self.current_head().await?;
+                        let head = self.current_head().await?;
                         head.meta.require_local_custody()?;
-                        let mut page = change_page(self.change_source(&head, generation), &request).await?;
+                        let mut page = change_page(self.change_source(&head), &request).await?;
                         if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
                             scan.open_changes(&mut page).await?;
                         }
@@ -1266,10 +1209,6 @@ fn no_writer() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer tenure").with_kind(AnomalyKind::NoWriter)
 }
 
-fn not_open() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/database-unopened", "The database residence has not applied its journal")
-}
-
 fn interrupted() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Interrupted,
@@ -1285,8 +1224,8 @@ impl MultiServing {
         self.writes.confirm_read().await.map_err(not_held)
     }
 
-    /// The head covering every commit now, and its key generation.
-    async fn linearizable_head(&self) -> Result<HeadReply> {
+    /// The head covering every commit now.
+    async fn linearizable_head(&self) -> Result<HeadState> {
         self.confirmed_head().await.map_err(not_held)
     }
 }
@@ -1462,7 +1401,7 @@ mod tests {
         }), &cancellation)
             .await.unwrap().basis;
 
-        let stale = follower.database.lock().await.follower_head(&assigned.owner).unwrap().0.cut().basis;
+        let stale = follower.database.lock().await.follower_head(&assigned.owner).unwrap().cut().basis;
         assert_eq!(stale, first);
         let err = assigned.check_store_delivery(&delivery, std::slice::from_ref(&range), &cancellation).await.unwrap_err();
         assert_eq!(err.code, "rtdb.store/derivative-building");
@@ -1697,7 +1636,7 @@ mod tests {
         );
         let scope = reader.retained_head(first.basis, Timestamp(200), &cancellation).await.unwrap();
         assert_eq!(scope.cut.basis, first.basis);
-        reader.check_retained_delivery(scope.key_generation.unwrap(), &cancellation).await.unwrap();
+        reader.check_retained_delivery(&cancellation).await.unwrap();
         let storage = Arc::clone(&buffers);
         let context = |snapshot, residency: Option<cut::HeadResidency>| {
             let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
@@ -2055,7 +1994,7 @@ mod tests {
     }
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
-    async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadReply>; 2] {
+    async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadState>; 2] {
         let mirrored = writer.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
         [Arc::new(mirrored), writer.coalesced_head().await.unwrap()]
     }
@@ -2070,8 +2009,7 @@ mod tests {
             assert!(writer.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
         }
         let [mirrored, confirmed] = both_heads(&writer, At::AtLeast(first.basis)).await;
-        assert_eq!(mirrored.head.cut(), confirmed.head.cut());
-        assert_eq!(mirrored.generation, confirmed.generation);
+        assert_eq!(mirrored.cut(), confirmed.cut());
     }
 
     #[tokio::test]
@@ -2134,7 +2072,7 @@ mod tests {
 
     async fn notes_tainted(writer: &MultiServing) -> bool {
         let reply = writer.coalesced_head().await.unwrap();
-        reply.head.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
+        reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
@@ -2144,8 +2082,8 @@ mod tests {
         database.flush().await.unwrap();
         let root = database.job_root().unwrap();
         for request in cell.storage().compaction_requests(id, root).await.unwrap() {
-            if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request).await.unwrap() {
-                database.accept_job(reply).await.unwrap();
+            if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
+                database.accept_job(&request, reply).await.unwrap();
             }
         }
     }
@@ -2275,7 +2213,7 @@ mod tests {
         let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            assert!(!reply.head.meta.custody_group_live(group).unwrap());
+            assert!(!reply.meta.custody_group_live(group).unwrap());
             let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
             assert!(view.custody_scan.is_some());
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2308,7 +2246,7 @@ mod tests {
         let mut filters = Vec::new();
         for reply in both_heads(&writer, At::Exactly(raw.basis)).await {
             let source = QuerySource::new(At::Latest, Reads::Unknown);
-            let (view, basis) = scope.query(&reply.head, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
+            let (view, basis) = scope.query(&reply, &writer.storage, &writer.memory, source, Timestamp(11)).await.unwrap();
             assert_eq!(basis, raw.basis);
             filters.push(format!("{:?}", view.label_filter.expect("a scoped read is label-filtered")));
         }
@@ -2335,7 +2273,7 @@ mod tests {
         }
 
         let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
-        assert!(mirrored.head.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        assert!(mirrored.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
         let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2353,7 +2291,7 @@ mod tests {
         let source = notes_at(At::Exactly(written));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap()
             .expect("floor raises past the mirror leave it serving");
-        assert!(reply.head.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        assert!(reply.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
         let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);

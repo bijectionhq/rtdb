@@ -5036,6 +5036,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
+ "keyhome",
  "prost",
  "ring",
  "rtdb-crypt",
@@ -5065,6 +5066,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zeroize",
  "zstd",
 ]
 
@@ -5864,8 +5866,10 @@ dependencies = [
  "http-body-util",
  "hyper 1.12.0",
  "hyper-util",
+ "keyhome",
  "libc",
  "mimalloc",
+ "object_store",
  "prost",
  "rcgen",
  "regex",

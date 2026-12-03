@@ -6,7 +6,6 @@ structure CatalogMetadata where
   catalog : Core.Digest
   historyFloor : Core.Pos
   intake : List (Core.Src × Core.Coord)
-  armed : List (Core.KeyName × Core.Digest)
 
 private def wordBytes (number : Nat) : List UInt8 :=
   (List.range 8).map (fun index => UInt8.ofNat (number / 256 ^ (7 - index)))
@@ -29,13 +28,9 @@ private def mapBytes (entries : List E) (encode : E → List UInt8) : List UInt8
 def catalogBytes (metadata : CatalogMetadata) : List UInt8 :=
   let intake := metadata.intake.mergeSort fun (left, _) (right, _) =>
     (compare (sourceKey left) (sourceKey right)).isLE
-  let armed := metadata.armed.mergeSort fun (left, _) (right, _) =>
-    ((compare left.domain.id.toList right.domain.id.toList).then
-      (compare left.generation right.generation)).isLE
-  "rtdb.fold.catalog.v1".toUTF8.toList ++ metadata.catalog.toList ++ wordBytes metadata.historyFloor ++
+  "rtdb.fold.catalog.v2".toUTF8.toList ++ metadata.catalog.toList ++ wordBytes metadata.historyFloor ++
     mapBytes intake (fun (src, coord) =>
-      sourceBytes src ++ wordBytes (coord.t % (2 ^ 64)).toNat ++ wordBytes coord.ord) ++
-    mapBytes armed (fun (key, digest) => key.domain.id.toList ++ wordBytes key.generation ++ digest.toList)
+      sourceBytes src ++ wordBytes (coord.t % (2 ^ 64)).toNat ++ wordBytes coord.ord)
 
 def supported (current observed : Nat) : Bool :=
   decide (observed = current ∨ observed + 1 = current)

@@ -116,15 +116,10 @@ message CheckpointAnnounce {
     uint64 through = 1;
     bytes root = 2;
     uint64 codec = 3;
-    repeated CheckpointKeyGeneration keys = 4;
+    reserved 4;
     bytes chain = 5;
     bytes fold = 6;
     sfixed64 t_through = 7;
-}
-
-message CheckpointKeyGeneration {
-    bytes domain = 1;
-    uint64 generation = 2;
 }
 
 message SequencedKernelRecord {

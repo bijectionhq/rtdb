@@ -24,17 +24,13 @@ impl MultiDatabase {
     /// The timers the database owes from its folded head. `root_moved` says whether this writer cut a root past the one
     /// it opened from, so that files may have retired since.
     ///
-    /// - `Erasure`: each key deadline, the earliest by which key material must go: a rotation's retirement and erasure
-    ///   deadlines, a pending rotation (due now) and a revoked custody group's destroy time.
+    /// - `Erasure`: now, while an erase is open, for its erase job.
     /// - `Sweep`: a sampled verification, `SWEEP_EVERY` after now, while any erasure deadline is owed.
     /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
     pub async fn due(&self, root_moved: bool) -> Result<Vec<Due>> {
         let now = (self.clock)();
         let mut due: Vec<Due> = self.obligations().await?.obligations.into_iter().filter_map(|obligation| match obligation.reason {
-            ObligationReason::FinishRotation | ObligationReason::RetirementDeadline | ObligationReason::ErasureDeadline
-                | ObligationReason::CustodyDestroy => Some(Due { kind: DueKind::Erasure, at: obligation.at }),
-            // Erasure reaches descendants through the shared keyrings, not by waking them.
-            ObligationReason::WakeLaggards => None,
+            ObligationReason::Erase => Some(Due { kind: DueKind::Erasure, at: obligation.at }),
             ObligationReason::Collect => Some(Due { kind: DueKind::Collect, at: obligation.at }),
         }).collect();
         if !due.is_empty() {

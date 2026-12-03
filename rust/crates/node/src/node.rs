@@ -300,7 +300,7 @@ impl Node {
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory, cache: CacheBudget::new(options.cache_bytes),
             resources: services.resources, authorization: services.transaction_authorization, observer: services.collection_observer, execution_observer: services.execution_observer, tracer: services.tracer,
             external_sources: services.external_sources, quarantines: Default::default(), compaction_relay: services.compaction_relay, world_constraints: services.world_constraints, compaction_slots, clock: services.clock, decision_clock: services.decision_clock, artefact_kinds: services.artefact_kinds,
-            accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), forced_unreadable: Default::default(), options });
+            accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
         let (commands, receiver) = mpsc::channel(factory.options.command_capacity);
         let placement_slots = catalog.is_placed().then(|| Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS)));
         let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
@@ -346,10 +346,6 @@ impl Node {
         if Arc::ptr_eq(memory, &self.factory.memory) { self.query_memory() } else { Arc::clone(memory) }
     }
     pub fn cache_budget(&self) -> &Arc<CacheBudget> { &self.factory.cache }
-    /// The counter behind `rtdb.erasure.forced_unreadable`: the `erasure_observer` of the domain this node's placed
-    /// databases open from, so the passes after a flush are counted as well as admin ones.
-    #[cfg(feature = "multi")]
-    pub fn erasure_observer(&self) -> Arc<dyn rtdb_db::ErasureObserver> { self.factory.forced_unreadable.clone() }
     pub fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> {
         None
     }
@@ -1218,16 +1214,14 @@ impl Node {
         let attachment = self.catalog.database(destination)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let incarnation = attachment.serving_driver().ok_or_else(unavailable)?.incarnation();
-        let generation = read.generation;
         self.factory.resources.check_managed_checkpoint_read(destination, incarnation, read, cancellation).await?;
         let mut key = Sha256::new();
         key.update(b"rtdb.multi/managed-checkpoint-attachment/v1\0");
         key.update(incarnation);
-        key.update(generation.to_be_bytes());
         self.catalog.with_current_attachment(&attachment, || {
             PlaintextView::track_release_check(key.finalize().into(), Arc::new(crate::multi_serving::MultiSqlDelivery {
                 catalog: Arc::clone(&self.catalog), attachment: Arc::downgrade(&attachment),
-                generation: Some(generation), groups: BTreeSet::new(),
+                groups: BTreeSet::new(),
             }))
         })
     }
@@ -4532,7 +4526,7 @@ impl NativeSessionService {
                 let read = &capture.read;
                 let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
-                    generation: read.key_generation, groups: read.custody_groups.clone(),
+                    groups: read.custody_groups.clone(),
                 });
                 let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?

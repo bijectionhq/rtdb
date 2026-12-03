@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{read_tiers::ReadTiers, reclaim::key_ledger::KeyLedger, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
+use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{keyrings::UnitKeyrings, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_types::{Result, Timestamp};
 use tokio::net::TcpListener;
@@ -17,34 +17,32 @@ use crate::{MultiDatabase, MultiOptions, journal::Stream};
 
 mod collection;
 mod dispatch;
-mod grant_signature;
+pub(crate) mod erase_ledger;
+mod erasure;
 mod jobs;
-mod ledger_key;
 mod lineage;
+mod lineage_secrets;
 mod unrooted;
 pub(crate) mod tags;
 pub(crate) use tags::TenureTag;
 mod versioned;
 
 pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
-pub use ledger_key::ledger_generation;
+pub use erasure::EraseOutcome;
+pub(crate) use erasure::LineageSuccessors;
 pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
+pub use lineage_secrets::KeyHomeLineageSecrets;
+pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
-pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
-pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
+pub(crate) use collection::{RegisteredPin, RegisteredRoot, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
 
 pub use rtdb_crypt::StorageDomain as DomainId;
-
-/// How long a read uses a root it saw current before it leases the root. Until then a file collected from under it
-/// restarts it on its database's newest root.
-pub const UNLEASED_READ: Duration = Duration::from_secs(60);
 
 /// What every residence of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -60,15 +58,8 @@ pub struct DomainOptions {
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
-    /// How long a holder waits before waking the same lagging fork descendant again.
-    pub notice_cadence: Duration,
-    /// How long past its retirement deadline a key generation stays before the holder condemns it.
-    pub retired_generation_grace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
     pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
-    /// Told of each incarnation a holder's erasure deadline leaves unreadable; scratch readers and workers never destroy
-    /// a generation, so they need none.
-    pub erasure_observer: Option<Arc<dyn crate::ErasureObserver>>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
@@ -77,21 +68,10 @@ pub struct DomainOptions {
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
-}
-
-/// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
-/// a scratch reader only leases in its database's.
-pub enum Ledgers {
-    Holder(HolderLedgers),
-    Scratch,
-}
-
-pub struct HolderLedgers {
-    pub(crate) database: KeyLedger,
-    pub(crate) domain: KeyLedger,
-    pub(crate) grace: Duration,
-    /// The node identity's key: it signs every grant the holder commits.
-    pub(crate) signer: Arc<dyn rtdb_identity::Signer>,
+    /// The keepers' epoch keys every database of the domain seals its log records under.
+    pub journal_keys: Arc<dyn crate::JournalKeys>,
+    /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
+    pub erase_backlog: usize,
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
@@ -99,12 +79,13 @@ pub struct HolderLedgers {
 pub struct DomainStorage {
     domain: DomainId,
     store: Arc<dyn ObjectStore>,
+    /// Holds each database's token keys.
     keys: Arc<dyn KeyService>,
     options: DomainOptions,
-    ledger_key: Arc<tokio::sync::OnceCell<Arc<Cipher>>>,
+    /// Each database's fork family, through the birth records the raw store holds, for its custody group keys.
+    families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
-    waker: Option<Arc<dyn crate::DescendantWaker>>,
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
@@ -112,21 +93,13 @@ pub struct DomainStorage {
 }
 
 impl DomainStorage {
-    pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Result<Self> {
-        // An unleased read keeps using a root it saw current for up to `UNLEASED_READ`, and nothing records that it
-        // needs the root's key generation; a lost key, unlike a lost file, does not restart it.
-        if options.retired_generation_grace < UNLEASED_READ {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace", format!(
-                "retired_generation_grace must be at least the unleased read window, {UNLEASED_READ:?}")));
-        }
-        // The forced destroy comes that lead before the erasure deadline, and never before the retirement deadline.
-        if options.retired_generation_grace < rtdb_index::fold_meta::ERASURE_DESTROY_LEAD {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace", format!(
-                "retired_generation_grace must be at least {:?}: a unit-key lease and the destroy margin",
-                rtdb_index::fold_meta::ERASURE_DESTROY_LEAD)));
-        }
-        let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
-        let units = UnitStore::new(Arc::clone(&store), unit_keys);
+    /// `keys` holds the domain's token keys; `keyrings` holds the publication keyrings its units are sealed under, and the
+    /// lineage keys its custody group keys are sealed under.
+    pub fn new(
+        domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, keyrings: Arc<UnitKeyrings>, options: DomainOptions,
+    ) -> Result<Self> {
+        let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+        let units = UnitStore::new(Arc::clone(&store), keyrings);
         let units = match &options.read_cache {
             Some(cache) => {
                 let namespace = ObjectKey::new(format!("domain/{}", domain.as_str()))?;
@@ -141,7 +114,7 @@ impl DomainStorage {
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
         Ok(Self {
-            domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None, format_gate: None,
+            domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
             stamps: None,
         })
     }
@@ -152,10 +125,6 @@ impl DomainStorage {
         Self { stamps: Some(stamps), ..self }
     }
 
-    /// The same domain, whose holders ask `waker` to start a parked descendant that owes one of their erasure notices.
-    pub fn with_waker(self, waker: Arc<dyn crate::DescendantWaker>) -> Self {
-        Self { waker: Some(waker), ..self }
-    }
 
     /// The same domain, whose holders arm `sink` with their obligations before acknowledging a commit that changes them.
     pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
@@ -165,13 +134,6 @@ impl DomainStorage {
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.
     pub fn with_format_gate(self, gate: Arc<dyn crate::FormatGate>) -> Self {
         Self { format_gate: Some(gate), ..self }
-    }
-
-    /// Whether `inc`'s newest registered root has yet to apply an erasure notice one of its ancestors wrote; the control
-    /// plane checks this before parking a database it woke for its notices.
-    pub async fn owes_notices(&self, inc: Uuid) -> Result<bool> {
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        collection::owes_notices(&self.store, self.lineage_secrets(), cache, self.domain.as_str(), inc).await
     }
 
     /// The buffer pool every residence of the domain reads its objects through.
@@ -190,13 +152,6 @@ impl DomainStorage {
     }
 
 
-    /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`; only a writer
-    /// residence's open creates it.
-    async fn ledger_key(&self, opener: ledger_key::Opener) -> Result<Arc<Cipher>> {
-        self.ledger_key.get_or_try_init(|| ledger_key::ledger_cipher(self.store.as_ref(), self.keys.as_ref(), &self.domain, opener))
-            .await.cloned()
-    }
-
     /// The key every iid of `inc` is derived under, from its lineage secret.
     pub(crate) async fn lineage_keys(&self, inc: Uuid) -> Result<rtdb_types::LineageKeys> {
         rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
@@ -210,11 +165,7 @@ impl DomainStorage {
     /// The secrets each database's lineage keys derive from.
     pub(crate) fn lineage_secrets(&self) -> &dyn rtdb_types::LineageSecrets { &*self.options.lineage_secrets }
 
-    async fn open(
-        &self, inc: Uuid, holder: Option<Arc<dyn rtdb_identity::Signer>>,
-    ) -> Result<MultiDatabase> {
-        let opener = if holder.is_some() { ledger_key::Opener::Writer } else { ledger_key::Opener::Reader };
-        let cipher = self.ledger_key(opener).await?;
+    async fn open(&self, inc: Uuid) -> Result<MultiDatabase> {
         let options = MultiOptions {
             database: inc,
             stream: rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()),
@@ -222,45 +173,28 @@ impl DomainStorage {
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
-            notice_cadence: self.options.notice_cadence,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.buffers),
             stamps: self.stamps.clone(),
             units: self.units.clone(),
             domain: self.domain.as_str().to_owned(),
-            erasure_observer: self.options.erasure_observer.clone(),
-            waker: self.waker.clone(),
             obligation_sink: self.obligation_sink.clone(),
             format_gate: self.format_gate.clone(),
-            retired_generation_grace: self.options.retired_generation_grace,
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(inc).await?,
-            ledgers: Arc::new(match holder {
-                Some(signer) => Ledgers::Holder(HolderLedgers {
-                    database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,
-                    domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), cipher)?,
-                    grace: self.options.retired_generation_grace,
-                    signer,
-                }),
-                None => Ledgers::Scratch,
-            }),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc)),
+            custody_keys: self.families.custody_keys(inc),
+            erase_backlog: self.options.erase_backlog,
         };
-        let keys = DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc));
-        let stream = Stream::new(inc, options.stream, keys);
+        let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.journal_keys));
         MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock))
-    }
-
-    /// The register of `inc`, written as its holder or the collector: its writes prune what they supersede.
-    pub(crate) async fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
-        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key(ledger_key::Opener::Reader).await?)
     }
 
     /// A residence of `inc` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
     /// won: the head's version is its fencing token, and the `Log` in `Won` is the only log it appends to.
-    /// `signer` is the node identity's key; it signs the grants the residence commits to its key ledgers.
-    pub async fn residence(&self, inc: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(signer)).await?;
+    pub async fn residence(&self, inc: Uuid) -> Result<MultiDatabase> {
+        let database = self.open(inc).await?;
         database.create_keys().await?;
         Ok(database)
     }
@@ -268,7 +202,7 @@ impl DomainStorage {
     /// A reader of `inc` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
     pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase> {
-        self.open(inc, None).await
+        self.open(inc).await
     }
 
     /// Marks `inc` disposed, records everything its roots reached as retired, and runs its first disposal pass;
@@ -379,17 +313,6 @@ pub(crate) async fn lost_successors(store: &dyn ObjectStore) -> Result<std::coll
     Ok(links)
 }
 
-/// The successors `inc`'s declared loss leads to, nearest first: its successor, that one's if it was lost too, and so on.
-pub(crate) fn successor_chain(links: &std::collections::BTreeMap<Uuid, Uuid>, inc: Uuid) -> Vec<Uuid> {
-    let mut chain = Vec::new();
-    let mut at = inc;
-    while let Some(next) = links.get(&at).copied() {
-        if next == inc || chain.contains(&next) { break; }
-        chain.push(next);
-        at = next;
-    }
-    chain
-}
 
 fn tombstone(inc: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("disposed/{}", inc.simple()))?)

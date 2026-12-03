@@ -23,7 +23,7 @@ use rtdb_temporal::time_map::{
 };
 use rtdb_trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use rtdb_types::{
-    Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TimeUnit, TxId, Value,
+    Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TableRef, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use tokio_util::sync::CancellationToken;
@@ -50,8 +50,22 @@ impl FlushPolicy {
     }
 }
 
-/// Writes one level-0 file per frozen table, holding that table's rows of `(flushed, hi]`, and returns the `Publish`
-/// record each table's file is published by.
+/// Where each `Publish` of a flush cut writes its objects. Every publication has its own keyring, so a sealing
+/// implementation hands out a store sealing under a fresh one per call, and keeps it to record the publication's object
+/// names before its `Publish` is appended.
+pub trait PublicationStores: Send + Sync {
+    /// The store the publication of `table`'s file writes through. Called once per table the cut publishes.
+    fn publication(&self, table: &TableRef) -> Arc<dyn ObjectStore>;
+}
+
+impl<F: Fn(&TableRef) -> Arc<dyn ObjectStore> + Send + Sync> PublicationStores for F {
+    fn publication(&self, table: &TableRef) -> Arc<dyn ObjectStore> {
+        self(table)
+    }
+}
+
+/// Writes one level-0 file per frozen table, holding that table's rows of `(flushed, hi]`, each through the store
+/// `stores` gives its publication, and returns the `Publish` record each table's file is published by.
 ///
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
@@ -60,7 +74,7 @@ pub async fn flush_cut(
     frozen: &FrozenLive,
     through: Pos,
     catalog: &BoundedCatalog,
-    store: &Arc<dyn ObjectStore>,
+    stores: &dyn PublicationStores,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
 ) -> Result<Vec<PublishRecord>> {
@@ -108,7 +122,7 @@ pub async fn flush_cut(
             continue;
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
-        let file = write_l0(live, through, store, memory, seed, &mut names).await?;
+        let file = write_l0(live, through, &stores.publication(table), memory, seed, &mut names).await?;
         let publication = Publication {
             table_oid,
             base: through,
@@ -480,11 +494,12 @@ mod tests {
             ]))
         );
 
-        let error = flush_cut(&frozen, Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests())
+        let stores = |_: &TableRef| Arc::clone(&store);
+        let error = flush_cut(&frozen, Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests())
             .await
             .unwrap_err();
         assert_eq!(error.code, "rtdb.replication/invalid-flush");
-        let records = flush_cut(&frozen, Pos(3), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests())
+        let records = flush_cut(&frozen, Pos(3), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests())
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
@@ -526,7 +541,7 @@ mod tests {
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(
-            flush_cut(&frozen, Pos(3), &applied, &store, &memory, rtdb_types::StatsSeed::for_tests())
+            flush_cut(&frozen, Pos(3), &applied, &stores, &memory, rtdb_types::StatsSeed::for_tests())
                 .await
                 .unwrap()
                 .is_empty()

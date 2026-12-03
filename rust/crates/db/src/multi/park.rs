@@ -9,7 +9,7 @@ use rtdb_stream_journal::{
     Lsn,
     log::{Digest32, FenceCertificate, LogError, SegmentRef, Versioned},
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::{KeyName, Pos}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
     MultiDatabase, Tenure,
@@ -131,15 +131,14 @@ impl MultiDatabase {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
         }
         let meta = Arc::clone(&head.meta);
-        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(&meta)?;
+        let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
-        let keys = self.root_keys(&catalog);
-        let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, keys, chain, &self.sealing()).await?;
+        let publication = self.publications().publication();
+        let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth(), log_chain: Some(log_chain) };
@@ -150,6 +149,9 @@ impl MultiDatabase {
     /// Writes the live rows at or below the newest completed batch as files and folds their publications into the head
     /// at `at`, without appending: what a flush cut does, for a fenced segment. Reports whether it wrote any.
     async fn flush_fenced(&mut self, at: Pos) -> Result<bool> {
+        self.refresh_ledgers().await?;
+        let erased = self.ledger_reads.current();
+        self.masked_under(&self.ledger_reads.mark());
         let state = self.state();
         let head = state.transactions.head();
         let hi = match &state.cut {
@@ -159,9 +161,12 @@ impl MultiDatabase {
                 _ => return Ok(false),
             },
         };
-        let upload = CutUpload::new(at.0, head.live().freeze(hi)?, Arc::new(head.with_staged_allocations()?), head.snapshot.stats_seed(), self.sealing(),
+        let upload = CutUpload::new(at.0, head.live().freeze(hi)?.masking_erased(&erased, &self.options.memory)?, Arc::new(head.with_staged_allocations()?), head.snapshot.stats_seed(), self.publications(),
             Arc::clone(&self.options.memory));
         let uploaded = upload.upload().await?;
+        for keys in &uploaded.keys {
+            keys.publish().await?;
+        }
         let mut head = head.clone();
         for record in uploaded.publications {
             let Record::Publish(publish) = record else { continue };

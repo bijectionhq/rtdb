@@ -127,7 +127,7 @@ impl MultiDatabase {
     /// unregistered.
     pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&rtdb_format::journal::Announce>) -> Result<()> {
         let state = self.state();
-        let registered = |announce: &rtdb_format::journal::Announce| (announce.through.0, announce.root, announce.keys.clone());
+        let registered = |announce: &rtdb_format::journal::Announce| (announce.through.0, announce.root);
         let retained = state.records.iter().filter_map(|record| match record {
             Record::Announce(announce) => Some(registered(announce)),
             _ => None,
@@ -137,11 +137,8 @@ impl MultiDatabase {
             .map(|announced| registered(&announced.announce));
         let roots: BTreeSet<_> = retained.chain(recovery).collect();
         let pending = extra.map(registered);
-        // A pinned root that is also retained keeps the keys its `Announce` names.
-        let keys = |at: u64, root: [u8; 32]| roots.iter().chain(&pending).find(|(through, top, _)| (*through, *top) == (at, root))
-            .map_or_else(Vec::new, |(_, _, keys)| keys.clone());
         let pins = state.transactions.head().meta.fork_pins()
-            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root, keys(pin.at, pin.root)) })
+            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
         crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pending, pins).await
     }

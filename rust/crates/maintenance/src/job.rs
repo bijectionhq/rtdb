@@ -5,7 +5,7 @@ use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
-use crate::erase_mask::{EraseMask, ErasedSource, NoErasures};
+use crate::erase_mask::{EraseMask, ErasedSource, NoErasures, ScopedErase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -89,9 +89,18 @@ pub struct CompactionJob {
     /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
     /// or before it, and the publication records it.
     pub(crate) horizon: Option<Timestamp>,
+    /// The erases whose versions the merge drops from every input by system time: an erase's successor's one erase,
+    /// or, for a compaction, every erase of the database's lineage chain as of the ledger state it was planned with.
+    pub scoped_erases: Vec<ScopedErase>,
 }
 
 impl CompactionJob {
+    /// This job dropping, besides what it masks by position, every version `erases` name at or below their `t_e`.
+    pub fn with_scoped_erases(mut self, erases: Vec<ScopedErase>) -> Self {
+        self.scoped_erases.extend(erases);
+        self
+    }
+
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
 
     pub fn horizon(&self) -> Option<Timestamp> { self.horizon }
@@ -208,6 +217,48 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     Ok(jobs)
 }
 
+/// The job that rewrites file `index` of `tries` alone, without the versions `erase` drops: the replacement an erase's
+/// successor names. Its output keeps the file's trie key at the next epoch, as an erasure rewrite's does.
+pub fn successor_job(tries: &TableTries, index: usize, base: Pos, fold: Option<&FoldMeta>, erase: ScopedErase) -> Result<SuccessorJob> {
+    let (Some(meta), Some(descriptor), Some(admitted)) = (tries.files().get(index), tries.descriptors().get(index), tries.admitted().get(index))
+    else {
+        return Err(crate::invalid("A successor job names a file its table does not hold"));
+    };
+    let input = CompactionInput::from_descriptor(meta, descriptor, *admitted, fold)?;
+    let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+    Ok(SuccessorJob(CompactionJob {
+        table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+        inputs: vec![input], revoked_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: vec![erase],
+    }))
+}
+
+/// A successor rewrite of one file. It preserves recency, which is the only thing that splits a merge's output, so it
+/// writes one file or none; [`Replacement::of`] refuses a record that says otherwise.
+pub struct SuccessorJob(CompactionJob);
+
+impl SuccessorJob {
+    pub fn job(&self) -> &CompactionJob { &self.0 }
+}
+
+/// What a successor rewrite replaces its file with.
+pub enum Replacement {
+    /// The erase removed every version the file held.
+    Emptied,
+    File(Box<publication::File>),
+}
+
+impl Replacement {
+    /// The replacement `record`, the output of a [`SuccessorJob`], describes.
+    pub fn of(record: &PublishRecord) -> Result<Self> {
+        match record.wire().outputs.as_slice() {
+            [] => Ok(Self::Emptied),
+            [file] => Ok(Self::File(Box::new(file.clone()))),
+            outputs => Err(rtdb_types::Anomaly::fault("rtdb.maintenance/successor-split",
+                format!("A successor rewrite wrote {} files where it replaces one", outputs.len()))),
+        }
+    }
+}
+
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
@@ -268,7 +319,7 @@ fn masked_jobs(
         let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], revoked_custody: revoked.clone(), erasure: Some(mask.clone()), horizon: None,
+            inputs: vec![input], revoked_custody: revoked.clone(), erasure: Some(mask.clone()), horizon: None, scoped_erases: Vec::new(),
         });
     }
     Ok(jobs)
@@ -300,7 +351,7 @@ fn cap_rewrites(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: None,
+                inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             })
         })
         .collect()
@@ -327,7 +378,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, revoked_custody: revoked.clone(), erasure: None,
-            horizon: None,
+            horizon: None, scoped_erases: Vec::new(),
         });
         return Ok(jobs);
     }
@@ -342,7 +393,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve, revoked_custody: revoked.clone(),
-            erasure: None, horizon: None,
+            erasure: None, horizon: None, scoped_erases: Vec::new(),
         });
     }
     Ok(jobs)
@@ -371,7 +422,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Pos(99)).unwrap(), table, base: Pos(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            revoked_custody: BTreeSet::new(), erasure, horizon,
+            revoked_custody: BTreeSet::new(), erasure, horizon, scoped_erases: Vec::new(),
         }
     }
 
@@ -408,5 +459,21 @@ pub(crate) mod tests {
         let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));
         assert_eq!((rewrite, compaction), (JobRank::RestoreIndexes, JobRank::Compaction));
         assert!(rewrite < compaction);
+    }
+}
+
+#[cfg(test)]
+mod successor_tests {
+    use super::*;
+
+    #[test]
+    fn a_successor_record_with_two_outputs_is_refused() {
+        let publication = rtdb_types::kernel::Publication {
+            table: TableRef::new("public", "docs"), base: Pos(1), inputs: Vec::new(), tail: None, outputs: Vec::new(),
+            drop_markers_below: None, absorbs_erase: None, horizon: None,
+        };
+        let file = publication::File::default();
+        let record = PublishRecord::new(&publication, vec![file.clone(), file]).unwrap();
+        assert_eq!(Replacement::of(&record).err().map(|error| error.code), Some("rtdb.maintenance/successor-split".into()));
     }
 }

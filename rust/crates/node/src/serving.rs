@@ -498,15 +498,6 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_tx::transact::funding_kernel_unavailable())
     }
 
-    /// Moves writes and the token key to the next data generation, and returns that generation.
-    async fn rotate_keys(&self) -> Result<u64> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own key rotation"))
-    }
-
-    async fn destroy_retired_generation(&self, _grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own key rotation"))
-    }
-
     #[cfg(feature = "multi")]
     async fn export_checkpoint(&self, _pin: uuid::Uuid, _basis: Basis, _until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
         Err(export_unsupported())
@@ -577,11 +568,10 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no original release delivery authority"))
     }
 
-    /// Runs one key reclamation pass: destroys revoked custody groups' keys and the retired generation once nothing
-    /// needs them, under grants the holder commits to its key ledgers.
+    /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
     #[cfg(feature = "multi")]
     async fn reclaim_keys(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/key-reclamation", "The attachment holds no key ledgers"))
+        Err(rtdb_types::Anomaly::unsupported("rtdb/key-reclamation", "The attachment revokes no custody keys"))
     }
 
     async fn query_scoped(&self, _source: QuerySource, _track: bool, _now: Timestamp,

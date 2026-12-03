@@ -170,6 +170,152 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
     }
 }
 
+/// Opens the key home the domain's publication keyrings live in, on the same two media as its key service: S3 buckets
+/// under the domain's KMS key, or directories under one local path keyed by a local file.
+pub(crate) async fn domain_keyrings(
+    settings: &crate::config::DomainStorageSettings,
+) -> Result<Arc<rtdb_storage::sealing::keyrings::UnitKeyrings>> {
+    let (home, kms) = domain_key_home(settings).await?;
+    Ok(Arc::new(rtdb_storage::sealing::keyrings::UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(home, kms)))))
+}
+
+/// The keepers' epoch keys the domain's databases seal their log records under, in the domain's key home.
+pub(crate) async fn domain_epoch_keys(settings: &crate::config::DomainStorageSettings) -> Result<Arc<keyhome::KeyHomeEpochKeys>> {
+    let (home, kms) = domain_key_home(settings).await?;
+    Ok(Arc::new(keyhome::KeyHomeEpochKeys::new(home, kms)))
+}
+
+async fn domain_key_home(
+    settings: &crate::config::DomainStorageSettings,
+) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
+    use crate::config::KeyServiceSettings;
+    use keyhome::{KeyBucket, KeyHome, Kms};
+
+    fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
+        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+            format!("The domain's key home does not open: {error}"))
+    }
+
+    let (primary, secondary, kms): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn Kms>) = match &settings.key_service {
+        KeyServiceSettings::Files(path) => {
+            let kms = keyhome::FileKms::open(path.join("kms.key")).map_err(key_home_error)?;
+            (Arc::new(keyhome::FileKeyBucket::new("primary", path.join("primary"))),
+             Arc::new(keyhome::FileKeyBucket::new("secondary", path.join("secondary"))),
+             Arc::new(kms))
+        }
+        #[cfg(feature = "s3")]
+        KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, .. } => {
+            use keyhome::{AwsKms, ObjectStoreBucket, Versioning};
+
+            fn bucket(name: &str, bucket: &str, key: &crate::config::KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
+                let client = object_store::aws::AmazonS3Builder::from_env()
+                    .with_bucket_name(bucket)
+                    .with_region(key.region())
+                    .build()
+                    .map_err(|error| rtdb_types::Anomaly::incorrect("rtdb.server/key-home",
+                        format!("The key-home bucket {bucket} does not open: {error}")))?;
+                Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unknown)))
+            }
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                .region(aws_config::Region::new(kms_key.region().to_owned())).load().await;
+            (bucket("primary", primary_bucket, kms_key)?,
+             bucket("secondary", replica_bucket, kms_key)?,
+             Arc::new(AwsKms::new(aws_sdk_kms::Client::new(&aws), kms_key.as_str().to_owned(), settings.domain.as_str())))
+        }
+        #[cfg(not(feature = "s3"))]
+        KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(
+            "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
+    };
+    let home = KeyHome::open(settings.domain.as_str(), primary, secondary).await.map_err(key_home_error)?;
+    Ok((Arc::new(home), kms))
+}
+
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
+}
+
+/// The key home the native node's databases derive their lineage secrets from, with the store their birth records are
+/// kept in: the domain's key home and a `native` store beside its data where `domainStorage` is configured, else a key
+/// home under the classic key vault, else, for a playground node only, a key home that dies with the process.
+/// `None` leaves every native database refusing `rtdb/lineage-secrets-unconfigured` when it opens.
+#[cfg(feature = "multi")]
+pub(crate) async fn native_key_home(config: &NodeConfiguration) -> Result<Option<rtdb_db::KeyHomeLineageSecrets>> {
+    use keyhome::{FileKeyBucket, FileKms, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
+    use rtdb_storage::{LocalStore, MemoryStore, ObjectStore};
+
+    use crate::config::KeyServiceSettings;
+
+    fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
+        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+            format!("The native node's key home does not open: {error}"))
+    }
+
+    if let Some(settings) = &config.domain_storage {
+        let keyrings = domain_keyrings(settings).await?;
+        let store: Arc<dyn ObjectStore> = match &settings.key_service {
+            KeyServiceSettings::Files(path) => Arc::new(LocalStore::open(path.join("native"))?),
+            #[cfg(feature = "s3")]
+            KeyServiceSettings::Buckets { .. } => {
+                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+                let mut objects = rtdb_s3::S3Config::new(settings.bucket.clone());
+                objects.prefix = settings.prefix.clone();
+                objects.region = aws.region().map(|region| region.as_ref().to_owned());
+                let root = rtdb_storage::ObjectKey::new(format!("data/{}/native", settings.domain))?;
+                objects.open(&root, &std::collections::BTreeMap::<String, rtdb_s3::S3Credentials>::new(), rtdb_storage::IoRegion::new()).await?
+            }
+            #[cfg(not(feature = "s3"))]
+            KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(
+                "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
+        };
+        return Ok(Some(rtdb_db::KeyHomeLineageSecrets::new(store, Arc::clone(keyrings.lineages()))));
+    }
+    let (primary, secondary, kms, store): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn keyhome::Kms>, Arc<dyn ObjectStore>) =
+        match &config.key_vaults.classic {
+            Some(vault) => {
+                let path = vault.join("keyhome");
+                std::fs::create_dir_all(&path).map_err(disk_error)?;
+                (Arc::new(FileKeyBucket::new("primary", path.join("primary"))),
+                 Arc::new(FileKeyBucket::new("secondary", path.join("secondary"))),
+                 Arc::new(FileKms::open(path.join("kms.key")).map_err(key_home_error)?),
+                 Arc::new(LocalStore::open(path.join("families"))?))
+            }
+            None if config.playground => (
+                Arc::new(MemoryKeyBucket::new("primary")), Arc::new(MemoryKeyBucket::new("secondary")),
+                Arc::new(MemoryKms::new(Key32::random().map_err(key_home_error)?)), Arc::new(MemoryStore::default()),
+            ),
+            None => return Ok(None),
+        };
+    let home = KeyHome::open("native", primary, secondary).await.map_err(key_home_error)?;
+    Ok(Some(rtdb_db::KeyHomeLineageSecrets::new(store, Arc::new(LineageSecrets::new(Arc::new(home), kms)))))
+}
+
+#[cfg(all(test, feature = "multi"))]
+mod native_key_home_tests {
+    use rtdb_node::ResourceFactory;
+
+    use super::*;
+
+    async fn secret(config: &NodeConfiguration, database: [u8; 16]) -> Result<[u8; 32]> {
+        let families = native_key_home(config).await?.expect("a key home");
+        let resources = NativeResources::default().with_key_home(families);
+        resources.lineage_secrets()?.of(database).lineage_secret().await
+    }
+
+    #[tokio::test]
+    async fn a_native_database_founds_its_family_in_the_classic_vaults_key_home_and_keeps_its_secret_across_opens() {
+        let vault = tempfile::tempdir().unwrap();
+        let mut config = NodeConfiguration::from_yaml("").unwrap();
+        config.key_vaults.classic = Some(vault.path().to_owned());
+        let first = secret(&config, [1; 16]).await.unwrap();
+        assert_eq!(secret(&config, [1; 16]).await.unwrap(), first, "a reopened node derives the same iids");
+        assert_ne!(secret(&config, [2; 16]).await.unwrap(), first, "each native database founds its own family");
+    }
+
+    #[tokio::test]
+    async fn only_a_playground_node_runs_without_a_durable_key_home() {
+        let mut config = NodeConfiguration::from_yaml("").unwrap();
+        assert!(native_key_home(&config).await.unwrap().is_none());
+        config.playground = true;
+        secret(&config, [1; 16]).await.unwrap();
+    }
 }

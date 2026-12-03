@@ -6,7 +6,7 @@ type Map<K, V> = imbl::OrdMap<K, V>;
 
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LogicalType, Result, StructFields, TableRef, Timestamp, Value,
-    kernel::{Cut as KernelCut, Incarnation, Lineage, Pos},
+    kernel::{Cut as KernelCut, ForkEdge as KernelEdge, Incarnation, LineageId, Pos},
     rtdb_v1::{Basis, NativeCheckpointCustody, NativeDependentCustodyOrder},
 };
 use prost::Message;
@@ -24,7 +24,6 @@ mod fork_pins;
 mod missing_key;
 mod pins;
 mod restore;
-mod grants;
 mod group_counts;
 mod schema;
 mod scoped_hold;
@@ -38,7 +37,6 @@ pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
 pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
-pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{
@@ -276,22 +274,22 @@ impl From<Defined> for DefinedWire {
     }
 }
 
-/// The predecessor this database was forked from, in a form the catalog top page can carry.
+/// The fork edge to the predecessor this database was forked from, in a form the catalog top page can carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkLineage {
+pub struct ForkEdge {
     pub predecessor: [u8; 32],
     pub through: u64,
     pub evidence: [u8; 32],
 }
 
-impl From<Lineage> for ForkLineage {
-    fn from(lineage: Lineage) -> Self {
+impl From<KernelEdge> for ForkEdge {
+    fn from(lineage: KernelEdge) -> Self {
         Self { predecessor: lineage.predecessor.incarnation.0, through: lineage.predecessor.through.0, evidence: lineage.evidence }
     }
 }
 
-impl From<ForkLineage> for Lineage {
-    fn from(lineage: ForkLineage) -> Self {
+impl From<ForkEdge> for KernelEdge {
+    fn from(lineage: ForkEdge) -> Self {
         Self {
             predecessor: KernelCut { incarnation: Incarnation(lineage.predecessor), through: Pos(lineage.through) },
             evidence: lineage.evidence,
@@ -312,7 +310,6 @@ pub struct FoldMetaLimits {
     pub store_holds: usize,
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
-    pub issued_grants: usize,
     pub fork_pins: usize,
     pub pins: usize,
 }
@@ -322,7 +319,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
-            attached_databases: 1024, issued_grants: 1024, fork_pins: 1024, pins: 64,
+            attached_databases: 1024, fork_pins: 1024, pins: 64,
         }
     }
 }
@@ -357,18 +354,10 @@ pub enum FoldMetaEffect {
     AttachDatabase { name: String, config: AttachedConfig },
     /// Detaches the secondary database attached under `name`.
     DetachDatabase { name: String },
-    /// A holder issued the destruction grant whose digest is `digest`, for `key` in the key ledger `ledger`.
-    GrantIssued { ledger: String, key: GrantedKey, digest: [u8; 32] },
-    /// The destruction the grant `digest` allowed is confirmed, so nothing checks it any more.
-    GrantSettled { digest: [u8; 32] },
     /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
     ForkMaterialized { at: u64 },
-    /// Records that the erasure notice `ancestor` wrote at `position` is applied, and lowers the deadline of the erase
-    /// that applied it to the notice's `erase_by`; journalled as a `NoticeApplied` record after that erase, never in a
-    /// transaction.
-    NoticeApplied { ancestor: [u8; 16], position: u64, erase_by: Timestamp },
     /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
     ForkPinned { child: [u8; 16], pin: PinnedRoot },
     /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
@@ -444,25 +433,11 @@ fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 /// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
 pub const MAX_FORK_DEPTH: u32 = 8;
 
-/// A fork ancestor, the position through which this incarnation's history is the ancestor's, and the position of the
-/// last of its erasure notices this incarnation's fold has applied.
+/// A fork ancestor, and the position through which this incarnation's history is the ancestor's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ancestor {
     pub incarnation: [u8; 16],
     pub forked_at: u64,
-    pub applied: u64,
-    /// Where the cursor started, at the fork from this ancestor's line: a fork at a cut below its root rewinds every
-    /// inherited cursor here, since the erases its holder wrote for notices after it may be above the cut.
-    #[serde(default)]
-    pub start: u64,
-}
-
-/// The successor of a lost ancestor, and the position of the last of its erasure notices this incarnation's fold has
-/// applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SuccessorCursor {
-    pub incarnation: [u8; 16],
-    pub applied: u64,
 }
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
@@ -503,12 +478,14 @@ impl NamedMeta {
 }
 
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
-/// scoped holds and lineage.
+/// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FoldMeta {
     head: Cut,
+    /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
+    lineage: LineageId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    lineage: Option<ForkLineage>,
+    edge: Option<ForkEdge>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     store_history_floor: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -538,8 +515,6 @@ pub struct FoldMeta {
     /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_format")]
     format_floor: u32,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    grants: Map<[u8; 32], grants::IssuedGrant>,
     /// How far back in system time compaction keeps superseded versions in the current files. Zero, the default, is
     /// not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -551,13 +526,9 @@ pub struct FoldMeta {
     /// This database is the successor its parent was declared lost to: it serves only once `lost/<parent>` names it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     succeeds_loss: bool,
-    /// This incarnation's fork ancestors, parent first, each with the last of its erasure notices applied here.
+    /// This incarnation's fork ancestors, parent first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
-    /// The successors of lost ancestors, each with the last of its erasure notices applied here: an ancestor declared
-    /// lost is succeeded by a fork of it, whose erases reach this incarnation as the ancestor's own would.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    successors: Vec<SuccessorCursor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
@@ -592,10 +563,10 @@ impl FoldMeta {
     pub fn new(incarnation: [u8; 16]) -> Self {
         Self {
             head: Cut { basis: Basis::new(incarnation, 0), system_time: Timestamp::MIN },
-            lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
+            lineage: LineageId(incarnation), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -605,8 +576,8 @@ impl FoldMeta {
         self
     }
 
-    pub fn with_lineage(mut self, lineage: Lineage) -> Self {
-        self.lineage = Some(lineage.into());
+    pub fn with_edge(mut self, edge: KernelEdge) -> Self {
+        self.edge = Some(edge.into());
         self
     }
 
@@ -629,7 +600,8 @@ impl FoldMeta {
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witnessed_lo }
-    pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
+    pub fn lineage(&self) -> LineageId { self.lineage }
+    pub fn edge(&self) -> Option<KernelEdge> { self.edge.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
 
     pub fn format_floor(&self) -> u32 { self.format_floor }
@@ -656,32 +628,15 @@ impl FoldMeta {
         match self.history_window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
     }
 
-    /// A fork child's ancestors: `parent`, whose erasure notices after `from` it has yet to apply, then the parent's own.
-    /// A fork at its root, `from == at`, keeps the parent's cursors: the child's copy holds every erase the parent had
-    /// applied by `at`. A fork at a cut below it rewinds each to where it started, since the cap may hide the erase the
-    /// parent wrote for a notice; applying a notice again is idempotent.
-    pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, from: u64, parent_meta: &FoldMeta) -> Self {
-        let rewind = from < at;
-        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at, applied: from, start: from })
-            .chain(parent_meta.ancestors.iter().map(|ancestor| match rewind {
-                true => Ancestor { applied: ancestor.start, ..*ancestor },
-                false => *ancestor,
-            }))
-            .collect();
-        self.successors = parent_meta.successors.iter()
-            .map(|cursor| SuccessorCursor { applied: if rewind { 0 } else { cursor.applied }, ..*cursor })
+    /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
+    pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
+        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at })
+            .chain(parent_meta.ancestors.iter().copied())
             .collect();
         self
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
-
-    pub fn successors(&self) -> &[SuccessorCursor] { &self.successors }
-
-    /// The last of `successor`'s erasure notices this fold applied; zero for one it has applied none of.
-    pub fn successor_applied(&self, successor: [u8; 16]) -> u64 {
-        self.successors.iter().find(|cursor| cursor.incarnation == successor).map_or(0, |cursor| cursor.applied)
-    }
 
     pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
 
@@ -792,26 +747,11 @@ impl FoldMeta {
                         .with_context("db-name", name.into()));
                 }
             }
-            FoldMetaEffect::GrantIssued { ledger, key, digest } => self.issue_grant(ledger, key, digest)?,
-            FoldMetaEffect::GrantSettled { digest } => self.settle_grant(&digest),
             FoldMetaEffect::SetHistoryWindow { micros } => {
                 if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
                     return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
                 }
                 self.history_window_micros = micros;
-            }
-            FoldMetaEffect::NoticeApplied { ancestor, position, erase_by } => {
-                if let Some(entry) = self.ancestors.iter_mut().find(|entry| entry.incarnation == ancestor) {
-                    entry.applied = entry.applied.max(position);
-                } else if let Some(cursor) = self.successors.iter_mut().find(|cursor| cursor.incarnation == ancestor) {
-                    cursor.applied = cursor.applied.max(position);
-                } else if self.ancestors.is_empty() {
-                    return Err(Anomaly::incorrect("rtdb.multi/notice-ancestor", "An erasure notice names no ancestor of this incarnation"));
-                } else {
-                    // The holder applies a non-ancestor's notice only for the successor of a lost ancestor.
-                    self.successors.push(SuccessorCursor { incarnation: ancestor, applied: position });
-                }
-                self.adopt_erase_by(erase_by);
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),
@@ -841,7 +781,6 @@ impl FoldMeta {
             ("store-holds", self.store_holds.len() > limits.store_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
-            ("issued-grants", self.grants.len() > limits.issued_grants),
             ("fork-pins", self.fork_pins.len() > limits.fork_pins),
             ("pins", self.pins.len() > limits.pins),
         ];

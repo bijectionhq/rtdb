@@ -36,13 +36,13 @@ pub(super) fn admits_retained_span(floor: u64, retained_from: u64, selected: u64
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (basis_matches && epoch == admitted_epoch && generation == admitted_generation
+    out == (basis_matches && epoch == admitted_epoch
         && fence == admitted_fence && ordered && registered),
 ))]
 pub(super) fn admits_delivery(
-    basis_matches: bool, epoch: u64, admitted_epoch: u64, generation: u64, admitted_generation: u64,
+    basis_matches: bool, epoch: u64, admitted_epoch: u64,
     fence: Option<u64>, admitted_fence: Option<u64>, ordered: bool, registered: bool,
 ) -> bool {
-    basis_matches && epoch == admitted_epoch && generation == admitted_generation
+    basis_matches && epoch == admitted_epoch
         && fence == admitted_fence && ordered && registered
 }

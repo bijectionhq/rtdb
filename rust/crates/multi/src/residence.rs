@@ -21,9 +21,6 @@ use crate::peer::Inc;
 use crate::worker::JobService;
 
 /// A node's residences, built once the serving node is open. Its writers:
-/// - tell `erasure_observer` (`Node::erasure_observer`) of each database an erasure deadline leaves unreadable;
-/// - arm a `due/` timer for a parked descendant that owes one of their erasure notices (`waker::PoolWaker`, as
-///   `DomainStorage::with_waker`);
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
 ///   `DomainStorage::with_obligation_sink`);
 /// - raise a log's format floor only once every member of the pool reads it (`format_gate::PoolFormatGate` over
@@ -31,18 +28,15 @@ use crate::worker::JobService;
 #[allow(clippy::too_many_arguments)]
 pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
-    registers: &Registers, pool: &Pool, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>, cache: Option<&Arc<DiskCache>>,
+    registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
-    let node = identity.node().to_string();
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone());
-    let waker = crate::waker::PoolWaker::new(registers.clone(), pool.clone(), node);
-    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), memory, erasure_observer, cache, lineage_secrets())
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache)
         .await?
-        .with_waker(waker)
         .with_obligation_sink(obligation_sink)
         .with_format_gate(gate);
-    Ok(Arc::new(DomainResidences { storage, signer: Some(identity.signer()) }))
+    Ok(Arc::new(DomainResidences { storage }))
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
@@ -53,45 +47,18 @@ pub async fn residences(
 pub async fn jobs(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>,
 ) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache, lineage_secrets()).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache).await?;
     Ok(Arc::new(Jobs { storage }))
-}
-
-/// The lineage secrets a node's databases derive their iids from.
-/// TODO(keyring): the provider over keyhome, keyed by lineage, comes with storage's keyring branch. Until then
-/// every open refuses `rtdb/lineage-secrets-unconfigured`, so no database derives iids from a missing secret.
-fn lineage_secrets() -> Arc<dyn rtdb_types::LineageSecrets> { Arc::new(Unconfigured) }
-
-struct Unconfigured;
-
-impl rtdb_types::LineageSecrets for Unconfigured {
-    fn of(&self, _database: [u8; 16]) -> Arc<dyn rtdb_types::LineageSecret> { Arc::new(Unconfigured) }
-}
-
-impl rtdb_types::LineageSecret for Unconfigured {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
-        Box::pin(async {
-            Err(rtdb_types::Anomaly::unsupported(
-                "rtdb/lineage-secrets-unconfigured",
-                "The node has no key home for its databases' lineage secrets",
-            ))
-        })
-    }
 }
 
 struct DomainResidences {
     storage: DomainStorage,
-    /// The tenure key that signs a writer's grants; scratch residences never write and hold none.
-    signer: Option<Arc<dyn rtdb_identity::Signer>>,
 }
 
 #[async_trait::async_trait]
 impl Residences for DomainResidences {
     async fn residence(&self, inc: Inc) -> Result<MultiDatabase> {
-        let signer = self.signer.clone().ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/no-signer", "A scratch residence cannot open a writer")
-        })?;
-        self.storage.residence(inc.0, signer).await
+        self.storage.residence(inc.0).await
     }
 
     async fn newest_root(&self, inc: Inc) -> Result<Option<rtdb_db::ColdImage>> {

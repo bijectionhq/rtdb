@@ -18,10 +18,10 @@ pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDr
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
-pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures};
+pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures, ScopedErase};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,
-    available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain,
+    available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain, successor_job, Replacement, SuccessorJob,
 };
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};

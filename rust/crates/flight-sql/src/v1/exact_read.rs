@@ -27,7 +27,6 @@ pub(crate) struct ExactRead {
     database: Arc<Database>,
     pub(super) basis: Basis,
     pub(super) time: Timestamp,
-    pub(super) generation: u64,
     pub(super) assignment: proto::FollowerProgress,
     track: bool,
     context: Arc<QueryContext>,
@@ -117,7 +116,7 @@ impl Service {
         let cancellation = self.0.cancellation.child_token();
         let guard = cancellation.clone().drop_guard();
         let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
-        let (database, cut, generation, context) = tokio::time::timeout_at(deadline, async {
+        let (database, cut, context) = tokio::time::timeout_at(deadline, async {
             let database = route.current(&self.0.node).map_err(error::follower)?;
             let mut read = route
                 .reader
@@ -127,7 +126,7 @@ impl Service {
             if read.cut.basis != basis {
                 return Err(expired());
             }
-            let (selected, key_generation, custody_scan) = (read.cut, read.key_generation, read.custody_scan.take());
+            let (selected, custody_scan) = (read.cut, read.custody_scan.take());
             let time = selected.system_time;
             let unloaded = cut::snapshot(&read.head, selected, &Reads::Tables(Vec::new()))
                 .await
@@ -164,13 +163,12 @@ impl Service {
                 .await
                 .map_err(error::anomaly)?;
             self.check_attachment(call, &database)?;
-            let generation = key_generation.ok_or_else(expired)?;
             route
                 .reader
-                .check_retained_delivery(generation, &call.cancellation)
+                .check_retained_delivery(&call.cancellation)
                 .await
                 .map_err(error::follower)?;
-            Ok((database, selected, generation, context))
+            Ok((database, selected, context))
         })
         .await
         .map_err(|_| expired())??;
@@ -191,7 +189,6 @@ impl Service {
             database,
             basis,
             time: cut.system_time,
-            generation,
             assignment,
             track: request.track,
             context,

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-pub use custody::CustodyVault;
+pub use custody::{CustodyKeys, CustodyVault};
 pub use envelope::{
     ServicePlaintext, open_in_generation, open_with_object_key, open_with_service,
     seal_with_service, sealed_service_record_size_bound, unwrap_object_key,

@@ -272,7 +272,6 @@ fn announced<'a>(evidence: &Evidence, announce: &'a Announce) -> ImageHeader<'a>
         chain: announce.chain,
         root: announce.root,
         codec: announce.codec,
-        keys: &announce.keys,
         fold: announce.fold,
     }
 }
@@ -325,7 +324,6 @@ mod tests {
             through: Pos(2),
             root: [1; 32],
             codec: 1,
-            keys: vec![],
             chain: [2; 32],
             fold: [3; 32],
             t_through: Timestamp(10),

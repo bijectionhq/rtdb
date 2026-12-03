@@ -84,7 +84,6 @@ impl MultiDatabase {
         admission: &mut rtdb_index::catalog::pressure::Admission,
     ) -> Result<(Append, Append)> {
         let tenure = self.authority()?;
-        let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
@@ -97,8 +96,8 @@ impl MultiDatabase {
                     reads.merge(prefetch(&head, &self.options.buffers, &more, cut, admission).await?)?;
                 }
                 (companion, candidate) => {
-                    let companion = append(plan(companion, tenure, generation, coordinates)?)?;
-                    let candidate = append(plan(candidate, tenure, generation, coordinates)?)?;
+                    let companion = append(plan(companion, tenure, coordinates)?)?;
+                    let candidate = append(plan(candidate, tenure, coordinates)?)?;
                     if candidate.at != next(companion.at)? {
                         return Err(invalid("The timed effect must immediately follow its authorization"));
                     }
@@ -118,7 +117,7 @@ impl MultiDatabase {
             return Err(invalid("The writer serves a different application journal"));
         }
         self.refresh().await?;
-        self.require_armed_rotation()?;
+        self.require_armed_erasure()?;
         let tenure = self.authority()?;
         let admitted = self.admit_timed(decision_before, journal_cutoff).await?;
         let remaining = decision_before.0.saturating_sub(admitted.lower.0).max(0) as u64;
@@ -154,13 +153,12 @@ impl MultiDatabase {
         self.admit_timed(decision_before, journal_cutoff).await?;
 
         let features = self.write_features();
-        let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let frame = writer.frame(coordinates, confirmed.takes_terminal(None))?;
         let decision = writer.pipeline.decide(frame, &confirmed, &reads, now, features, &claims)?;
         writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, tenure, generation, coordinates).and_then(append)
+        let mut write = plan(decision, tenure, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&confirmed_companion, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
@@ -179,7 +177,7 @@ impl MultiDatabase {
         let frame = writer.frame(coordinates, true)?;
         let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, journal_cutoff)?;
         writer.took(coordinates, frame, &decision)?;
-        let mut write = plan(decision, tenure, generation, coordinates).and_then(append)
+        let mut write = plan(decision, tenure, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&candidate, &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
@@ -221,7 +219,7 @@ fn append(planned: Planned) -> Result<Append> {
 
 fn require_same_append(expected: &Append, actual: &Append) -> Result<()> {
     if expected.at != actual.at || expected.entry.epoch != actual.entry.epoch
-        || expected.entry.generation != actual.entry.generation || expected.entry.record != actual.entry.record
+        || expected.entry.record != actual.entry.record
     {
         return Err(invalid("The authorized Store decision changed during preparation"));
     }

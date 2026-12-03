@@ -47,14 +47,11 @@ message RestoreDeploymentRequest {
   string from = 3;
 }
 message ReclaimKeysRequest { string deployment = 1; }
-// What one pass destroyed. A key something still needs is left for a later pass.
+// What one pass destroyed.
 message ReclaimedKeys {
+  // Fields 3 and 4 named key generations, which no longer exist.
+  reserved 3, 4;
   string deployment = 1;
-  // The 16-byte ids of the revoked custody groups whose keys were destroyed.
+  // The 16-byte ids of the revoked custody groups whose keys this pass destroyed in the key home.
   repeated bytes custody_groups = 2;
-  // The retired key generation that was destroyed.
-  optional uint64 retired_generation = 3;
-  // The 16-byte ids of the incarnations whose roots still named the retired generation when its erasure deadline
-  // destroyed it: their reads of its units now refuse rtdb/unit-erased.
-  repeated bytes forced_unreadable = 4;
 }

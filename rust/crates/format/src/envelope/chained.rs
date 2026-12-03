@@ -2,7 +2,7 @@ use bytes::{BufMut, Bytes};
 use prost::Message;
 use rtdb_types::{
     Result, Term, TermSequence,
-    kernel::{Announce, Header, Incarnation, KeyName, Pos, Removed},
+    kernel::{Announce, Header, Pos, Removed},
 };
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
@@ -286,21 +286,10 @@ impl TryFrom<Announce> for proto::CheckpointAnnounce {
     type Error = rtdb_types::Anomaly;
 
     fn try_from(announce: Announce) -> Result<Self> {
-        if announce.keys.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(keys_out_of_order());
-        }
         Ok(Self {
             through: Some(announce.through.0),
             root: Some(announce.root.to_vec()),
             codec: Some(announce.codec),
-            keys: announce
-                .keys
-                .into_iter()
-                .map(|key| proto::CheckpointKeyGeneration {
-                    domain: Some(key.domain.0.to_vec()),
-                    generation: Some(key.generation),
-                })
-                .collect(),
             chain: Some(announce.chain.to_vec()),
             fold: Some(announce.fold.to_vec()),
             t_through: Some(announce.t_through.0),
@@ -319,22 +308,10 @@ impl TryFrom<proto::CheckpointAnnounce> for Announce {
                 .try_into()
                 .map_err(|_| super::invalid("Checkpoint announcement has an invalid digest"))
         };
-        let mut keys = Vec::with_capacity(wire.keys.len());
-        for key in wire.keys {
-            let key = KeyName {
-                domain: Incarnation(digest(key.domain)?),
-                generation: key.generation.ok_or_else(missing)?,
-            };
-            if keys.last().is_some_and(|last| last >= &key) {
-                return Err(keys_out_of_order());
-            }
-            keys.push(key);
-        }
         Ok(Self {
             through: Pos(wire.through.ok_or_else(missing)?),
             root: digest(wire.root)?,
             codec: wire.codec.ok_or_else(missing)?,
-            keys,
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
             t_through: rtdb_types::Timestamp(wire.t_through.ok_or_else(missing)?),
@@ -348,12 +325,10 @@ fn require_claim_sequence(term: Term, sequence: Option<TermSequence>) -> Result<
         .ok_or_else(|| super::invalid("Chained claim requires a positive term and sequence zero"))
 }
 
-fn keys_out_of_order() -> rtdb_types::Anomaly {
-    super::invalid("Checkpoint announcement keys are not in strict order")
-}
-
 #[cfg(test)]
 mod tests {
+    use rtdb_types::kernel::Incarnation;
+
     use super::*;
     use crate::envelope::ReplicaEnvelope;
 
@@ -435,20 +410,11 @@ mod tests {
             through: Pos(0),
             root: [1; DIGEST_LENGTH],
             codec: u64::MAX,
-            keys: [2, 3]
-                .map(|generation| KeyName {
-                    domain: Incarnation([1; DIGEST_LENGTH]),
-                    generation,
-                })
-                .to_vec(),
             chain: [4; DIGEST_LENGTH],
             fold: [5; DIGEST_LENGTH],
             t_through: rtdb_types::Timestamp(-3),
         };
         let wire = proto::CheckpointAnnounce::try_from(announce.clone()).unwrap();
-        let mut out_of_order = announce.clone();
-        out_of_order.keys.reverse();
-        assert!(proto::CheckpointAnnounce::try_from(out_of_order).is_err());
         let decoded = proto::CheckpointAnnounce::decode(wire.encode_to_vec().as_slice()).unwrap();
         assert_eq!(Announce::try_from(decoded).unwrap(), announce);
         let frame = ChainedReplicaFrame {
@@ -473,9 +439,6 @@ mod tests {
             .encode()
             .is_err()
         );
-        let mut duplicate = wire.clone();
-        duplicate.keys.push(wire.keys[1].clone());
-        assert!(Announce::try_from(duplicate).is_err());
         assert!(
             Announce::try_from(proto::CheckpointAnnounce {
                 through: None,

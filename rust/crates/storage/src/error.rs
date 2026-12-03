@@ -78,11 +78,11 @@ pub enum Error {
     ReadLeaseExpired { cutoff: LeaseCutoff },
     #[error("unit {key} does not open: {reason}")]
     CorruptUnit { key: String, reason: String },
-    /// The key generation the unit is sealed under has been destroyed, so its plaintext is gone.
-    #[error("unit {key} was sealed under destroyed generation {generation}")]
-    UnitErased { key: String, generation: u64 },
-    /// No holder has created the unit key of the generation a unit is to be sealed or opened under yet.
-    #[error("no unit key at {key}")]
+    /// A page of the unit was punctured in its keyring, or its keyring retired, so its plaintext is gone.
+    #[error("unit {key} was erased")]
+    UnitErased { key: String },
+    /// The key home holds no keyring of the publication the unit names.
+    #[error("no keyring for unit {key}")]
     UnitKeyMissing { key: String },
     /// A unit store was asked for a key that belongs to no family it either seals or names as plaintext.
     #[error("object {key} belongs to no sealed or plaintext key family")]
@@ -141,7 +141,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::Deposed { epoch, promised } => (Category::Conflict, "rtdb.storage/deposed", serde_json::json!({"epoch": epoch, "promised": promised})),
             Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
             Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
-            Error::UnitErased { key, generation } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
+            Error::UnitErased { key } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key})),
             Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
             Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
             Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),

@@ -1,25 +1,27 @@
-//! A store whose units, the objects under `~objects/`, `catalog/` and `data/<domain>/erasures/`, are sealed under an
-//! incarnation's key generation.
-//! Reads open them by their header's generation; writes seal them under the generation the writer's handle names.
+//! A store whose units, the objects under `~objects/`, `catalog/`, `data/<domain>/erase-ledger/` and
+//! `data/<domain>/patches/`, are sealed under
+//! publication keyrings.
+//! Reads open them under the keyring their header names; writes seal them under the publication the writer's handle
+//! names.
 //! An object of a plaintext [`KeyFamily`] passes through unchanged, and a key in no family is refused.
 //! With [`ReadTiers`], units are read through the node's disk cache and its zone's peers as stored, sealed; every other
 //! object is read from the provider alone.
 //!
 //! A unit is never offered as a local file (see `local_file`), so a scan reads its ranges through the store and opens
-//! only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the key
-//! that opened them (DEC-E6).
+//! only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the
+//! keyring that opened them (DEC-E6).
 
-use std::{ops::Range, path::Path, sync::Arc, time::Instant};
+use std::{ops::Range, path::Path, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_crypt::DataKey;
-use rtdb_types::kernel::KeyName;
+use keyhome::Keyring;
+use rtdb_types::kernel::{KeyringId, UnitSeal};
 
 use super::{
+    keyrings::{PublicationKeys, UnitKeyrings},
     plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, HEADER_BYTES, UnitHeader},
-    unit_keys::UnitKeys,
 };
 use crate::{
     Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit,
@@ -37,19 +39,18 @@ pub enum KeyFamily {
     Object,
     /// `catalog/`: catalog pages and roots, create-only.
     CatalogPage,
-    /// `data/<domain>/erasures/`: erasure notices, create-only.
-    ErasureNotice,
-    /// `unit-keys/`: unit keys wrapped by the key service.
-    WrappedUnitKey,
+    /// `data/<domain>/erase-ledger/`: a database's erase ledger, the subjects of each erase it admitted, create-only.
+    EraseLedger,
+    /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
+    /// create-only.
+    ErasurePatch,
     /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
     WrappedTokenKey,
-    /// `data/<domain>/ledger`: key ledgers, whose revisions are sealed under the ledger key, and that key, wrapped.
-    SelfSealedLedger,
     /// `roots/`: the root registry, object names and positions.
     RegistryOfNames,
     /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
     RootOfPositions,
-    /// `lineage/` and `unrooted/`: manifests of database ids and positions.
+    /// `lineage/`, `unrooted/` and `family/`: manifests of database ids and positions, and each database's parent id.
     ManifestOfIds,
     /// `lost/`: a lost database's successor id.
     SuccessorId,
@@ -69,18 +70,17 @@ impl KeyFamily {
             (_, "") => None,
             ("~objects", _) => Some(Self::Object),
             ("catalog", _) => Some(Self::CatalogPage),
-            ("unit-keys", _) => Some(Self::WrappedUnitKey),
             ("~rtdb-v1", _) => Some(Self::WrappedTokenKey),
             ("roots", _) => Some(Self::RegistryOfNames),
             ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
-            ("lineage" | "unrooted", _) => Some(Self::ManifestOfIds),
+            ("lineage" | "unrooted" | "family", _) => Some(Self::ManifestOfIds),
             ("lost", _) => Some(Self::SuccessorId),
             ("disposed", _) => Some(Self::EmptyTombstone),
             ("collection", _) => Some(Self::CollectionOfNames),
             ("tags", _) => Some(Self::TenureTag),
             ("data", rest) => match rest.split_once('/') {
-                Some((_, path)) if path.starts_with("erasures/") => Some(Self::ErasureNotice),
-                Some((_, path)) if path == "ledger" || path.starts_with("ledger/") => Some(Self::SelfSealedLedger),
+                Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
+                Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
                 _ => None,
             },
             _ => None,
@@ -88,11 +88,11 @@ impl KeyFamily {
         family.ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
     }
 
-    /// Whether the family's objects are units, sealed under a key generation.
+    /// Whether the family's objects are units, sealed under a publication keyring.
     pub fn sealed(self) -> bool {
         match self {
-            Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
-            Self::WrappedUnitKey | Self::WrappedTokenKey | Self::SelfSealedLedger | Self::RegistryOfNames
+            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch => true,
+            Self::WrappedTokenKey | Self::RegistryOfNames
             | Self::RootOfPositions | Self::ManifestOfIds | Self::SuccessorId | Self::EmptyTombstone
             | Self::CollectionOfNames | Self::TenureTag => false,
         }
@@ -103,18 +103,17 @@ impl KeyFamily {
     pub fn cacheable(self) -> bool { self.sealed() }
 }
 
-/// Whether `key` names a unit: a published object, a catalog page or an erasure notice.
+/// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.
 /// A key in no family is not one.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
 
 /// Whether `key` names a unit, refusing a key in no family.
 fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
 
-/// A unit opened under a key lease, with an insertion for the cache that admitted it.
+/// A unit opened under a keyring lease, with an insertion for the cache that admitted it.
 struct Leased {
     plaintext: Bytes,
-    generation: KeyName,
-    until: Instant,
+    until: Duration,
     insertion: Option<(CacheInsertion, [u8; 32])>,
 }
 
@@ -122,23 +121,24 @@ struct Leased {
 enum Opened { Verified(Leased), Mismatched }
 
 /// What a unit writer records before it uploads a published object or a catalog page: the tenure the bytes are written
-/// for, so collection keeps them until a root reaches them or that tenure is known to have ended (SPEC r4 §6.3).
+/// for, so collection keeps them until a root reaches them or that tenure is known to have ended (SPEC r4 §6.3), and
+/// the keyring `ring` they are sealed under, so collection retires it once it deletes them unpublished.
 #[async_trait]
 pub trait UploadTag: Send + Sync {
-    async fn tag(&self, key: &ObjectKey) -> Result<()>;
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()>;
 }
 
-/// The generation a writer seals under, and the tag it records each upload with.
+/// The publication a writer seals under, and the tag it records each upload with.
 #[derive(Clone)]
 struct Sealing {
-    generation: KeyName,
+    keys: Arc<PublicationKeys>,
     tag: Arc<dyn UploadTag>,
 }
 
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<dyn ObjectStore>,
-    keys: Arc<UnitKeys>,
+    keys: Arc<UnitKeyrings>,
     sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
     plaintext: Option<Arc<PlaintextCache>>,
@@ -146,7 +146,7 @@ pub struct UnitStore {
 
 impl UnitStore {
     /// A store that opens units and refuses to write one.
-    pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeys>) -> Self {
+    pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>) -> Self {
         Self { inner, keys, sealing: None, tiers: None, plaintext: None }
     }
 
@@ -155,33 +155,19 @@ impl UnitStore {
         Self { plaintext: Some(cache), ..self }
     }
 
-    /// Forgets `generation`'s unit key and every plaintext this node opened under it; a destroy of the generation
-    /// calls this before it reports done.
-    pub fn forget_generation(&self, generation: KeyName) {
-        self.keys.forget(generation);
-        if let Some(cache) = &self.plaintext { cache.evict_generation(generation); }
-    }
-
     /// Forgets every plaintext this node keeps of the custody group `group` that `origin` created; a destroy of the
     /// group's key calls this before it reports done.
     pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) {
         if let Some(cache) = &self.plaintext { cache.evict_custody(origin, group); }
     }
 
-    /// `key`'s plaintext from the cache, which refuses an erased generation as this store's reads do.
-    async fn cached(
-        &self,
-        key: &ObjectKey,
-        expected: Option<ExpectedDigest<'_>>,
-    ) -> Result<Option<Bytes>> {
-        let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable)) else { return Ok(None) };
-        cache.get(key, &self.keys, expected).await.map_err(|error| match error {
-            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
-            error => error,
-        })
+    /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
+    fn cached(&self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
+        let cache = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))?;
+        cache.get(key, self.keys.now(), expected)
     }
 
-    /// Keeps `key`'s verified plaintext for the lease of the key that opened it, and returns it.
+    /// Keeps `key`'s verified plaintext for the lease of the keyring that opened it, and returns it.
     fn remember(&self, key: &ObjectKey, leased: Leased) -> Bytes {
         if let (Some(cache), Some((insertion, sealed_digest))) =
             (&self.plaintext, &leased.insertion)
@@ -191,10 +177,7 @@ impl UnitStore {
                 key,
                 &leased.plaintext,
                 *sealed_digest,
-                EntryTag {
-                    generation: leased.generation,
-                    custody: None,
-                },
+                EntryTag { custody: None },
                 leased.until,
             );
         }
@@ -212,7 +195,7 @@ impl UnitStore {
     }
 
     /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
-    /// served does not open. An erased generation is refused whichever copy is read.
+    /// served does not open. A punctured page is refused whichever copy is read.
     async fn tiered<'a, T, F, R>(&'a self, key: &'a ObjectKey, read: F) -> Result<T>
     where F: Fn(&'a Arc<dyn ObjectStore>) -> R, R: std::future::Future<Output = Result<T>> {
         let Some(tiers) = self.tiers(key) else { return read(&self.inner).await };
@@ -233,49 +216,52 @@ impl UnitStore {
         }
     }
 
-    pub fn keys(&self) -> &Arc<UnitKeys> {
+    pub fn keys(&self) -> &Arc<UnitKeyrings> {
         &self.keys
     }
 
-    /// The same store, sealing the units it writes under `generation` and tagging each published object and catalog
-    /// page with `tag` before uploading it.
-    pub fn sealing(&self, generation: KeyName, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
-        Arc::new(Self { sealing: Some(Sealing { generation, tag }), ..self.clone() })
+    /// The same store, sealing the units it writes as objects of the publication `keys` and tagging each published
+    /// object and catalog page with `tag` before uploading it.
+    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: Arc<dyn UploadTag>) -> Arc<dyn ObjectStore> {
+        Arc::new(Self { sealing: Some(Sealing { keys, tag }), ..self.clone() })
     }
 
     #[cfg(test)]
-    pub(crate) fn untagged_sealing(&self, generation: KeyName) -> Arc<dyn ObjectStore> {
+    pub(crate) fn untagged_sealing(&self, keys: Arc<PublicationKeys>) -> Arc<dyn ObjectStore> {
         struct Untagged;
         #[async_trait]
         impl UploadTag for Untagged {
-            async fn tag(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
+            async fn tag(&self, _key: &ObjectKey, _ring: KeyringId) -> Result<()> { Ok(()) }
         }
-        self.sealing(generation, Arc::new(Untagged))
+        self.sealing(keys, Arc::new(Untagged))
     }
 
-    /// The sealing generation, after tagging `key` when collection lists its family. Only a handle from
-    /// [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
-    async fn sealed_upload(&self, key: &ObjectKey) -> Result<KeyName> {
-        let unsealed = || Error::Task(format!("Unit {key} is written only under a sealing generation"));
+    /// An untagged writer under a new publication keyring of the fork family `lineage`.
+    #[cfg(test)]
+    pub(crate) fn untagged_publication(&self, lineage: rtdb_types::kernel::LineageId) -> Arc<dyn ObjectStore> {
+        self.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(&self.keys), lineage)))
+    }
+
+    /// The publication `key` is sealed under, after tagging `key` when collection lists its family. Only a handle
+    /// from [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
+    async fn sealed_upload(&self, key: &ObjectKey) -> Result<&Arc<PublicationKeys>> {
+        let unsealed = || Error::Task(format!("Unit {key} is written only under a publication keyring"));
         match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage, Some(sealing)) => {
-                sealing.tag.tag(key).await?;
-                Ok(sealing.generation)
+                sealing.tag.tag(key, sealing.keys.ring()).await?;
+                Ok(&sealing.keys)
             }
             (KeyFamily::Object | KeyFamily::CatalogPage, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::ErasureNotice, Some(sealing)) => Ok(sealing.generation),
-            (KeyFamily::ErasureNotice, None) => Err(unsealed()),
-            (KeyFamily::WrappedUnitKey | KeyFamily::WrappedTokenKey | KeyFamily::SelfSealedLedger | KeyFamily::RegistryOfNames
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(&sealing.keys),
+            (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
+            (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
                 | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::SuccessorId | KeyFamily::EmptyTombstone
                 | KeyFamily::CollectionOfNames | KeyFamily::TenureTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }
     }
 
-    async fn unit_key(&self, key: &ObjectKey, generation: KeyName) -> Result<Arc<DataKey>> {
-        self.keys.key(generation).await.map_err(|error| match error {
-            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
-            error => error,
-        })
+    async fn keyring(&self, key: &ObjectKey, seal: UnitSeal) -> Result<Arc<Keyring>> {
+        Ok(self.keys.lease(key, seal).await?.0)
     }
 
     async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
@@ -289,13 +275,9 @@ impl UnitStore {
             .as_ref()
             .filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
             .map(|cache| cache.insertion());
-        let (unit_key, until) = self.keys.lease(header.key).await.map_err(|error| match error {
-            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
-            error => error,
-        })?;
+        let (keyring, until) = self.keys.lease(key, header.seal).await?;
         Ok(Leased {
-            plaintext: unit::open(&unit_key, key, sealed)?,
-            generation: header.key,
+            plaintext: unit::open(&keyring, key, sealed)?,
             until,
             insertion: insertion.map(|permit| (permit, sha256(sealed))),
         })
@@ -303,6 +285,12 @@ impl UnitStore {
 
     async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
         UnitHeader::parse(key, &store.get_range(key, 0..HEADER_BYTES as u64).await?)
+    }
+
+    /// What the stored unit `key` is sealed under, read from its header at the provider.
+    pub async fn seal_of(&self, key: &ObjectKey) -> Result<UnitSeal> {
+        if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
+        Ok(Self::header(&self.inner, key).await?.seal)
     }
 
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
@@ -361,14 +349,14 @@ impl UnitStore {
         self.open_leased(key, &sealed).await
     }
 
-    /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or generation.
+    /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or keyring.
     async fn existing(&self, key: &ObjectKey, plaintext: &[u8]) -> Result<StoredUnit> {
         let sealed = self.inner.get_fresh(key).await?;
         let header = UnitHeader::parse(key, &sealed)?;
         if &self.open(key, &sealed).await?[..] != plaintext {
             return Err(Error::ConflictingObject(key.to_string()));
         }
-        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(header.key) })
+        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(header.seal) })
     }
 }
 
@@ -387,7 +375,7 @@ impl ObjectStore for UnitStore {
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get(key).await; }
-        if let Some(plaintext) = self.cached(key, None).await? {
+        if let Some(plaintext) = self.cached(key, None) {
             return Ok(plaintext);
         }
         let leased = self.tiered(key, move |store| async move { self.open_leased(key, &store.get(key).await?).await }).await?;
@@ -398,10 +386,7 @@ impl ObjectStore for UnitStore {
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get_expecting(key, expected).await; }
-        if let Some(plaintext) = self
-            .cached(key, Some(ExpectedDigest::Plaintext(expected)))
-            .await?
-        {
+        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Plaintext(expected))) {
             return Ok(plaintext);
         }
         let leased = self.open_expecting(key, expected).await?;
@@ -418,10 +403,7 @@ impl ObjectStore for UnitStore {
         expected: &ExpectedObject,
     ) -> Result<Bytes> {
         if !sealed_family(key)? { return self.inner.get_expecting_sealed(key, expected).await; }
-        if let Some(plaintext) = self
-            .cached(key, Some(ExpectedDigest::Sealed(&expected.sha256)))
-            .await?
-        {
+        if let Some(plaintext) = self.cached(key, Some(ExpectedDigest::Sealed(&expected.sha256))) {
             return Ok(plaintext);
         }
         let leased = self.open_expecting_sealed(key, expected).await?;
@@ -450,9 +432,9 @@ impl ObjectStore for UnitStore {
             let header = Self::header(store, key).await?;
             let frames = header.covering(key, range)?;
             if frames.is_empty() { return Ok(Bytes::new()); }
-            let unit_key = self.unit_key(key, header.key).await?;
+            let keyring = self.keyring(key, header.seal).await?;
             let sealed = store.get_range(key, header.physical(&frames)).await?;
-            unit::open_range(&unit_key, key, &header, range.clone(), &sealed)
+            unit::open_range(&keyring, key, &header, range.clone(), &sealed)
         }).await
     }
 
@@ -483,10 +465,9 @@ impl ObjectStore for UnitStore {
 
     async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
         if !sealed_family(key)? { return self.inner.put_unit(key, bytes).await; }
-        let generation = self.sealed_upload(key).await?;
-        let unit_key = self.unit_key(key, generation).await?;
-        let sealed = unit::seal(&unit_key, generation, key, &bytes)?;
-        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(generation) };
+        let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
+        let sealed = unit::seal(&keyring, seal, key, &bytes)?;
+        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(seal) };
         match self.inner.put(key, sealed).await {
             Ok(()) => Ok(stored),
             Err(Error::ConflictingObject(_)) => self.existing(key, &bytes).await,
@@ -496,19 +477,18 @@ impl ObjectStore for UnitStore {
 
     async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
         if !sealed_family(key)? { return self.inner.put_unit_file(key, source).await; }
-        let generation = self.sealed_upload(key).await?;
-        let unit_key = self.unit_key(key, generation).await?;
+        let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
         let (object, path) = (key.clone(), source.to_path_buf());
         let (sealed, sha256, length) = tokio::task::spawn_blocking(move || -> Result<_> {
             let mut plaintext = std::fs::File::open(&path).map_err(|error| Error::io(&path, error))?;
             let length = plaintext.metadata().map_err(|error| Error::io(&path, error))?.len();
             let mut sealed = tempfile::NamedTempFile::new().map_err(|error| Error::io(&path, error))?;
-            let (sha256, _) = unit::seal_stream(&unit_key, generation, &object, length, &mut plaintext, sealed.as_file_mut())?;
+            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, length, &mut plaintext, sealed.as_file_mut())?;
             sealed.as_file().sync_all().map_err(|error| Error::io(&path, error))?;
             Ok((sealed, sha256, length))
         }).await.map_err(|error| Error::Task(error.to_string()))??;
         match self.inner.put_file(key, sealed.path()).await {
-            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(generation) }),
+            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(seal) }),
             Err(Error::ConflictingObject(_)) => {
                 let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
                 self.existing(key, &plaintext).await
@@ -533,45 +513,42 @@ impl ObjectStore for UnitStore {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::{KeyService as _, LocalKeyService};
-    use rtdb_types::{MemoryBudget, kernel::Incarnation};
+    use rtdb_types::MemoryBudget;
+
+    use rtdb_types::kernel::LineageId;
 
     use super::*;
     use crate::{
         MemoryStore,
         reclaim::ledger::{CasOutcome, Ledger},
+        sealing::keyrings::ManualClock,
     };
 
-    async fn store(generation: KeyName) -> (Arc<MemoryStore>, UnitStore) {
+    const LINEAGE: LineageId = LineageId([6; 16]);
+
+    async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         let raw = Arc::new(MemoryStore::default());
-        let service = Arc::new(LocalKeyService::default());
-        service.create(generation).await.unwrap();
-        let keys = Arc::new(UnitKeys::new(raw.clone(), service, MemoryBudget::new(usize::MAX)));
-        keys.create(generation).await.unwrap();
-        let units = UnitStore::new(raw.clone(), keys);
-        (raw, units)
+        let clock = Arc::new(ManualClock::default());
+        let keys = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        (raw.clone(), UnitStore::new(raw, keys), clock)
+    }
+
+    /// Punctures every page of `unit`'s object in the keyring that sealed it.
+    async fn puncture(store: &UnitStore, raw: &MemoryStore, unit: &ObjectKey) {
+        let seal = UnitHeader::parse(unit, &raw.get(unit).await.unwrap()).unwrap().seal;
+        store.keys().puncture_object(unit, seal).await.unwrap();
     }
 
     #[tokio::test]
     async fn ledger_registers_keep_create_only_control_objects_through_unit_storage() {
-        let generation = KeyName {
-            domain: Incarnation([6; 32]),
-            generation: 1,
-        };
-        let (raw, store) = store(generation).await;
+        let (raw, store, _) = store().await;
         let base = ObjectKey::new("data/erasures/ledger/domain").unwrap();
         let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone());
         let writer = ledger.read().await.unwrap();
         let stale = ledger.read().await.unwrap();
         let bytes = Bytes::from_static(b"ledger revision");
-        assert_eq!(
-            writer.cas(bytes.clone()).await.unwrap(),
-            CasOutcome::Committed { revision: 1 }
-        );
-        assert_eq!(
-            stale.cas(bytes.clone()).await.unwrap(),
-            CasOutcome::Conflict
-        );
+        assert_eq!(writer.cas(bytes.clone()).await.unwrap(), CasOutcome::Committed { revision: 1 });
+        assert_eq!(stale.cas(bytes.clone()).await.unwrap(), CasOutcome::Conflict);
         assert_eq!(store.latest_ledger_revision(&base).await.unwrap(), Some(1));
         let snapshot = Ledger::in_store(raw.clone(), base).read().await.unwrap();
         assert_eq!(snapshot.revision(), 1);
@@ -585,67 +562,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_erasure_notice_uses_its_generation_in_the_erasures_domain() {
-        let generation = KeyName {
-            domain: Incarnation([6; 32]),
-            generation: 1,
-        };
-        let (raw, store) = store(generation).await;
-        let notice = ObjectKey::new(
-            "data/erasures/erasures/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0000000000000001",
-        )
-        .unwrap();
-        let body = Bytes::from_static(b"erasure notice");
-        store
-            .untagged_sealing(generation)
-            .put(&notice, body.clone())
-            .await
-            .unwrap();
+    async fn an_erasure_patch_is_sealed_under_its_publication_in_its_domain() {
+        let (raw, store, _) = store().await;
+        let notice = ObjectKey::new("data/erasures/patches/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0000000000000001").unwrap();
+        let body = Bytes::from_static(b"erasure patch");
+        let publication = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
+        store.untagged_sealing(Arc::clone(&publication)).put(&notice, body.clone()).await.unwrap();
 
         let sealed = raw.get(&notice).await.unwrap();
-        assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().key, generation);
+        assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 });
         assert_eq!(store.get(&notice).await.unwrap(), body);
     }
 
     #[tokio::test]
-    async fn units_are_sealed_at_rest_and_open_by_range_while_control_objects_pass_through() {
-        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
-        let (raw, store) = store(generation).await;
-        let writer = store.untagged_sealing(generation);
-        let unit = ObjectKey::new("~objects/a/0").unwrap();
+    async fn units_are_sealed_at_rest_under_their_publication_and_open_by_range_while_control_objects_pass_through() {
+        let (raw, store, _) = store().await;
+        let publication = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
+        let writer = store.untagged_sealing(Arc::clone(&publication));
+        let (unit, other) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
         let stored = writer.put_unit(&unit, Bytes::from(body.clone())).await.unwrap();
+        let seal = UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 };
 
         let at_rest = raw.get(&unit).await.unwrap();
-        assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(generation)),
+        assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(seal)),
             "the digest covers the sealed bytes, the length the plaintext");
         assert!(at_rest.windows(16).all(|window| window != &body[..16]), "no plaintext is at rest");
         assert_eq!(&store.get(&unit).await.unwrap()[..], &body[..]);
         assert_eq!(&store.get_range(&unit, 70_000..70_100).await.unwrap()[..], &body[70_000..70_100]);
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
+        assert_eq!(writer.put_unit(&other, Bytes::from_static(b"x")).await.unwrap().sealed, Some(UnitSeal { object: 1, ..seal }),
+            "the publication's next object takes the next ordinal");
 
-        assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a sealing generation writes no unit");
-        writer
-            .put_unit(&unit, Bytes::from(body))
-            .await
-            .expect("a retry of the same plaintext is a completed write");
-        assert!(matches!(
-            writer.put_unit(&unit, Bytes::from_static(b"other")).await,
-            Err(Error::ConflictingObject(_))
-        ));
+        assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");
+        writer.put_unit(&unit, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
+        assert!(matches!(writer.put_unit(&unit, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
 
         let control = ObjectKey::new("roots/x").unwrap();
-        store
-            .put(&control, Bytes::from_static(b"plain"))
-            .await
-            .unwrap();
+        store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
     }
 
     #[tokio::test]
     async fn a_raw_put_to_a_published_object_or_catalog_page_refuses() {
-        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
-        let (raw, store) = store(generation).await;
+        let (raw, store, _) = store().await;
         for key in ["~objects/a/0", "catalog/ab/0000000000000001"] {
             let key = ObjectKey::new(key).unwrap();
             assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::UntaggedUpload { .. })), "{key} has no tag");
@@ -655,9 +615,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_key_in_no_family_is_refused_and_never_reaches_the_provider() {
-        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
-        let (raw, store) = store(generation).await;
-        let writer = store.untagged_sealing(generation);
+        let (raw, store, _) = store().await;
+        let writer = store.untagged_publication(LINEAGE);
         for key in ["tables/public$docs/term-directory/pages/00.arrow", "ordered-index/v2/x", "data/d/other", "~objects", "catalog"] {
             let key = ObjectKey::new(key).unwrap();
             let refused = writer.put(&key, Bytes::from_static(b"plaintext")).await.unwrap_err();
@@ -675,12 +634,10 @@ mod tests {
         let families = [
             ("~objects/0123/0", KeyFamily::Object),
             ("catalog/ab/0000000000000001", KeyFamily::CatalogPage),
-            ("data/d/erasures/ab/0000000000000001.0000000000000001", KeyFamily::ErasureNotice),
-            ("data/d/erasures/pages/ab/1.1/00000001.00000001", KeyFamily::ErasureNotice),
-            ("unit-keys/ab/0000000000000001", KeyFamily::WrappedUnitKey),
+            ("data/d/erase-ledger/ab/0000000000000001", KeyFamily::EraseLedger),
+            ("data/d/erase-ledger/pages/ab/0000000000000001/00000001.00000001", KeyFamily::EraseLedger),
+            ("data/d/patches/ab/0123", KeyFamily::ErasurePatch),
             ("~rtdb-v1/ab/keys/0000000000000001", KeyFamily::WrappedTokenKey),
-            ("data/d/ledger/key", KeyFamily::SelfSealedLedger),
-            ("data/d/ledger/domain/0000000000000001", KeyFamily::SelfSealedLedger),
             ("roots/ab/0000000000000001", KeyFamily::RegistryOfNames),
             ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),
             ("lineage/ab/0000000000000001", KeyFamily::ManifestOfIds),
@@ -694,144 +651,85 @@ mod tests {
             assert_eq!(KeyFamily::of(&ObjectKey::new(key).unwrap()).unwrap(), family, "{key}");
         }
         assert!(KeyFamily::of(&ObjectKey::new("db/ab/other").unwrap()).is_err());
+        for gone in ["unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001"] {
+            assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: unit keys and key ledgers are gone");
+        }
     }
 
     #[tokio::test]
-    async fn a_destroyed_generations_units_refuse_as_erased_once_the_cached_key_lease_ends() {
-        use std::time::{Duration, Instant};
-        let generation = KeyName { domain: Incarnation([7; 32]), generation: 1 };
-        let raw = Arc::new(MemoryStore::default());
-        let service = Arc::new(LocalKeyService::default());
-        service.create(generation).await.unwrap();
-        let start = Instant::now();
-        let offset = Arc::new(parking_lot::Mutex::new(Duration::ZERO));
-        let clock = Arc::clone(&offset);
-        let keys = UnitKeys::new(raw.clone(), service.clone(), MemoryBudget::new(usize::MAX))
-            .with_clock(Arc::new(move || start + *clock.lock()));
-        keys.create(generation).await.unwrap();
-        let store = UnitStore::new(raw, Arc::new(keys));
+    async fn a_punctured_objects_units_refuse_as_erased_once_the_keyring_lease_ends() {
+        let (raw, store, clock) = store().await;
         let unit = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
 
-        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a cached key serves until its lease ends");
-        *offset.lock() = super::super::unit_keys::UNIT_KEY_LEASE;
+        puncture(&store, &raw, &unit).await;
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a leased keyring serves until its lease ends");
+        clock.advance(keyhome::L_KEY);
         let erased = store.get(&unit).await.unwrap_err();
-        assert!(matches!(&erased, Error::UnitErased { generation: 1, .. }));
+        assert!(matches!(&erased, Error::UnitErased { .. }));
         assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-erased");
         assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-erased");
     }
 
-    /// A store over a fresh key service whose unit keys lease on a clock the test moves, keeping plaintext in a cache.
-    async fn cached_store(generation: KeyName) -> (Arc<MemoryStore>, Arc<LocalKeyService>, UnitStore, Arc<parking_lot::Mutex<std::time::Duration>>) {
+    /// A store whose keyrings lease on a clock the test moves, keeping plaintext in a cache.
+    async fn cached_store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         use super::super::plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig};
         struct Granted;
         impl PageLock for Granted {
             fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
             fn unlock(&self, _: &[u8]) {}
         }
-        let raw = Arc::new(MemoryStore::default());
-        let service = Arc::new(LocalKeyService::default());
-        service.create(generation).await.unwrap();
-        let start = std::time::Instant::now();
-        let offset = Arc::new(parking_lot::Mutex::new(std::time::Duration::ZERO));
-        let clock = Arc::clone(&offset);
-        let keys = UnitKeys::new(raw.clone(), service.clone(), MemoryBudget::new(usize::MAX))
-            .with_clock(Arc::new(move || start + *clock.lock()));
-        keys.create(generation).await.unwrap();
+        let (raw, store, clock) = store().await;
         let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
         let cache = PlaintextCache::enable(&config, MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap().expect("the lock is granted");
-        (raw.clone(), service, UnitStore::new(raw, Arc::new(keys)).with_plaintext_cache(cache), offset)
+        (raw, store.with_plaintext_cache(cache), clock)
     }
 
     #[tokio::test]
-    async fn a_hot_unit_is_opened_once() {
-        let generation = KeyName { domain: Incarnation([8; 32]), generation: 1 };
-        let (raw, _, store, _) = cached_store(generation).await;
+    async fn a_hot_unit_is_opened_once_within_its_keyring_lease() {
+        let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/0").unwrap();
-        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
+        let sealed = raw.get(&unit).await.unwrap();
         raw.delete(&unit).await.unwrap();
         for _ in 0..3 {
             assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
         }
+        clock.advance(keyhome::L_KEY);
+        assert!(store.get(&unit).await.is_err(), "past the lease the cached plaintext is not served");
+        raw.put(&unit, sealed).await.unwrap();
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
     }
 
     #[tokio::test]
     async fn a_cached_unit_checks_plaintext_and_sealed_digests() {
-        let generation = KeyName {
-            domain: Incarnation([8; 32]),
-            generation: 1,
-        };
-        let (raw, _, store, _) = cached_store(generation).await;
+        let (raw, store, _) = cached_store().await;
         let unit = ObjectKey::new("~objects/c/1").unwrap();
         let plaintext = Bytes::from_static(b"verified hot page");
-        let stored = store
-            .untagged_sealing(generation)
-            .put_unit(&unit, plaintext.clone())
-            .await
-            .unwrap();
+        let stored = store.untagged_publication(LINEAGE).put_unit(&unit, plaintext.clone()).await.unwrap();
         assert_eq!(store.get(&unit).await.unwrap(), plaintext);
-        let expected = ExpectedObject {
-            sha256: stored.sha256,
-            length: Some(stored.length),
-        };
-        let wrong = ExpectedObject {
-            sha256: [0; 32],
-            ..expected
-        };
+        let expected = ExpectedObject { sha256: stored.sha256, length: Some(stored.length) };
+        let wrong = ExpectedObject { sha256: [0; 32], ..expected };
 
-        assert!(matches!(
-            store.get_expecting(&unit, &[0; 32]).await,
-            Err(Error::CorruptUnit { .. })
-        ));
-        assert!(matches!(
-            store.get_expecting_sealed(&unit, &wrong).await,
-            Err(Error::CorruptUnit { .. })
-        ));
+        assert!(matches!(store.get_expecting(&unit, &[0; 32]).await, Err(Error::CorruptUnit { .. })));
+        assert!(matches!(store.get_expecting_sealed(&unit, &wrong).await, Err(Error::CorruptUnit { .. })));
         raw.delete(&unit).await.unwrap();
-        assert_eq!(
-            store
-                .get_expecting(&unit, &sha256(&plaintext))
-                .await
-                .unwrap(),
-            plaintext
-        );
-        assert_eq!(
-            store.get_expecting_sealed(&unit, &expected).await.unwrap(),
-            plaintext
-        );
+        assert_eq!(store.get_expecting(&unit, &sha256(&plaintext)).await.unwrap(), plaintext);
+        assert_eq!(store.get_expecting_sealed(&unit, &expected).await.unwrap(), plaintext);
     }
 
     #[tokio::test]
-    async fn a_destroyed_generations_cached_plaintext_refuses_as_erased_once_the_key_lease_ends_and_never_serves_again() {
-        let generation = KeyName { domain: Incarnation([9; 32]), generation: 1 };
-        let (_, service, store, offset) = cached_store(generation).await;
+    async fn a_punctured_objects_cached_plaintext_refuses_as_erased_once_the_lease_ends() {
+        let (raw, store, clock) = cached_store().await;
         let unit = ObjectKey::new("~objects/d/0").unwrap();
-        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
 
-        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
-        *offset.lock() = super::super::unit_keys::UNIT_KEY_LEASE;
+        puncture(&store, &raw, &unit).await;
+        clock.advance(keyhome::L_KEY);
         for _ in 0..2 {
             assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
         }
-    }
-
-    #[tokio::test]
-    async fn the_destroying_node_drops_plaintext_and_rejects_a_delayed_cache_fill() {
-        let generation = KeyName { domain: Incarnation([10; 32]), generation: 1 };
-        let (raw, service, store, _) = cached_store(generation).await;
-        let unit = ObjectKey::new("~objects/e/0").unwrap();
-        store.untagged_sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
-        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
-        let sealed = raw.get(&unit).await.unwrap();
-        let delayed = store.open_leased(&unit, &sealed).await.unwrap();
-
-        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
-        store.forget_generation(generation);
-        store.remember(&unit, delayed);
-        assert_eq!(store.plaintext.as_ref().unwrap().resident_bytes(), 0);
-        assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
     }
 }

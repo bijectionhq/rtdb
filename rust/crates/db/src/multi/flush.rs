@@ -13,12 +13,13 @@ use rtdb_index::{
     fold_meta::FoldMeta,
     head::HeadState,
 };
-use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
-use rtdb_storage::{ObjectKey, ObjectStore, sealing::unit_keys::unit_key_object};
+use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{UnitStore, UploadTag}}};
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
-    kernel::{Announce, KeyName, ObjectName, ObjectRef, Pos},
+    TableRef,
+    kernel::{Announce, LineageId, ObjectName, ObjectRef, Pos},
 };
 
 use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
@@ -73,66 +74,107 @@ impl FlushCut {
         trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest)
     }
 
-    /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new
-    /// one by the position `through` it covers and the system time of the newest transaction folded into it.
+    /// Writes the pages of `catalog`, the head's image, named since the previous root, sealed as the root's own
+    /// publication, and returns the `Announce` that names the new one by the position `through` it covers and the system
+    /// time of the newest transaction folded into it. The pages' names are recorded in the root's keyring before it
+    /// returns, so the caller may append the `Announce` at once.
     pub(crate) async fn announce(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, keys: Vec<KeyName>,
-        chain: Digest, store: &Arc<dyn ObjectStore>,
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
+        publication: &Publication,
     ) -> Result<Announce> {
-        let root = write_root(catalog, since, through, store).await?;
-        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through })
+        let root = write_root(catalog, since, through, &publication.store).await?;
+        publication.keys.publish().await?;
+        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: catalog.fold_digest(), t_through })
+    }
+}
+
+/// Passive: one publication's keyring, and the store that seals its objects under it, tagged with the writer's tenure.
+pub(crate) struct Publication {
+    pub(crate) keys: Arc<PublicationKeys>,
+    pub(crate) store: Arc<dyn ObjectStore>,
+}
+
+/// Passive: where a writer's publications seal their objects: a new keyring of the database's fork family each.
+#[derive(Clone)]
+pub(crate) struct Publications {
+    units: UnitStore,
+    lineage: LineageId,
+    tag: Arc<dyn UploadTag>,
+}
+
+impl Publications {
+    /// A new publication, whose keyring is created at its first upload.
+    pub(crate) fn publication(&self) -> Publication {
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
+        Publication { store: self.units.sealing(Arc::clone(&keys), Arc::clone(&self.tag)), keys }
+    }
+}
+
+/// Passive: the publications of one flush cut, one per table it publishes, kept so that each records its object names
+/// before the cut's `Publish` records are appended.
+struct CutPublications {
+    publications: Publications,
+    opened: std::sync::Mutex<Vec<Arc<PublicationKeys>>>,
+}
+
+impl PublicationStores for CutPublications {
+    fn publication(&self, _table: &TableRef) -> Arc<dyn ObjectStore> {
+        let Publication { keys, store } = self.publications.publication();
+        self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(keys);
+        store
     }
 }
 
 /// One flush cut's upload, taken from the head at its `FlushCut` and run off the writer: the frozen rows, the catalog
-/// they publish against, the seed their meta blooms hash under, and the store and memory the upload runs in.
+/// they publish against, the seed their meta blooms hash under, and the publications and memory the upload runs in.
 pub(crate) struct CutUpload {
     at: u64,
     frozen: FrozenLive,
     catalog: Arc<BoundedCatalog>,
     seed: StatsSeed,
-    store: Arc<dyn ObjectStore>,
+    publications: Publications,
     memory: Arc<MemoryBudget>,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
-/// The `Publish` records of the cut whose `FlushCut` is at `at`.
+/// The `Publish` records of the cut whose `FlushCut` is at `at`, with the keyrings their objects are sealed under.
 pub(crate) struct UploadedCut {
     pub(super) at: u64,
     pub(super) publications: Vec<Record>,
+    pub(super) keys: Vec<Arc<PublicationKeys>>,
 }
 
 impl CutUpload {
     pub(super) fn new(
-        at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>,
+        at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
     ) -> Self {
         Self {
-            at, frozen, catalog, seed, store, memory,
+            at, frozen, catalog, seed, publications, memory,
             #[cfg(test)]
             gate: None,
         }
     }
 
-    /// Writes one L0 file per table with frozen rows, sealed under the generation the cut began in, and returns one
-    /// `Publish` per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes
-    /// reachable.
+    /// Writes one L0 file per table with frozen rows, each sealed under a keyring of its own, and returns one `Publish`
+    /// per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes reachable.
     pub(crate) async fn upload(self) -> Result<UploadedCut> {
         #[cfg(test)]
         if let Some(gate) = &self.gate {
             gate.acquire().await.map_err(|_| Anomaly::fault("rtdb/flush", "The test's upload gate closed"))?.forget();
         }
+        let stores = CutPublications { publications: self.publications, opened: std::sync::Mutex::default() };
         let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
             Vec::new()
         } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
-            flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory, self.seed).await?
+            flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?
                 .into_iter()
                 .map(Record::Publish)
                 .collect()
         };
-        Ok(UploadedCut { at: self.at, publications })
+        Ok(UploadedCut { at: self.at, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
 }
 
@@ -205,15 +247,19 @@ impl MultiDatabase {
             let tx_lsn = state.coordinates.lsn(position)?;
             self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
         }
+        // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
+        self.refresh_ledgers().await?;
+        let erased = self.ledger_reads.current();
+        self.masked_under(&self.ledger_reads.mark());
         let state = self.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
         let head = state.transactions.head();
         let upload = CutUpload::new(
             cut.at,
-            head.live().freeze(cut.hi)?,
+            head.live().freeze(cut.hi)?.masking_erased(&erased, &self.flush_cut.memory)?,
             Arc::new(head.with_staged_allocations()?),
             head.snapshot.stats_seed(),
-            self.sealing(),
+            self.publications(),
             Arc::clone(&self.flush_cut.memory),
         );
         #[cfg(test)]
@@ -221,20 +267,21 @@ impl MultiDatabase {
         Ok(Some(upload))
     }
 
-    /// Appends an uploaded cut's `Publish` records, which the live index absorbs at the last of them, then its
-    /// `Announce` through the `FlushCut`. An upload for a cut another path already announced appends nothing; its files
-    /// are collected unreachable.
+    /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
+    /// live index absorbs at the last of them, then its `Announce` through the `FlushCut`. A keyring that fails to
+    /// record its names fails the cut with nothing appended. An upload for a cut another path already announced
+    /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(crate) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
         let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
+        for keys in &uploaded.keys {
+            keys.publish().await?;
+        }
         if !uploaded.publications.is_empty() {
             self.append_group(tenure, uploaded.publications).await?;
         }
         let announced = self.announce_root(tenure, Pos(cut.at), &cut.meta).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
-        if let Err(error) = self.reclaim_generations().await {
-            tracing::warn!(code = %error.code, "Key reclamation after a flush did not finish; the next flush retries it");
-        }
         Ok(Some(announced))
     }
 
@@ -251,24 +298,29 @@ impl MultiDatabase {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
-        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(meta)?;
+        let catalog = head.catalog.with_fold_meta(meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
-        let keys = self.root_keys(&catalog);
         let chain = self.chain_at(through).await?;
-        let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
+        let publication = self.publications().publication();
+        let announce = self.flush_cut.announce(&catalog, &since, through, t_through, chain, &publication).await?;
         let retires = self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
-        let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+        let announced = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+        // The root is registered and announced; an erase it escaped is run for it here. A failure leaves the escape to
+        // the issuer's next pass or this writer's next root, so it does not fail the announce.
+        if let Err(error) = self.cover_unrooted().await {
+            tracing::error!(code = %error.code, database = %self.options.database,
+                "An erase newer than the versions a root holds could not be run for it");
+        }
         if retires {
             self.arm_collect().await;
         }
-        Ok(at)
+        Ok(announced)
     }
 
     /// Records what the root `announce` names retires relative to `since`, the image of `previous`, the root it
@@ -283,9 +335,6 @@ impl MultiDatabase {
             .collect::<Result<BTreeSet<_>>>();
         let mut retired = changes.retired_pages;
         retired.extend(published(changes.retired_objects)?);
-        for generation in changes.retired_generations {
-            retired.insert(unit_key_object(generation)?);
-        }
         if let Some(previous) = previous.filter(|previous| *previous != root) {
             retired.insert(root_key(&previous)?);
         }
@@ -365,40 +414,14 @@ impl MultiDatabase {
         }
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
-            let copies = match record.publication().absorbs_erase {
-                Some(erase) => Some((erase, self.superseded_ancestor_files(&record).await?)),
-                None => None,
-            };
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
-            if let Some((erase, files)) = copies {
-                // Unknown, as for an erase inherited through a fork, is due now, as the pipeline admits it.
-                let erase_by = self.erasure_deadline(erase).unwrap_or(Timestamp::MIN);
-                crate::domain::condemn_copies(self.store.as_ref(), self.options.database, erase_by, &files).await?;
-            }
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.announce_catalog(tenure).await {
                 tracing::warn!(code = %error.code, "The catalog-only announce after a publication did not finish; key reclamation retries it");
             }
         }
         Ok(decision)
-    }
-
-    /// Every object of the files `record` supersedes that a fork ancestor wrote, with the generation it is sealed under.
-    async fn superseded_ancestor_files(&self, record: &PublishRecord) -> Result<Vec<(ObjectKey, Option<KeyName>)>> {
-        let publication = record.publication();
-        let own = crate::head::incarnation(self.options.database);
-        let catalog = Arc::clone(&self.state().transactions.head().catalog);
-        let table = catalog.published_table(record).map_err(|refusal|
-            Anomaly::fault("rtdb/publication-table", format!("A compaction names no registered table: {:?}", refusal.0)))?;
-        let mut files = Vec::new();
-        for descriptor in catalog.tries(table).await?.descriptors() {
-            if !descriptor.object_names().any(|name| publication.inputs.contains(&name)) { continue; }
-            for (name, sealed) in descriptor.sealed_objects().filter(|(name, _)| name.incarnation != own) {
-                files.push((ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?, sealed));
-            }
-        }
-        Ok(files)
     }
 
     /// Flushes until `image_complete` holds, then announces a root covering the first announcement.
@@ -440,8 +463,7 @@ impl MultiDatabase {
     }
 
     /// Announces the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
-    /// past the newest root or still has pages to re-seal under the current generation. With no write to flush, an idle
-    /// database names a published rewrite, and drains a retired generation from its pages, only so.
+    /// past the newest root. With no write to flush, an idle database names a published rewrite only so.
     pub(super) async fn announce_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
         let state = self.state();
         let Some((_, newest)) = state.announces.clone() else { return Ok(None) };
@@ -454,8 +476,7 @@ impl MultiDatabase {
         {
             return Ok(None);
         }
-        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        if state.names_newest_root()? && !head.catalog.reseal_pending(current) {
+        if state.names_newest_root()? {
             return Ok(None);
         }
         let at = self.announce_current_root(tenure).await?;
@@ -464,60 +485,17 @@ impl MultiDatabase {
         Ok(Some(at))
     }
 
-    /// The generations a root of `image` announced now needs: the current one, which seals the journal after it; and
-    /// every one its live files and its pages are sealed under.
-    pub(super) fn root_keys(&self, image: &BoundedCatalog) -> Vec<KeyName> {
-        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation };
-        let keys: std::collections::BTreeSet<_> = std::iter::once(current)
-            .chain(image.fold().sealed_keys()).chain(image.fold().page_keys()).collect();
-        keys.into_iter().collect()
-    }
-
-    /// The store this writer's units are sealed through: under its current generation.
-    pub(super) fn sealing(&self) -> Arc<dyn ObjectStore> {
+    /// Where this writer's publications seal their objects: in the database's fork family, tagged with its tenure.
+    pub(super) fn publications(&self) -> Publications {
         let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, self.tenure.map(|tenure| tenure.epoch.0));
-        self.options.units.sealing(KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation }, tag)
-    }
-
-    /// Announces the head's catalog until its pages are re-sealed, then re-announces the newest root under the current
-    /// generation until no retained root names `retired`.
-    /// Only a parked head is announced: with rows live, the next flushes drain it instead.
-    pub(super) async fn reannounce_past(&mut self, tenure: Tenure, retired: KeyName) -> Result<()> {
-        loop {
-            let state = self.state();
-            let Some((previous, newest)) = state.announces.clone() else { return Ok(()) };
-            if !previous.iter().chain([&newest]).any(|announced| announced.announce.keys.contains(&retired)) {
-                return Ok(());
-            }
-            if self.announce_catalog(tenure).await?.is_some() {
-                continue;
-            }
-            let state = self.state();
-            let head = state.transactions.head();
-            if !self.settled_for_flush(tenure)?
-                || state.cut.is_some()
-                || !head.live().last_writes().is_empty()
-                || !head.live().batch_times().is_empty()
-                || !head.catalog.image_complete(newest.announce.through)
-                || !state.names_newest_root()?
-            {
-                return Ok(());
-            }
-            if self.root_keys(head.catalog.as_ref()).contains(&retired) {
-                return Ok(());
-            }
-            self.announce_current_root(tenure).await?;
-            self.trim_to_recovery_roots(tenure).await?;
-            self.register_roots(tenure, None).await?;
-        }
+        Publications { units: self.options.units.clone(), lineage: self.state().transactions.head().meta.lineage(), tag }
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
-        let generation = self.state().generation;
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
-            writes.push(self.reserve_control(tenure, generation, record)?);
+            writes.push(self.reserve_control(tenure, record)?);
         }
         let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
         self.commit_group(tenure, writes).await?;

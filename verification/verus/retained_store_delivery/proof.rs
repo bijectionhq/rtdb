@@ -23,13 +23,13 @@ fn retained_window_spans_checked_floor(floor: u64, retained: u64, selected: u64,
 }
 
 fn delivery_requires_same_writer_and_registered_turn(
-    basis: bool, epoch: u64, admitted_epoch: u64, generation: u64, admitted_generation: u64,
+    basis: bool, epoch: u64, admitted_epoch: u64,
     fence: Option<u64>, admitted_fence: Option<u64>, ordered: bool, registered: bool,
 ) -> (admitted: bool)
-    ensures admitted == (basis && epoch == admitted_epoch && generation == admitted_generation
+    ensures admitted == (basis && epoch == admitted_epoch
         && fence == admitted_fence && ordered && registered),
 {
-    admission::admits_delivery(basis, epoch, admitted_epoch, generation, admitted_generation,
+    admission::admits_delivery(basis, epoch, admitted_epoch,
         fence, admitted_fence, ordered, registered)
 }
 

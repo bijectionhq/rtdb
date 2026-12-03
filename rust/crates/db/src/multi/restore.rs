@@ -33,7 +33,7 @@ impl MultiDatabase {
     ///
     /// The holder flushes and announces its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
-    /// on above it. Erases are never undone, and descendants keep receiving this database's erasure notices.
+    /// on above it. Erases are never undone, and its erase job keeps reaching its descendants.
     /// With `keep_undone`, the name for a fork that keeps the undone head, the same record pins that head's root for
     /// the fork, whose database is derived from this one, the name and the head it keeps, so there is never a kept fork
     /// without its name and two restores keeping one name keep two forks. A retry of a restore that landed reads its

@@ -231,6 +231,7 @@ impl Storage for FakeStorage {
         self.collected.lock().push(db);
         ok(())
     }
+    fn erase(&self, _db: Db) -> Fut<'_, ()> { ok(()) }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -437,7 +438,7 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
     let sink = super::timers::TimerSink::new(registers.clone(), p.clone(), "x");
     let set = rtdb_db::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_db::ObligationReason::ErasureDeadline }],
+        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_db::ObligationReason::Erase }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     let armed = markers(&registers, &p, db, DueKind::Erasure).await;

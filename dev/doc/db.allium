@@ -52,7 +52,7 @@
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
--- A published data, metadata or derived object with a seal names an exact incarnation and key generation before admission or catalog restore.
+-- A published data, metadata or derived object with a seal names its lineage, its publication keyring and its object ordinal in that keyring before admission or catalog restore.
 -- A freshly flushed file's publication covers every page's IID, temporal and event position ranges.
 -- In bounded Rust mode, a source flush request without an expected block index schedules a cut at the applied head.
 -- When a page lacks an authenticated event position, the file's event position range is unknown.
@@ -223,11 +223,12 @@
 -- A timed original retains its source position for recovery, and read-back of Settle or Refuse installs that source position and the final receipt.
 -- Multi obtains the applied receipt and effect group from the same transaction application.
 -- Settlement publishes the pending transaction's effects at its receipt position, and refusal contributes no effects.
--- Multi journal entries authenticate the database, key generation and assigned journal position.
+-- Multi journal entries are sealed under the keepers' daily epoch key of the pool that appends them, narrowed to the database, and authenticate the database and assigned journal position.
+-- A sealed entry names the pool and the day of its epoch key, so a reader in any pool opens it, and once the keepers forget that day's key the entry opens nowhere (`rtdb/journal-epoch-forgotten`).
 -- The commissioned scope is checked before the entire framed record is decoded.
 -- A writer recovering a timed original orders Refuse before it resumes the source after that position.
 -- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
--- A funded write, timed Store append or key rotation reads its record cap, quota, q and application journal id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
+-- A funded write or timed Store append reads its record cap, quota, q and application journal id from its seat's log, and is refused as unavailable with `rtdb/cell-limits-unset` while any of them is unset (rtdb-multi.allium UnsetCellLimitsFailClosed).
 -- Timed and funded decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
 -- The writer folds each append's interval and its acks, named by the last position the append committed, into the signed header of its next committed entry, so the interval a decision used is in the log at or before the decision, and replay recovers it.
 -- Every unfolded witness rides every entry until one commits, so appends that commit back to back lose none, and a write's own witness is the first folded one whose position reaches it: the writer and replay judge a before-T write by the same witness whatever else was appended between the write and its terminal.
@@ -3230,7 +3231,6 @@ value Announce {
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer
-    keys: List<Bytes>                -- the current generation, and every (incarnation, generation) the image's files and pages are sealed under
     chain: Bytes                     -- the journal chain digest at the head the cut was taken from
     fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys
     t_through: Timestamp             -- the system time of the newest transaction the image folds
@@ -3260,18 +3260,20 @@ rule HolderFlushCut {
     -- A trim reaches at most the `through` of a root whose object it read back from the store and whose Announce it read back committed, so every trimmed position is in a durable, announced root, as a keeper's `Feed::History { floor }` assumes; a root written whose Announce never committed holds nothing back and lets nothing go.
     -- Every trim, the epoch trim's included, goes through that certificate; it is the only way to name a trim's position.
     -- From `FlushCut` to its Announce the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
-    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own and each ancestor notice it applied; then a catalog-only root that re-seals pages; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
-    -- A cap rewrite is a publication that replaces one capped file under a new trie key; a re-seal copies its file under the same key and is not one.
+    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
+    -- A cap rewrite is a publication that replaces one capped file under a new trie key.
     -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unannounced budget with the rows written since.
     -- A writer that stops between `FlushCut` and its Announce leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and announces it.
-    -- L0 files and pages are sealed under the holder's current generation; a job's outputs under the generation its request names, whose unit key the holder created first.
-    -- A root that is not a re-announcement adds its generation to the image's page generations, and re-seals a bounded batch of the pages still sealed under another generation (trie_cat); replay derives the same image before checking the Announce.
-    -- A holder with no rows to flush announces a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it, or pages remain to re-seal; key reclamation runs it, so an idle database drains a retired generation with no user write.
+    -- Every publication is sealed under a keyring of its own in its database's fork family's lineage: a cut's L0 files for each table, a root's pages, a job's outputs and an erasure notice with its pages.
+    -- Each unit's header names its lineage, its keyring and its object ordinal in that keyring, and the unit opens only under the name it was written at.
+    -- Before it appends the Publish or Announce that names a publication's objects, its writer records their names in the publication's keyring; a keyring that fails to record them fails the publication, and nothing is appended.
+    -- An Announce names no keys: a reader finds each unit's keyring from the unit's header.
+    -- A root writes only the pages changed since the previous root, each once under its own keyring, and no page is ever sealed again; replay adopts an announced catalog as written.
+    -- A holder with no rows to flush announces a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it.
     -- A root claims every row at or below its `through`, so one that would cover a live row there is a fault (`rtdb/root-covers-unflushed`); a catalog-only root is cut only at a settled head with no live rows and no cut pending.
     -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
     -- So an erase's footprint is every file admitted before it, data and metadata alike: the rewrite writes its metadata file afresh from the rows that remain, so a page's min, max and value blooms no longer reflect an erased row.
-    -- At the retired generation's erasure deadline, its retirement deadline plus the ledger grace, the holder destroys it whatever still names it, and reports each incarnation whose registered or pinned root still does; readers refuse `rtdb/unit-erased` within the unit-key cache lease.
-    -- While a root's files are sealed under a generation other than its own, it offers Rewrite jobs: each copies a bounded batch of one table's files, lowest generation first, under fresh names sealed under the current generation, and publishes the copies as a replacement with the same tries and lifetimes.
+    -- An erase is armed by an `EraseRecorded` record once its erase-ledger entry is written; its erase job, not the holder, punctures what it reached by `erase_by - L_KEY`.
     when: FlushDue(hi)
 
     let cut = FlushCut.created(hi: hi)
@@ -3286,7 +3288,7 @@ rule FoldPublish {
     -- Every node folds every Publish at its journal position, in order, so every node reaches the same catalog at the same position.
     -- A Publish names its table by the oid the table registry gave it and never by name; the catalog resolves the oid through the registry, and refuses one the registry gives no table.
     -- A file publication applies when its inputs are live and admitted at or below its base, its outputs are fresh, and any tail it claims starts at the table's flushed position.
-    -- A publication of any kind, ordinary compaction, horizon rewrite, cap rewrite, re-seal or derived file, is refused when it was planned before its table's latest erase, or when it consumes or extends a file admitted before that erase, unless it witnesses that erase as the one whose mask it applied.
+    -- A publication of any kind, ordinary compaction, horizon rewrite, cap rewrite or derived file, is refused when it was planned before its table's latest erase, or when it consumes or extends a file admitted before that erase, unless it witnesses that erase as the one whose mask it applied.
     -- The table's latest erase is enough: an erase names entities of particular tables, and a publication only rewrites one table's files.
     -- A derived publication carries no witness, so one adding files over such data is refused, and its builder plans again over the erasure rewrite's output.
     -- A derived publication is decided by trie_cat/DecideDerivedPublication and applied by trie_cat/ApplyDerivedPublication.
@@ -3333,7 +3335,8 @@ rule ForkReincarnatesCatalog {
     -- Derived indexes stand aside for the primary scan per partition: a scan of a partition whose file view holds a capped file consults no accelerator, and one whose view holds none does, whatever the other partitions hold.
     -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
     -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
-    -- The child's cursor on its parent's erasure notices starts at c's position, so it applies every notice the parent wrote after c, those already folded into the pinned root included, which the cap hides as markers; an ancestor's cursor restarts where the child's parent took it.
+    -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
+    -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
     when: ForkReincarnatesCatalog(parent_root, child)
 
     ensures:
@@ -3343,7 +3346,7 @@ rule ForkReincarnatesCatalog {
 rule RestoreInPlace {
     -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the holder over a head flushed and announced through it.
     -- Folding it rolls the definitions and custody groups back to those set by c and adds a cap at the record's position, so every file admitted before it is read under c, as a fork reads its parent's; erases are never capped.
-    -- Everything else in the fold, erase deadlines, ancestors, holds, pins, grants and the Store floors, carries through, and the journal and its descendants go on.
+    -- Everything else in the fold, erase deadlines, ancestors, holds, pins and the Store floors, carries through, and the journal and its descendants go on.
     -- The holder refuses a compaction planned at or before the record, compaction rewrites the capped files in the background, and `ForkMaterialized` drops the cap once none remains.
     -- The fold keeps the newest restores for the change feeds: a feed reading across one marks the first batch above it, and one resuming after a batch it undid is refused `rtdb/feed-restored` with c.
     when: Restored(database, cap, position, at)

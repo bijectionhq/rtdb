@@ -1,0 +1,42 @@
+//! The writer's side of the erase ledger (`domain::erase_ledger`): the entry each erase owes is written before the
+//! erase is acknowledged, and a holder that stopped between the two writes it on its next pass.
+
+use rtdb_index::fold_meta::EraseBy;
+use rtdb_types::{Anomaly, Result};
+
+use super::MultiDatabase;
+
+impl MultiDatabase {
+    /// Writes the ledger entry of the pending erase when the holder that committed it stopped before writing it.
+    /// Nothing is announced between an erase's commit and its entry, so the fold that replayed its record owes it;
+    /// without the entry the erasure rewrite would witness an erase it cannot mask.
+    pub(super) async fn ensure_pending_ledger_entry(&self) -> Result<()> {
+        let Some(basis) = self.state().transactions.pending_erasure() else { return Ok(()) };
+        // A timed erase's receipt follows its record by one position.
+        let pending = [basis.position(), basis.position().saturating_sub(1)];
+        let written = crate::domain::erase_ledger::listed(self.store.as_ref(), &self.options.domain, self.options.database).await?;
+        if written.iter().any(|at| pending.contains(at)) { return Ok(()); }
+        if self.state().transactions.owed_notice().is_none_or(|owed| !pending.contains(&owed.at().0)) {
+            return Err(Anomaly::fault("rtdb.multi/erase-ledger", "The pending erase owes no ledger entry in the replayed fold"));
+        }
+        self.write_owed_ledger_entry(basis.position()).await?;
+        self.write_owed_ledger_entry(basis.position().saturating_sub(1)).await
+    }
+
+    /// Writes the ledger entry the erase this holder committed at `position` owes, sealed as a publication of its own in
+    /// the database's fork family; nothing where it erased no row. A retry rewrites the same entry.
+    pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
+        let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
+            return Ok(());
+        };
+        let EraseBy::Due(erase_by) = self.state().transactions.head().meta.erase_by(position) else {
+            return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
+        };
+        let publication = self.publications().publication();
+        crate::domain::erase_ledger::write(
+            publication.store.as_ref(), &self.options.domain, self.options.database, position, owed.t_e(), erase_by, owed.erased(),
+            &self.options.lineage_keys,
+        ).await?;
+        Ok(publication.keys.publish().await?)
+    }
+}

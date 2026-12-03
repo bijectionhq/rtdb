@@ -7,7 +7,7 @@ use rtdb_format::envelope::{lineage::LineageBootstrap, seal_header::SealCoordina
 use rtdb_storage::log::{LogOffset, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result,
-    kernel::{Digest, Entry, Framed, Header, Incarnation, Lineage, Pos, StoredEntry},
+    kernel::{Digest, Entry, Framed, Header, Incarnation, ForkEdge, Pos, StoredEntry},
 };
 
 pub(super) struct ExpectedFork {
@@ -27,7 +27,7 @@ impl ExpectedFork {
     pub(super) fn new(
         child: Incarnation,
         stream: Digest,
-        lineage: Lineage,
+        lineage: ForkEdge,
         parent_chain: Digest,
     ) -> Result<Self> {
         if lineage.predecessor.incarnation == child {
@@ -146,7 +146,7 @@ mod tests {
         let parent = Incarnation([1; 32]);
         let child = Incarnation([2; 32]);
         let stream = [3; 32];
-        let lineage = Lineage {
+        let lineage = ForkEdge {
             predecessor: Cut {
                 incarnation: parent,
                 through: Pos(10),
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(frame.stored.digest, record.digest);
 
         let wrong_parent_root = LineageBootstrap {
-            lineage: Lineage {
+            lineage: ForkEdge {
                 evidence: [6; 32],
                 ..lineage
             },
@@ -273,7 +273,6 @@ mod tests {
             through: Pos(2),
             root: [6; 32],
             codec: 1,
-            keys: vec![],
             chain: snapshot.cursor().chain(),
             fold: [7; 32],
             t_through: Timestamp(6),
@@ -295,7 +294,6 @@ mod tests {
                         chain: announced.chain,
                         root: announced.root,
                         codec: announced.codec,
-                        keys: &announced.keys,
                         fold: announced.fold,
                     },
                     current_codec: 1,
@@ -313,7 +311,6 @@ mod tests {
                     machine: snapshot.machine().clone(),
                     intake: snapshot.intake().clone(),
                     version: 1,
-                    keys: vec![],
                     root: announced.root,
                     fold: announced.fold,
                     tables: vec![],
@@ -321,7 +318,7 @@ mod tests {
             )
             .unwrap()
         };
-        let lineage = Lineage {
+        let lineage = ForkEdge {
             predecessor: Cut {
                 incarnation: parent,
                 through: Pos(3),

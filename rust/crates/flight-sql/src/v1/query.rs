@@ -377,7 +377,7 @@ impl Service {
             read.check()?;
             #[cfg(feature = "multi")]
             if let Some(route) = self.follower() {
-                route.reader.check_retained_delivery(read.generation, &call.cancellation)
+                route.reader.check_retained_delivery(&call.cancellation)
                     .await.map_err(error::follower)?;
                 return read.check();
             }
@@ -389,8 +389,7 @@ impl Service {
     pub(super) async fn check_query_delivery(&self, call: &Call, database: &Database, _basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
-            let generation = generation.ok_or_else(|| error::unavailable("The follower cut has no readable generation"))?;
-            return route.reader.check_delivery(_basis, generation, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
+            return route.reader.check_delivery(_basis, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
         }
         if call.session.caller.principal.workload_grant().is_some() {
             let (admitted, cut) = self.workload_root_cut(call).await?;
@@ -719,7 +718,7 @@ impl Service {
             let context = read.page_context(basis, request.track, &call.cancellation)?;
             let page = PageToken { basis, clock: read.time, offset, request: request_hash };
             let progress = request.observe_applied_position.then(|| (basis.position(), read.assignment.clone()));
-            (context, page, read.time, None, BTreeSet::new(), Some(read.generation), None, None, progress)
+            (context, page, read.time, None, BTreeSet::new(), None, None, None, progress)
         } else if let Some(driver) = driver {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));

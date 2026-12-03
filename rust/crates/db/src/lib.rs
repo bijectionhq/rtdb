@@ -2,7 +2,7 @@ mod acknowledged;
 mod domain;
 mod head;
 pub use head::{FormatFloor, InstallRefusal};
-mod journal;
+pub(crate) mod journal;
 mod multi;
 mod replay;
 mod signed_time;
@@ -10,11 +10,11 @@ mod signed_time;
 pub use signed_time::{FoldedWitness, SignedTime, StampSource, WitnessedTime};
 
 pub use domain::{
-    Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
-    grant_digest, grant_issued, UNLEASED_READ,
+    Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory,
 };
+pub use journal::epoch_keys::{EpochName, JournalKeys, KeyHomeJournalKeys};
 pub use multi::{
-    AppliedWatch, CopyRetention, DescendantWaker, ErasureObserver, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_HISTORY_WINDOW, GenerationChecker, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WakeReason, WritePipeline,
+    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ERASE_BACKLOG, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
 pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkFrom, ForkPoint, RestorableRange};

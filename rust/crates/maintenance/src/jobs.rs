@@ -25,13 +25,11 @@ use crate::{ArtefactDefinition, ArtefactJob, CompactionJob};
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 
-/// The announced root a job was planned at, and the holder's current key generation, which the job seals its outputs
-/// under. The holder created that generation's unit key before planning, so a worker never needs to create one.
+/// The announced root a job was planned at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRoot {
     pub through: u64,
     pub digest: [u8; 32],
-    pub generation: u64,
     /// The holder's compaction horizon when it planned the job, which the job drops superseded versions under.
     pub horizon: Timestamp,
     /// The holder's tenure, which tags every object the job uploads.
@@ -53,8 +51,6 @@ pub enum JobKind {
     /// One publication of the pass a kind's builder makes over the whole database beside its per-trie jobs, such as
     /// search's sealing of its logical runs.
     Pass { kind: String },
-    /// The rewrite of `table`'s live files `files`, by `(incarnation, sequence)`, under the root's generation.
-    Rewrite { table: TableRef, files: Vec<([u8; 32], u64)> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,17 +58,40 @@ pub struct JobRequest {
     pub incarnation: [u8; 16],
     pub root: JobRoot,
     pub job: JobKind,
+    /// The erase ledgers of the database's lineage chain as the holder read them when it planned the job: the worker
+    /// drops every version their erases name, and the holder refuses the result once any of them holds a newer entry.
+    pub ledger: LedgerMark,
+}
+
+/// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a ledger with no entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LedgerMark(pub Vec<([u8; 16], Option<u64>)>);
+
+impl LedgerMark {
+    /// The newest entry of `issuer`'s ledger this mark records; `None` where the ledger had none or the mark names no
+    /// such issuer.
+    pub fn newest(&self, issuer: [u8; 16]) -> Option<u64> {
+        self.0.iter().find(|(db, _)| *db == issuer).and_then(|(_, newest)| *newest)
+    }
+
+    /// The older of two marks, ledger by ledger: what a root holding versions masked under either was masked under.
+    pub fn earliest(&self, other: &Self) -> Self {
+        let mut issuers: Vec<[u8; 16]> = self.0.iter().chain(&other.0).map(|(db, _)| *db).collect();
+        issuers.sort_unstable();
+        issuers.dedup();
+        Self(issuers.into_iter().map(|db| (db, self.newest(db).min(other.newest(db)))).collect())
+    }
 }
 
 impl JobRequest {
     /// The request for `job`, planned at `root` of the database `incarnation`.
-    pub fn compaction(incarnation: [u8; 16], root: JobRoot, job: &CompactionJob) -> Self {
-        Self { incarnation, root, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
+    pub fn compaction(incarnation: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &CompactionJob) -> Self {
+        Self { incarnation, root, ledger, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
     }
 
-    pub fn artefact(incarnation: [u8; 16], root: JobRoot, job: &ArtefactJob) -> Self {
+    pub fn artefact(incarnation: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &ArtefactJob) -> Self {
         let ArtefactDefinition { table, kind, id, version, .. } = &job.definition;
-        Self { incarnation, root, job: JobKind::Artefact {
+        Self { incarnation, root, ledger, job: JobKind::Artefact {
             table: table.clone(), kind: kind.clone(), id: id.clone(), version: *version,
             tries: job.tries().iter().map(ToString::to_string).collect(),
         } }
@@ -82,7 +101,7 @@ impl JobRequest {
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.incarnation.to_vec();
         match &self.job {
-            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } | JobKind::Rewrite { table, .. } => {
+            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => {
                 key.extend_from_slice(table.schema.as_bytes());
                 key.push(0);
                 key.extend_from_slice(table.table.as_bytes());
@@ -220,8 +239,8 @@ mod tests {
 
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1, horizon: Timestamp::MIN, epoch: 1 },
-            job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
+            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], horizon: Timestamp::MIN, epoch: 1 },
+            ledger: LedgerMark::default(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }
 

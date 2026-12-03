@@ -240,6 +240,34 @@ fn lineage_secrets_unconfigured() -> Anomaly {
     Anomaly::unsupported("rtdb/lineage-secrets-unconfigured", "The runtime has no key home for its databases' lineage secrets")
 }
 
+/// Passive: the native node's lineage secrets, each database the founder of its own fork family.
+#[cfg(feature = "multi")]
+struct NativeLineageSecrets(rtdb_db::KeyHomeLineageSecrets);
+
+#[cfg(feature = "multi")]
+impl rtdb_types::LineageSecrets for NativeLineageSecrets {
+    fn of(&self, database: [u8; 16]) -> Arc<dyn rtdb_types::LineageSecret> {
+        Arc::new(NativeLineageSecret { families: self.0.clone(), database: uuid::Uuid::from_bytes(database) })
+    }
+}
+
+#[cfg(feature = "multi")]
+struct NativeLineageSecret {
+    families: rtdb_db::KeyHomeLineageSecrets,
+    database: uuid::Uuid,
+}
+
+#[cfg(feature = "multi")]
+impl rtdb_types::LineageSecret for NativeLineageSecret {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async move {
+            self.families.found(self.database).await?;
+            let secret = rtdb_types::LineageSecrets::of(&self.families, *self.database.as_bytes());
+            secret.lineage_secret().await
+        })
+    }
+}
+
 pub struct NativeResources {
     pub maximum_log_message_bytes: usize,
     pub log_queue_capacity: usize,
@@ -295,6 +323,12 @@ impl NativeResources {
     pub fn with_lineage_secrets(mut self, secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
         self.lineage_secrets = Some(secrets);
         self
+    }
+    /// Derives each database's lineage secret from `families`' key home. A native database has no birth root, so it
+    /// founds its own fork family the first time its secret is asked for.
+    #[cfg(feature = "multi")]
+    pub fn with_key_home(self, families: rtdb_db::KeyHomeLineageSecrets) -> Self {
+        self.with_lineage_secrets(Arc::new(NativeLineageSecrets(families)))
     }
     pub fn with_native_checkpoint_keys(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
         self.native_checkpoint_keys = Some(keys);

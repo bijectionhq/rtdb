@@ -15,8 +15,6 @@ pub struct DomainStorageSettings {
     /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
     /// collection loop.
     pub collection_interval: Duration,
-    /// How long past its retirement deadline a key generation stays before the holder destroys it.
-    pub retired_generation_grace: Duration,
     /// How often a holder plans and dispatches its jobs (`MultiServing::run_jobs`).
     pub job_interval: Duration,
     pub key_service: KeyServiceSettings,
@@ -79,7 +77,6 @@ impl DomainStorageSettings {
         let prefix = fields.string("prefix")?;
         let domain = StorageDomain::new(fields.required_string("domain")?)?;
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
-        let retired_generation_grace = duration(&mut fields, "retiredGenerationGrace", 7 * 24 * 60 * 60)?;
         let job_interval = duration(&mut fields, "jobInterval", 30)?;
         let key_service = KeyServiceSettings::decode(fields.require("keyService")?)?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
@@ -90,7 +87,7 @@ impl DomainStorageSettings {
         if job_interval.is_zero() {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
-        Ok(Self { bucket, prefix, domain, collection_interval, retired_generation_grace, job_interval, key_service, plaintext_cache })
+        Ok(Self { bucket, prefix, domain, collection_interval, job_interval, key_service, plaintext_cache })
     }
 }
 

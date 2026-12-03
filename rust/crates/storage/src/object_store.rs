@@ -49,13 +49,13 @@ impl std::fmt::Display for ObjectKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) }
 }
 
-/// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the key
-/// generation those bytes are sealed under, which is `None` for a store that does not seal.
+/// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
+/// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoredUnit {
     pub sha256: [u8; 32],
     pub length: u64,
-    pub sealed: Option<rtdb_types::kernel::KeyName>,
+    pub sealed: Option<rtdb_types::kernel::UnitSeal>,
 }
 
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {

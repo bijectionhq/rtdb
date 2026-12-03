@@ -15,7 +15,7 @@ use bytes::{Buf, BufMut};
 use ring::rand::{SecureRandom, SystemRandom};
 
 use crate::{
-    Error, Key32, Leaf, LineageId, LineageKeys, PageKey, Result,
+    Error, Key32, Leaf, LineageId, LineageSecrets, PageKey, Result,
     ggm::{Cover, Node, OBJECT_BITS, PAGE_BITS, Subtree},
 };
 
@@ -25,12 +25,12 @@ pub const KEYRING_FORMAT: u32 = 1;
 /// How many times a keyring write re-reads and retries before refusing [`Error::Busy`].
 pub(crate) const RETRIES: u32 = 8;
 
-/// A page that replaces `leaf`'s page for the databases in `scope`: page `page` of the patch object `patch`.
+/// What replaces `leaf`'s page for the databases in `scope`: entry `page` of the patch object `patch`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Successor {
     pub patch: String,
     pub page: u32,
-    /// The database whose lineage subtree the successor applies to.
+    /// The database whose lineage subtree the successor applies to: that database and every descendant of it.
     pub scope: [u8; 16],
 }
 
@@ -54,6 +54,8 @@ pub struct Keyring {
     cover: Cover,
     punctures: BTreeSet<Subtree>,
     successors: BTreeMap<Leaf, BTreeSet<Successor>>,
+    /// The name of each object the keyring covers, by ordinal, so that a whole object is found without listing.
+    names: BTreeMap<u32, String>,
 }
 
 impl Keyring {
@@ -61,7 +63,7 @@ impl Keyring {
     pub fn new() -> Result<Self> {
         let mut seed = [0; 32];
         SystemRandom::new().fill(&mut seed).map_err(|_| Error::Unavailable("no system randomness".into()))?;
-        Ok(Self { cover: Cover::new(Key32::new(seed)), punctures: BTreeSet::new(), successors: BTreeMap::new() })
+        Ok(Self { cover: Cover::new(Key32::new(seed)), punctures: BTreeSet::new(), successors: BTreeMap::new(), names: BTreeMap::new() })
     }
 
     /// `leaf`'s page key, or [`Error::Punctured`].
@@ -75,6 +77,12 @@ impl Keyring {
         self.successors.get(&leaf).into_iter().flatten()
     }
 
+    /// The successor of `leaf` a reader follows: the one recorded for the nearest of `lineage`, the reading database
+    /// first and then its ancestors nearest first. A database outside every successor's scope reads the page itself.
+    pub fn successor_for(&self, leaf: Leaf, lineage: &[[u8; 16]]) -> Option<&Successor> {
+        lineage.iter().find_map(|database| self.successors(leaf).find(|successor| successor.scope == *database))
+    }
+
     pub fn add_successor(&mut self, leaf: Leaf, successor: Successor) -> Result<()> {
         leaf.index()?;
         if successor.patch.is_empty() || successor.patch.len() > usize::from(u16::MAX) {
@@ -83,6 +91,27 @@ impl Keyring {
         self.successors.entry(leaf).or_default().insert(successor);
         Ok(())
     }
+
+    /// Records `name` as object `object`'s; refuses [`Error::Invalid`] where the ordinal already names another object.
+    pub fn name_object(&mut self, object: u32, name: &str) -> Result<()> {
+        Leaf { object, page: 0 }.index()?;
+        if name.is_empty() || name.len() > usize::from(u16::MAX) {
+            return Err(Error::Invalid("an object name".into()));
+        }
+        match self.names.get(&object) {
+            Some(held) if held != name => Err(Error::Invalid(format!("object {object} is already {held}"))),
+            Some(_) => Ok(()),
+            None => {
+                self.names.insert(object, name.to_owned());
+                Ok(())
+            }
+        }
+    }
+
+    pub fn object_name(&self, object: u32) -> Option<&str> { self.names.get(&object).map(String::as_str) }
+
+    /// The ordinal and name of every object the keyring names, in ordinal order.
+    pub fn objects(&self) -> impl Iterator<Item = (u32, &str)> { self.names.iter().map(|(object, name)| (*object, name.as_str())) }
 
     pub fn puncture_page(&mut self, leaf: Leaf) -> Result<()> { self.puncture(Subtree::page(leaf)?) }
 
@@ -120,6 +149,12 @@ impl Keyring {
             out.put_slice(successor.patch.as_bytes());
             out.put_u32(successor.page);
             out.put_slice(&successor.scope);
+        }
+        out.put_u32(u32::try_from(self.names.len()).expect("names fit"));
+        for (object, name) in &self.names {
+            out.put_u32(*object);
+            out.put_u16(u16::try_from(name.len()).expect("checked when named"));
+            out.put_slice(name.as_bytes());
         }
         out
     }
@@ -164,20 +199,32 @@ impl Keyring {
             leaf.index()?;
             successors.entry(leaf).or_default().insert(Successor { patch, page, scope });
         }
+        need(bytes, 4)?;
+        let mut names = BTreeMap::new();
+        for _ in 0..bytes.get_u32() {
+            need(bytes, 6)?;
+            let object = bytes.get_u32();
+            let length = usize::from(bytes.get_u16());
+            need(bytes, length)?;
+            let name = String::from_utf8(bytes[..length].to_vec()).map_err(|_| Error::Corrupt("an object name".into()))?;
+            bytes.advance(length);
+            Leaf { object, page: 0 }.index()?;
+            names.insert(object, name);
+        }
         if bytes.has_remaining() { return Err(Error::Corrupt("trailing bytes after a keyring".into())); }
-        Ok(Self { cover: Cover(nodes), punctures, successors })
+        Ok(Self { cover: Cover(nodes), punctures, successors, names })
     }
 }
 
 /// The keyrings of the key home, opened under their lineage keys.
 pub struct Keyrings {
-    lineages: Arc<LineageKeys>,
+    lineages: Arc<LineageSecrets>,
 }
 
 fn path(lineage: LineageId, name: &KeyringName) -> String { format!("keyrings/{}/{}", lineage.hex(), name.as_str()) }
 
 impl Keyrings {
-    pub fn new(lineages: Arc<LineageKeys>) -> Self { Self { lineages } }
+    pub fn new(lineages: Arc<LineageSecrets>) -> Self { Self { lineages } }
 
     async fn seal(&self, lineage: LineageId, name: &KeyringName, keyring: &Keyring) -> Result<Vec<u8>> {
         let key = self.lineages.key(lineage).await?;
@@ -260,7 +307,7 @@ mod tests {
 
     async fn keyrings(primary: Arc<dyn KeyBucket>, secondary: Arc<dyn KeyBucket>) -> Keyrings {
         let home = Arc::new(KeyHome::open("d", primary, secondary).await.unwrap());
-        let lineages = Arc::new(LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([9; 32])))));
+        let lineages = Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([9; 32])))));
         lineages.create(LINEAGE).await.unwrap();
         Keyrings::new(lineages)
     }
@@ -272,8 +319,11 @@ mod tests {
         let mut keyring = Keyring::new().unwrap();
         keyring.add_successor(Leaf { object: 0, page: 2 }, Successor { patch: "p".into(), page: 0, scope: [1; 16] }).unwrap();
         keyring.puncture_page(Leaf { object: 0, page: 2 }).unwrap();
+        keyring.name_object(0, "~objects/a/0").unwrap();
+        assert!(matches!(keyring.name_object(0, "~objects/a/1"), Err(Error::Invalid(_))), "an ordinal names one object");
         rings.create(LINEAGE, &name, &keyring).await.unwrap();
         assert_eq!(rings.read(LINEAGE, &name).await.unwrap(), Some(keyring.clone()));
+        assert_eq!(rings.read(LINEAGE, &name).await.unwrap().unwrap().object_name(0), Some("~objects/a/0"));
         assert!(matches!(rings.create(LINEAGE, &name, &keyring).await, Err(Error::Conflict)));
         let mut later = (KEYRING_FORMAT + 1).to_be_bytes().to_vec();
         later.extend([0; 40]);

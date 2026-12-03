@@ -1,29 +1,56 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
+use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
 use rtdb_types::{Anomaly, Result, kernel::Incarnation};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
-    Context, Destroyed, DestructionGrant, KeyService, Plaintext, SealedRecord, ServiceGeneration,
-    condemned_generation, erased_under_view, open_in_generation, record_key_failure,
-    seal_with_service,
+    Context, Destroyed, DestructionGrant, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
+    condemned_generation, erased_under_view, open_in_generation, record_key_failure, seal_with_service,
 };
+
+type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+/// Passive: custody group keys in the key home, scoped by the database's fork family, so every fork of the family
+/// reads the groups it inherits through the one key (IDEAL §6.1).
+pub trait CustodyKeys: Send + Sync {
+    /// Creates the key of `group`, created by `origin`; a repeat keeps the stored key.
+    fn create(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()>;
+    /// The key of `group`, created by `origin`: `None` once it was revoked, or where it was never created.
+    fn key(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, Option<Zeroizing<[u8; 32]>>>;
+    /// Destroys the key of `group`, created by `origin`, for every fork of the family; repeatable.
+    fn revoke(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()>;
+}
+
+#[derive(Clone)]
+enum Keys {
+    /// A classic database's: each group is a P5 generation of its own, destroyed under a reclamation grant.
+    Service(Arc<dyn KeyService>),
+    /// A Multi database's: each group's key is in the key home, and revocation destroys it.
+    Home(Arc<dyn CustodyKeys>),
+}
 
 /// A custody group's key belongs to the incarnation that created the group, its origin, so a fork child reads the
 /// groups it inherits under its ancestor's key and seals its own new groups under its own.
-/// A group's key is its own P5 generation, so destroying it erases that group alone.
 #[derive(Clone)]
 pub struct CustodyVault {
     incarnation: Uuid,
-    keys: Arc<dyn KeyService>,
+    keys: Keys,
     /// The groups an ancestor created, by origin; every other group is this incarnation's own.
     inherited: Arc<BTreeMap<[u8; 16], Uuid>>,
 }
 
 impl CustodyVault {
+    /// A classic vault, whose group keys are generations of `keys`.
     pub fn new(incarnation: Uuid, keys: Arc<dyn KeyService>) -> Self {
-        Self { incarnation, keys, inherited: Arc::default() }
+        Self { incarnation, keys: Keys::Service(keys), inherited: Arc::default() }
+    }
+
+    /// A Multi vault, whose group keys are in the key home.
+    pub fn in_home(incarnation: Uuid, keys: Arc<dyn CustodyKeys>) -> Self {
+        Self { incarnation, keys: Keys::Home(keys), inherited: Arc::default() }
     }
 
     /// This vault as a fold with these `(group, origin)` custody groups resolves them; a vault that never learns a
@@ -40,54 +67,77 @@ impl CustodyVault {
         !self.inherited.contains_key(&group)
     }
 
+    fn origin(&self, group: [u8; 16]) -> Uuid {
+        *self.inherited.get(&group).unwrap_or(&self.incarnation)
+    }
+
     pub async fn create(&self, group: [u8; 16]) -> Result<()> {
-        self.keys.create(self.generation(group)).await
+        match &self.keys {
+            Keys::Service(keys) => keys.create(self.generation(group)).await,
+            Keys::Home(keys) => keys.create(self.origin(group), group).await,
+        }
+    }
+
+    async fn home_key(&self, keys: &dyn CustodyKeys, group: [u8; 16]) -> Result<Zeroizing<[u8; 32]>> {
+        keys.key(self.origin(group), group).await?.ok_or_else(erased_under_view)
     }
 
     pub async fn seal(&self, group: [u8; 16], binding: [u8; 32], payload: &[u8]) -> Result<Vec<u8>> {
-        seal_with_service(
-            self.keys.as_ref(),
-            self.generation(group),
-            Context::CustodyValue { binding },
-            payload,
-        )
-        .await
-        .map(SealedRecord::into_bytes)
+        match &self.keys {
+            Keys::Service(keys) => seal_with_service(keys.as_ref(), self.generation(group), Context::CustodyValue { binding }, payload)
+                .await.map(SealedRecord::into_bytes),
+            Keys::Home(keys) => seal_value(&*self.home_key(keys.as_ref(), group).await?, group, binding, payload),
+        }
     }
 
     pub async fn open(&self, group: [u8; 16], binding: [u8; 32], envelope: &[u8]) -> Result<Plaintext> {
-        open_in_generation(
-            self.keys.as_ref(),
-            self.generation(group),
-            Context::CustodyValue { binding },
-            envelope,
-        )
-        .await
-        .map_err(record_key_failure)
-    }
-
-    /// Fails with `erased_under_view` once the group's generation is destroyed.
-    pub async fn check_readable(&self, group: [u8; 16]) -> Result<()> {
-        if self.keys.destroyed(self.generation(group)).await? {
-            return Err(erased_under_view());
+        match &self.keys {
+            Keys::Service(keys) => open_in_generation(keys.as_ref(), self.generation(group), Context::CustodyValue { binding }, envelope)
+                .await.map_err(record_key_failure),
+            Keys::Home(keys) => Ok(ServicePlaintext {
+                generation: self.generation(group),
+                bytes: open_value(&*self.home_key(keys.as_ref(), group).await?, group, binding, envelope)?,
+            }),
         }
-        Ok(())
     }
 
-    /// Destroys the group's generation. The grant must condemn exactly that generation.
+    /// Fails with `erased_under_view` once the group's key is destroyed.
+    pub async fn check_readable(&self, group: [u8; 16]) -> Result<()> {
+        let destroyed = match &self.keys {
+            Keys::Service(keys) => keys.destroyed(self.generation(group)).await?,
+            Keys::Home(keys) => keys.key(self.origin(group), group).await?.is_none(),
+        };
+        if destroyed { Err(erased_under_view()) } else { Ok(()) }
+    }
+
+    /// Destroys a classic group's generation. The grant must condemn exactly that generation.
     pub async fn destroy(&self, group: [u8; 16], grant: &DestructionGrant) -> Result<Destroyed> {
+        let Keys::Service(keys) = &self.keys else {
+            return Err(Anomaly::incorrect("rtdb.crypt/custody-grant", "A key-home custody group is revoked, not destroyed under a grant"));
+        };
         if condemned_generation(grant) != self.generation(group) {
             return Err(Anomaly::incorrect(
                 "rtdb.crypt/custody-grant",
                 "The destruction grant does not condemn this custody group's generation",
             ));
         }
-        self.keys.destroy(grant).await
+        keys.destroy(grant).await
     }
 
-    /// The P5 generation that holds `group`'s key, named by the group's origin.
+    /// Destroys the key of `group`, one this incarnation owns, for every fork of its family; repeatable.
+    pub async fn revoke(&self, group: [u8; 16]) -> Result<()> {
+        let Keys::Home(keys) = &self.keys else {
+            return Err(Anomaly::incorrect("rtdb.crypt/custody-revoke", "A classic custody group is destroyed under a reclamation grant"));
+        };
+        if !self.owns(group) {
+            return Err(Anomaly::incorrect("rtdb.crypt/custody-revoke", "Only the database that created a custody group destroys its key"));
+        }
+        keys.revoke(self.incarnation, group).await
+    }
+
+    /// The name of `group`'s key: a classic P5 generation, named by the group's origin.
     pub fn generation(&self, group: [u8; 16]) -> ServiceGeneration {
-        let origin = self.inherited.get(&group).unwrap_or(&self.incarnation);
+        let origin = self.origin(group);
         let mut digest = Sha256::new();
         digest.update(b"rtdb/v3/custody-group\0");
         digest.update(origin.as_bytes());
@@ -97,6 +147,36 @@ impl CustodyVault {
             generation: 0,
         }
     }
+}
+
+fn value_aad(group: [u8; 16], binding: [u8; 32]) -> Vec<u8> {
+    [&b"rtdb/custody-value/v1\0"[..], &group, &binding].concat()
+}
+
+fn aes(key: &[u8; 32]) -> Result<LessSafeKey> {
+    Ok(LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).map_err(|_| Anomaly::fault("rtdb.crypt/custody-key", "A custody key is not an AES key"))?))
+}
+
+fn seal_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], payload: &[u8]) -> Result<Vec<u8>> {
+    let mut nonce = [0; NONCE_LEN];
+    SystemRandom::new().fill(&mut nonce).map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "No system randomness"))?;
+    let mut body = payload.to_vec();
+    aes(key)?.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(value_aad(group, binding)), &mut body)
+        .map_err(|_| Anomaly::fault("rtdb.crypt/custody-seal", "A custody value does not seal"))?;
+    Ok([&nonce[..], &body].concat())
+}
+
+fn open_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    if envelope.len() < NONCE_LEN {
+        return Err(Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope"));
+    }
+    let nonce = Nonce::try_assume_unique_for_key(&envelope[..NONCE_LEN])
+        .map_err(|_| Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope"))?;
+    let mut body = Zeroizing::new(envelope[NONCE_LEN..].to_vec());
+    let len = aes(key)?.open_in_place(nonce, Aad::from(value_aad(group, binding)), &mut body)
+        .map_err(|_| Anomaly::fault("rtdb.crypt/invalid-envelope", "A custody value does not open under its group's key"))?.len();
+    body.truncate(len);
+    Ok(body)
 }
 
 #[cfg(test)]
@@ -119,5 +199,40 @@ mod tests {
         assert!(!child.owns([5; 16]), "only the parent's revocation destroys an inherited group's key");
         assert!(child.owns([7; 16]));
         assert_ne!(child.generation([7; 16]), parent.generation([7; 16]), "a group id the two create apart is two keys");
+    }
+
+    struct MemoryHome(parking_lot::Mutex<BTreeMap<([u8; 16], [u8; 16]), Option<[u8; 32]>>>);
+
+    impl CustodyKeys for MemoryHome {
+        fn create(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()> {
+            Box::pin(async move {
+                let key = [origin.as_bytes()[0] ^ group[0]; 32];
+                self.0.lock().entry((*origin.as_bytes(), group)).or_insert(Some(key));
+                Ok(())
+            })
+        }
+        fn key(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, Option<Zeroizing<[u8; 32]>>> {
+            Box::pin(async move { Ok(self.0.lock().get(&(*origin.as_bytes(), group)).copied().flatten().map(Zeroizing::new)) })
+        }
+        fn revoke(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()> {
+            Box::pin(async move { self.0.lock().insert((*origin.as_bytes(), group), None); Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_parents_revocation_of_its_group_leaves_no_fork_able_to_open_it_and_a_child_cannot_revoke_it() {
+        let home: Arc<dyn CustodyKeys> = Arc::new(MemoryHome(parking_lot::Mutex::default()));
+        let parent = CustodyVault::in_home(Uuid::from_bytes(PARENT), Arc::clone(&home));
+        parent.create([5; 16]).await.unwrap();
+        let sealed = parent.seal([5; 16], [9; 32], b"inherited").await.unwrap();
+
+        let child = CustodyVault::in_home(Uuid::from_bytes(CHILD), Arc::clone(&home)).with_origins([([5; 16], PARENT)]);
+        assert_eq!(&child.open([5; 16], [9; 32], &sealed).await.unwrap().bytes[..], b"inherited");
+        assert!(child.open([5; 16], [8; 32], &sealed).await.is_err(), "a value is bound to its binding");
+        assert!(child.revoke([5; 16]).await.is_err(), "only the group's creator destroys its key");
+
+        parent.revoke([5; 16]).await.unwrap();
+        assert_eq!(child.open([5; 16], [9; 32], &sealed).await.unwrap_err().code, "rtdb/erased-under-view");
+        assert_eq!(child.check_readable([5; 16]).await.unwrap_err().code, "rtdb/erased-under-view");
     }
 }

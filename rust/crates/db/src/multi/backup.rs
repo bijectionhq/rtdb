@@ -6,7 +6,7 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 //!
 //! An export is a read lease on the database's current files as of a pin, never a copy: it names the files, the pin's
-//! time, the definitions then, the key generations and the erase position it was taken at, and a reader applies the
+//! time, the definitions then, the keyrings its files are sealed under and the erase position it was taken at, and a reader applies the
 //! database's erase mask from that position. A file that compaction or an erasure rewrite supersedes is not kept for
 //! the export, whose reads then refuse `rtdb/export-superseded` until the control plane exports again. An export is
 //! never a durable copy outside the domain, which would escape erasure.
@@ -18,7 +18,7 @@ use rtdb_format::journal::Record;
 use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, HeldPin};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TableRef, Timestamp,
-    kernel::{Incarnation, KeyName, ObjectName, ObjectRef},
+    kernel::{Incarnation, KeyringId, ObjectName, ObjectRef},
     rtdb_v1::Basis,
 };
 use uuid::Uuid;
@@ -26,8 +26,8 @@ use uuid::Uuid;
 use super::{MultiDatabase, fork::basis_retired};
 
 /// What an export of a pin reads: the database's files current at `head`, read as of `cap` when the pin's time is
-/// below the head, the table definitions current at the pin's time, the key generations the files and pages are
-/// sealed under, and the newest erase position in force at export, from which a reader applies the erase mask.
+/// below the head, the table definitions current at the pin's time, the keyrings the files are sealed under, and the
+/// newest erase position in force at export, from which a reader applies the erase mask.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExportManifest {
     pub source: Uuid,
@@ -36,7 +36,7 @@ pub struct ExportManifest {
     pub cap: Option<Timestamp>,
     pub definitions: Vec<(TableRef, BranchTable)>,
     pub files: Vec<ObjectRef>,
-    pub keys: Vec<KeyName>,
+    pub keyrings: Vec<KeyringId>,
     pub erased_through: Option<u64>,
 }
 
@@ -87,15 +87,17 @@ impl MultiDatabase {
         let cap = (pin.time < through).then_some(pin.time);
         let definitions = head.meta.tables_at(pin.time).map(|(table, definition)| (table.clone(), definition.clone())).collect();
         let mut files = Vec::new();
+        let mut keyrings = BTreeSet::new();
         let mut erased_through = None;
         for table in head.catalog.tables().cloned().collect::<Vec<_>>() {
-            files.extend(head.catalog.tries(&table).await?.files().iter().map(|file| file.object));
+            let tries = head.catalog.tries(&table).await?;
+            files.extend(tries.files().iter().map(|file| file.object));
+            keyrings.extend(tries.descriptors().iter().flat_map(|descriptor| descriptor.sealed_objects().filter_map(|(_, seal)| seal.map(|seal| seal.ring()))));
             erased_through = erased_through.max(head.catalog.last_erase(&table).map(|erase| erase.0));
         }
-        let keys = head.catalog.fold().sealed_keys().chain(head.catalog.fold().page_keys()).collect::<BTreeSet<_>>().into_iter().collect();
         Ok(ExportManifest {
-            source: self.options.database, pin: name.to_owned(), head: head.meta.head().basis.position(), cap, definitions, files, keys,
-            erased_through,
+            source: self.options.database, pin: name.to_owned(), head: head.meta.head().basis.position(), cap, definitions, files,
+            keyrings: keyrings.into_iter().collect(), erased_through,
         })
     }
 
@@ -168,7 +170,7 @@ struct Ticket {
     cap: Option<i64>,
     definitions: Vec<(TableRef, BranchTable)>,
     files: Vec<([u8; 32], u64, [u8; 32])>,
-    keys: Vec<([u8; 32], u64)>,
+    keyrings: Vec<KeyringId>,
     erased_through: Option<u64>,
 }
 
@@ -179,7 +181,7 @@ impl ExportManifest {
             source: *self.source.as_bytes(), pin: self.pin.clone(), head: self.head, cap: self.cap.map(|cap| cap.0),
             definitions: self.definitions.clone(),
             files: self.files.iter().map(|file| (file.name.incarnation.0, file.name.seq, file.digest)).collect(),
-            keys: self.keys.iter().map(|key| (key.domain.0, key.generation)).collect(), erased_through: self.erased_through,
+            keyrings: self.keyrings.clone(), erased_through: self.erased_through,
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&ticket, &mut bytes).map_err(|error| Anomaly::fault("rtdb/export-ticket", error.to_string()))?;
@@ -196,7 +198,7 @@ impl ExportManifest {
             files: ticket.files.into_iter()
                 .map(|(incarnation, seq, digest)| ObjectRef { name: ObjectName { incarnation: Incarnation(incarnation), seq }, digest })
                 .collect(),
-            keys: ticket.keys.into_iter().map(|(domain, generation)| KeyName { domain: Incarnation(domain), generation }).collect(),
+            keyrings: ticket.keyrings,
             erased_through: ticket.erased_through,
         })
     }
@@ -211,7 +213,8 @@ mod tests {
         let object = ObjectRef { name: ObjectName { incarnation: Incarnation([1; 32]), seq: 7 }, digest: [2; 32] };
         let manifest = ExportManifest {
             source: Uuid::from_bytes([3; 16]), pin: "nightly".into(), head: 9, cap: Some(Timestamp(150)), definitions: vec![],
-            files: vec![object], keys: vec![KeyName { domain: Incarnation([4; 32]), generation: 1 }], erased_through: Some(4),
+            files: vec![object],
+            keyrings: vec![KeyringId { lineage: rtdb_types::kernel::LineageId([4; 16]), keyring: [5; 16] }], erased_through: Some(4),
         };
         assert_eq!(ExportManifest::from_ticket(&manifest.ticket().unwrap()).unwrap(), manifest);
         assert_eq!(ExportManifest::from_ticket(b"ticket").unwrap_err().code, "rtdb/export-ticket");

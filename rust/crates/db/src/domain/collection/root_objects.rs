@@ -62,7 +62,7 @@ async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(
     let lineage = super::super::lineage::lineage(store, db).await?;
     let mut children = lineage.children.clone();
     if let Some(registry) = read_registry(store, db).await? {
-        protected.extend(registry.walked().map(|(through, digest, _)| (*through, *digest)));
+        protected.extend(registry.walked().copied());
         children.extend(registry.pins.iter().map(|pin| pin.child));
     }
     for (child, edge) in &lineage.edges {

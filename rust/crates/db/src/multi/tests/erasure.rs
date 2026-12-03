@@ -1,0 +1,287 @@
+//! The erase job: successors and punctures across the issuer and its descendants, with no database woken.
+
+use super::*;
+
+/// A parent with rows 1 and 2, forked at its root into `CHILD`, which writes its own version of row 1 before the
+/// parent erases row 1. Returns the cell and both writers.
+async fn erased_in_a_family() -> (Cell, MultiDatabase, MultiDatabase) {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    parent.transact(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    cell.at(3_000);
+    parent.transact(&erase(4, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    (cell, parent, child)
+}
+
+#[tokio::test]
+async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_versions_but_not_a_later_one() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    let before_the_later_version = child.head().cut();
+    cell.at(4_000);
+    child.transact(&put(5, 1, "written after the erase")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+
+    let outcomes = cell.storage.run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert!(outcome.reached.contains(&DATABASE) && outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(!outcome.late);
+
+    let parent = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&parent).await, 1, "the issuer reads only the row it kept");
+    let child = cell.reader(CHILD).await;
+    assert_eq!(visible_docs(&child).await, 2, "the child reads the kept row and its version written after t_e");
+    assert_eq!(visible_docs_at(&child, before_the_later_version).await, 1,
+        "as of before that version, neither the inherited nor the child's own erased version is read");
+}
+
+#[tokio::test]
+async fn a_successor_serves_the_rows_its_file_kept() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let parent = cell.reader(DATABASE).await;
+    assert_eq!(visible_docs(&parent).await, 1, "row 2 shared row 1's file and is read through its successor");
+}
+
+#[tokio::test]
+async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let backup: Arc<dyn rtdb_store::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+    let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
+    for name in &objects {
+        let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
+        backup.put(&key, raw.get(&key).await.unwrap()).await.unwrap();
+    }
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.punctured > 0, "the family alone reads the erased files");
+    let copies = rtdb_storage::sealing::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
+    let mut refused = 0;
+    for name in objects {
+        if let Err(error) = copies.get(&rtdb_store::ObjectKey::new(name).unwrap()).await {
+            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-erased");
+            refused += 1;
+        }
+    }
+    assert!(refused > 0, "a copy of a punctured object no longer opens");
+}
+
+#[tokio::test]
+async fn a_parked_descendant_is_covered_without_being_woken() {
+    let (cell, parent, child) = erased_in_a_family().await;
+    drop(child);
+    drop(parent);
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "the job reached the child through its root alone");
+    let child = cell.reader(CHILD).await;
+    assert_eq!(visible_docs(&child).await, 1, "neither the inherited nor the child's own erased version is read");
+}
+
+async fn patches(cell: &Cell, issuer: Uuid) -> usize {
+    cell.store.list(Some(&rtdb_store::ObjectKey::new(format!("data/test/patches/{}", issuer.simple())).unwrap())).await.unwrap().len()
+}
+
+#[tokio::test]
+async fn a_patch_is_collected_once_no_reachable_file_names_it() {
+    let (cell, mut parent, child) = erased_in_a_family().await;
+    drop(child);
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its replacements into patches");
+    cell.storage.collect().await.unwrap();
+    assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
+
+    cell.storage.dispose(CHILD).await.unwrap();
+    drain(&cell, DATABASE, &mut parent, 10).await;
+    parent.retained_root(None).await.unwrap();
+    for step in 1..4 {
+        cell.at(10_000 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    assert_eq!(patches(&cell, DATABASE).await, 0, "once no reachable file names a successor, its patch goes");
+}
+
+#[tokio::test]
+async fn an_erase_pass_tagged_under_a_fenced_tenure_records_nothing() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let _failed_over = cell.writer(DATABASE, 2).await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(!outcome.fenced, "a pass reads the tenure it runs under when it starts");
+    let again = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(again.reached.is_empty(), "the covered roots are not walked again");
+}
+
+#[tokio::test]
+async fn a_descendants_later_root_is_covered_by_the_next_pass() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    child.transact(&put(6, 7, "unrelated")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.reached, [CHILD].into(), "only the database with a root newer than its coverage is walked again");
+}
+
+#[tokio::test]
+async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_covered() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.child_for(SIBLING, DATABASE, at, root).await;
+    drop(parent);
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    let mut successor = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    successor.transact(&erase(2, 1)).await.unwrap();
+    successor.retained_root(None).await.unwrap();
+
+    let outcome = cell.storage.run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(outcome.reached.contains(&SIBLING), "a fork taken of the lost database before the loss is the successor's family");
+    let sibling = cell.reader(SIBLING).await;
+    assert_eq!(visible_docs(&sibling).await, 0, "the sibling no longer reads the erased row");
+}
+
+#[tokio::test]
+async fn a_replacement_names_no_derived_file_so_a_search_reads_it_exactly() {
+    let (cell, _parent, child) = erased_in_a_family().await;
+    drop(child);
+    let data = |reader: &MultiDatabase| {
+        let catalog = Arc::clone(&reader.state().transactions.head().catalog);
+        async move {
+            catalog.tries(&table()).await.unwrap().descriptors().iter()
+                .map(|descriptor| (descriptor.data.as_ref().and_then(|data| data.name.clone()), descriptor.artefacts.len()))
+                .collect::<Vec<_>>()
+        }
+    };
+    let before: Vec<_> = data(&cell.reader(DATABASE).await).await.into_iter().map(|(name, _)| name).collect();
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    let replacements: Vec<_> = data(&reader).await.into_iter().filter(|(name, _)| !before.contains(name)).collect();
+    assert!(!replacements.is_empty(), "the issuer reads its replaced files through their successors");
+    assert!(replacements.iter().all(|(_, artefacts)| *artefacts == 0), "a replacement carries no artefact built over the erased rows");
+    assert_eq!(visible_docs(&reader).await, 1, "a read of the issuer finds only the kept row");
+}
+
+#[tokio::test]
+async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_object() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put_subject(2, 0)).await.unwrap();
+    assert_eq!(visible_docs(&child).await, 3, "the inherited row, the child's kept row and its unflushed subject");
+
+    cell.at(3_000);
+    parent.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
+
+    let before = unit_names(&cell).await;
+    child.flush().await.unwrap().expect("live rows are due");
+    let opened = opened_since(&cell, &before).await;
+    assert!(!opened.is_empty(), "the flush wrote its files");
+    for (name, plaintext) in &opened {
+        assert!(!holds_subject(plaintext), "{name} holds the erased version");
+    }
+    assert_eq!(visible_docs(&child).await, 2);
+}
+
+#[tokio::test]
+async fn an_erase_issued_after_the_fork_hides_the_childs_inherited_and_own_earlier_versions_before_any_job() {
+    let (_cell, _parent, mut child) = erased_in_a_family().await;
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 1, "only row 2 is read: row 1's inherited and own versions are at or below t_e");
+}
+
+#[tokio::test]
+async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_planned_again() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    cell.at(5_000);
+    child.transact(&put(5, 7, "another flush")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
+        .expect("the child's files offer a compaction");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+        .expect("the root offers the job");
+
+    cell.at(6_000);
+    parent.transact(&erase(6, 2)).await.unwrap();
+    assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
+        "a job planned before the parent's newer ledger entry is not decided");
+    let replanned = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+    assert!(replanned.iter().all(|planned| planned.ledger != request.ledger), "the next plan records the newer entry");
+}
+
+#[tokio::test]
+async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_successor_scopes_to_it() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    parent.transact(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.child_for(SIBLING, DATABASE, at, root).await;
+    drop(parent);
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    let mut successor = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    successor.transact(&erase(3, 1)).await.unwrap();
+    successor.retained_root(None).await.unwrap();
+
+    let files = |reader: &MultiDatabase| {
+        let catalog = Arc::clone(&reader.state().transactions.head().catalog);
+        async move {
+            catalog.tries(&table()).await.unwrap().descriptors().iter()
+                .map(|descriptor| descriptor.data.as_ref().and_then(|data| data.name.clone())).collect::<Vec<_>>()
+        }
+    };
+    let before = files(&cell.reader(SIBLING).await).await;
+    cell.storage.run_erasures(CHILD).await.unwrap();
+    let sibling = cell.reader(SIBLING).await;
+    assert_ne!(files(&sibling).await, before, "the sibling reads the replacement the successor's erase scoped to its family");
+    assert_eq!(visible_docs(&sibling).await, 1);
+}
+
+#[tokio::test]
+async fn a_fork_child_derives_the_same_iids_as_its_parent() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_subject(1, 0)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    let subject = EntityId::String(SUBJECT.into());
+    for table in [table(), TableRef::new("public", "registered_after_the_fork")] {
+        assert_eq!(child.head().snapshot.iids(&table).of(&subject), parent.head().snapshot.iids(&table).of(&subject), "{table}");
+    }
+}

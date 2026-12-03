@@ -1,10 +1,10 @@
 //! DEC-E6's local plaintext cache: the opened bytes of hot units, above [`super::unit_store::UnitStore`], so that a
 //! repeated read skips the unit-key unwrap and the AEAD open. The sealed disk and peer tiers below it are unchanged.
 //!
-//! Erasure is the design constraint. Each entry is tagged with the generation that sealed it, and with the custody
-//! group a cell belongs to where one is known. An entry never outlives its unit key's lease (`UNIT_KEY_LEASE`): it
-//! expires when the lease does and is renewed only by renewing the key, so a generation destroyed elsewhere stops being
-//! served here within the lease. The node that destroys a generation or a custody key evicts its entries before the
+//! Erasure is the design constraint. An entry never outlives the lease of the keyring that opened it (`L_KEY` on the
+//! lease clock): once the lease ends the entry is dropped and the unit opened again under a fresh read of its keyring,
+//! so a page punctured elsewhere stops being served here within the lease. Each entry is also tagged with the custody
+//! group a cell belongs to where one is known, and the node that destroys a custody key evicts its entries before the
 //! destroy reports done.
 //!
 //! Plaintext in RAM is a copy too. Enabling the cache turns off core dumps for the process, and each entry's pages are
@@ -14,22 +14,20 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
 };
-use rtdb_types::{MemoryBudget, MemoryReservation, kernel::KeyName};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 
-use super::unit_keys::UnitKeys;
 use crate::{Error, ObjectKey, Result, object_store::sha256};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntryTag {
-    pub generation: KeyName,
     pub custody: Option<CustodyTag>,
 }
 
@@ -137,7 +135,7 @@ impl Drop for Plaintext {
 
 struct Entry {
     tag: EntryTag,
-    until: Instant,
+    until: Duration,
     used: u64,
     plaintext: Bytes,
     sealed_digest: [u8; 32],
@@ -146,7 +144,7 @@ struct Entry {
 
 struct Spilled {
     tag: EntryTag,
-    until: Instant,
+    until: Duration,
     used: u64,
     nonce: [u8; 12],
     length: u64,
@@ -221,47 +219,27 @@ impl PlaintextCache {
         })))
     }
 
-    /// `key`'s plaintext, while its tag's unit key is leased; past the lease the key is leased again first, and an
-    /// erased generation's entries all go, refusing [`Error::UnitErased`].
-    pub(super) async fn get(
-        &self,
-        key: &ObjectKey,
-        keys: &UnitKeys,
-        expected: Option<ExpectedDigest<'_>>,
-    ) -> Result<Option<Bytes>> {
-        let Some((plaintext, tag, until, sealed_digest)) = self.lookup(key)? else {
-            return Ok(None);
-        };
+    /// `key`'s plaintext while the lease it was opened under runs at `now` on the lease clock; past it the entry goes.
+    pub(super) fn get(&self, key: &ObjectKey, now: Duration, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
+        let (plaintext, until, sealed_digest) = self.lookup(key)?;
         let matches = match expected {
             Some(ExpectedDigest::Plaintext(expected)) => sha256(&plaintext) == *expected,
             Some(ExpectedDigest::Sealed(expected)) => sealed_digest == *expected,
             None => true,
         };
         if !matches {
-            return Ok(None);
+            return None;
         }
-        if until > keys.now() { return Ok(Some(plaintext)); }
-        match keys.lease(tag.generation).await {
-            Ok((_, until)) => {
-                self.renew(tag.generation, until);
-                Ok(Some(plaintext))
-            }
-            Err(error @ Error::UnitErased { .. }) => {
-                self.evict_generation(tag.generation);
-                Err(error)
-            }
-            Err(error) => {
-                self.remove(key);
-                Err(error)
-            }
-        }
+        if now < until { return Some(plaintext); }
+        self.remove(key);
+        None
     }
 
     pub(super) fn insertion(&self) -> CacheInsertion {
         CacheInsertion(Arc::clone(&self.state.lock().revocation))
     }
 
-    /// Keeps `plaintext` as `key`'s, until `until`, the end of the lease of the unit key that opened it. An entry that
+    /// Keeps `plaintext` as `key`'s, until `until`, the end of the lease of the keyring that opened it. An entry that
     /// cannot be locked, charged or fitted is not kept. An eviction during the open invalidates the insertion.
     pub(super) fn insert(
         &self,
@@ -270,7 +248,7 @@ impl PlaintextCache {
         plaintext: &[u8],
         sealed_digest: [u8; 32],
         tag: EntryTag,
-        until: Instant,
+        until: Duration,
     ) {
         if plaintext.len() > self.capacity { return; }
         let Some(copy) = Plaintext::copy(plaintext, self.lock.as_ref()) else { return };
@@ -303,11 +281,6 @@ impl PlaintextCache {
         );
     }
 
-    /// Drops every entry opened under `generation`, resident or spilled, before returning.
-    pub fn evict_generation(&self, generation: KeyName) {
-        self.evict(|tag| tag.generation == generation);
-    }
-
     /// Drops every entry of the custody group `group` that `origin` created, resident or spilled, before returning.
     pub fn evict_custody(&self, origin: [u8; 16], group: [u8; 16]) {
         self.evict(|tag| tag.custody == Some(CustodyTag { origin, group }));
@@ -335,29 +308,23 @@ impl PlaintextCache {
         Self::unspill(&mut state, key);
     }
 
-    fn renew(&self, generation: KeyName, until: Instant) {
-        let mut state = self.state.lock();
-        for entry in state.entries.values_mut().filter(|entry| entry.tag.generation == generation) { entry.until = until; }
-        for spilled in state.spilled.values_mut().filter(|spilled| spilled.tag.generation == generation) { spilled.until = until; }
-    }
-
-    fn lookup(&self, key: &ObjectKey) -> Result<Option<(Bytes, EntryTag, Instant, [u8; 32])>> {
+    fn lookup(&self, key: &ObjectKey) -> Option<(Bytes, Duration, [u8; 32])> {
         let mut state = self.state.lock();
         state.clock += 1;
         let used = state.clock;
         if let Some(entry) = state.entries.get_mut(key) {
             entry.used = used;
-            return Ok(Some((entry.plaintext.clone(), entry.tag, entry.until, entry.sealed_digest)));
+            return Some((entry.plaintext.clone(), entry.until, entry.sealed_digest));
         }
-        let (Some(spill), Some(spilled)) = (&self.spill, state.spilled.get_mut(key)) else { return Ok(None) };
+        let (Some(spill), Some(spilled)) = (&self.spill, state.spilled.get_mut(key)) else { return None };
         spilled.used = used;
-        let (tag, until, sealed_digest) = (spilled.tag, spilled.until, spilled.sealed_digest);
+        let (until, sealed_digest) = (spilled.until, spilled.sealed_digest);
         let Some(plaintext) = spill.read(key, spilled) else {
             Self::unspill(&mut state, key);
-            return Ok(None);
+            return None;
         };
-        let Some(copy) = Plaintext::copy(&plaintext, self.lock.as_ref()) else { return Ok(None) };
-        Ok(Some((Bytes::from_owner(copy), tag, until, sealed_digest)))
+        let copy = Plaintext::copy(&plaintext, self.lock.as_ref())?;
+        Some((Bytes::from_owner(copy), until, sealed_digest))
     }
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
@@ -441,7 +408,6 @@ impl Spill {
 mod tests {
     use std::time::Duration;
 
-    use rtdb_types::kernel::Incarnation;
 
     use super::*;
 
@@ -464,7 +430,7 @@ mod tests {
     }
 
     fn tag() -> EntryTag {
-        EntryTag { generation: KeyName { domain: Incarnation([4; 32]), generation: 1 }, custody: None }
+        EntryTag { custody: None }
     }
 
     #[test]
@@ -479,13 +445,13 @@ mod tests {
     fn the_cache_stays_within_its_memory_charge() {
         let memory = MemoryBudget::new(1 << 20);
         let cache = PlaintextCache::enable(&config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Duration::from_secs(30);
         for index in 0..10 {
             cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], [0; 32], tag(), until);
             assert!(cache.resident_bytes() <= 1_000);
             assert_eq!(memory.used_bytes(), cache.resident_bytes(), "every resident byte is charged, and only those");
         }
-        cache.evict_generation(tag().generation);
+        cache.evict(|_| true);
         assert_eq!((cache.resident_bytes(), memory.used_bytes()), (0, 0));
     }
 
@@ -504,13 +470,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        let now = Instant::now();
-        let keys = UnitKeys::new(
-            Arc::new(crate::MemoryStore::default()),
-            Arc::new(rtdb_crypt::LocalKeyService::default()),
-            memory,
-        )
-        .with_clock(Arc::new(move || now));
+        let now = Duration::ZERO;
         let until = now + Duration::from_secs(30);
         let first = ObjectKey::new("~objects/a/0").unwrap();
         let second = ObjectKey::new("~objects/a/1").unwrap();
@@ -534,17 +494,13 @@ mod tests {
         for (key, byte) in [(&first, 1), (&second, 2)] {
             let digest = [byte; 32];
             let plaintext = cache
-                .get(key, &keys, Some(ExpectedDigest::Sealed(&digest)))
-                .await
-                .unwrap()
+                .get(key, now, Some(ExpectedDigest::Sealed(&digest)))
                 .unwrap();
             assert_eq!(plaintext.as_ref(), &[byte; 250]);
         }
         assert!(
             cache
-                .get(&first, &keys, Some(ExpectedDigest::Sealed(&[0; 32])))
-                .await
-                .unwrap()
+                .get(&first, now, Some(ExpectedDigest::Sealed(&[0; 32])))
                 .is_none()
         );
 
@@ -573,7 +529,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Duration::from_secs(30);
         let first = ObjectKey::new("~objects/a/0").unwrap();
         let second = ObjectKey::new("~objects/a/1").unwrap();
         cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
@@ -592,8 +548,8 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
 
-        cache.evict_generation(tag().generation);
-        assert!(cache.lookup(&first).unwrap().is_none());
+        cache.evict(|_| true);
+        assert!(cache.lookup(&first).is_none());
         assert_eq!(cache.state.lock().on_disk, charged);
         cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
         cache.insert(
@@ -614,7 +570,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let spill = SpillConfig { directory: directory.path().join("spill"), bytes: 1 << 20 };
         let memory = MemoryBudget::new(1 << 20);
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Duration::from_secs(30);
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let before = PlaintextCache::enable(&config(400, Some(spill.clone()), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         before.insert(

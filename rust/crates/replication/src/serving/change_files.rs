@@ -93,7 +93,7 @@ mod tests {
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta};
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::kernel::Incarnation;
+    use rtdb_types::{TableRef, kernel::Incarnation};
 
     use super::*;
 
@@ -130,9 +130,10 @@ mod tests {
             live.freeze(key(txs[1])).unwrap()
         };
         let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_system_tables().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
+        let stores = |_: &TableRef| Arc::clone(&store);
+        let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let catalog = catalog.step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();
-        let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
+        let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let data = later.publication().outputs[0].name;
         let catalog = catalog.step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
         store.delete(&rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(data).unwrap()).unwrap()).await.unwrap();

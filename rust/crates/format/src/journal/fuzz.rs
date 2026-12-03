@@ -56,9 +56,6 @@ fn seeded_checkpoint_envelopes() {
             through: kernel::Pos(seed | 1),
             root: std::array::from_fn(|_| random(&mut state) as u8),
             codec: seed % 4,
-            keys: (0..seed % 3)
-                .map(|generation| kernel::KeyName { domain: kernel::Incarnation([7; 32]), generation })
-                .collect(),
             chain: std::array::from_fn(|_| random(&mut state) as u8),
             fold: std::array::from_fn(|_| random(&mut state) as u8),
             t_through: rtdb_types::Timestamp(random(&mut state) as i64),

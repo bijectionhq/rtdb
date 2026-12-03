@@ -88,7 +88,6 @@ variable "multi" {
       domain                   = string
       prefix                   = optional(string)
       collection_interval      = optional(string, "PT10M")
-      retired_generation_grace = optional(string)
       job_interval             = optional(string, "PT30S")
     })
     ingress = object({

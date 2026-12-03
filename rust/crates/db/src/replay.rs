@@ -10,7 +10,7 @@ use rtdb_index::{
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, Cut, Lineage, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -32,22 +32,6 @@ impl JournalCoordinates {
         position.checked_sub(self.offset).map(Lsn)
             .ok_or_else(|| invalid("The basis precedes the journal suffix"))
     }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Rotation {
-    /// The `Announce` the new key generation was announced under.
-    pub(crate) cut: Lsn,
-    pub(crate) generation: u64,
-    pub(crate) committed: bool,
-    pub(crate) retirement: Option<RetirementObservation>,
-    pub(crate) retirement_armed: bool,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct RetirementObservation {
-    pub(crate) observed_at: i64,
-    pub(crate) unreadable_by: Option<i64>,
 }
 
 /// An applied `Announce` and its journal position.
@@ -102,6 +86,17 @@ pub(crate) struct Catalogs {
     pub(crate) fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
     pub(crate) lineage_keys: rtdb_types::LineageKeys,
+    /// The database these catalogs are read for, which follows the successors scoped to it and to its ancestors.
+    pub(crate) database: uuid::Uuid,
+    pub(crate) keyrings: Arc<rtdb_storage::sealing::keyrings::UnitKeyrings>,
+}
+
+impl Catalogs {
+    /// `head` reading its files through the successors `database` follows.
+    pub(crate) fn following(&self, head: HeadState) -> Result<HeadState> {
+        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(&self.keyrings), self.database, &head.meta);
+        Ok(HeadState { catalog: Arc::new(head.catalog.with_successors(Arc::new(successors))), ..head })
+    }
 }
 
 /// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
@@ -112,14 +107,12 @@ pub(crate) struct Committed {
     pub(crate) journal_floor: Lsn,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
-    pub(crate) generation: u64,
     /// The parent root this incarnation was forked from, when its first record is `Forked`.
     pub(crate) forked: Option<(Uuid, ForkPin)>,
     pub(crate) records: Vec<Record>,
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
-    pub(crate) rotation: Option<Rotation>,
     pub(crate) coordinates: JournalCoordinates,
     pub(crate) store_purge_floor: u64,
     /// The journal holds with no `Unhold` yet, which bound every trim (P7).
@@ -174,9 +167,8 @@ struct Decoded {
 
 impl Committed {
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
-    fn fold_store_hold(&mut self, change: StoreHoldChange, lower_bound_micros: i64, generation: u64) -> Result<()> {
-        if self.generation != generation
-            || self.transactions.recover_pending().is_some()
+    fn fold_store_hold(&mut self, change: StoreHoldChange, lower_bound_micros: i64) -> Result<()> {
+        if self.transactions.recover_pending().is_some()
             || self.transactions.pending_erasure().is_some()
         {
             return Err(invalid("A Store hold requires a settled writer and clock"));
@@ -259,7 +251,7 @@ impl Committed {
         let announces = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
         let coordinates = JournalCoordinates {
-            offset: head.meta.lineage().map_or(0, |lineage| lineage.predecessor.through.0),
+            offset: head.meta.edge().map_or(0, |edge| edge.predecessor.through.0),
         };
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory)),
@@ -267,13 +259,11 @@ impl Committed {
             journal_floor: floor,
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
-            generation: 1,
             forked: None,
             records: Vec::new(),
             record_charges: VecDeque::new(),
             retained_bytes: 0,
             retained_bytes_complete: true,
-            rotation: None,
             coordinates,
             store_purge_floor: 0,
             holds: Holds::default(),
@@ -656,7 +646,7 @@ impl Committed {
         }
         // A state that applied its head without the journal bytes compares the record decoded.
         let entry = stream.decode(lsn, bytes).await?;
-        Ok(entry.epoch == self.epoch && entry.generation == self.generation
+        Ok(entry.epoch == self.epoch
             && self.records.last() == Some(&entry.record))
     }
 
@@ -691,23 +681,11 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// An `Announce` of a new root, a catalog-only one or one with an equal image included, names the catalog as
-    /// `BoundedCatalog::sealed_under` its generation derives it, whose re-sealing reads pages from the store, so the head
-    /// adopts that catalog here; one that re-announces the newest root names it unchanged.
-    pub(crate) async fn make_resident(&mut self, lsn: Lsn, entry: &Entry) -> Result<()> {
+    pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_resident(&head.touched_tables(&event)).await?;
             self.transactions.rebase(resident)?;
-        }
-        if let Record::Announce(announce) = &entry.record
-            && !self.rooted_catalog(lsn)
-            && self.announces.as_ref().is_none_or(|(_, newest)| !newest.names_root_of(announce))
-        {
-            let head = self.transactions.head().clone();
-            let key = rtdb_types::kernel::KeyName { domain: head.catalog.incarnation(), generation: entry.generation };
-            let catalog = head.catalog.sealed_under(key).await?;
-            self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
         }
         Ok(())
     }
@@ -723,13 +701,6 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The journal records are out of order"));
         }
-        if let Some(rotation) = self.rotation
-            && !rotation.committed
-            && lsn > rotation.cut
-            && !matches!(&entry.record, Record::KeyRotate { .. })
-        {
-            return Err(invalid("The rotated announcement is awaiting key rotation"));
-        }
         for crate::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
@@ -743,39 +714,35 @@ impl Committed {
             self.witnesses.extend(newest);
         }
         let mut receipt = None;
-        let generation = match &entry.record {
+        match &entry.record {
             Record::Fork { child, at, root } => {
                 if !self.rooted(lsn)? {
                     let pin = PinnedRoot { at: *at, root: *root };
                     self.transactions.fold_control(FoldMetaEffect::ForkPinned { child: child.into_bytes(), pin })?;
                 }
-                self.generation
             }
             Record::ForkReleased { child } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
                 }
-                self.generation
             }
             Record::Forked { parent, at, root, cap } => {
-                let expected = Lineage {
+                let expected = ForkEdge {
                     predecessor: Cut {
                         incarnation: crate::head::incarnation(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
                 };
-                if lsn != Lsn(1) || self.transactions.head().meta.lineage() != Some(expected) {
+                if lsn != Lsn(1) || self.transactions.head().meta.edge() != Some(expected) {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
                 self.forked = Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }));
-                self.generation
             }
             Record::ForkMaterialized { at } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: *at })?;
                 }
-                self.generation
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
             Record::FormatFloor { version } => {
@@ -783,14 +750,6 @@ impl Committed {
                 let mut head = self.transactions.head().clone();
                 head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
                 self.transactions.rebase(head)?;
-                self.generation
-            }
-            // An anchor at or below the opened root is already in its folded state.
-            Record::GrantAnchor(anchor) => {
-                if !self.rooted(lsn)? {
-                    self.transactions.fold_control(anchor.into())?;
-                }
-                self.generation
             }
             Record::HistoryPin { name, time, expires, after } => {
                 if !self.rooted(lsn)? {
@@ -800,7 +759,6 @@ impl Committed {
                     };
                     self.transactions.fold_control(effect)?;
                 }
-                self.generation
             }
             Record::Restored { cap, position, at, root, kept } => {
                 if !self.rooted(lsn)? {
@@ -811,29 +769,18 @@ impl Committed {
                     let restored = self.transactions.head().restored(restore)?;
                     self.transactions.rebase(restored)?;
                 }
-                self.generation
             }
             Record::HistoryPinReleased { name } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: name.clone() })?;
                 }
-                self.generation
             }
             // Its header's witness is all it carries, folded above.
-            Record::Beacon => self.generation,
+            Record::Beacon => {}
             Record::HistoryWindow { micros } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
                 }
-                self.generation
-            }
-            Record::NoticeApplied { ancestor, position, erase_by } => {
-                if !self.rooted(lsn)? {
-                    self.transactions.fold_control(FoldMetaEffect::NoticeApplied {
-                        ancestor: ancestor.into_bytes(), position: *position, erase_by: Timestamp(*erase_by),
-                    })?;
-                }
-                self.generation
             }
             Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
             | Record::DeploymentRetirement { .. } => {
@@ -847,7 +794,6 @@ impl Committed {
                 if !self.rooted(lsn)? {
                     receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;
                 }
-                self.generation
             }
             Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => {
                 if !self.rooted(lsn)? {
@@ -865,7 +811,6 @@ impl Committed {
                     };
                     receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;
                 }
-                self.generation
             }
             Record::Publish(publication) => {
                 if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &CatalogEvent::Publish(publication.clone()))? {
@@ -874,13 +819,11 @@ impl Committed {
                     }
                     self.step_catalog(lsn, CatalogEvent::Publish(publication.clone()))?;
                 }
-                self.generation
             }
             Record::Removed { names } => {
                 if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &CatalogEvent::Removed(names.clone()))? {
                     self.step_catalog(lsn, CatalogEvent::Removed(names.clone()))?;
                 }
-                self.generation
             }
             Record::FlushCut { tx_lsn } => {
                 self.opened_before_announce = false;
@@ -895,7 +838,6 @@ impl Committed {
                     self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta) });
                     self.transactions.rebase(head)?;
                 }
-                self.generation
             }
             Record::Announce(announce) => {
                 // The opened flush root's own `Announce` is folded into the state it opened.
@@ -937,18 +879,6 @@ impl Committed {
                     if cut.is_some() {
                         self.cut = None;
                     }
-                    if entry.generation != self.generation {
-                        if self.generation.checked_add(1) != Some(entry.generation) {
-                            return Err(invalid("The announcement skips a key generation"));
-                        }
-                        self.rotation = Some(Rotation {
-                            cut: lsn,
-                            generation: entry.generation,
-                            committed: false,
-                            retirement: None,
-                            retirement_armed: false,
-                        });
-                    }
                     let newest = Announced {
                         at: lsn,
                         announce: announce.clone(),
@@ -957,7 +887,7 @@ impl Committed {
                     // The head goes on from the announced image, so the pages it names next follow the ones this root wrote,
                     // with the root's own announcement folded into it.
                     // The floor goes on from the head's, which a re-announced root's own image may trail.
-                    let image = Arc::new(image.written());
+                    let image = Arc::new(image);
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
                     let catalog = image.with_fold(floor).with_announced(announce.t_through, window, head.meta.oldest_pin());
@@ -968,7 +898,6 @@ impl Committed {
                         None => (None, newest),
                     });
                 }
-                entry.generation
             }
             Record::StorePurgeFloor { since, keep_from } | Record::StorePurgeReclaim { since, keep_from, .. } => {
                 if let Record::StorePurgeReclaim { clock, .. } = &entry.record
@@ -980,7 +909,6 @@ impl Committed {
                 let meta = &self.transactions.head().meta;
                 let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store_history_floor();
                 if !advances
-                    || entry.generation != self.generation
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()
                 {
@@ -997,74 +925,36 @@ impl Committed {
                     self.transactions.reclaim_store_history(*keep_from)?;
                 }
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
-                self.generation
             }
             Record::StoreHold { change, lower_bound_micros } => {
                 // The root's fold metadata already holds the holds admitted at or before it.
                 if !self.rooted(lsn)? {
-                    self.fold_store_hold(*change, *lower_bound_micros, entry.generation)?;
+                    self.fold_store_hold(*change, *lower_bound_micros)?;
                 }
-                self.generation
             }
-            Record::KeyRotate { generation, at } => {
-                let rotation = self
-                    .rotation
-                    .as_mut()
-                    .filter(|rotation| {
-                        !rotation.committed
-                            && rotation.cut == Lsn(*at)
-                            && rotation.generation == *generation
+            Record::EraseRecorded { at } => {
+                let pending = self.transactions.pending_erasure()
+                    .filter(|basis| basis.position() == *at)
+                    .ok_or_else(|| invalid("An erase is recorded where no erase receipt is pending"))?;
+                let meta = &self.transactions.head().meta;
+                // A timed erase's receipt follows its record by one position.
+                let deadline = [*at, at.saturating_sub(1)].into_iter()
+                    .find_map(|position| match meta.erase_by(position) {
+                        rtdb_index::fold_meta::EraseBy::Due(deadline) => Some(deadline),
+                        _ => None,
                     })
-                    .ok_or_else(|| invalid("Key rotation has no announcement in its generation"))?;
-                if rotation.cut.0.checked_add(1) != Some(lsn.0) {
-                    return Err(invalid("Key rotation must follow its announcement"));
-                }
-                rotation.committed = true;
-                *generation
-            }
-            Record::KeyRetirement { generation, rotation_lsn, observed_at, unreadable_by, armed } => {
-                let rotation = self.rotation.as_mut().filter(|rotation| {
-                    rotation.committed
-                        && rotation.generation == *generation
-                        && rotation.cut.0.checked_add(1) == Some(*rotation_lsn)
-                }).ok_or_else(|| invalid("Key retirement does not match an unfenced rotation"))?;
-                if unreadable_by.is_some_and(|deadline| deadline < *observed_at) {
-                    return Err(invalid("The key retirement deadline precedes the rotation observation"));
-                }
-                if *armed {
-                    let deadline = unreadable_by.ok_or_else(|| invalid("The armed retirement has no deadline"))?;
-                    if rotation.retirement_armed || !rotation.retirement.is_some_and(|prior| {
-                        prior.observed_at == *observed_at && prior.unreadable_by.is_none_or(|prior| prior == deadline)
-                    }) {
-                        return Err(invalid("The armed retirement changed the observed deadline"));
-                    }
-                    rotation.retirement_armed = true;
-                    if let Some(basis) = self.transactions.pending_erasure() {
-                        self.transactions.arm_erasure(basis, Timestamp(deadline))?;
-                    }
-                } else {
-                    if rotation.retirement.is_some() {
-                        return Err(invalid("The rotation already has a retirement observation"));
-                    }
-                    rotation.retirement = Some(RetirementObservation { observed_at: *observed_at, unreadable_by: *unreadable_by });
-                }
-                self.generation
+                    .unwrap_or(Timestamp::MIN);
+                self.transactions.arm_erasure(pending, deadline)?;
             }
             // Pins name objects for the store's reachability; the holder folds nothing from them.
-            Record::Pin(_) | Record::Unpin { .. } => self.generation,
+            Record::Pin(_) | Record::Unpin { .. } => {}
             Record::Hold(hold) => {
                 self.holds.hold(*hold, lsn.0)?;
-                self.generation
             }
             Record::Unhold { id } => {
                 self.holds.unhold(*id)?;
-                self.generation
             }
-        };
-        if generation != entry.generation {
-            return Err(invalid("The journal record uses an unexpected key generation"));
         }
-        self.generation = generation;
         self.epoch = entry.epoch;
         self.head = lsn;
         self.tail = None;

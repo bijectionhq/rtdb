@@ -2,9 +2,6 @@
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-use rtdb_types::kernel::KeyName;
-
-#[cfg(not(verus_keep_ghost))]
 use crate::{
     digest::Digest,
     history::{Folded, Machine},
@@ -33,7 +30,6 @@ pub struct Decoded<M> {
     pub machine: M,
     pub intake: Watermarks,
     pub version: u64,
-    pub keys: Vec<KeyName>,
     pub root: Digest,
     pub fold: Digest,
     /// Every table the image's catalog holds, with its flush marks.

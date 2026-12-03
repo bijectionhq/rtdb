@@ -53,7 +53,6 @@ domainStorage:
   prefix: cells/eu-1        # optional
   domain: pool-a
   collectionInterval: PT10M # optional, default 10 minutes
-  retiredGenerationGrace: P7D # optional, default 7 days
   jobInterval: PT30S        # optional, default 30 seconds
   plaintextCache:           # optional; absent, every read opens its unit
     memoryBytes: 268435456

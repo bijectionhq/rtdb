@@ -96,6 +96,7 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fresh-uncommitted",
                 "The writer's own segment has not committed what it accepted"));
         }
+        self.refresh_ledgers().await?;
         Ok(query.target)
     }
 
@@ -108,6 +109,7 @@ impl MultiDatabase {
             FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
                 "The database is parked at a root this residence has not opened")),
         }
+        self.refresh_ledgers().await?;
         Ok(cut.position())
     }
 }

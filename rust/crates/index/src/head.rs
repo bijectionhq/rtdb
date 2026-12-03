@@ -75,8 +75,14 @@ impl HeadState {
     /// applies go to a new segment.
     pub fn seal_live(&self) -> Self {
         let live = Arc::new(self.live().seal());
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live, self.snapshot.lineage_keys().clone());
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
         Self { snapshot, ..self.clone() }
+    }
+
+    /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
+    pub fn with_lineage_erasures(&self, erased: Arc<crate::LineageErasures>) -> Self {
+        Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
@@ -208,10 +214,11 @@ impl HeadState {
             _ => None,
         };
         let view = match (event, &published) {
-            (CatalogEvent::Publish(_), Some(table)) => {
-                let tries = catalog.resident_tries(table)
-                    .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
-                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?)
+            (CatalogEvent::Publish(_), Some(table)) => match catalog.resident_tries(table) {
+                Some(tries) => Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?),
+                // A reader that follows successors drops the table from the view; its next read loads it through
+                // `make_resident`, which follows them.
+                None => Arc::new(before.retaining(|resident| resident != table)),
             }
             (CatalogEvent::RetireTables(batch), _) => {
                 let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
@@ -239,7 +246,8 @@ impl HeadState {
             _ => catalog,
         };
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
-        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone());
+        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone())
+            .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
     }
 }
@@ -378,6 +386,32 @@ mod tests {
         let later = (*trie).clone().with_first(Pos(2));
         assert!(!later.covers(Pos(0), Pos(1)));
         assert!(later.covers(Pos(0), Pos(2)));
+    }
+
+    /// Every file an erase removed: what a reader whose successors all empty their files follows.
+    #[derive(Debug)]
+    struct AllErased;
+
+    #[async_trait::async_trait]
+    impl crate::catalog::Successors for AllErased {
+        async fn follow(&self, _: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>> { Ok(None) }
+    }
+
+    #[tokio::test]
+    async fn a_resident_view_after_a_publish_step_never_shows_a_replaced_file() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 24);
+        let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
+        let empty = empty(&store);
+        let catalog = empty.catalog.with_successors(Arc::new(AllErased));
+        let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
+        let stepped = head.step(Pos(3), &flush(docs(), 1, 10)).unwrap();
+        assert!(stepped.snapshot.trie_entries(&docs()).is_empty(), "the step does not put the unfollowed file in the view");
+        let restored = HeadState::from_parts((*stepped.catalog).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
+            LineageKeys::for_tests()).unwrap();
+        assert!(restored.snapshot.trie_entries(&docs()).is_empty(), "nor does a head rebuilt from the stepped catalog");
+        let resident = stepped.make_resident(&[docs()]).await.unwrap();
+        assert!(resident.snapshot.trie_entries(&docs()).is_empty(), "a file every version of which was erased is read by no one");
     }
 
     #[tokio::test]

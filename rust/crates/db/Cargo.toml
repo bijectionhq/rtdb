@@ -16,6 +16,7 @@ async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
+keyhome = { path = "../keyhome" }
 prost.workspace = true
 ring = "0.17"
 rtdb-crypt = { path = "../crypt" }
@@ -43,6 +44,7 @@ tracing.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-directory.workspace = true
 uuid.workspace = true
+zeroize = "1"
 zstd.workspace = true
 
 [dev-dependencies]
@@ -51,7 +53,6 @@ async-trait.workspace = true
 # The integration tests drive the `LogCell` harness.
 rtdb-db = { path = ".", features = ["test-util"] }
 rtdb-directory.workspace = true
-rtdb-storage = { workspace = true, features = ["test-grants"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 tempfile.workspace = true
 

@@ -5,9 +5,11 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
 
-/// The record of the generation a unit's stored bytes are sealed under, if they are sealed.
-pub fn sealed_under(key: Option<kernel::KeyName>) -> Option<publication::SealedUnder> {
-    key.map(|key| publication::SealedUnder { incarnation: Some(key.domain.0.to_vec()), generation: Some(key.generation) })
+/// The record of what a unit's stored bytes are sealed under, if they are sealed.
+pub fn sealed_under(seal: Option<kernel::UnitSeal>) -> Option<publication::SealedUnder> {
+    seal.map(|seal| publication::SealedUnder {
+        lineage: Some(seal.lineage.0.to_vec()), keyring: Some(seal.keyring.to_vec()), object: Some(u32::from(seal.object)),
+    })
 }
 
 impl publication::File {
@@ -38,15 +40,11 @@ impl publication::File {
         self.objects().filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
     }
 
-    /// Every object the descriptor names, with the generation its stored bytes are sealed under, if they are sealed.
-    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<kernel::KeyName>)> + '_ {
+    /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
+    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<kernel::UnitSeal>)> + '_ {
         self.objects().filter_map(|object| {
             let name = kernel::ObjectName::try_from(object.name.clone()?).ok()?;
-            let sealed = object.sealed.as_ref().and_then(|sealed| Some(kernel::KeyName {
-                domain: Incarnation(sealed.incarnation.as_deref()?.try_into().ok()?),
-                generation: sealed.generation?,
-            }));
-            Some((name, sealed))
+            Some((name, object.sealed.as_ref().and_then(publication::SealedUnder::seal)))
         })
     }
 
@@ -122,12 +120,28 @@ impl publication::Summary {
 impl publication::PhysicalObject {
     fn check_seal(&self) -> Result<()> {
         let Some(sealed) = &self.sealed else { return Ok(()); };
-        let incarnation = sealed.incarnation.as_deref().ok_or_else(|| missing("sealed incarnation"))?;
-        if incarnation.len() != 32 {
-            return Err(invalid_publication("Publication sealed incarnation is not 32 bytes"));
+        for (field, bytes) in [("lineage", &sealed.lineage), ("keyring", &sealed.keyring)] {
+            let bytes = bytes.as_deref().ok_or_else(|| missing(&format!("sealed {field}")))?;
+            if bytes.len() != 16 {
+                return Err(invalid_publication(&format!("Publication sealed {field} is not 16 bytes")));
+            }
         }
-        sealed.generation.ok_or_else(|| missing("sealed generation"))?;
+        let object = sealed.object.ok_or_else(|| missing("sealed object"))?;
+        if object > u32::from(u16::MAX) {
+            return Err(invalid_publication("Publication sealed object is past a keyring's objects"));
+        }
         Ok(())
+    }
+}
+
+impl publication::SealedUnder {
+    /// The seal this records, where it is well formed.
+    pub fn seal(&self) -> Option<kernel::UnitSeal> {
+        Some(kernel::UnitSeal {
+            lineage: kernel::LineageId(self.lineage.as_deref()?.try_into().ok()?),
+            keyring: self.keyring.as_deref()?.try_into().ok()?,
+            object: u16::try_from(self.object?).ok()?,
+        })
     }
 }
 
@@ -634,10 +648,7 @@ mod tests {
 
     #[test]
     fn publication_refuses_malformed_seals_on_every_published_object() {
-        let valid = publication::SealedUnder {
-            incarnation: Some(vec![3; 32]),
-            generation: Some(0),
-        };
+        let valid = publication::SealedUnder { lineage: Some(vec![3; 16]), keyring: Some(vec![4; 16]), object: Some(0) };
         let mut files = outputs();
         files[0].data.as_mut().unwrap().sealed = Some(valid.clone());
         files[0].metadata.as_mut().unwrap().sealed = Some(valid.clone());
@@ -653,9 +664,11 @@ mod tests {
         ).is_ok());
 
         for invalid in [
-            publication::SealedUnder { incarnation: None, ..valid.clone() },
-            publication::SealedUnder { incarnation: Some(vec![3; 31]), ..valid.clone() },
-            publication::SealedUnder { generation: None, ..valid.clone() },
+            publication::SealedUnder { lineage: None, ..valid.clone() },
+            publication::SealedUnder { lineage: Some(vec![3; 15]), ..valid.clone() },
+            publication::SealedUnder { keyring: Some(vec![4; 32]), ..valid.clone() },
+            publication::SealedUnder { object: None, ..valid.clone() },
+            publication::SealedUnder { object: Some(1 << 16), ..valid.clone() },
         ] {
             let mut candidates = files.clone();
             candidates[0].data.as_mut().unwrap().sealed = Some(invalid.clone());

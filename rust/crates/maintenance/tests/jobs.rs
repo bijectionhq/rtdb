@@ -105,7 +105,7 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(5), vec![(table.clone(), rtdb_types::Iid([0; 16]))]);
+    let (taints, _notice) = Taint::erased(Pos(5), rtdb_types::Timestamp(0), vec![(table.clone(), rtdb_types::Iid([0; 16]))]);
     let erased = catalog.step(Pos(5), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 
@@ -157,11 +157,11 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_index::fold_meta::FoldMeta {
     use rtdb_index::{Cut, fold_meta::{FoldMeta, FoldMetaLimits}};
-    use rtdb_types::{Timestamp, kernel::{Cut as KernelCut, Lineage}, rtdb_v1::Basis};
+    use rtdb_types::{Timestamp, kernel::{Cut as KernelCut, ForkEdge}, rtdb_v1::Basis};
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
-    let lineage = Lineage { predecessor: KernelCut { incarnation: Incarnation([3; 32]), through: Pos(at) }, evidence: [7; 32] };
+    let lineage = ForkEdge { predecessor: KernelCut { incarnation: Incarnation([3; 32]), through: Pos(at) }, evidence: [7; 32] };
     FoldMeta::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, FoldMetaLimits::default()).unwrap()
 }
 
@@ -187,7 +187,7 @@ async fn a_tainted_fork_input_requires_the_masked_route() {
     assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
 
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(3), vec![(table, rtdb_types::Iid([0; 16]))]);
+    let (taints, _notice) = Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table, rtdb_types::Iid([0; 16]))]);
     let tainted = capped.step(Pos(3), &taints[0]).unwrap();
     assert!(available_jobs(&tainted).await.unwrap().is_empty());
 }

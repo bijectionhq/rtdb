@@ -27,19 +27,8 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Lease { until: i64::MIN },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
-        Record::KeyRotate {
-            generation: 3,
-            at: u64::MAX,
-        },
         Record::Settle { tx_lsn: 1 },
         Record::Refuse { tx_lsn: u64::MAX },
-        Record::KeyRetirement {
-            generation: 3,
-            rotation_lsn: u64::MAX,
-            observed_at: i64::MIN,
-            unreadable_by: Some(i64::MAX),
-            armed: true,
-        },
         Record::WriterRelease { lease_until: i64::MAX },
         Record::DeploymentRetirement { lease_until: i64::MAX },
         Record::Commissioned,
@@ -71,7 +60,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::ForkMaterialized { at: 4 },
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
-        Record::GrantAnchor(GrantAnchor::Issued { ledger: "custody".into(), key: GrantKey { domain: [3; 32], generation: u64::MAX }, digest: [4; 32] }),
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::FlushCut { tx_lsn: u64::MAX },
         Record::Beacon,
@@ -80,9 +68,10 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::HistoryPinReleased { name: "nightly".into() },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }) },
+        Record::EraseRecorded { at: u64::MAX },
     ];
-    // Fields 2, 12 and 13 belonged to removed records and stay unused.
-    let fields = [1u32, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 27, 28, 31, 33, 34, 35, 35];
+    // Fields 2, 6, 9, 12, 13 and 27 belonged to removed records and stay unused.
+    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 34, 35, 35, 37];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
@@ -123,7 +112,6 @@ fn announce() -> kernel::Announce {
         through: Pos(8),
         root: [1; 32],
         codec: 2,
-        keys: vec![],
         chain: [3; 32],
         fold: [4; 32],
         t_through: Timestamp(-5),

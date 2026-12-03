@@ -64,8 +64,7 @@ locals {
       %{endif}domain: ${local.multi_domain}
       collectionInterval: ${local.multi_config.storage.collection_interval}
       jobInterval: ${local.multi_config.storage.job_interval}
-      %{if local.multi_config.storage.retired_generation_grace != null}retiredGenerationGrace: ${local.multi_config.storage.retired_generation_grace}
-      %{endif}keyService:
+      keyService:
         primaryBucket: ${aws_s3_bucket.primary_keys[0].bucket}
         replicaBucket: ${aws_s3_bucket.replica_keys[0].bucket}
         kmsKeyArn: ${aws_kms_key.domain[0].arn}

@@ -136,21 +136,6 @@ pub enum StoreHoldChange {
     DrainedWatch { turn: OrderedStoreHold, signature: [u8; 64] },
 }
 
-/// A holder's destruction grant, anchored in the fold before it reaches a key ledger, and settled once the destruction
-/// it allowed is confirmed.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum GrantAnchor {
-    Issued { ledger: String, key: GrantKey, digest: [u8; 32] },
-    Settled { digest: [u8; 32] },
-}
-
-/// The key a grant condemns: one generation of a key domain.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GrantKey {
-    pub domain: [u8; 32],
-    pub generation: u64,
-}
-
 /// The requested retention census and the ordered writer's lower time bound.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorePurgeClock {
@@ -195,23 +180,11 @@ pub enum Record {
     Unpin {
         id: Uuid,
     },
-    KeyRotate {
-        generation: u64,
-        at: u64,
-    },
     Settle {
         tx_lsn: u64,
     },
     Refuse {
         tx_lsn: u64,
-    },
-    /// Durable post-commit clock observation for the preceding key rotation.
-    KeyRetirement {
-        generation: u64,
-        rotation_lsn: u64,
-        observed_at: i64,
-        unreadable_by: Option<i64>,
-        armed: bool,
     },
     WriterRelease {
         lease_until: i64,
@@ -300,18 +273,15 @@ pub enum Record {
     FormatFloor {
         version: u64,
     },
-    GrantAnchor(GrantAnchor),
+    /// The erase committed at position `at` has its entry in the database's erase ledger, so its receipt is armed
+    /// under the erase's folded `erase_by`.
+    EraseRecorded {
+        at: u64,
+    },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
     /// files.
     HistoryWindow {
         micros: u64,
-    },
-    /// The erase that applies the erasure notice `ancestor` wrote at `position` precedes this record, and its legal
-    /// deadline is no later than the notice's `erase_by`, in microseconds.
-    NoticeApplied {
-        ancestor: uuid::Uuid,
-        position: u64,
-        erase_by: i64,
     },
     /// A flush cut froze the live rows through the transaction at `tx_lsn`: later rows go to a new live segment, and
     /// the cut's `Publish` records and its `Announce`, through this record, follow.

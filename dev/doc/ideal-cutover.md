@@ -12,41 +12,101 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 - `rust/crates/keyhome`, a standalone crate with no `rtdb_*` dependencies, so it can move into the Logkeeper workspace at M4.
 - `KeyHome`: two unversioned buckets under `keys/<domain>/`; every write and tombstone is acknowledged only once both buckets acknowledge it.
 - Nothing in the key home is deleted: a tombstone overwrites retired key material, and a tombstoned name refuses `Punctured` and is never created again.
-- `LineageKeys`: one key per fork family, wrapped by `Kms` (`AwsKms` over AWS KMS, `MemoryKms` for tests), leased for at most `L_KEY` on a boot-time clock, with one unwrap per lineage at a time.
-- `LineageKeys::lineage_secret`: a family-wide secret derived from the lineage key, for keyed iids.
+- `LineageSecrets`: one key per fork family, wrapped by `Kms` (`AwsKms` over AWS KMS, `MemoryKms` for tests), leased for at most `L_KEY` on a boot-time clock, with one unwrap per lineage at a time.
+- `LineageSecrets::lineage_secret`: a family-wide secret derived from the lineage key, for keyed iids.
 - `Keyring`: a GGM cover over `(object, page)` leaves at 16 + 16 bits, successors and punctures, sealed under the lineage key; `Keyrings::update` merges from a fresh re-read.
 - `PageKey::seal_key(salt)`: a key per sealing of a page, so counter nonces never repeat under one key.
 - `KeyHomeEpochKeys`: the keepers' epoch keys, for logkeeper-04.
 - `ObjectKey::new` refuses a first segment of `keys`, so no data-store path can name key material.
 
+- Every unit is sealed under a publication keyring (`storage/src/sealing/keyrings.rs`): one per flush `Publish` per table, per root's catalog pages, per job's outputs and per erasure notice with its pages.
+- A writer creates its publication's keyring, create-only, before the first object it covers is uploaded, assigns object ordinals in upload order, and records every object's name in the keyring in one update (`PublicationKeys::publish`) before it appends the `Publish` or `Announce` that names them; a keyring that fails to record them fails the publication with nothing appended.
+- Unit format 2: a unit's header names its fork family's `LineageId`, its keyring and its object ordinal, and each 64 KiB frame is a page of that object, sealed under `seal_key` of its page key and bound to the unit's name; a unit past 4 GiB is refused. Writer format 4 registers it.
+- `FoldMeta` carries its fork family's lineage; a fork child seals under its parent's lineage, in keyrings of its own, and `kernel::ForkEdge` names the fork's predecessor.
+- An `Announce` names no keys, and a reader finds each unit's keyring from the unit's header.
+- Tenure tags name the keyring their object is sealed under; collection retires a keyring once it has deleted every object the keyring covers, and a disposed eraser's notices go, with their keyrings, once their database is disposed and childless.
+- Export manifests list the keyrings their files are sealed under.
+- Plaintext caches expire with the keyring lease they were decrypted under.
+- The server opens the key home on the media its key service names: `FileKeyBucket` and `FileKms` under the configured path for `files`, and two `ObjectStoreBucket`s under `AwsKms` for `buckets`.
+
 ### Deleted
 
-Nothing yet.
+- `UnitKeys`, `unit-keys/` and per-generation unit sealing.
+- `Announce.keys`, the per-generation counts read out of file descriptors and the page generations a top page recorded.
+- Catalog page re-sealing, `JobKind::Rewrite` and the catalog-only roots that drained a retired generation.
+- A job's key generation (`JobRoot.generation`) and the registry's per-root key list.
 
-### Remains (step 1b)
+Step 1b, done in part 4b, unverified:
 
-- One keyring per publication: each flush `Publish` per table, each compaction output and each derived publication; catalog pages and roots get one per root, and erasure notices are sealed under the root's keyring until step 3.
-- The writer assigns object ordinals in upload order and creates the keyring, create-only, before the first object it covers is uploaded.
-- The keyring header records ordinal → object name, so `puncture_object` and GC find an object without listing.
-- A page is the existing 64 KiB unit frame; a unit past 4 GiB is refused, and compaction bounds its outputs well below that.
-- Unit format v2 behind the format floor: frames sealed under `seal_key` of their page key in place of the generation's unit key.
-- Plaintext caches expire with the key lease they were decrypted under.
-- Custody group keys move into the key home.
-- Every `crypt::KeyService` and `BucketKeyService` caller switches to `keyhome`; `unit-keys/` and `UnitKeys` go.
-- The ledger key stays on `KeyService` under the deletion gate until the reclamation ledger is deleted, so `KeyService` cannot be deleted before then.
+- Custody group keys live in the key home at `lineage/<lineage>/custody/<origin>/<group>`, sealed under the fork family's lineage key, so every fork reads an inherited group under one key.
+  The origin's holder revokes a group by writing a tombstone in both buckets once its revocation commits, retried at the next writer start or reclaim pass; a child cannot revoke a group it inherited.
+- Journal records are sealed under the keepers' daily epoch key of the appending pool (`KeyHomeEpochKeys`), narrowed to the database by HKDF, and name the pool and day they are sealed under (`db/src/journal/epoch_keys.rs`).
+- Token keys still use `crypt::KeyService`, at generation 1 and never rotated; nothing else does in Multi.
 
 ## Step 2: footprints and successors
 
-Not started.
+Done on `eg-w4/keyring` (part 4a), unverified.
+
+- The erasure scope: an erase admitted at system time `t_e` in database D covers every version with system time at or below `t_e`, in D and in every descendant of D, a descendant's own post-fork versions included.
+  A version written after `t_e`, anywhere, is new data.
+- Each page kind declares a locator (`index/src/footprint.rs`): data, metadata and artefacts by the file summary's `iid` prefix range and earliest system time; catalog pages and roots never, since they are value-free.
+- A data file's pages are not frame-aligned and its descriptor commits to every object's digest, so a successor replaces a whole file.
+  It is recorded on page 0 of the file's data object, names a patch object under `data/<domain>/patches/<issuer>/` holding the replacement descriptor, and is scoped to the issuer.
+- `BoundedCatalog::tries` follows the successors scoped to the reading database or any ancestor of it; the catalog keeps naming the file it published.
+- The erase job (`db/src/domain/erasure.rs`, `DomainStorage::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, rewrites what the locators reach with `successor_job`, and records successors by compare-and-swap.
+  It touches no head, name, seal or wake, and wakes no database.
+
+Part 4a2, unverified:
+
+- Coverage is per database and per root (`erase-ledger/covered/<issuer>/<position>/<database>/<through>`), replacing the terminal `.settled` marker, so a descendant's flush that lands after a pass is walked by the next.
+- The job's uploads are tagged under the issuer's registered tenure; a pass fenced by a later tenure records nothing.
+- Puncture is by reachability: an object no root outside the issuer's subtree reaches, registered and pinned roots included.
+- A declared loss joins its successor's family, both in the subtree and in each database's lineage chain.
+- A successor rewrite is a `SuccessorJob`; `Replacement::of` refuses a split, and a replacement names no derived files.
+- `BoundedCatalog::resident_tries` answers nothing for a catalog whose reader follows successors, so no sync path shows a replaced file.
+
+Part 4a3, unverified:
+
+- `rtdb_index::LineageErasures`, carried on every snapshot, maps each erased `(table, iid)` of a database's lineage chain to its latest `t_e`; the chain is the database, its ancestors and the lost incarnations each succeeds, every ledger read whole.
+- `MultiDatabase` caches the chain's ledgers (`LedgerReads`) and re-reads them at a fresh read and at each flush cut; the scan, point reads, ranked search verification and a transaction's read set skip what they hide.
+- A flush cut masks what they hide as payload-free erases (`FrozenLive::masking_erased`).
+- A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.
+- A root holding versions masked under an older ledger state is covered by its own writer at announce (`MultiDatabase::cover_unrooted`), in place of re-arming the issuer's timer.
+- `LineageSuccessors::of`, and so `Catalogs::following`, follows declared losses.
+- keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_db::KeyHomeLineageSecrets` resolves a database to its fork family's founder through create-only `family/<db>` birth records and reads that family's secret from the key home.
+
+Still open:
+
+- Search runs held in a `SearchManifest` outside the catalog's descriptors are neither replaced nor punctured.
+- The fence between collection and an erase pass's keyring compare-and-swap when a later tenure registers between its tenure check and the swap.
+- A transaction's own resolver reads the pipeline head without the lineage erasures; its read set applies them, its constraint checks do not.
 
 ## Step 3: notice machinery deleted
 
-Not started.
-A descendant must see an ancestor's erases and custody revocations by reference, made at any time before or after the fork.
+Done on `eg-w4/keyring` (part 4a), unverified.
+Erasure notices, notice pages, `NoticeApplied`, notice cursors' readers, descendant wakes and the condemned-copies ledger are deleted.
+Each database keeps an erase ledger (`db/src/domain/erase_ledger.rs`): one sealed, create-only entry per erase, naming its subjects' `iid`s, `t_e` and `erase_by`.
+`Ancestor.applied`, `Ancestor.start` and `SuccessorCursor` are deleted with them (part 4b).
 
 ## Step 4: puncture replaces generation destroy
 
-Not started.
+Done on `eg-w4/keyring` (parts 4a and 4b), unverified.
+The erase job punctures, in the same compare-and-swap as the successor, every object of a replaced file that only the issuer's subtree reads, and reports a puncture landing after `erase_by − L_KEY`.
+Collection punctures each object it deletes in its keyring and retires a keyring left with no stored object (`puncture_retired`).
+
+Part 4b deleted:
+
+- Key rotation (`db/src/multi/rotation.rs`), key reclamation (`key_reclaim.rs`), and the `KeyRotate`, `KeyRetirement`, `GrantAnchor` and `GrantKey` journal records with the fold's grants; an erase is armed by an `EraseRecorded` record once its erase-ledger entry is written.
+- The key ledger with its sessions (`storage/src/reclaim/key_ledger.rs`), the ledger key, grant signatures, `retiredGenerationGrace` and the `data/<domain>/ledger` and `unit-keys/` key families.
+- The erasure observer and its `rtdb_erasure_forced_unreadable_total` metric, and `ReclaimedKeys.retired_generation` and `forced_unreadable`.
+- `σ_cat`'s armed key generations: it is `rtdb.fold.catalog.v2`, in the Lean model as in the code.
+- The `Erasure` due item's wake: it runs the erase job and wakes no database.
+
+The classic engine keeps `storage::reclaim`'s reclamation ledger and deletion gate, which its Kafka trim and sealed stores still use.
+
+An erase is refused `Overloaded{erase}` while more than `MultiOptions::erase_backlog` (default 64) of the database's erases wait for their erase job.
+
+A database's `family/<db>` birth record goes with its lineage manifest once it is disposed and childless; databases born before birth records existed get none, since nothing backfills them.
 
 ## Step 5: verified erasure
 

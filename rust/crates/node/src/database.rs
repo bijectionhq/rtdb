@@ -109,37 +109,15 @@ impl Database {
             .map_or_else(|| self.tokens.supported(), |driver| driver.token_authority().is_some())
     }
 
-    /// Moves writes, and the token key, to the next data generation and returns it.
-    /// The retired generation stays readable until [`Self::destroy_retired_generation`].
-    pub async fn rotate_keys(&self) -> Result<u64> {
-        self.key_rotation_driver()?.rotate_keys().await
-    }
-
-    /// Destroys the generation the last rotation retired, and the token key wrapped under it.
-    pub async fn destroy_retired_generation(&self, grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
-        self.key_rotation_driver()?.destroy_retired_generation(grant).await
-    }
-
-    /// Token keys retire with their data generation, which only a reclamation grant destroys.
-    pub async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
-        Err(Anomaly::unsupported("rtdb/token-key-destruction",
-            "A token key is destroyed with its data generation, under a reclamation grant (destroy_retired_generation)"))
-    }
-
     /// Runs one key reclamation pass on the serving driver.
     #[cfg(feature = "multi")]
     pub async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported(
-            "rtdb/key-reclamation", "The attachment holds no key ledgers",
+            "rtdb/key-reclamation", "The attachment revokes no custody keys",
         ))?;
         driver.reclaim_keys(cancellation).await
     }
 
-    fn key_rotation_driver(&self) -> Result<&dyn crate::serving::ServingDriver> {
-        self.serving_driver().filter(|driver| !driver.uses_database_tokens()).ok_or_else(|| Anomaly::unsupported(
-            "rtdb/token-rotation", "This database's keys rotate only under a holder that owns its data generations",
-        ))
-    }
     pub fn wire_linearizable_reads(&self) -> bool {
         self.has_replica_read_index() || (!self.read_only && !self.external_source()
             && !matches!(self.configuration.log, Some(database_config::Log::OtherLog(_))))
@@ -432,7 +410,6 @@ pub(crate) struct DatabaseFactory {
     pub artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
     pub accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
     pub compaction_slots: Option<Arc<Semaphore>>,
-    pub forced_unreadable: Arc<crate::erasure::ForcedUnreadable>,
 }
 
 /// Publishes a compaction a read-only database produced through the database's writer, which alone may append it.

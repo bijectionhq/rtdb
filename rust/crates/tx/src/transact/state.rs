@@ -426,7 +426,7 @@ fn taints(
         Effect::EraseIid { table, iid } => Some((table.clone(), *iid)),
         _ => None,
     }).collect();
-    let (mut taints, owed) = Taint::erased(at, erased);
+    let (mut taints, owed) = Taint::erased(at, after.head().system_time, erased);
     for effect in effects {
         if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect
             && before.meta.custody_origin(*group).is_some_and(|origin| origin != own)
@@ -553,7 +553,7 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             }
             FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::AttachDatabase { .. }
             | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::SetHistoryWindow { .. }
-            | FoldMetaEffect::NoticeApplied { .. } | FoldMetaEffect::RetainStoreHold { .. }
+            | FoldMetaEffect::RetainStoreHold { .. }
             | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }
             | FoldMetaEffect::Witnessed { .. }

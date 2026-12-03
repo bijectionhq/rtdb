@@ -1,10 +1,10 @@
 //! The only ways to step a table's `last_erase`, which taints the files admitted before it for the erasure rewrite.
-//! An erase's taints come with the notice they owe; an inherited custody revocation's need none, because its rewrite
+//! An erase's taints come with the erase ledger entry they owe; an inherited custody revocation's need none, because its rewrite
 //! masks no subject, and are built only where the fold records that revocation.
 
 use std::collections::BTreeSet;
 
-use rtdb_types::{Anomaly, Iid, Result, TableRef, kernel::Pos};
+use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
 
 use super::CatalogEvent;
 use crate::fold_meta::{CustodyGroupId, FoldMeta};
@@ -16,17 +16,21 @@ pub struct Taint {
     at: Pos,
 }
 
-/// The erasure notice an erase at `at` owes: the keyed iids it removed from each table, which its holder writes before
-/// the rotation that starts the erasure deadline, so that a rewrite witnessing the erase can mask it.
-#[must_use = "a table tainted by an erase can only be rewritten once its notice is written"]
+/// The erase ledger entry an erase at `at` owes: its admission time and the subjects it removed from each table, which
+/// its holder writes before the erase is acknowledged, so that a rewrite witnessing the erase can mask it and the erase
+/// job can find what it reached in every descendant.
+#[must_use = "a table tainted by an erase can only be rewritten once its ledger entry is written"]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedNotice {
     at: Pos,
+    /// The erase's admission time: every version of its subjects at or below it is erased.
+    t_e: Timestamp,
     erased: Vec<(TableRef, Iid)>,
 }
 
 impl OwedNotice {
     pub fn at(&self) -> Pos { self.at }
+    pub fn t_e(&self) -> Timestamp { self.t_e }
     pub fn erased(&self) -> &[(TableRef, Iid)] { &self.erased }
 }
 
@@ -35,11 +39,11 @@ impl Taint {
     pub fn at(&self) -> Pos { self.at }
 
     /// The taints of an erase at `at` of `erased`, one per table it removed a subject from, with the notice naming them.
-    pub fn erased(at: Pos, erased: Vec<(TableRef, Iid)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
+    pub fn erased(at: Pos, t_e: Timestamp, erased: Vec<(TableRef, Iid)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
         if erased.is_empty() { return (Vec::new(), None); }
         let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _)| table.clone()).collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        (taints, Some(OwedNotice { at, erased }))
+        (taints, Some(OwedNotice { at, t_e, erased }))
     }
 
     /// The taints of `tables` at `at`, where `meta` records `group`, an ancestor's custody group, revoked; none where it
@@ -61,10 +65,10 @@ mod tests {
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {
         let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
         let erased = vec![(docs.clone(), Iid([1; 16])), (notes.clone(), Iid([2; 16])), (docs.clone(), Iid([3; 16]))];
-        let (taints, owed) = Taint::erased(Pos(7), erased.clone());
+        let (taints, owed) = Taint::erased(Pos(7), Timestamp(70), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Pos(7) })));
-        assert_eq!(owed, Some(OwedNotice { at: Pos(7), erased }));
-        assert_eq!(Taint::erased(Pos(7), Vec::new()), (Vec::new(), None));
+        assert_eq!(owed, Some(OwedNotice { at: Pos(7), t_e: Timestamp(70), erased }));
+        assert_eq!(Taint::erased(Pos(7), Timestamp(70), Vec::new()), (Vec::new(), None));
     }
 
     #[test]

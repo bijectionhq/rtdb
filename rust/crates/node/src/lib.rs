@@ -13,7 +13,6 @@ mod node;
 mod backends;
 mod runtime;
 mod metrics;
-mod erasure;
 mod health;
 pub use health::{HealthChecks, HealthResponse};
 #[cfg(feature = "pg-source")]

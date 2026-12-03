@@ -49,7 +49,6 @@ impl MultiDatabase {
             self.require_store_writer_prefix(tenure, head).await?;
             return Ok(None);
         }
-        self.require_destroyed_generation()?;
         self.refresh().await?;
         if self.authority()?.epoch != tenure.epoch || self.state().head != head || self.state().floor != journal_floor {
             return Err(prefix_unsettled("The writer epoch, journal head, or retention floor changed during purge admission"));
@@ -92,7 +91,7 @@ impl MultiDatabase {
 
     pub(super) fn settled_store_writer(&self) -> Result<Tenure> {
         let tenure = self.authority()?;
-        self.require_armed_rotation()?;
+        self.require_armed_erasure()?;
         let state = self.state();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         if writer.acknowledged != state.head {

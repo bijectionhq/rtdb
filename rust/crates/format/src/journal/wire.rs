@@ -22,14 +22,10 @@ enum Kind {
     Pin(Pin),
     #[prost(message, tag = "5")]
     Unpin(Unpin),
-    #[prost(message, tag = "6")]
-    KeyRotate(KeyRotate),
     #[prost(message, tag = "7")]
     Settle(TimedDecision),
     #[prost(message, tag = "8")]
     Refuse(TimedDecision),
-    #[prost(message, tag = "9")]
-    KeyRetirement(KeyRetirement),
     #[prost(message, tag = "10")]
     WriterRelease(Lease),
     #[prost(message, tag = "11")]
@@ -60,14 +56,10 @@ enum Kind {
     Forked(Fork),
     #[prost(message, tag = "26")]
     FormatFloor(FormatFloor),
-    #[prost(message, tag = "27")]
-    GrantAnchor(GrantAnchor),
     #[prost(message, tag = "28")]
     HistoryWindow(HistoryWindow),
     #[prost(message, tag = "29")]
     ForkReleased(ForkReleased),
-    #[prost(message, tag = "30")]
-    NoticeApplied(NoticeApplied),
     #[prost(message, tag = "31")]
     FlushCut(FlushCut),
     #[prost(message, tag = "32")]
@@ -80,6 +72,14 @@ enum Kind {
     Restored(Restored),
     #[prost(message, tag = "36")]
     Beacon(Beacon),
+    #[prost(message, tag = "37")]
+    EraseRecorded(EraseRecorded),
+}
+
+#[derive(Message)]
+struct EraseRecorded {
+    #[prost(uint64, tag = "1")]
+    at: u64,
 }
 
 #[derive(Message)]
@@ -131,15 +131,6 @@ struct FlushCut {
     tx_lsn: u64,
 }
 
-#[derive(Message)]
-struct NoticeApplied {
-    #[prost(bytes, tag = "1")]
-    ancestor: Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    position: u64,
-    #[prost(int64, tag = "3")]
-    erase_by: i64,
-}
 
 #[derive(Message)]
 struct HistoryWindow {
@@ -151,42 +142,6 @@ struct HistoryWindow {
 struct ForkReleased {
     #[prost(bytes, tag = "1")]
     child: Vec<u8>,
-}
-
-#[derive(Message)]
-struct GrantAnchor {
-    #[prost(oneof = "AnchorChange", tags = "1, 2")]
-    change: Option<AnchorChange>,
-}
-
-#[derive(Oneof)]
-enum AnchorChange {
-    #[prost(message, tag = "1")]
-    Issued(GrantIssued),
-    #[prost(message, tag = "2")]
-    Settled(GrantSettled),
-}
-
-#[derive(Message)]
-struct GrantIssued {
-    #[prost(string, tag = "1")]
-    ledger: String,
-    #[prost(bytes, tag = "2")]
-    domain: Vec<u8>,
-    #[prost(uint64, tag = "3")]
-    generation: u64,
-    #[prost(bytes, tag = "4")]
-    digest: Vec<u8>,
-}
-
-#[derive(Message)]
-struct GrantSettled {
-    #[prost(bytes, tag = "1")]
-    digest: Vec<u8>,
-}
-
-fn grant_digest(bytes: Vec<u8>) -> Result<[u8; 32]> {
-    bytes.try_into().map_err(|_| invalid("A grant digest has 32 bytes"))
 }
 
 #[derive(Message)]
@@ -263,28 +218,6 @@ struct Pin {
 struct Unpin {
     #[prost(bytes, tag = "1")]
     id: Vec<u8>,
-}
-
-#[derive(Message)]
-struct KeyRotate {
-    #[prost(uint64, tag = "1")]
-    generation: u64,
-    #[prost(uint64, tag = "2")]
-    at: u64,
-}
-
-#[derive(Message)]
-struct KeyRetirement {
-    #[prost(uint64, tag = "1")]
-    generation: u64,
-    #[prost(uint64, tag = "2")]
-    rotation_lsn: u64,
-    #[prost(sint64, tag = "3")]
-    observed_at: i64,
-    #[prost(sint64, optional, tag = "4")]
-    unreadable_by: Option<i64>,
-    #[prost(bool, tag = "5")]
-    armed: bool,
 }
 
 #[derive(Message)]
@@ -385,21 +318,8 @@ impl TryFrom<&super::Record> for Record {
             Unpin { id } => Kind::Unpin(self::Unpin {
                 id: id.as_bytes().to_vec(),
             }),
-            KeyRotate { generation, at } => Kind::KeyRotate(self::KeyRotate {
-                generation: *generation,
-                at: *at,
-            }),
             Settle { tx_lsn } => Kind::Settle(TimedDecision { tx_lsn: *tx_lsn }),
             Refuse { tx_lsn } => Kind::Refuse(TimedDecision { tx_lsn: *tx_lsn }),
-            KeyRetirement { generation, rotation_lsn, observed_at, unreadable_by, armed } => {
-                Kind::KeyRetirement(self::KeyRetirement {
-                    generation: *generation,
-                    rotation_lsn: *rotation_lsn,
-                    observed_at: *observed_at,
-                    unreadable_by: *unreadable_by,
-                    armed: *armed,
-                })
-            }
             WriterRelease { lease_until } => Kind::WriterRelease(self::Lease { until: *lease_until }),
             HoldingRelease { hold, lease_until } => Kind::HoldingRelease(self::HoldingRelease {
                 hold: hold.to_vec(), lease_until: *lease_until,
@@ -436,17 +356,7 @@ impl TryFrom<&super::Record> for Record {
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
             Beacon => Kind::Beacon(self::Beacon {}),
-            NoticeApplied { ancestor, position, erase_by } => Kind::NoticeApplied(self::NoticeApplied {
-                ancestor: ancestor.as_bytes().to_vec(), position: *position, erase_by: *erase_by,
-            }),
-            GrantAnchor(anchor) => Kind::GrantAnchor(self::GrantAnchor {
-                change: Some(match anchor {
-                    super::GrantAnchor::Issued { ledger, key, digest } => AnchorChange::Issued(GrantIssued {
-                        ledger: ledger.clone(), domain: key.domain.to_vec(), generation: key.generation, digest: digest.to_vec(),
-                    }),
-                    super::GrantAnchor::Settled { digest } => AnchorChange::Settled(GrantSettled { digest: digest.to_vec() }),
-                }),
-            }),
+            EraseRecorded { at } => Kind::EraseRecorded(self::EraseRecorded { at: *at }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -489,22 +399,11 @@ impl TryFrom<Record> for super::Record {
                 Kind::Unpin(unpin) => Self::Unpin {
                     id: uuid(&unpin.id)?,
                 },
-                Kind::KeyRotate(rotation) => Self::KeyRotate {
-                    generation: rotation.generation,
-                    at: rotation.at,
-                },
                 Kind::Settle(decision) => Self::Settle {
                     tx_lsn: decision.tx_lsn,
                 },
                 Kind::Refuse(decision) => Self::Refuse {
                     tx_lsn: decision.tx_lsn,
-                },
-                Kind::KeyRetirement(retirement) => Self::KeyRetirement {
-                    generation: retirement.generation,
-                    rotation_lsn: retirement.rotation_lsn,
-                    observed_at: retirement.observed_at,
-                    unreadable_by: retirement.unreadable_by,
-                    armed: retirement.armed,
                 },
                 Kind::WriterRelease(release) => Self::WriterRelease { lease_until: release.until },
                 Kind::HoldingRelease(release) => Self::HoldingRelease {
@@ -561,20 +460,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
                 Kind::Beacon(_) => Self::Beacon,
-                Kind::NoticeApplied(applied) => Self::NoticeApplied {
-                    ancestor: uuid(&applied.ancestor)?, position: applied.position, erase_by: applied.erase_by,
-                },
-                Kind::GrantAnchor(anchor) => Self::GrantAnchor(match anchor.change.ok_or_else(|| invalid("A grant anchor records its change"))? {
-                    AnchorChange::Issued(issued) => super::GrantAnchor::Issued {
-                        ledger: issued.ledger,
-                        key: super::GrantKey {
-                            domain: issued.domain.try_into().map_err(|_| invalid("A grant's key domain has 32 bytes"))?,
-                            generation: issued.generation,
-                        },
-                        digest: grant_digest(issued.digest)?,
-                    },
-                    AnchorChange::Settled(settled) => super::GrantAnchor::Settled { digest: grant_digest(settled.digest)? },
-                }),
+                Kind::EraseRecorded(recorded) => Self::EraseRecorded { at: recorded.at },
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
                     change: match hold.change.ok_or_else(|| invalid("A Store hold records its ordered change"))? {

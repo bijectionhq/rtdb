@@ -4,14 +4,12 @@
 
 use std::sync::Arc;
 
-use rtdb_crypt::Context;
-use rtdb_format::journal::{GrantAnchor, Record};
+use rtdb_format::journal::Record;
 use rtdb_index::fold_meta::FoldMetaEffect;
 use rtdb_stream_journal::{
     Epoch, JournalError, Lsn, Page, Record as JournalRecord, Result as JournalResult, StreamId,
 };
 use rtdb_tx::transact::{Effect, TransactionRecord};
-use rtdb_store::DatabaseKeys;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -19,6 +17,7 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
+pub mod epoch_keys;
 mod record_frame;
 pub(crate) mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
@@ -31,7 +30,7 @@ pub(crate) fn retained_charge(payload_len: usize) -> u64 {
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
     pub(crate) id: StreamId,
-    pub(crate) keys: DatabaseKeys,
+    pub(crate) keys: Arc<dyn epoch_keys::JournalKeys>,
     tail: Arc<TailPoll>,
     /// The segment this residence writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
@@ -103,7 +102,6 @@ impl Drop for Polling<'_> {
 
 pub(crate) struct Entry {
     pub(crate) epoch: Epoch,
-    pub(crate) generation: u64,
     pub(crate) record: Record,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
@@ -111,7 +109,7 @@ pub(crate) struct Entry {
 }
 
 impl Stream {
-    pub(crate) fn new(database: Uuid, id: StreamId, keys: DatabaseKeys) -> Self {
+    pub(crate) fn new(database: Uuid, id: StreamId, keys: Arc<dyn epoch_keys::JournalKeys>) -> Self {
         Self { database, id, keys, tail: Arc::default(), seat: None }
     }
 
@@ -167,11 +165,6 @@ impl Stream {
             }
             _ => Err(cell_limits_unset()),
         }
-    }
-
-    /// Creates the first key generation; idempotent, so every residence of the incarnation runs it.
-    pub(crate) async fn create_keys(&self) -> Result<()> {
-        self.keys.create(1).await
     }
 
     /// The linearizable head.
@@ -320,16 +313,14 @@ impl Stream {
         let record = pack_record(&entry.record)?;
         entry.witnessed = self.seat.as_ref().map(|seat| seat.witnessed.unfolded(lsn)).unwrap_or_default();
         let plaintext = encode_entry(entry.epoch.0, &entry.witnessed, &record);
-        let context = Context::Journal { lsn: lsn.0 };
-        let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
+        let bytes = epoch_keys::seal(self.keys.as_ref(), self.database, lsn.0, &plaintext).await?.into();
         Ok(JournalRecord { bytes, masking: masking(&entry.record, settled)? })
     }
 
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
-        let context = Context::Journal { lsn: lsn.0 };
-        let plaintext = self.keys.open(context, bytes).await?;
-        let (epoch, witnessed, record) = decode_entry(&plaintext.bytes)?;
-        Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.generation, record: unpack_record(record)?, witnessed })
+        let plaintext = epoch_keys::open(self.keys.as_ref(), self.database, lsn.0, bytes).await?;
+        let (epoch, witnessed, record) = decode_entry(&plaintext)?;
+        Ok(Entry { epoch: Epoch(epoch), record: unpack_record(record)?, witnessed })
     }
 
     pub(crate) async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
@@ -518,7 +509,7 @@ fn unpack_record(bytes: &[u8]) -> Result<Record> {
 }
 
 /// Whether `record` can change what a cut below its own position reads: a row it erases, custody it revokes or
-/// transfers, a key it destroys (CONTRACT §5a). A reader may serve such a cut from a head behind the journal only
+/// transfers (CONTRACT §5a). A reader may serve such a cut from a head behind the journal only
 /// while no masking record lies between that head and the journal's.
 /// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
 /// A `Settle` is classified by `settled`, the effects it takes hold of, which only its writer knows.
@@ -532,17 +523,11 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         },
         Record::Settle { .. } => settles()?,
         Record::Refuse { .. } => false,
-        Record::NoticeApplied { .. } => true,
-        // The unarmed record only persists the observed deadline; arming it schedules the generation's destruction.
-        Record::KeyRetirement { armed, .. } => *armed,
-        // The anchor doesn't fix the condemnation: one appended for a clean pass that a live name refused is reused,
-        // without a new record, by a later pass that destroys at the erasure deadline whatever still names the key.
-        Record::GrantAnchor(GrantAnchor::Issued { .. }) => true,
-        Record::GrantAnchor(GrantAnchor::Settled { .. }) => false,
+        // The erase it arms masked when it committed.
+        Record::EraseRecorded { .. } => false,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
         Record::Announce(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
-        Record::KeyRotate { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
@@ -570,10 +555,9 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     match change {
         FoldMetaEffect::RevokeCustodyGroup { .. } | FoldMetaEffect::NativeCustodyTransfer { .. }
         | FoldMetaEffect::NativeDependentCustody(_) => true,
-        FoldMetaEffect::NoticeApplied { .. } | FoldMetaEffect::GrantIssued { .. } => true,
         FoldMetaEffect::CustodyRelease(_) => false,
         FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. } => false,
-        FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::GrantSettled { .. } => false,
+        FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::DetachDatabase { .. } => false,
         // A cut below the head reads the definitions in force at its own system time.
         FoldMetaEffect::Define { .. } => false,
         FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
@@ -676,16 +660,13 @@ mod tests {
     }
 
     #[test]
-    fn erases_custody_revocations_and_key_destructions_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
+    fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
         use rtdb_types::{EntityId, Interval, TableRef};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
 
         assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
         assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
-        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::NoticeApplied {
-            ancestor: [6; 16], position: 7, erase_by: rtdb_types::Timestamp(8),
-        })));
         assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
         assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
         for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 },
@@ -694,16 +675,9 @@ mod tests {
             assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
         }
 
-        let retirement = |armed| Record::KeyRetirement { generation: 2, rotation_lsn: 3, observed_at: 4, unreadable_by: Some(5), armed };
-        for record in [retirement(true),
-            Record::NoticeApplied { ancestor: Uuid::from_u128(6), position: 7, erase_by: 8 },
-            Record::GrantAnchor(GrantAnchor::Issued { ledger: "keys".into(), key: rtdb_format::journal::GrantKey { domain: [9; 32], generation: 2 }, digest: [1; 32] })]
-        {
-            assert!(masking(&record, None).unwrap(), "{record:?}");
-        }
-        for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::KeyRotate { generation: 2, at: 3 },
-            Record::Removed { names: Vec::new() }, announce(), retirement(false), Record::HistoryWindow { micros: 5 },
-            Record::FormatFloor { version: 2 }, Record::GrantAnchor(GrantAnchor::Settled { digest: [1; 32] })]
+        for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
+            Record::Removed { names: Vec::new() }, announce(), Record::HistoryWindow { micros: 5 },
+            Record::FormatFloor { version: 2 }]
         {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
@@ -725,16 +699,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grant_anchor_masks_whichever_condemnation_destroys_under_it() {
-        let key = rtdb_format::journal::GrantKey { domain: [9; 32], generation: 2 };
-        for ledger in ["domain", "database"] {
-            let issued = Record::GrantAnchor(GrantAnchor::Issued { ledger: ledger.into(), key, digest: [1; 32] });
-            assert!(masking(&issued, None).unwrap(), "{issued:?}");
-        }
-        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::from(&GrantAnchor::Issued { ledger: "domain".into(), key, digest: [1; 32] }))));
-    }
-
-    #[test]
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
         let last_masking = |tail: &[Record]| (committed + 1..).zip(tail)
@@ -746,14 +710,14 @@ mod tests {
         let head = crate::multi::QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 
-        let tail = [Record::HistoryWindow { micros: 1 }, Record::NoticeApplied { ancestor: Uuid::from_u128(6), position: 7, erase_by: 8 }];
+        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None }];
         let head = crate::multi::QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
         assert!(!head.agrees_through(committed).unwrap());
     }
 
     fn announce() -> Record {
         Record::Announce(rtdb_types::kernel::Announce {
-            through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, keys: Vec::new(), chain: [2; 32], fold: [3; 32],
+            through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_types::Timestamp(4),
         })
     }

@@ -218,14 +218,9 @@ entity TrieCatalog {
     -- A change feed from an old position reads only the files whose range meets the positions it asks for, starting with the one that starts lowest, so it reads no file that ends before it.
     -- Its leaf entries retain the data, metadata and derived object digests of the files live at that cut.
     -- A file's summary records only the first four bytes of its lowest and highest `iid`, and a point read skips a file whose prefixes exclude its `iid`'s; the full `iid`s, their range and their filter stay in the sealed meta file.
-    -- An object's digest covers its sealed bytes, and its entry records its plaintext length and the `(incarnation, generation)` that sealed it.
+    -- An object's digest covers its sealed bytes, and its entry records its plaintext length and the lineage, publication keyring and object ordinal that sealed it.
     -- A page reference's digest covers the page's plaintext encoding, so replay re-derives it; a page is verified twice, by its envelope's AEAD bound to its object key and then by that digest.
-    -- Page names are create-only, so a page re-sealed under another generation takes a new name.
-    -- The top page counts the live objects under each `(incarnation, generation)`, from the file references themselves, so a fork child counts its inherited files under the parent's generation; the count has one entry per generation, however many files.
-    -- The top page also records the generations its pages may be sealed under, per table, for its fold metadata pages, for its schema page and for its stats page, and their union.
-    -- While some page is sealed under a generation other than the one a root is announced under, an earlier one of the incarnation or one a fork child inherited from its parent, each root re-seals a bounded number of bytes of those pages under new names, the tables whose oldest generation is oldest first, with no more memory charged than that bound.
-    -- The choice is a function of the image and the stored pages alone, so the holder and replay derive the same root.
-    -- Re-sealing ends once no page is sealed under anything but the root's generation, so a fork child drains its parent's generation without rotating.
+    -- Page names are create-only, and a page is written once, sealed under the keyring of the root that first wrote it; a later root that keeps the page refers to it as written.
     -- A top page is stored under its digest as well as its name, so two roots at the same `through` are distinct objects.
     -- The digest in its object name is keyed by the lineage's object-name key, so the name confirms no guess at the page; the page and its root record still carry the plain digest, σ_cat.
     -- For a position range with an exclusive start below its inclusive end, the feed selects files ending above the start and starting at or below the end.

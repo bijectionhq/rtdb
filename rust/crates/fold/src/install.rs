@@ -1,4 +1,4 @@
-use rtdb_types::{TableRef, kernel::{Entry, Incarnation, KeyName}};
+use rtdb_types::{TableRef, kernel::{Entry, Incarnation}};
 
 use crate::{
     admission_bounds::{SuffixVerdict, announced_in_evidence, fold_matches, suffix_verdict},
@@ -96,21 +96,20 @@ pub struct Evidence {
 pub struct CandidateSummary<'a> {
     pub evidence: Option<Evidence>,
     pub announce_at: u64,
-    pub announced: &'a ImageHeader<'a>,
-    pub decoded: &'a ImageHeader<'a>,
+    pub announced: &'a ImageHeader,
+    pub decoded: &'a ImageHeader,
     pub current_codec: u64,
     pub target: u64,
     pub suffix: Option<(u64, u64)>,
     pub tables: &'a [ImageTable],
 }
 
-pub struct ImageHeader<'a> {
+pub struct ImageHeader {
     pub incarnation: Incarnation,
     pub through: u64,
     pub chain: Digest,
     pub root: Digest,
     pub codec: u64,
-    pub keys: &'a [KeyName],
     pub fold: Digest,
 }
 
@@ -160,7 +159,6 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     if announced.through != decoded.through
         || announced.chain != decoded.chain
         || announced.codec != decoded.codec
-        || announced.keys != decoded.keys
     {
         return Err(Refusal::HeaderMismatch);
     }
@@ -188,7 +186,7 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
 pub struct Candidate<'a, V> {
     pub evidence: Option<Evidence>,
     pub announce_at: u64,
-    pub announced: ImageHeader<'a>,
+    pub announced: ImageHeader,
     pub current_codec: u64,
     pub target: u64,
     pub target_chain: Digest,
@@ -252,13 +250,12 @@ impl ReplayCursor {
     }
 }
 
-fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader<'_> {
+fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader {
     ImageHeader {
         incarnation: decoded.capture.incarnation,
         through: decoded.capture.through,
         chain: decoded.capture.chain,
         root: decoded.root,
-        keys: &decoded.keys,
         codec: decoded.version,
         fold: decoded.fold,
     }
@@ -268,7 +265,7 @@ fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader<'_> {
 pub fn replay_cursor<M>(
     evidence: Evidence,
     announce_at: u64,
-    announced: &ImageHeader<'_>,
+    announced: &ImageHeader,
     current_codec: u64,
     decoded: &Decoded<M>,
 ) -> Result<ReplayCursor, Refusal> {
@@ -333,7 +330,6 @@ pub fn verify_cut<M: Machine>(
                 || announce.chain != header.chain
                 || announce.root != header.root
                 || announce.codec != header.codec
-                || announce.keys.as_slice() != header.keys
                 || announce.fold != header.fold
             {
                 return Err(Refusal::Unannounced);
@@ -408,24 +404,20 @@ pub fn genesis<M: Machine>(
 mod tests {
     use super::*;
 
-    fn header() -> ImageHeader<'static> {
+    fn header() -> ImageHeader {
         ImageHeader {
             incarnation: Incarnation([1; 32]),
             through: 5,
             chain: [2; 32],
             root: [3; 32],
             codec: 4,
-            keys: &[KeyName {
-                domain: Incarnation([5; 32]),
-                generation: 1,
-            }],
             fold: [6; 32],
         }
     }
 
     fn summary<'a>(
-        announced: &'a ImageHeader<'a>,
-        decoded: &'a ImageHeader<'a>,
+        announced: &'a ImageHeader,
+        decoded: &'a ImageHeader,
     ) -> CandidateSummary<'a> {
         CandidateSummary {
             evidence: Some(Evidence {
@@ -494,10 +486,6 @@ mod tests {
             Err(Refusal::FoldMismatch)
         );
         let mismatched = ImageHeader {
-            keys: &[KeyName {
-                domain: Incarnation([8; 32]),
-                generation: 1,
-            }],
             ..header()
         };
         assert_eq!(
@@ -560,7 +548,6 @@ mod tests {
             through: Pos(1),
             root: [2; 32],
             codec: 4,
-            keys: vec![],
             chain: base.chain,
             fold: [3; 32],
             t_through: rtdb_types::Timestamp(1),
@@ -584,7 +571,6 @@ mod tests {
                 chain: base.chain,
                 root: [2; 32],
                 codec: 4,
-                keys: &[],
                 fold: [3; 32],
             },
             current_codec: 5,
@@ -597,7 +583,6 @@ mod tests {
             machine: Count(1),
             intake: crate::intake::Watermarks::default(),
             version: 4,
-            keys: vec![],
             root: [2; 32],
             fold: [3; 32],
             tables: vec![],
@@ -642,7 +627,7 @@ mod tests {
 
     #[test]
     fn successor_requires_a_fresh_incarnation_and_the_exact_predecessor_cut() {
-        use rtdb_types::kernel::{Cut, Lineage, Pos};
+        use rtdb_types::kernel::{Cut, ForkEdge, Pos};
 
         let predecessor = Incarnation([1; 32]);
         let successor = Incarnation([2; 32]);
@@ -654,7 +639,6 @@ mod tests {
                 chain: cursor.chain(),
                 root: [3; 32],
                 codec: 4,
-                keys: &[],
                 fold: [5; 32],
             };
             verify_cut(
@@ -677,7 +661,6 @@ mod tests {
                     machine: Count(0),
                     intake: crate::intake::Watermarks::default(),
                     version: 4,
-                    keys: vec![],
                     root: [3; 32],
                     fold: [5; 32],
                     tables: vec![],
@@ -689,7 +672,7 @@ mod tests {
             framed(
                 1,
                 &Cursor::new(successor),
-                Entry::Lineage(Lineage {
+                Entry::Lineage(ForkEdge {
                     predecessor: Cut {
                         incarnation: predecessor,
                         through,

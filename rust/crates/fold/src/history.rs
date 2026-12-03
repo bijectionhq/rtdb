@@ -310,7 +310,6 @@ mod tests {
                         through,
                         root: [2; 32],
                         codec: 4,
-                        keys: vec![],
                         chain,
                         fold: [3; 32],
                         t_through: rtdb_types::Timestamp(0),

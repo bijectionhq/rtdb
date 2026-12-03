@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rtdb_storage::sealing::unit_keys::UNIT_KEY_LEASE;
+use rtdb_storage::sealing::keyrings::L_KEY;
 use rtdb_types::{Result, Timestamp};
 
 use super::FoldMeta;
@@ -11,13 +11,13 @@ use super::FoldMeta;
 /// erasure deadline, the eraser's and each descendant's, is capped at that time plus this bound.
 pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// What a key's destruction leaves before its erasure deadline beyond [`UNIT_KEY_LEASE`]: the destroy pass's own
+/// What a key's destruction leaves before its erasure deadline beyond [`L_KEY`]: the destroy pass's own
 /// duration and the clock skew between the destroying node and the nodes still serving the key.
 pub const ERASURE_DESTROY_MARGIN: Duration = Duration::from_secs(10);
 
 /// How long before its erasure deadline a key is destroyed. Another node that unwrapped the key, or cached plaintext
-/// under it, keeps serving until its lease ends, so the destroy time plus [`UNIT_KEY_LEASE`] must not pass δ_e.
-pub const ERASURE_DESTROY_LEAD: Duration = UNIT_KEY_LEASE.saturating_add(ERASURE_DESTROY_MARGIN);
+/// under it, keeps serving until its lease ends, so the destroy time plus [`L_KEY`] must not pass δ_e.
+pub const ERASURE_DESTROY_LEAD: Duration = L_KEY.saturating_add(ERASURE_DESTROY_MARGIN);
 
 /// The latest a key whose erasure deadline is `unreadable_by` may be destroyed.
 pub fn destroy_by(unreadable_by: Timestamp) -> Timestamp {
@@ -57,15 +57,6 @@ impl FoldMeta {
             next.erase_by.insert(position, deadline);
         }
         Ok(next)
-    }
-
-    /// Lowers the newest erase's deadline to an ancestor's `erase_by`: a `NoticeApplied` follows the erase that applies
-    /// the notice, so that a descendant never extends the ancestor's legal deadline.
-    pub(super) fn adopt_erase_by(&mut self, erase_by: Timestamp) {
-        match self.erase_by.get_max().map(|(at, _)| *at) {
-            Some(newest) => self.erase_by = self.erase_by.clone().update_with(newest, erase_by, std::cmp::min),
-            None => { self.erase_by.insert(self.head.basis.position(), erase_by); }
-        }
     }
 
     /// The legal deadline of the erase at `position`, δ_e itself; its key goes by [`destroy_by`] of it.
@@ -114,7 +105,7 @@ mod tests {
     #[test]
     fn a_key_destroyed_at_its_destroy_time_stops_serving_on_every_node_by_its_erasure_deadline() {
         let deadline = Timestamp(1_000_000_000);
-        let lease = i64::try_from(UNIT_KEY_LEASE.as_micros()).unwrap();
+        let lease = i64::try_from(L_KEY.as_micros()).unwrap();
         let margin = i64::try_from(ERASURE_DESTROY_MARGIN.as_micros()).unwrap();
         assert_eq!(destroy_by(deadline).0 + lease + margin, deadline.0);
         assert_eq!(destroy_by(Timestamp::MIN), Timestamp::MIN);

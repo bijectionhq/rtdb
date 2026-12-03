@@ -12,7 +12,8 @@
 //!   appeared since.
 //! - A root that leaves the registry is no longer walked; a read still on it restarts on its database's newest root
 //!   once a file it needs has gone.
-//! - Each pass prunes the database's own sessions whose leases expired, widened by the domain's clock drift.
+//! - Each object a pass deletes has every page punctured in its publication keyring, so no copy of it opens once the
+//!   keyring's leases end, and a keyring goes once nothing it covers is left (IDEAL §5, GC step 5).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,10 +24,10 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::{catalog::{BoundedCatalog, root_name}, fold_meta::MAX_FORK_DEPTH};
-use rtdb_storage::sealing::unit_keys::{unit_key_generation, unit_key_object};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
-use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
+use rtdb_storage::Error as StorageError;
+use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{KeyringId, ObjectRef, Pos, UnitSeal}};
 use uuid::Uuid;
 
 use super::{
@@ -34,13 +35,11 @@ use super::{
     versioned::{Versioned, delete_missing_ok},
 };
 
-mod condemned;
 mod retirements;
 mod root_objects;
 
 pub(crate) use retirements::{Retirement, record as record_retirement};
 
-pub(crate) use condemned::{condemn_copies, copies_owed};
 
 const ROOTS: &str = "roots";
 const PAGES: &str = "catalog";
@@ -82,12 +81,12 @@ pub struct Audit {
 pub enum DisposalProgress {
     /// Something is left; `until` is the earliest instant more of it can go.
     Remaining { until: Timestamp },
-    /// Its registry, its prefixes and its ledgers are all gone.
+    /// Its registry, its prefixes, its erase ledger and its erasure patches are all gone.
     Gone,
 }
 
-/// A registered root: the position it covers, its top digest and the key generations its announcement names.
-pub(crate) type RegisteredRoot = (u64, [u8; 32], Vec<KeyName>);
+/// A registered root: the position it covers and its top digest.
+pub(crate) type RegisteredRoot = (u64, [u8; 32]);
 
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
@@ -123,7 +122,7 @@ pub(crate) async fn register_roots(
     let mut roots: Vec<RegisteredRoot> = roots.into_iter().collect();
     let mut unannounced = Vec::new();
     if let Some(pending) = pending
-        && !roots.iter().any(|(through, digest, _)| (*through, *digest) == (pending.0, pending.1))
+        && !roots.contains(&pending)
     {
         unannounced.push((pending.0, pending.1));
         roots.push(pending);
@@ -150,8 +149,19 @@ impl Registry {
 
     /// The registered roots whose `Announce` was appended before they were registered.
     fn announced(&self) -> impl Iterator<Item = (u64, [u8; 32])> + '_ {
-        self.live.iter().map(|(through, digest, _)| (*through, *digest)).filter(|root| !self.pending.contains(root))
+        self.live.iter().copied().filter(|root| !self.pending.contains(root))
     }
+}
+
+/// The tenure `inc`'s registry was last written under, zero for one with no registry.
+pub(crate) async fn registered_tenure(store: &dyn ObjectStore, inc: Uuid) -> Result<u64> {
+    Ok(read_registry(store, inc).await?.map_or(0, |registry| registry.epoch))
+}
+
+/// Every root `inc`'s registry names, registered or pinned; read only.
+pub(crate) async fn named_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<Vec<ObjectRef>> {
+    Ok(read_registry(store, inc).await?
+        .map_or_else(Vec::new, |registry| registry.walked().map(|(through, digest)| root_ref(inc, *through, *digest)).collect()))
 }
 
 /// `inc`'s registry, if it has one.
@@ -159,124 +169,11 @@ async fn read_registry(store: &dyn ObjectStore, inc: Uuid) -> Result<Option<Regi
     registry(inc).read(store).await?.bytes.map(|bytes| decode_registry(&bytes)).transpose()
 }
 
-/// The key generations every incarnation's registered and pinned roots name. A fork child's root names the parent's
-/// generations its inherited files and pages are sealed under.
-pub(crate) async fn named_generations(store: &dyn ObjectStore) -> Result<BTreeSet<KeyName>> {
-    let mut named = BTreeSet::new();
-    for (_, registry) in registries(store).await? {
-        named.extend(registry.walked().flat_map(|(_, _, keys)| keys.iter().copied()));
-    }
-    Ok(named)
-}
 
-/// For each generation a registered or pinned root names, the incarnations whose registries hold such a root.
-pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMap<KeyName, BTreeSet<Uuid>>> {
-    let mut namers: BTreeMap<KeyName, BTreeSet<Uuid>> = BTreeMap::new();
-    for (inc, registry) in registries(store).await? {
-        let registered = registry.live.iter().chain(registry.pins.iter().map(|pin| &pin.root));
-        for key in registered.flat_map(|(_, _, keys)| keys.iter().copied()) {
-            namers.entry(key).or_default().insert(inc);
-        }
-    }
-    Ok(namers)
-}
-
-/// The incarnations whose newest registered root records `ancestor` among its fork ancestors, or descends from a lost
-/// incarnation `ancestor` succeeded, with fewer of its erasure notices applied than through `through`.
-pub(crate) async fn notice_laggards(
-    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, through: u64,
-) -> Result<BTreeSet<Uuid>> {
-    let mut laggards = BTreeSet::new();
-    let links = crate::domain::lost_successors(store.as_ref()).await?;
-    for (inc, registry) in registries(store.as_ref()).await? {
-        if inc == ancestor { continue; }
-        let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
-        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, object_names(secrets, inc).await?, Arc::clone(&cache)).await?;
-        let lags = catalog.fold_meta()?.is_some_and(|meta| {
-            let as_ancestor = meta.ancestors().iter().find(|entry| entry.incarnation == *ancestor.as_bytes());
-            match as_ancestor {
-                Some(entry) => entry.applied < through,
-                None => meta.ancestors().iter()
-                    .any(|entry| crate::domain::successor_chain(&links, Uuid::from_bytes(entry.incarnation)).contains(&ancestor))
-                    && meta.successor_applied(*ancestor.as_bytes()) < through,
-            }
-        });
-        if lags {
-            laggards.insert(inc);
-        }
-    }
-    Ok(laggards)
-}
-
-/// The incarnations whose newest registered root descends from `ancestor` and still reads `group`, the ancestor's
-/// custody group. A root's ancestors list every ancestor, not only the parent, so a descendant is found whether or not
-/// the incarnations between them are pinned, registered or ended; its fold carries the group only if it forked after
-/// the group's creation, and it reads the group's rows until it revokes the group itself.
-pub(crate) async fn custody_readers(
-    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, group: [u8; 16],
-) -> Result<BTreeSet<Uuid>> {
-    let mut readers = BTreeSet::new();
-    for (inc, registry) in registries(store.as_ref()).await? {
-        if inc == ancestor { continue; }
-        let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
-        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, object_names(secrets, inc).await?, Arc::clone(&cache)).await?;
-        let reads = catalog.fold_meta()?.is_some_and(|meta| {
-            meta.ancestors().iter().any(|entry| entry.incarnation == *ancestor.as_bytes())
-                && meta.custody_origin(group) == Some(*ancestor.as_bytes())
-                && meta.custody_revocation(group).is_none()
-        });
-        if reads {
-            readers.insert(inc);
-        }
-    }
-    Ok(readers)
-}
-
-/// Whether `inc`'s newest registered root has applied fewer of an ancestor's erasure notices than that ancestor wrote.
-pub(crate) async fn owes_notices(
-    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, domain: &str, inc: Uuid,
-) -> Result<bool> {
-    let Some(bytes) = registry(inc).read(store.as_ref()).await?.bytes else { return Ok(false) };
-    let Some((at, digest, _)) = decode_registry(&bytes)?.live.into_iter().max_by_key(|(at, _, _)| *at) else { return Ok(false) };
-    let catalog = BoundedCatalog::install(root_ref(inc, at, digest), store, object_names(secrets, inc).await?, cache).await?;
-    let Some(meta) = catalog.fold_meta()? else { return Ok(false) };
-    let links = crate::domain::lost_successors(store.as_ref()).await?;
-    let mut lines: Vec<(Uuid, u64)> = meta.ancestors().iter()
-        .map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.applied)).collect();
-    for ancestor in meta.ancestors() {
-        for successor in crate::domain::successor_chain(&links, Uuid::from_bytes(ancestor.incarnation)) {
-            if successor != inc && !lines.iter().any(|(line, _)| *line == successor) {
-                lines.push((successor, meta.successor_applied(*successor.as_bytes())));
-            }
-        }
-    }
-    for (line, applied) in lines {
-        let listed = crate::multi::notices::listed(store.as_ref(), domain, line).await?;
-        if listed.last().is_some_and(|(position, _)| *position > applied) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-async fn registries(store: &dyn ObjectStore) -> Result<Vec<(Uuid, Registry)>> {
-    let mut registries = Vec::new();
-    for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
-        let mut parts = object.key.as_str().split('/');
-        let (Some(ROOTS), Some(inc)) = (parts.next(), parts.next()) else { continue };
-        let Ok(inc) = Uuid::try_parse(inc) else { continue };
-        let Some(bytes) = registry(inc).read(store).await?.bytes else { continue };
-        registries.push((inc, decode_registry(&bytes)?));
-    }
-    Ok(registries)
-}
-
-/// The keys `inc`'s registered root through `through` with top digest `digest` names, or `None` when it is not registered.
-pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<Option<Vec<KeyName>>> {
-    let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(None) };
-    Ok(decode_registry(&bytes)?.live.into_iter()
-        .find(|(registered, top, _)| (*registered, *top) == (through, digest))
-        .map(|(_, _, keys)| keys))
+/// Whether `inc`'s root through `through` with top digest `digest` is registered.
+pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
+    let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(false) };
+    Ok(decode_registry(&bytes)?.live.contains(&(through, digest)))
 }
 
 /// Deregisters every root of the disposed `inc`; a read still on one restarts on a live root when a file goes.
@@ -337,15 +234,9 @@ fn encode_registry(registry: &Registry) -> Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
-fn encode_root(bytes: &mut Vec<u8>, (through, digest, keys): &RegisteredRoot) -> Result<()> {
+fn encode_root(bytes: &mut Vec<u8>, (through, digest): &RegisteredRoot) -> Result<()> {
     bytes.extend_from_slice(&through.to_be_bytes());
     bytes.extend_from_slice(digest);
-    let count = u16::try_from(keys.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "A root names too many keys"))?;
-    bytes.extend_from_slice(&count.to_be_bytes());
-    for key in keys {
-        bytes.extend_from_slice(&key.domain.0);
-        bytes.extend_from_slice(&key.generation.to_be_bytes());
-    }
     Ok(())
 }
 
@@ -383,15 +274,7 @@ fn decode_registry(bytes: &[u8]) -> Result<Registry> {
 fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
     let (through, tail) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
     let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
-    let (count, mut tail) = tail.split_first_chunk::<2>().ok_or_else(malformed)?;
-    let mut keys = Vec::new();
-    for _ in 0..u16::from_be_bytes(*count) {
-        let (domain, after) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
-        let (generation, after) = after.split_first_chunk::<8>().ok_or_else(malformed)?;
-        keys.push(KeyName { domain: Incarnation(*domain), generation: u64::from_be_bytes(*generation) });
-        tail = after;
-    }
-    Ok(((u64::from_be_bytes(*through), *digest, keys), tail))
+    Ok(((u64::from_be_bytes(*through), *digest), tail))
 }
 
 fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
@@ -411,11 +294,6 @@ struct DbRoot {
 }
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
-
-/// A root, identified for the walked set; `ObjectRef` has no order.
-fn identity(root: &ObjectRef) -> (Vec<u8>, u64, [u8; 32]) {
-    (root.name.incarnation.0.to_vec(), root.name.seq, root.digest)
-}
 
 /// A current root of a lineage member: the database whose root it is, its announced position and its top digest.
 type Root = (Uuid, u64, [u8; 32]);
@@ -503,7 +381,7 @@ async fn current_roots(
         roots.extend(edge.pinned().map(|(at, digest)| (member, *at, *digest)));
     }
     if let Some(registry) = read_registry(store, member).await? {
-        roots.extend(registry.walked().map(|(through, digest, _)| (member, *through, *digest)));
+        roots.extend(registry.walked().map(|(through, digest)| (member, *through, *digest)));
     }
     if super::disposed(store, member).await? {
         return Ok(true);
@@ -524,7 +402,7 @@ impl DomainStorage {
     /// Whether `inc`'s root through `through` with top digest `digest` is still registered, so that collection walks from it.
     /// A reader leases a root first and checks this second: once both hold, collection can no longer take the root's files.
     pub async fn root_registered(&self, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
-        Ok(registered_root(self.store.as_ref(), inc, through, digest).await?.is_some())
+        registered_root(self.store.as_ref(), inc, through, digest).await
     }
 
     /// One collection pass of `db` (IDEAL §5), run by each event that may let one of its files go: a root cut's
@@ -540,7 +418,6 @@ impl DomainStorage {
         if super::disposed(self.store.as_ref(), db).await? {
             return Ok(self.dispose_pass(db).await?.0);
         }
-        self.prune_sessions(db).await?;
         let mut family = Family::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db).await?;
         collected.deleted += self.collect_orphans(&mut family, db).await?;
@@ -574,12 +451,6 @@ impl DomainStorage {
             }
             let mut left = false;
             for key in record.retired()? {
-                // A unit key that still wraps a live generation is the keyring step's, not the record's.
-                if let Some(generation) = unit_key_generation(&key)
-                    && !self.keys.destroyed(generation).await?
-                {
-                    continue;
-                }
                 family.refresh(db).await?;
                 if family.holds_before(db, record.at) {
                     left = true;
@@ -589,9 +460,10 @@ impl DomainStorage {
                     left = true;
                     continue;
                 }
+                let seal = self.seal_of(&key).await?;
                 delete_missing_ok(store, &key).await?;
                 if let Some(tags) = tags.get(&key) { super::tags::untag(store, tags).await?; }
-                deleted.push(key);
+                deleted.push((key, seal));
             }
             if left {
                 collected.pending += 1;
@@ -600,13 +472,71 @@ impl DomainStorage {
             }
         }
         collected.deleted += deleted.len();
-        self.puncture_retired(db, &deleted).await?;
+        self.puncture_retired(db, &deleted, BTreeSet::new()).await?;
         Ok(collected)
     }
 
-    /// The keyring step of IDEAL §5 GC: punctures, in `db`'s keyring, the keys of the objects this pass deleted, and
-    /// deletes a keyring once its objects are gone. A no-op until the keyring lane lands (`eg-w4/keyring`).
-    async fn puncture_retired(&self, _db: Uuid, _deleted: &[ObjectKey]) -> Result<()> {
+    /// The seal of `key` while it is stored, read before the collector deletes it: `None` for an object sealed under
+    /// no keyring, or one already gone.
+    async fn seal_of(&self, key: &ObjectKey) -> Result<Option<UnitSeal>> {
+        if !rtdb_storage::sealing::unit_store::is_unit(key) {
+            return Ok(None);
+        }
+        match self.units.seal_of(key).await {
+            Ok(seal) => Ok(Some(seal)),
+            Err(StorageError::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The keyring step of IDEAL §5 GC: punctures, in its keyring, every page of each object this pass deleted, so that
+    /// no copy of it opens once the keyring's leases end; then retires each keyring those objects, or the tags in
+    /// `tagged`, name once nothing it covers is left.
+    /// A published keyring names its objects, and is retired once none of them is stored. One that names none is
+    /// retired once no tag of `db` names it, since no root reaches its objects and only `db`'s writers tag with it.
+    /// A keyring the key home no longer holds, or never held, is passed over.
+    async fn puncture_retired(
+        &self, db: Uuid, deleted: &[(ObjectKey, Option<UnitSeal>)], tagged: BTreeSet<KeyringId>,
+    ) -> Result<()> {
+        let keys = self.units.keys();
+        let mut rings: BTreeMap<KeyringId, Vec<(&ObjectKey, UnitSeal)>> = tagged.into_iter().map(|ring| (ring, Vec::new())).collect();
+        for (key, seal) in deleted {
+            if let Some(seal) = seal {
+                rings.entry(seal.ring()).or_default().push((key, *seal));
+            }
+        }
+        if rings.is_empty() {
+            return Ok(());
+        }
+        let mut remaining_tags = None;
+        for (ring, objects) in rings {
+            let Some(named) = keys.recorded_objects(ring).await? else { continue };
+            for (key, seal) in objects {
+                match keys.puncture_object(key, seal).await {
+                    Ok(()) | Err(StorageError::UnitErased { .. }) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            let emptied = if named.is_empty() {
+                if remaining_tags.is_none() {
+                    remaining_tags = Some(super::tags::of(self.store.as_ref(), db).await?);
+                }
+                !remaining_tags.iter().flat_map(|tags| tags.values()).flatten().any(|tag| tag.ring == Some(ring))
+            } else {
+                let mut emptied = true;
+                for name in named {
+                    match self.store.head_fresh(&ObjectKey::new(name)?).await {
+                        Err(StorageError::MissingObject(_)) => {}
+                        Ok(_) => { emptied = false; break; }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                emptied
+            };
+            if emptied {
+                keys.retire(ring).await?;
+            }
+        }
         Ok(())
     }
 
@@ -627,7 +557,7 @@ impl DomainStorage {
             return Ok(0);
         }
         let kept = self.unrooted(db).await?;
-        let mut deleted = 0;
+        let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
         for (key, tags) in ended {
             if kept.contains(key) { continue; }
             family.refresh(db).await?;
@@ -635,11 +565,14 @@ impl DomainStorage {
                 super::tags::untag(store, tags).await?;
                 continue;
             }
+            let seal = self.seal_of(key).await?;
             delete_missing_ok(store, key).await?;
             super::tags::untag(store, tags).await?;
-            deleted += 1;
+            rings.extend(tags.iter().filter_map(|tag| tag.ring));
+            deleted.push((key.clone(), seal));
         }
-        Ok(deleted)
+        self.puncture_retired(db, &deleted, rings).await?;
+        Ok(deleted.len())
     }
 
     /// Whether `key` is the object of a root of `db` that is current: one root retirement, not its tag, governs.
@@ -662,7 +595,7 @@ impl DomainStorage {
     async fn unrooted(&self, db: Uuid) -> Result<BTreeSet<ObjectKey>> {
         let store = self.store.as_ref();
         let registered = read_registry(store, db).await?
-            .and_then(|registry| registry.live.iter().map(|(through, _, _)| *through).max());
+            .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
         let cut = crate::multi::roots::newest_root(store, db).await?.map(|root| root.announce.through.0);
         let newest = registered.max(cut);
         let entries = super::unrooted::entries(store, db).await?;
@@ -729,7 +662,7 @@ impl DomainStorage {
         }
         let mut roots: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         if let Some(registry) = read_registry(store, inc).await? {
-            roots.extend(registry.live.iter().map(|(through, digest, _)| (*through, *digest)));
+            roots.extend(registry.live.iter().copied());
         }
         if let Some(root) = crate::multi::roots::newest_root(store, inc).await? {
             roots.insert((root.announce.through.0, root.announce.root));
@@ -774,12 +707,19 @@ impl DomainStorage {
     async fn sweep_disposed(&self, family: &mut Family<'_>, inc: Uuid) -> Result<(usize, bool)> {
         let store = self.store.as_ref();
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
-        let prefixes = [
+        let mut prefixes = vec![
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
-            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), super::unrooted::manifest_prefix(inc),
+            super::unrooted::manifest_prefix(inc),
             super::tags::prefix(inc), retirements::records_prefix(inc),
         ];
-        let (mut deleted, mut kept) = (0, false);
+        // A descendant reads `inc`'s erase ledger by reference and follows the successors that name its patches; every
+        // descendant hangs under a fork child that the lineage manifest still lists.
+        let ledger_kept = !super::lineage::lineage(store, inc).await?.children.is_empty();
+        if !ledger_kept {
+            prefixes.extend(super::erase_ledger::prefixes(self.domain.as_str(), inc));
+            prefixes.push(super::erasure::patch_prefix(self.domain.as_str(), inc));
+        }
+        let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
         for prefix in prefixes {
             for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
                 family.refresh(inc).await?;
@@ -790,15 +730,19 @@ impl DomainStorage {
                 if !super::disposed(store, inc).await? {
                     return Err(Anomaly::fault("rtdb/not-disposed", "A disposed incarnation is no longer marked disposed"));
                 }
+                let seal = self.seal_of(&object.key).await?;
                 delete_missing_ok(store, &object.key).await?;
-                deleted += 1;
+                deleted.push((object.key, seal));
             }
         }
-        Ok((deleted, !kept && registry(inc).read(store).await?.bytes.is_none()))
+        self.puncture_retired(inc, &deleted, BTreeSet::new()).await?;
+        Ok((deleted.len(), !kept && registry(inc).read(store).await?.bytes.is_none()))
     }
 
-    /// Removes the swept `inc` from its lineage: its manifest once it has no fork child, and its name from its
-    /// parent's children, which in turn removes a disposed parent's manifest that this leaves childless.
+    /// Removes the swept `inc` from its lineage: its manifest and its birth record once it has no fork child, and its
+    /// name from its parent's children, which in turn removes a disposed parent's that this leaves childless.
+    /// A birth record goes only with the manifest, since a live descendant finds its family's lineage key by walking
+    /// the birth records of every ancestor up to the founder.
     async fn forget_ended(&self, inc: Uuid) -> Result<()> {
         let store = self.store.as_ref();
         let mut ended = inc;
@@ -806,6 +750,7 @@ impl DomainStorage {
             let lineage = super::lineage::lineage(store, ended).await?;
             if !lineage.children.is_empty() { return Ok(()); }
             super::lineage::remove(store, ended).await?;
+            super::lineage_secrets::forget_birth(store, ended).await?;
             let Some(parent) = lineage.parent else { return Ok(()) };
             super::lineage::forget_child(store, parent, ended).await?;
             if !super::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
@@ -833,35 +778,6 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// The incarnations with a lease register.
-    async fn leased(&self) -> Result<BTreeSet<Uuid>> {
-        let ledgers = format!("data/{}/ledger", self.domain.as_str());
-        let mut leased = BTreeSet::new();
-        for object in self.store.list(Some(&ObjectKey::new(ledgers.clone())?)).await? {
-            let inc = object.key.as_str().strip_prefix(&ledgers).and_then(|rest| rest.split('/').nth(1));
-            if let Some(inc) = inc.and_then(|inc| Uuid::try_parse(inc).ok()) {
-                leased.insert(inc);
-            }
-        }
-        Ok(leased)
-    }
-
-    /// Leases that expired at or before this time have lapsed on every node, whatever its clock.
-    fn lease_expiry(&self) -> Timestamp {
-        Timestamp((self.options.clock)().0.saturating_sub(self.options.drift_micros))
-    }
-
-    // part 4: key-ledger sessions go with keyring puncture; until then lapsed ones are pruned.
-    /// Removes the sessions whose leases have lapsed from `db`'s lease register, if it has one.
-    async fn prune_sessions(&self, db: Uuid) -> Result<()> {
-        let register = format!("data/{}/ledger/{}", self.domain.as_str(), db.simple());
-        if self.store.list(Some(&ObjectKey::new(register)?)).await?.is_empty() {
-            return Ok(());
-        }
-        self.ledger(db).await?.prune_expired(self.lease_expiry()).await?;
-        Ok(())
-    }
-
     /// The pages and published files each root reaches.
     async fn reach(&self, roots: &[DbRoot], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
@@ -873,16 +789,13 @@ impl DomainStorage {
                 reachable.insert(key?);
             }
             let catalog = BoundedCatalog::install(*root, &self.store, names, Arc::clone(&cache)).await?;
-            // The summary counts each file and page by the incarnation that sealed it, inherited ones included.
-            for key in catalog.fold().sealed_keys().chain(catalog.fold().page_keys()) {
-                reachable.insert(unit_key_object(key)?);
-            }
             let tables: Vec<_> = catalog.tables().cloned().collect();
             for table in tables {
                 for descriptor in catalog.tries(&table).await?.descriptors() {
                     for name in descriptor.object_names() {
                         reachable.insert(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?);
                     }
+                    reachable.extend(super::erasure::successor_objects(self.store.as_ref(), self.units.keys(), descriptor).await?);
                 }
             }
         }

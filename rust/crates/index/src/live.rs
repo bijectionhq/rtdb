@@ -640,6 +640,35 @@ impl LiveTable {
         self.append_with_layout(write, system_time, false)
     }
 
+    /// This table with every non-erase version `erased` hides replaced by a payload-free erase of the same iid at the
+    /// same system time, rebuilt in append order; `None` when it holds none.
+    /// An erase hides only versions at or below its own system time, all of which the ledger erase hides already, so
+    /// the replacement changes no read; it keeps the table's rows non-empty, so its flush still covers the cut.
+    pub fn masking_erased(&self, erased: &crate::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        let mut events = Vec::new();
+        let mut masked = false;
+        for (_, batch) in self.relation.iter() {
+            for row in 0..batch.len() {
+                let mut event = batch.view().read_event(row)?;
+                if !matches!(event.operation, StoredOperation::Erase) && erased.hides(event.iid, event.system_from) {
+                    event.operation = StoredOperation::Erase;
+                    event.valid_time = Interval::ALL;
+                    event.recency = None;
+                    masked = true;
+                }
+                events.push(event);
+            }
+        }
+        if !masked { return Ok(None); }
+        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
+            let rows = IndexBatch::copy_events(group, &self.column_types, memory)?;
+            let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
+            rebuilt = rebuilt.append(&write, group[0].system_from)?;
+        }
+        Ok(Some(rebuilt))
+    }
+
     fn append_with_layout(&self, write: &TableWrite, system_time: Timestamp, pack: bool) -> Result<Self> {
         let mut next = self.with_appended_schema(&write.column_types, system_time)?;
         if !write.declared_columns.is_empty() {
@@ -1319,6 +1348,18 @@ impl FrozenLive {
     /// Every frozen batch: the `rtdb$batches` rows the flush writes.
     pub fn batches(&self) -> &BTreeMap<u64, LiveBatch> { &self.batches }
     pub fn is_empty(&self) -> bool { self.tables.is_empty() }
+
+    /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
+    pub fn masking_erased(&self, erased: &crate::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut tables = self.tables.clone();
+        for (table, live) in &self.tables {
+            let Some(iids) = erased.table(table) else { continue };
+            if let Some(rebuilt) = live.masking_erased(iids, memory)? {
+                tables.insert(table.clone(), Arc::new(rebuilt));
+            }
+        }
+        Ok(Self { tables, ..self.clone() })
+    }
 }
 
 #[derive(Clone)]

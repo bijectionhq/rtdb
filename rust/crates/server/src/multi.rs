@@ -1,13 +1,13 @@
 //! The storage domain a placed node's databases live in (SPEC §5.7–§5.9).
 
 #[cfg(feature = "s3")]
-pub use storage::{domain_storage, observed_domain_storage};
+pub use storage::domain_storage;
 
 #[cfg(feature = "s3")]
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver};
+    use rtdb_db::{DomainOptions, DomainStorage, KeyHomeJournalKeys, KeyHomeLineageSecrets};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, ObjectKey, disk_cache::DiskCache,
@@ -27,27 +27,11 @@ mod storage {
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
     /// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
     /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from S3.
-    /// Each database derives its iids from the secret `lineage_secrets` gives it.
+    /// Each database derives its iids from its fork family's lineage secret, from the domain's key home, and seals its
+    /// log records under the epoch keys of the node's pool.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-        cache: Option<&Arc<DiskCache>>, lineage_secrets: Arc<dyn LineageSecrets>,
-    ) -> Result<DomainStorage> {
-        open(configuration, scope, memory, None, cache, lineage_secrets).await
-    }
-
-    /// [`domain_storage`] for a node whose holders destroy key generations, telling `erasure_observer` (the serving
-    /// node's `Node::erasure_observer`) of each incarnation an erasure deadline leaves unreadable.
-    pub async fn observed_domain_storage(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-        erasure_observer: Arc<dyn ErasureObserver>, cache: Option<&Arc<DiskCache>>, lineage_secrets: Arc<dyn LineageSecrets>,
-    ) -> Result<DomainStorage> {
-        open(configuration, scope, memory, Some(erasure_observer), cache, lineage_secrets).await
-    }
-
-    async fn open(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-        erasure_observer: Option<Arc<dyn ErasureObserver>>, cache: Option<&Arc<DiskCache>>,
-        lineage_secrets: Arc<dyn LineageSecrets>,
+        cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -60,6 +44,12 @@ mod storage {
         objects.region = aws.region().map(|region| region.as_ref().to_owned());
         let store = objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?;
         let keys = crate::resources::domain_key_service(settings).await?;
+        let keyrings = crate::resources::domain_keyrings(settings).await?;
+        let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+        let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros()));
+        let journal_keys = Arc::new(KeyHomeJournalKeys::new(
+            crate::resources::domain_epoch_keys(settings).await?, domain.as_str().to_owned(), scope.pool.to_string(), Arc::clone(&clock),
+        ));
         let options = DomainOptions {
             drift_micros: CLOCK_DRIFT_MICROS,
             limits: LIMITS,
@@ -68,17 +58,16 @@ mod storage {
             cache_bytes: DATABASE_CACHE_BYTES,
             memory: memory.scope(),
             buffer_bytes: BUFFER_BYTES,
-            clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
+            clock,
             disposal_pace: settings.collection_interval,
-            notice_cadence: NOTICE_CADENCE,
-            retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
-            erasure_observer,
             read_cache: cache.cloned(),
             plaintext_cache: plaintext_cache(settings, memory)?,
             lineage_secrets,
+            journal_keys,
+            erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
         };
-        DomainStorage::new(domain, store, Arc::new(keys), options)
+        DomainStorage::new(domain, store, Arc::new(keys), keyrings, options)
     }
 
     /// The plaintext cache `settings` configure, charged to `memory`; `None` where none is configured or the node

@@ -14,7 +14,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
-    kernel::{Announce, Cut as KernelCut, Incarnation, Lineage, ObjectRef, Pos},
+    kernel::{Announce, Cut as KernelCut, Incarnation, ForkEdge, ObjectRef, Pos},
     rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
@@ -118,7 +118,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
     if head.meta.head().basis.position() > announce.through.0 {
         return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
-    Ok(head)
+    catalogs.following(head)
 }
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
@@ -147,12 +147,12 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
     let catalog = catalog.reincarnate(incarnation(database))
         .with_announced(parent_meta.head().system_time, parent_meta.readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
-    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, lineage, catalogs.fold_meta_limits)
+    let edge = ForkEdge { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
+    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
-    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
-        catalogs.lineage_keys.clone())
+    catalogs.following(HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
+        catalogs.lineage_keys.clone())?)
 }
 
 /// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (1, 19),
+        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (2, 20),
             "a unit envelope change raises FORMAT_VERSION and registers both here");
     }
 
@@ -258,6 +258,7 @@ mod tests {
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
+            database: uuid::Uuid::from_u128(1), keyrings: rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory(),
         }
     }
 

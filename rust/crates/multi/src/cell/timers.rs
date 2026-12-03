@@ -86,8 +86,8 @@ pub fn orphan_marker(pool: &Pool, genesis: &SegmentGenesis, now: Millis, after: 
 }
 
 /// Storage's commit-time hook (route 1 above): arms a commit's obligations before the commit is acknowledged.
-/// `Collect` is a `Collect` timer and every other reason with a deadline an `Erasure` timer; `WakeLaggards` has none in
-/// draft 4 (erasure reaches descendants through the shared keyrings, not by waking them).
+/// `Collect` is a `Collect` timer and `Erase` an `Erasure` timer. Erasure reaches descendants through the shared keyrings,
+/// not by waking them.
 pub struct TimerSink {
     registers: Registers,
     pool: Pool,
@@ -101,12 +101,11 @@ impl TimerSink {
 
     /// The timers an obligation set needs, in milliseconds.
     pub fn owed(set: &rtdb_db::ObligationSet) -> Vec<Owed> {
-        let mut owed: Vec<Owed> = set.obligations.iter().filter_map(|obligation| {
+        let mut owed: Vec<Owed> = set.obligations.iter().map(|obligation| {
             let at = obligation.at.0.div_euclid(1_000);
             match obligation.reason {
-                rtdb_db::ObligationReason::WakeLaggards => None,
-                rtdb_db::ObligationReason::Collect => Some(Owed { kind: DueKind::Collect, at }),
-                _ => Some(Owed { kind: DueKind::Erasure, at }),
+                rtdb_db::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
+                rtdb_db::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();
         owed.sort();
@@ -135,6 +134,8 @@ pub trait Requests: Send + Sync {
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
     /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+    /// `erasure`: `db`'s erase job over itself and every descendant, touching only domain storage and keyrings.
+    fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
@@ -162,6 +163,8 @@ impl Requests for LocalRequests {
     fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
 
     fn writes(&self, db: Db, writer: WriterKey) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
+
+    fn erase(&self, db: Db) -> Fut<'_, ()> { self.storage.erase(db) }
 
     /// A parent that holds the edge's root releases it under its writer, so a parent with no writer here is woken first.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -288,7 +291,12 @@ impl Runner {
             }
             // Its root objects are storage's alone, so an idle database is not woken to retire them.
             DueKind::Collect => self.requests.collect(subject()?).await?,
-            DueKind::Erasure | DueKind::Sweep => match self.head(subject()?).await? {
+            DueKind::Erasure => {
+                let db = subject()?;
+                // The erase job: storage only, on this pool node, waking no database.
+                self.requests.erase(db).await?;
+            }
+            DueKind::Sweep => match self.head(subject()?).await? {
                 // Wake it, or reach its writer: the open re-folds what is owed and runs it.
                 Some(Head::Hot { .. } | Head::Cold { .. }) => {
                     self.requests.wake(subject()?, false).await?;

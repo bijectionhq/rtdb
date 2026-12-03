@@ -194,6 +194,11 @@ impl ServerDriver {
                 (*resources, rtdb_node::ExternalSources::new(), Vec::new(), None, tls)
             }
         };
+        #[cfg(feature = "multi")]
+        let resources = match crate::resources::native_key_home(&config).await? {
+            Some(families) => resources.with_key_home(families),
+            None => resources,
+        };
         let resources = match transaction_clock {
             Some(clock) => resources.with_log_clock(clock),
             None => resources,

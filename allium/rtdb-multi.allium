@@ -53,21 +53,6 @@ value Checkpoint {
     manifest: String
 }
 
-value ReaderLease {
-    -- A reader's, worker's or cache's claim, until `expires`, on the catalog roots it holds and the key generations it reads them with.
-    -- A session writes leases only in its database's lease register: it adds, renews and ends its own, and never deletes a register revision.
-    -- A scratch residence leases the root it installed and renews at a third of the lease's length until it closes, then ends the lease; a lease it cannot end lapses at its expiry.
-    -- A read leases lazily: it uses its root's files unleased until `UNLEASED_READ` past an instant at which the root was known current, and a read still running then leases the root and re-checks that it is registered, refused as unavailable (`rtdb/root-collected`) if it went first.
-    -- A node holds one session per claim, a root and its key generations, shared by every long read of that claim; the first read past its deadline lands it, and the last to finish ends it.
-    -- A read that finds a file missing before it has delivered anything restarts on its database's newest root, at most `READ_RESTARTS` times, then refuses as unavailable (`rtdb/read-restarts-exhausted`); it never answers from a mixture of roots.
-    -- See: node/src/multi_serving.rs, node/src/serving/root_lease.rs, node/src/serving/restart.rs
-    -- See: storage/src/reclaim/key_ledger.rs, db/src/multi/scratch_lease.rs
-    session: String
-    expires: Timestamp
-    roots: Set<CatalogRootRef>
-    keys: Set<String>
-}
-
 value CatalogRootRef {
     incarnation: String
     through: Integer
@@ -75,18 +60,8 @@ value CatalogRootRef {
 }
 
 config {
-    -- How long a read uses a root it saw current before it leases the root.
-    UNLEASED_READ: Duration = 60.seconds
-
-    -- How long past its retirement deadline a retired key generation stays before the holder condemns it.
-    -- At least `UNLEASED_READ`: a domain configured otherwise is refused.
-    retiredGenerationGrace: Duration
-
     -- How long a control plane waits before another pass over a disposal still in progress.
     disposalPace: Duration
-
-    -- How long a holder waits before waking the same lagging fork descendant again.
-    noticeCadence: Duration
 
     -- Per database, set by its holder in the log: how far back in system time compaction keeps versions in the database's current files, from zero to 35 days.
     -- A larger window is refused.
@@ -94,38 +69,32 @@ config {
 }
 
 contract DomainCollection {
-    -- See: db/src/domain/collection.rs, db/src/multi/key_reclaim.rs
+    -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforeAnnounced
         -- Each holder registers its retained roots under its incarnation before it announces a new one.
 
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
-        -- the roots the fold names, that is each holder's head, the K=2 roots kept for recovery, the roots held by scoped holds, each fork's pinned parent root and the roots anchored grants name;
+        -- the roots the fold names, that is each holder's head, the K=2 roots kept for recovery, the roots held by scoped holds, and each fork's pinned parent root;
         -- each database's newest root object, every open fork edge's pinned roots and every unrooted publication's objects;
-        -- a tenure tag whose tenure has not ended, for every object a holder or worker uploaded;
-        -- reader leases, for every root a read still holds past `UNLEASED_READ`.
+        -- a tenure tag whose tenure has not ended, for every object a holder or worker uploaded.
         -- Nothing else protects an object, and no clock or grace delays a deletion.
 
     @invariant ReadsRestartRatherThanWait
         -- A read that finds a file missing before it has delivered anything restarts on its database's newest root, at most `READ_RESTARTS` times, and then refuses as unavailable.
         -- A read that has delivered part of an answer and then loses a file fails retryably (`rtdb/root-collected`) rather than finishing from another root.
         -- This holds for every entry point that opens a root: Flight queries, and pgwire portals of the simple and extended protocols, `EXECUTE` and `COPY TO`.
-        -- A process that pauses past its unleased window may so lose the root it reads; its read is refused, never served from a missing object.
+        -- A process that pauses may so lose the root it reads; its read is refused, never served from a missing object.
 
     @invariant DeregisteredRootsAreGone
         -- A root that leaves the registry is walked no longer, and leaves nothing behind in the registry.
         -- Disposing an incarnation deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
         -- A disposed incarnation's registry is deleted once it holds no pin; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
-        -- An erase reaches the fork descendants that copied its rows through a create-only erasure notice, sealed under the generation its rotation retires and written before that rotation; each descendant applies every ancestor notice newer than its fold's per-ancestor cursor as an erase of its own, and one it has not applied by the deadline is reported with the generation's namers.
-        -- A notice names each table by its catalog oid and each subject by its keyed iid, never by a table name or an id.
-        -- A descendant shares the eraser's lineage key and inherited its catalog at the fork, so an ancestor's notice names the descendant's copies of the rows by the same oids and iids.
-        -- An oid the descendant's catalog does not hold names a table the ancestor registered after the fork, of which the descendant holds no copy, so applying the notice skips it.
-        -- A notice holds only the generation that seals it: that generation goes before its erasure deadline only once every descendant has applied the eraser's newest notice sealed under it, and a rotation with no notice is never held by a descendant.
-        -- Each reclaim pass asks the control plane to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per `noticeCadence`, and the control plane can ask whether a descendant still owes one before re-parking it.
-        -- A unit key whose generation is destroyed is a collection candidate too, as is every unit key of a disposed incarnation.
-        -- A disposed incarnation's unit keys are collection candidates under the same catch-up re-read as published objects, and a walked root reaches every unit key whose `(incarnation, generation)` its sealed summaries count; destroying the unit keys erases what they sealed.
+        -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
+        -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
+        -- A disposed issuer's erase ledger and patches go with its other prefixes once no database with a registered root lists it among its ancestors, and their keyrings with them.
 
     @invariant HistoryWindowIsNotCollection
         -- historyWindow is a compaction rule about which versions the current files keep.
@@ -134,7 +103,7 @@ contract DomainCollection {
         -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
     @invariant ReachabilityRoots
-        -- Collection walks from every registered root, every database's newest root object, every open fork edge's pinned roots and every unexpired reader lease's roots.
+        -- Collection walks from every registered root, every database's newest root object, and every open fork edge's pinned roots.
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
@@ -150,18 +119,33 @@ contract DomainCollection {
         -- The child's compaction drops an inherited file's events above c as it reads them, before every other merge rule, so the rewritten files hold exactly the state at c with the child's writes above it.
         -- The child's reads and writes are available at once: every read resolves an inherited file's events under the cap, so an as-of read in the child at any time between c and the fork moment returns the state at c.
         -- Materialization is background cleanup: once compaction has rewritten every inherited file, the child folds `ForkMaterialized`, and its reads have nothing left to skip.
-        -- Erased data never comes back: the child applies every parent erasure notice after c, those already inside the pinned root included, and a notice applied twice changes nothing.
+        -- Erased data never comes back: the parent's erase job reaches the child's root, and the child reads the inherited files through the successors scoped to the parent (EraseCoversTheIssuerAndItsDescendants).
 
     @invariant EraseCoversTheIssuerAndItsDescendants
-        -- An erase covers the database that issues it and every one of its fork descendants, and no other database.
-        -- It reaches the descendants through its erasure notices, which each applies as an erase of its own, a parked one once it is woken to apply them.
+        -- An erase admitted at system time t_e covers every version with system time at or below t_e, in the database that issues it and in every one of its fork descendants, a descendant's own versions included, and no other database.
+        -- A version written after t_e, in any of them, is new data.
+        -- The issuer's erase job does all the work, on the issuer's pool nodes from its Erasure timer, and touches only the domain's objects and keyrings: never a head, a name, a seal or a wake, and no database wakes.
+        -- A declared loss's successor counts as a descendant of the lost database, and the forks the lost database took before its loss count as the successor's.
+        -- For the issuer and each descendant with a root, in any pool, it reads the newest root, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
+        -- A file without a summary is treated as reached, since nothing says which iids it holds.
+        -- A replacement is exactly one file or none, and names no derived file: a query reads it by exact scan until an artefact job builds its own.
+        -- It records successor[page 0 of the file's data object] = (patch, entry, issuer) in the file's keyring by compare-and-swap, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
+        -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
+        -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost incarnation's it succeeds, each read whole, entries issued after the fork included.
+        -- A read skips every non-erase version of an erased iid at or below its latest t_e, unflushed versions included, and the scan, point reads, ranked search verification and a transaction's read set apply the same rule.
+        -- A database re-reads its chain's ledgers at a fresh read and at each flush cut, each ledger cached by its newest entry.
+        -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
+        -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the holder refuses the result once any ledger holds a newer entry.
+        -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is announced.
+        -- Every puncture lands by erase_by − L_KEY.
+        -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a backup or a replica included, no longer opens.
         -- A family-wide erase, reaching ancestors and siblings too, is deferred (FamilyWideErase).
 
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.
         -- While it holds, the history floor and the compaction horizon stay at or below its time, and the Store floor below its batch, so a fork or restore at its time succeeds; its release or expiry lets them rise.
-        -- What a pin keeps stays in the database's own files, so masked rewrites, erasure notices and key destruction reach it as any other history.
-        -- An export is a read lease, never a copy: it names the files current at export, the pin's time as their cap, the definitions then, the key generations and the erase position at export, from which its reader applies the database's erase mask.
+        -- What a pin keeps stays in the database's own files, so masked rewrites, successors and punctures reach it as any other history.
+        -- An export is a read lease, never a copy: it names the files current at export, the pin's time as their cap, the definitions then, the keyrings its files are sealed under and the erase position at export, from which its reader applies the database's erase mask.
         -- A file that compaction or an erasure rewrite supersedes is not kept for an export, whose reads then refuse `rtdb/export-superseded` until it is exported again; an export is never a durable copy outside the domain, which would escape erasure.
         -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
         -- No history pin outlives the 35-day maximum window: an expiry past it is brought within it, and the fold refuses one that is not.
@@ -174,9 +158,9 @@ contract DomainCollection {
         -- The holder refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
-        -- Every state that removes access carries through as well: custody revocations, transfers out, releases and the grants that condemn keys, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
+        -- Every state that removes access carries through as well: custody revocations, transfers out, and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
         -- The holder appends `Restored` only from a head it has flushed into the root it announced, with the database held, so folding the record never meets live rows.
-        -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and every descendant, forks taken before the restore included, receives its notice.
+        -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
         -- The catalog advances to the record's position, so a root announced after it plans from there: compaction rewrites the capped files in the background, a job planned at a catalog position below the record is refused, and history after c that nothing references any more is collected as usual.
         -- A change feed reading across the restore reports it on the first batch above it, with c and the record's position, and one resuming after a batch the restore undid is refused `rtdb/feed-restored` and rebuilds from c.
@@ -192,26 +176,23 @@ contract DomainCollection {
         -- A fork-basis pin is the child's own reference to the files it reads, held in the parent's fold and registry on the child's behalf, so in substance it is the child's data.
         -- It holds neither the parent's history floor nor its compaction horizon, which a history pin holds (PinsHoldTheirTime).
         -- It lasts as long as the child needs it: until the child's own registered root takes over the reference, or the child is disposed (ForkPinsReleased).
-        -- Erasure reaches what it keeps: the parent's erases by descent (EraseCoversTheIssuerAndItsDescendants), naming a child that has only its pin among the readers a forced destruction makes unreadable, and the child's own erases by condemning the inherited files its rewrite supersedes, a pinned root counting as the child's, not as a holder outside its family.
+        -- Erasure reaches what it keeps: the parent's erases by descent (EraseCoversTheIssuerAndItsDescendants), whose job reads the root a child born on its parent's root still reads, and the child's own erases through the same job, a pinned root counting as the child's, not as a reader outside its family.
         -- The bytes it keeps are billed to the child, which is not yet implemented (LongTermSnapshotsAreParkedForks).
 
-    @invariant LeasesLapseByTheDrift
-        -- A reader lease counts until the clock drift bound past its expiry, and each pass removes the sessions whose leases have lapsed by then.
-
     @invariant WalkBeforeEachDeletion
-        -- Just before each deletion the collector re-reads the registry and the session leases, and walks any root registered or leased since its walk.
+        -- Just before each deletion the collector re-reads the registry, and walks any root registered since its walk.
         -- An object that the catch-up reaches is not deleted.
         -- Several collectors may run at once; a second deletion finds the object already gone.
 
-    @invariant LeasedKeysSurvive
-        -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
-        -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
-        -- A custody group's key belongs to the incarnation that created it, and only that incarnation's revocation destroys it; a fork child reads inherited groups under that key and keys the groups it creates itself.
+    @invariant CustodyKeysInTheKeyHome
+        -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
+        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the holder writes a tombstone in both buckets once the revocation commits, and again on the next writer start or reclaim pass if that failed.
+        -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
+        -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
+        -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
         -- A fork child's revocation of an inherited group refuses the group's rows in the child at once and taints the child's files, whose rewrite writes the group's versions as deletes; the ancestor's key and rows are untouched.
         -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
-        -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
-        -- Since retiredGenerationGrace covers `UNLEASED_READ`, an unleased read never loses the key of the root it saw current; a lost key, unlike a lost file, does not restart it.
-        -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
+        -- There are no key generations: units are sealed under publication keyrings, log records under the keepers' epoch keys, and custody values under custody group keys, and none of them is rotated or condemned by a grant.
 
     @invariant MissingKeyNeedsAnExplanation
         -- A unit whose key is missing reads as absent only where the read's fold state explains it: the erase ledger covers the unit's entity at the read's cut, or the unit's custody group is revoked.
@@ -219,51 +200,14 @@ contract DomainCollection {
         -- One decision, `FoldMeta::explain_missing_key`, makes that call for every read that meets a missing key.
         -- A fork child whose ancestor revoked an inherited group after the fork holds the group live, so once the ancestor's key is gone the child's rows of it refuse `rtdb/unit-unreadable` until the child learns of the revocation.
 
-    @invariant GrantsAnchoredInTheLog
-        -- A holder anchors each destruction grant with a GrantAnchor Issued journal record, naming the ledger, the condemned key and the grant's digest.
-        -- The digest covers the message the grant's signature signs, so the holder knows it before it signs.
-        -- The record folds into the database's fold state, and every root announced after it carries the anchor.
-        -- An anchor therefore outlives the trim of its own record and the tenure that issued it.
-        -- A GrantAnchor Settled record removes the anchor once the destruction it allowed is confirmed.
-
-    @invariant DestroyedOnlyUnderAnAnchoredSignedGrant
-        -- A key is destroyed only under a grant that is anchored in the destroying holder's fold state.
-        -- The grant must also be signed by the key whose SPKI it embeds, and that SPKI must hash to the digest the signature names.
-        -- A grant that is well signed but unanchored is refused.
-
-    @invariant BoundedGrantAnchors
-        -- A fold holds at most 1024 unsettled grant anchors.
-        -- An anchor that would exceed the bound is refused Busy before its record is appended, so no record reaches the log that replay could not fold.
-        -- A refused grant is retried by a later reclaim pass.
-}
-
-rule LeaseReaderRoot {
-    when: ReaderInstallsRoot(session, root, keys)
-
-    ensures:
-        RecordReaderLease(session, root, keys)
-        RenewUntilClosed(session)
-        EndLeaseOnClose(session)
-}
-
-rule DestroyKeyUnderGrant {
-    when: HolderReclaimsKey(holder, ledger, key)
-
-    ensures:
-        AnchorAppliedBeforeCondemn(holder, ledger, key)
-        CondemnInLedger(ledger, key)
-        CheckGrantAgainstFold(holder, key)
-        DestroyKey(key)
-        SettleLedgerAndAnchor(holder, ledger, key)
 }
 
 rule CollectUnreachableObjects {
     when: CollectionPassRuns(domain)
 
     ensures:
-        WalkFromRegisteredCurrentLeasedAndPinnedRoots(domain)
+        WalkFromRegisteredCurrentAndPinnedRoots(domain)
         DeleteUnreachableObjectsNoLiveTenureTags(domain)
-        ReportGenerationsNamedByRegisteredRoots(domain)
 }
 
 contract HostedMulti {
@@ -302,9 +246,9 @@ contract HostedMulti {
         -- Replacing an authorized wake first withdraws its startup permission and advances the application fence.
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
-        -- The obligations are the retired generation's retirement and erasure deadlines, the next wake of a descendant that lags an erasure notice, and an immediate wake for a rotation whose deadline is not yet recorded.
-        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without the ledger key or any write, so a holder that never parked leaves nothing owed unarmed.
-        -- A serving holder also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, the start of a key rotation, its recorded retirement, an applied erasure notice and a custody revocation.
+        -- The obligation is an immediate erase job while an erase is open, and a collection pass after a root cut that retired files.
+        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without any write, so a holder that never parked leaves nothing owed unarmed.
+        -- A serving holder also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, and the `EraseRecorded` record that arms it.
         -- Each arm carries the database's full obligation set, and the control plane keeps each item at the earliest time any arm named for it.
         -- An arm that fails does not withhold the acknowledgement of a commit that is already durable: it raises an incident, and the next reclaim pass or the control plane's tend arms the items again.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
@@ -423,7 +367,7 @@ contract HostedMulti {
         -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm residence instance.
         -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer holder or epoch to remain unchanged.
         -- An exact-read session serves only Capabilities and Selection::Exactly or Selection::AtLeast v1 queries on merged main (including paginated continuations), refusing writes and other read modes.
-        -- Each exact-read query verifies the signed journal prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment and key-generation readability before delivering each page.
+        -- Each exact-read query verifies the signed journal prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment before delivering each page.
         -- Sealed pagination tokens pin the snapshot basis of page one and resume seamlessly after reconnect to another warm replica or the holder.
         -- Promoting, evicting, or closing a warm replica invalidates its exact-read sessions with Unavailable so callers reconnect cleanly.
         -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or holder across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
@@ -608,10 +552,10 @@ contract HostedMulti {
 
     @invariant DomainReadTiers
         -- A storage domain's nodes and worker jobs read its immutable objects through three tiers: the node's or worker's own disk cache, then the zone peer the object's rank prefers, then the provider.
-        -- The immutable objects are data files and derived artefacts, catalog pages and roots, and erasure notices.
-        -- The registry, key ledgers with their sessions and leases, unit keys, markers and every object read by compare-and-swap or conditional read are read from the provider alone and never kept.
+        -- The immutable objects are data files and derived artefacts, catalog pages and roots, erase ledger entries and erasure patches.
+        -- The registry, markers and every object read by compare-and-swap or conditional read are read from the provider alone and never kept.
         -- Every key family is classified as one or the other.
-        -- A domain store seals every immutable family and stores a family as plaintext only when what it holds is a wrapped key, a self-sealed ledger, or names, ids and positions: the registry, root objects, fork and unrooted manifests, successor ids, tombstones and the collection's lists.
+        -- A domain store seals every immutable family and stores a family as plaintext only when what it holds is a wrapped token key, or names, ids and positions: the registry, root objects, fork and unrooted manifests, successor ids, tombstones and the collection's lists.
         -- A key in no family is refused with `rtdb/unsealed-key-family`, read or written, so a new kind of object cannot reach the provider unsealed.
         -- A whole-object read names the digest its reader expects, and a copy is used only if it matches; a local copy that does not is dropped, and a peer's copy that does not is never kept.
         -- A data file's or metadata file's catalog digest covers its stored, sealed bytes, which are checked before they are opened; a catalog page's digest, recorded by its parent or root name, covers its plaintext, which is checked once opened.
@@ -621,15 +565,15 @@ contract HostedMulti {
         -- Such an object is kept, opened or served only once all of its stored bytes match the digest; a range that misses or fails abandons the peer and the whole object comes from the provider, never a mixture of the two.
         -- A ranged read of an artefact may then be served from the kept copy.
         -- An object read with no expected digest may come from the local cache, but never from a peer.
-        -- Copies are kept as stored, sealed under their unit's key generation, so a copy opens only while its generation does, and an erased generation's copies are unreadable wherever they are.
+        -- Copies are kept as stored, sealed under their publication's keyring, so a copy opens only while its keyring does, and a retired keyring's copies are unreadable wherever they are.
         -- Collection and disposal drop the node's local copy of each object they delete, best-effort, since a surviving copy is only bytes under a dead key.
         -- The cache's bytes come from the node's or worker's memory budget and disk configuration.
 
     @invariant PlaintextCacheFollowsKeyLeases
         -- Above the sealed tiers a node may keep the opened bytes of whole units in a plaintext cache, so a hot unit is opened once.
-        -- Each entry is tagged with the generation that sealed it, and with its custody group's origin and group where it holds a custody cell.
-        -- An entry expires when the lease of the unit key that opened it ends, and is renewed only by leasing that key again, so it never outlives the key lease.
-        -- A generation destroyed elsewhere stops being served within the unit key lease; the node that destroys a generation or a custody key drops its entries before the destroy reports done.
+        -- Each entry is tagged with its custody group's origin and group where it holds a custody cell.
+        -- An entry expires when the lease of the keyring that opened it ends, and is renewed only by leasing that keyring again, so it never outlives the key lease.
+        -- A keyring retired elsewhere stops being served within the key lease; the node that destroys a custody key drops its entries before the destroy reports done.
         -- The read-time erase mask applies above the cache, which keeps bytes and never query answers.
         -- Its memory is charged to the node's memory budget and locked against paging; a node that cannot lock it runs no plaintext cache unless its configuration declares its swap encrypted.
         -- Enabling it turns off core dumps for the process.
@@ -1073,8 +1017,8 @@ deferred LongTermSnapshotsAreParkedForks
   -- Nothing counts any database's bytes for billing today, so neither a parked fork's own files nor the inherited files its pin holds are counted to it.
 
 deferred SharedKeyringSuccessors
-  -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
-  -- This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+  -- Replacement files are recorded in the keyring every fork reads through, scoped by lineage (EraseCoversTheIssuerAndItsDescendants); what stays deferred is below.
+  -- A successor replaces a whole file: a page-granular successor waits for data files whose pages are frame-aligned and whose descriptors do not commit to object digests.
   -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
   -- A database declared lost is succeeded by a fork of it; the scope walk follows that link, so the forks taken of the lost database before the loss are in its successor's scope.
   -- Second, after PageKeysFromGgmSeed.
@@ -1095,4 +1039,4 @@ deferred PageKeysFromGgmSeed
   -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
-  -- The key home and keyring exist as the keyhome crate; no engine path uses them yet.
+  -- Every unit is sealed under its publication's keyring in the key home, and an Announce names no keys; no engine path punctures a seed yet.

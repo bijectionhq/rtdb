@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
-use rtdb_storage::MemoryStore;
+use rtdb_storage::{MemoryStore, sealing::keyrings::UnitKeyrings};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
 use support::{Harness, docs, documents};
@@ -96,15 +96,16 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         buffer_bytes: 1 << 20,
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
         disposal_pace: Duration::from_secs(60),
-        notice_cadence: Duration::from_secs(60),
-        retired_generation_grace: Duration::from_secs(60),
         artefact_kinds: Vec::new(),
-        erasure_observer: None,
         read_cache: None,
         plaintext_cache: None,
         lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
+        journal_keys: rtdb_db::KeyHomeJournalKeys::in_memory(),
+        erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
     };
-    let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
+    let storage = DomainStorage::new(
+        StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
+    ).unwrap();
     let buffers = storage.buffers();
     let logs = LogCell::new(storage.clone(), store.clone());
     logs.create(DATABASE).await.unwrap();

@@ -2460,7 +2460,10 @@ impl ScanVerifier<'_> {
                 if resolved.is_some() { break; }
             }
         }
-        let Some(rows) = resolved else { return Ok(None); };
+        let Some(mut rows) = resolved else { return Ok(None); };
+        // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
+        // leaves the entity absent at this cut, whichever path resolved it.
+        rows.retain(|row| !self.erased(row));
         if rows.is_empty() { return Ok(Some(None)); }
         let gather_started = sampled.then(point_trace::now_ns);
         let mut batch = match self.gather_search_rows(scan, &rows, None, pages.as_ref()).await {
@@ -2589,6 +2592,12 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
 }
 
 impl ScanVerifier<'_> {
+    /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
+    /// the entity absent at this cut, since every version older than it is erased too.
+    fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
+        self.partition.lineage_erasures().hides(&self.scan.table.name.table, row.version.iid, row.version.system_from)
+    }
+
     async fn gather_ranked_group(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>)
         -> Result<BTreeMap<Iid, crate::SnapshotRow>> {
         if rows.is_empty() { return Ok(BTreeMap::new()); }
@@ -2647,7 +2656,7 @@ impl ScanVerifier<'_> {
         ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
         use crate::rank_cutoff::RankKey;
 
-        rows.retain(|row| self.within_pushdowns(row.version.iid));
+        rows.retain(|row| self.within_pushdowns(row.version.iid) && !self.erased(row));
         if rows.is_empty() { return Ok(Some(Vec::new())); }
         let mut unique = BTreeSet::new();
         if rows.iter().any(|row| !unique.insert(row.version.iid)) { return Ok(None); }
@@ -3579,6 +3588,8 @@ impl PartitionScan {
         let mut identities = BTreeMap::<&[u8], (HistoryResolver, Arc<MemoryReservation>)>::new();
         let mut visited = 0usize;
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
+        let erasures = Arc::clone(self.snapshot.lineage_erasures());
+        let erased = erasures.table(&self.scan.table.name.table);
         let caps: Vec<Option<Timestamp>> = selected.iter().map(|index| match self.pages.entries[*index].source {
             PageSource::File { cap, .. } => cap,
             PageSource::Live { .. } => None,
@@ -3623,6 +3634,11 @@ impl PartitionScan {
             }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
             if caps[head.active].is_some_and(|cap| head.header.op != EventOp::Erase && head.header.system_from > cap) {
+                continue;
+            }
+            // An erase of this database or of its lineage hides every version at or below its `t_e`, the database's own
+            // later versions and unflushed rows included.
+            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from) {
                 continue;
             }
             // The masked commit is named by its position: a tied commit

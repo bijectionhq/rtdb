@@ -43,7 +43,6 @@ def sigmaBytes (through variation : Nat) : List UInt8 :=
     catalog := Vector.replicate 32 (UInt8.ofNat variation)
     historyFloor := through
     intake := [(src, ⟨time, variation⟩)]
-    armed := if 5 ≤ variation then [(⟨⟨Vector.replicate 32 27⟩, through⟩, Vector.replicate 32 29)] else []
   }
 
 def addRecord (state : Nat) (entry : Option Nat) : Nat :=
