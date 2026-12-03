@@ -192,7 +192,7 @@ impl RecordHeader {
 /// The heads of the frames this process last made durable, published before the durable tip moves over them,
 /// so that a tail prepares a frame its own writer has just written without reading the file.
 #[derive(Default)]
-struct RecentFrames(parking_lot::Mutex<VecDeque<RecordHeader>>);
+pub(super) struct RecentFrames(parking_lot::Mutex<VecDeque<RecordHeader>>);
 
 impl RecentFrames {
     fn publish(&self, frames: &[WrittenFrame]) {
@@ -226,6 +226,7 @@ impl LocalPositions {
         lineage: Option<Uuid>,
         maximum: usize,
         tip: LogOffset,
+        recent_frames: Option<&RecentFrames>,
         compare: impl Fn(rtdb_types::kernel::Pos, LogOffset) -> std::cmp::Ordering,
     ) -> Result<Option<(rtdb_types::kernel::Pos, LogOffset)>> {
         use std::cmp::Ordering::{Equal, Greater, Less};
@@ -242,11 +243,21 @@ impl LocalPositions {
         }
         let mut offset = before.map_or(0, |frame| frame.end);
         let mut position = before.map_or(Pos(1), |frame| Pos(frame.position.0 + 1));
-        let Some(mut file) = JournalFile::open(path, lineage)? else { return Ok(None); };
-        let length = file.records_len().map_err(|error| Error::io(path, error))?;
+        let mut reader = None;
         while tip.0 >= 0 && offset <= tip.0 as u64 {
-            let header = read_record_header_at(&mut file, path, maximum, offset, length)?;
-            inspect_record_body(&mut file, path, header)?;
+            let header = if let Some(header) = recent_frames.and_then(|frames| frames.get(offset)) {
+                header
+            } else {
+                if reader.is_none() {
+                    let Some(file) = JournalFile::open(path, lineage)? else { return Ok(None); };
+                    let length = file.records_len().map_err(|error| Error::io(path, error))?;
+                    reader = Some((file, length));
+                }
+                let (file, length) = reader.as_mut().expect("position scan opened the journal");
+                let header = read_record_header_at(file, path, maximum, offset, *length)?;
+                inspect_record_body(file, path, header)?;
+                header
+            };
             let frame = LocalFramePosition { position, offset: header.metadata.offset, end: header.end() };
             if recent.back().is_none_or(|last| last.offset < frame.offset) {
                 if recent.len() == RECENT_FRAMES { recent.pop_front(); }
@@ -996,7 +1007,7 @@ impl Log for LocalLog {
         if offset == LogOffset(-1) { return Ok(rtdb_types::kernel::Pos(0)); }
         let _read = self.reads.admit_read(self.path.clone(), offset)?;
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
-        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, |_, raw| raw.cmp(&offset))?
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), |_, raw| raw.cmp(&offset))?
             .map(|(position, _)| position)
             .ok_or(Error::UnavailableLogRange { requested: offset.0, first_retained: 0 })
     }
@@ -1005,7 +1016,7 @@ impl Log for LocalLog {
         if position == rtdb_types::kernel::Pos(0) { return Ok(LogOffset(-1)); }
         let _read = self.reads.admit_read(self.path.clone(), position)?;
         let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
-        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, |at, _| at.cmp(&position))?
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, Some(&self.recent), |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
             .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
     }

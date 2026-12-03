@@ -199,14 +199,14 @@ impl Log for ReadOnlyLocalLog {
     fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
         if offset == LogOffset(-1) { return Ok(Pos(0)); }
         let _read = self.reads.admit_read(self.path.clone(), offset)?;
-        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, |_, raw| raw.cmp(&offset))?
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, None, |_, raw| raw.cmp(&offset))?
             .map(|(position, _)| position)
             .ok_or_else(|| unavailable(offset))
     }
     fn offset_at_position(&self, position: Pos) -> Result<LogOffset> {
         if position == Pos(0) { return Ok(LogOffset(-1)); }
         let _read = self.reads.admit_read(self.path.clone(), position)?;
-        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, |at, _| at.cmp(&position))?
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, None, |at, _| at.cmp(&position))?
             .map(|(_, offset)| offset)
             .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
     }
