@@ -5639,7 +5639,7 @@ mod tests {
         Ok(())
     }
 
-    struct NoRoleChecks;
+    pub(super) struct NoRoleChecks;
     impl TransactionAuthorization for NoRoleChecks {
         fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { panic!("unexpected role check") }
     }

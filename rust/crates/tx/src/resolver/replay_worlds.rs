@@ -373,12 +373,14 @@ impl OpenTransaction<'_> {
     ) -> Result<()> {
         let Some(position) = position else { return self.buffer.put(table, record, Interval::ALL); };
         replay.require_assertion_line(position.get(), world.0)?;
+        let id = record.get("_id").ok_or_else(OwnedWorld::unavailable)?.entity_id()?;
+        let iid = self.buffer.iids(&table).of(&id);
         self.buffer.append_archived_world_effect(&table, StoredEvent {
             position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: world,
+            iid,
             system_from: self.tx_key().system_time,
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(record),
@@ -607,8 +609,56 @@ async fn replay_control(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::{ReplayedHeldPublication, ReplayedRegistration};
-    use rtdb_types::{OwnedWorldAncestor, OwnedWorldForkLink, Timestamp, TransactionKey, TxId};
+    use crate::{SubmitOptions, hosted_control::HostedReplay, resolver::{OpenTransaction, ResolveContext, tests::NoRoleChecks}};
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_query::QueryOptions;
+    use rtdb_storage::cache::BufferPool;
+    use rtdb_types::{Iid, OwnedRelation, OwnedWorldAncestor, OwnedWorldForkLink, Result, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use tokio_util::sync::CancellationToken;
+
+    #[tokio::test]
+    async fn a_replayed_world_clock_reads_back_at_the_iid_its_id_derives() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+            owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            execution_observer: None, tracer: None,
+        };
+        let replay: HostedReplay = serde_json::from_value(serde_json::json!({
+            "binding": vec![1; 32], "archive": vec![2; 32], "original_authority": vec![3; 16],
+            "captured": {"tx_id": 3, "system_time": 4},
+            "handoff": null, "through": 4000, "previous": null,
+            "source": {"tx_id": 3, "system_time": 4}, "logical_at": 4000,
+            "fingerprint": vec![4; 32], "commit_positions": [4],
+            "assertion_lines": {"lines": [vec![1; 16]], "by_position": [0]},
+        })).unwrap();
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let options = SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() };
+        let world = Iid([1; 16]);
+        let table = OwnedRelation::world_clock_table("owner");
+
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let mut writer = OpenTransaction::new(state.snapshot(), key, &options, &context)?;
+        writer.buffer.retain_archived_owned_positions(vec![4])?;
+        writer.stage_replayed_topology(&replay, table.clone(), world, std::num::NonZeroU32::new(4), StructFields::from([
+            ("_id".into(), Value::Uuid(world.0)), ("clock".into(), Value::I64(30)),
+        ]))?;
+        let derived = writer.buffer.iids(&table).of(&rtdb_types::EntityId::Uuid(world.0));
+        let staged = writer.buffer.stage()?;
+        assert_eq!(staged.tables()[&table].batch().expect("the replay stages the clock").header(0)?.iid, derived);
+        state.apply(&staged)?;
+
+        let reader = OpenTransaction::new(state.snapshot(), TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) }, &options, &context)?;
+        assert_eq!(reader.owned_world_clock("owner", world).await?, Some(Timestamp(30)));
+        Ok(())
+    }
 
     #[test]
     fn replayed_held_publication_binds_the_selected_cut_within_its_media() {
