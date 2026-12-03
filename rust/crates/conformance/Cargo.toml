@@ -14,6 +14,7 @@ rtdb-storage.workspace = true
 rtdb-node.workspace = true
 rtdb-replication.workspace = true
 rtdb-columnar.workspace = true
+rtdb-crypt.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true

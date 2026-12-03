@@ -4,6 +4,7 @@ use std::{fs::{self, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}, syn
 
 use prost::Message;
 use rtdb_columnar::MemoryBudget;
+use rtdb_crypt::{BucketKeyService, KeyService, StorageDomain};
 use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, keys::{TableSlug, TrieKey}};
 use rtdb_node::{DatabaseResources, LogAccess, ResourceFactory};
 use rtdb_server::config::{ParsedConfiguration, ProcessEnvironment};
@@ -216,7 +217,11 @@ pub async fn execute(input: &Path, output: &Path) -> Result<Value> {
     let identity = namespace::validate(config, &request.namespace, &request.capability)?;
     fs::create_dir(output)?;
     let metrics = rtdb_metrics::Registry::new("backend-inspection", memory.clone())?;
-    let (factory, sources, registrations) = rtdb_server::open_backend_resources(config,&memory,&metrics)?;
+    let keys: Arc<dyn KeyService> = match rtdb_server::open_domain_key_service(config).await? {
+        Some(keys) => keys,
+        None => Arc::new(BucketKeyService::memory(StorageDomain::new("conformance-backend")?).await?),
+    };
+    let (factory, sources, registrations) = rtdb_server::open_backend_resources_with_keys(config,&memory,&metrics,Some(keys))?;
     let cancellation = CancellationToken::new();
     let operation = async {
         let resources = factory.open("xtdb", &config.primary, LogAccess::ReadOnly, cancellation.child_token()).await?;
