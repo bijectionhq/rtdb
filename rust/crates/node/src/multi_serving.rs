@@ -1269,6 +1269,17 @@ mod tests {
     use super::*;
     use crate::serving::{ChangeImages, ChangeKind};
 
+    /// Elects through the database's own writer assignment until these tests stand up a residence over `DomainStorage`.
+    trait Elect {
+        async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role>;
+    }
+
+    impl Elect for MultiServing {
+        async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
+            self.writes.tick(rtdb_db::Assigned::resolve(assignment, Uuid::from_bytes(self.incarnation))).await
+        }
+    }
+
     fn reference_genesis(incarnation: Uuid) -> Genesis {
         Genesis::new(bytes::Bytes::copy_from_slice(incarnation.as_bytes()))
     }
