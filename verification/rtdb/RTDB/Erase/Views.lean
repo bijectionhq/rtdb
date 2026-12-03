@@ -1,4 +1,5 @@
-import Std
+import RTDB.Core.Temporal.Ref
+import RTDB.Reclaim.Classify
 
 namespace RTDB.Erase.Views
 
@@ -26,5 +27,67 @@ theorem admitted_view_gate_before_deadline (cut seen applied eraseAt : Nat) (tou
     (admittedBefore : seen < eraseAt) :
     (needsHistoryRefusal cut seen eraseAt touches || withheld cut applied eraseAt touches false false) = false := by
   simp [needsHistoryRefusal, withheld, Nat.not_le.mpr admittedBefore]
+
+open RTDB.Reclaim in
+inductive KeyReadFailure where
+  | wrongCut
+  | fault
+  | refused (reason : Reason)
+  deriving DecidableEq, Repr
+
+open RTDB.Reclaim in
+noncomputable def missingManifestKey (ledger : State) (clipReason : Position → Reason)
+    (session : Incarnation) (heldThrough : Position) (catalog : RTDB.Core.Cut) : KeyReadFailure :=
+  if catalog = ⟨ledger.database, heldThrough⟩ then
+    match classifySession ledger clipReason session heldThrough with
+    | .fault => .fault
+    | .refusal reason => .refused reason
+  else .wrongCut
+
+open RTDB.Reclaim in
+theorem key_failure_classified {ledger : State} {clipReason : Position → Reason}
+    {session : Incarnation} {id : RootId} {root : Root} {cut : Position}
+    (live : ledger.liveSessionRoot session id root) (retained : ledger.cutFloor ≤ cut)
+    (applied : cut ≤ ledger.head) (covers : root.covers ledger.database cut) :
+    missingManifestKey ledger clipReason session cut ⟨ledger.database, cut⟩ = .fault := by
+  have classified := classify_session_covering (clipReason := clipReason) live retained applied covers
+  simp [missingManifestKey, classified]
+
+open RTDB.Reclaim in
+theorem key_failure_below_clip {ledger : State} {clipReason : Position → Reason}
+    {session : Incarnation} {cut : Position} (clipped : cut < ledger.cutFloor) :
+    missingManifestKey ledger clipReason session cut ⟨ledger.database, cut⟩ = .refused (clipReason cut) := by
+  have classified := classify_session_clipped (s := ledger) (clipReason := clipReason)
+    (session := session) (cut := cut) clipped
+  simp [missingManifestKey, classified]
+
+open RTDB.Reclaim in
+theorem wrong_catalog_cut_refused {ledger : State} {clipReason : Position → Reason}
+    {session : Incarnation} {cut : Position} {catalog : RTDB.Core.Cut}
+    (wrong : catalog ≠ ⟨ledger.database, cut⟩) :
+    missingManifestKey ledger clipReason session cut catalog = .wrongCut := by
+  simp [missingManifestKey, wrong]
+
+inductive DeliveryFailure where
+  | erasedUnderView
+  | unsorted
+  | keyRead (failure : KeyReadFailure)
+  deriving DecidableEq, Repr
+
+def deliveryFailure (stop : Bool) (history : Option RTDB.Core.Temporal.Refusal)
+    (key : Option KeyReadFailure) : Option DeliveryFailure :=
+  if stop then some .erasedUnderView else
+    match history with
+    | some .erasedUnderView => some .erasedUnderView
+    | some .unsorted => some .unsorted
+    | none => key.map .keyRead
+
+theorem erased_single_origin (stop : Bool) (history : Option RTDB.Core.Temporal.Refusal)
+    (key : Option KeyReadFailure) :
+    deliveryFailure stop history key = some .erasedUnderView ↔
+      stop = true ∨ history = some .erasedUnderView := by
+  cases history with
+  | none => cases stop <;> cases key <;> simp [deliveryFailure]
+  | some refusal => cases stop <;> cases refusal <;> simp [deliveryFailure]
 
 end RTDB.Erase.Views

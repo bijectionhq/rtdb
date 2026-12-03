@@ -76,4 +76,15 @@ theorem drop_marker_substitutes_absence :
   · simp [answer, rows, liveEvents, RTDB.Erase.Temporal.keepMarker, erases,
       Event.earlier, Event.time, Event.ordinal, Operation.isErase, Operation.erasesAt]
 
+def keyRefusalAsErasure (failure : Views.KeyReadFailure) : Views.DeliveryFailure :=
+  match failure with
+  | .refused (.erased _) => .erasedUnderView
+  | failure => .keyRead failure
+
+theorem key_refusal_cannot_render_a_query_erasure :
+    let failure : Views.KeyReadFailure := .refused (.erased 9)
+    keyRefusalAsErasure failure = .erasedUnderView ∧
+      Views.deliveryFailure false none (some failure) = some (.keyRead failure) := by
+  decide
+
 end RTDB.Erase.Controls
