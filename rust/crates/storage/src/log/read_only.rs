@@ -1,6 +1,6 @@
 use super::journal_file::JournalFile;
 use super::local::{
-    corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum,
+    LocalPositions, corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum,
     read_record, read_record_header_at, read_stored_record_body,
 };
 use super::{
@@ -13,7 +13,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::Timestamp;
+use rtdb_types::{Timestamp, kernel::Pos};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,6 +42,7 @@ pub struct ReadOnlyLocalLog {
     reads: Arc<IoRegion>,
     admit_replay_at_recovery: bool,
     keys: Option<Arc<ClassicObjectKeys>>,
+    positions: LocalPositions,
 }
 
 impl ReadOnlyLocalLog {
@@ -90,7 +91,7 @@ impl ReadOnlyLocalLog {
             }
             None => None,
         };
-        Ok(Arc::new(Self { path, lineage, options, reads, admit_replay_at_recovery, keys }))
+        Ok(Arc::new(Self { path, lineage, options, reads, admit_replay_at_recovery, keys, positions: LocalPositions::default() }))
     }
 }
 
@@ -195,6 +196,20 @@ impl Log for ReadOnlyLocalLog {
     }
     async fn enqueue(&self, payload: Bytes, time: Timestamp) -> Result<AppendReceipt> { super::SharedLog::append(self, payload, time).await }
     fn latest(&self) -> Result<LogOffset> { super::SharedLog::latest(self) }
+    fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
+        if offset == LogOffset(-1) { return Ok(Pos(0)); }
+        let _read = self.reads.admit_read(self.path.clone(), offset)?;
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, |_, raw| raw.cmp(&offset))?
+            .map(|(position, _)| position)
+            .ok_or_else(|| unavailable(offset))
+    }
+    fn offset_at_position(&self, position: Pos) -> Result<LogOffset> {
+        if position == Pos(0) { return Ok(LogOffset(-1)); }
+        let _read = self.reads.admit_read(self.path.clone(), position)?;
+        self.positions.find(&self.path, self.lineage, self.options.maximum_message_bytes, self.latest()?, |at, _| at.cmp(&position))?
+            .map(|(_, offset)| offset)
+            .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
+    }
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
         Ok(Box::new(self.open_tail(after)?))
     }

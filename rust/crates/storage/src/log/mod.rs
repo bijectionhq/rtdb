@@ -14,7 +14,7 @@ use crate::{Error, Result, object_store::ReadReservation};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use rtdb_columnar::MemoryReservation;
-use rtdb_types::Timestamp;
+use rtdb_types::{Timestamp, kernel::Pos};
 use std::{sync::Arc, time::Duration};
 use std::{future::Future, pin::Pin};
 use tokio::sync::{oneshot, watch};
@@ -480,6 +480,23 @@ pub trait Log: Send + Sync {
         Err(Error::GuardedAppendUnsupported)
     }
     fn latest(&self) -> Result<LogOffset>;
+    /// Resolves a physical record offset to the one-based journal position.
+    fn position_at_offset(&self, offset: LogOffset) -> Result<Pos> {
+        if offset == LogOffset(-1) {
+            return Ok(Pos(0));
+        }
+        Pos::from_zero_based_offset(offset.0).ok_or_else(|| Error::UnavailableLogRange {
+            requested: offset.0, first_retained: 0,
+        })
+    }
+    /// Resolves a journal position to its provider cursor. Position zero is the empty prefix.
+    fn offset_at_position(&self, position: Pos) -> Result<LogOffset> {
+        if position == Pos(0) {
+            return Ok(LogOffset(-1));
+        }
+        i64::try_from(position.0 - 1).map(LogOffset)
+            .map_err(|_| Error::Task("Journal position exceeds the offset space".into()))
+    }
     /// Releases the records before `boundary`, which no open replays any more.
     /// A provider that keeps its whole history retains them; a boundary at or below the floor is a no-op.
     async fn trim_before(&self, _boundary: LogOffset) -> Result<()> { Ok(()) }

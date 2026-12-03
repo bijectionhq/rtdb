@@ -108,6 +108,7 @@ pub struct LocalLog {
     keys: Option<Arc<ClassicObjectKeys>>,
     reads: Arc<IoRegion>,
     recent: Arc<RecentFrames>,
+    positions: LocalPositions,
     apple_sync: AppleSync,
 }
 
@@ -205,6 +206,62 @@ impl RecentFrames {
         let recent = self.0.lock();
         let index = recent.binary_search_by_key(&(offset as i64), |frame| frame.metadata.offset.0).ok()?;
         Some(recent[index])
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LocalFramePosition {
+    position: rtdb_types::kernel::Pos,
+    offset: LogOffset,
+    end: u64,
+}
+
+#[derive(Default)]
+pub(super) struct LocalPositions(parking_lot::Mutex<VecDeque<LocalFramePosition>>);
+
+impl LocalPositions {
+    pub(super) fn find(
+        &self,
+        path: &Path,
+        lineage: Option<Uuid>,
+        maximum: usize,
+        tip: LogOffset,
+        compare: impl Fn(rtdb_types::kernel::Pos, LogOffset) -> std::cmp::Ordering,
+    ) -> Result<Option<(rtdb_types::kernel::Pos, LogOffset)>> {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        use rtdb_types::kernel::Pos;
+
+        let mut recent = self.0.lock();
+        let before = recent.iter().rev().copied().find(|frame| {
+            frame.offset <= tip && compare(frame.position, frame.offset) != Greater
+        });
+        if let Some(frame) = before
+            && compare(frame.position, frame.offset) == Equal
+        {
+            return Ok(Some((frame.position, frame.offset)));
+        }
+        let mut offset = before.map_or(0, |frame| frame.end);
+        let mut position = before.map_or(Pos(1), |frame| Pos(frame.position.0 + 1));
+        let Some(mut file) = JournalFile::open(path, lineage)? else { return Ok(None); };
+        let length = file.records_len().map_err(|error| Error::io(path, error))?;
+        while tip.0 >= 0 && offset <= tip.0 as u64 {
+            let header = read_record_header_at(&mut file, path, maximum, offset, length)?;
+            inspect_record_body(&mut file, path, header)?;
+            let frame = LocalFramePosition { position, offset: header.metadata.offset, end: header.end() };
+            if recent.back().is_none_or(|last| last.offset < frame.offset) {
+                if recent.len() == RECENT_FRAMES { recent.pop_front(); }
+                recent.push_back(frame);
+            }
+            match compare(position, frame.offset) {
+                Equal => return Ok(Some((position, frame.offset))),
+                Greater => break,
+                Less => {
+                    offset = frame.end;
+                    position = Pos(position.0 + 1);
+                }
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -563,7 +620,7 @@ impl LocalLog {
         let recent = Arc::new(RecentFrames::default());
         let (send, queue) = mpsc::channel(options.queue_capacity);
         let log = Arc::new(Self { path, lineage, queue: send, progress: progress.clone(),
-            maximum_message_bytes: options.maximum_message_bytes, keys, reads, recent: recent.clone(), apple_sync });
+            maximum_message_bytes: options.maximum_message_bytes, keys, reads, recent: recent.clone(), positions: LocalPositions::default(), apple_sync });
         Ok((log, LocalLogDriver {
             writer, queue, progress, recent,
             #[cfg(target_vendor = "apple")]
@@ -935,6 +992,24 @@ impl Log for LocalLog {
 
     fn latest(&self) -> Result<LogOffset> { super::SharedLog::latest(self) }
 
+    fn position_at_offset(&self, offset: LogOffset) -> Result<rtdb_types::kernel::Pos> {
+        if offset == LogOffset(-1) { return Ok(rtdb_types::kernel::Pos(0)); }
+        let _read = self.reads.admit_read(self.path.clone(), offset)?;
+        let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, |_, raw| raw.cmp(&offset))?
+            .map(|(position, _)| position)
+            .ok_or(Error::UnavailableLogRange { requested: offset.0, first_retained: 0 })
+    }
+
+    fn offset_at_position(&self, position: rtdb_types::kernel::Pos) -> Result<LogOffset> {
+        if position == rtdb_types::kernel::Pos(0) { return Ok(LogOffset(-1)); }
+        let _read = self.reads.admit_read(self.path.clone(), position)?;
+        let maximum = physical_maximum(self.maximum_message_bytes, self.keys.is_some())?;
+        self.positions.find(&self.path, self.lineage, maximum, self.progress.latest()?, |at, _| at.cmp(&position))?
+            .map(|(_, offset)| offset)
+            .ok_or_else(|| Error::Task("No local journal frame occupies the requested position".into()))
+    }
+
     async fn tail(&self, after: LogOffset) -> Result<Box<dyn LogTail>> {
         Ok(Box::new(self.open_tail(after).await?))
     }
@@ -1266,6 +1341,44 @@ mod tests {
             expected.extend(21_i64.to_be_bytes());
             assert_eq!(writer.output, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn log_local_positions_follow_frames_across_different_sizes_and_reopen() -> Result<()> {
+        use rtdb_types::kernel::Pos;
+
+        let files = tempfile::tempdir().unwrap();
+        let path = files.path().join("REPLICA_LOG");
+        let options = || LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 2 };
+        let (log, driver) = LocalLog::open(&path, options())?;
+        let shutdown = CancellationToken::new();
+        let writer = tokio::spawn(driver.run(shutdown.clone()));
+        let mut offsets = Vec::new();
+        for payload in [b"small".as_slice(), b"a larger frame".as_slice(), b"x".as_slice()] {
+            let receipt = log.enqueue(Bytes::copy_from_slice(payload), Timestamp(7)).await?;
+            offsets.push(receipt.durable().await?.offset);
+        }
+        assert_eq!(offsets[0], LogOffset(0));
+        assert!(offsets[1] > LogOffset(1));
+        assert_eq!(log.position_at_offset(offsets[2])?, Pos(3));
+        assert_eq!(log.offset_at_position(Pos(2))?, offsets[1]);
+        assert!(log.position_at_offset(LogOffset(1)).is_err());
+
+        shutdown.cancel();
+        writer.await.unwrap()?;
+        let (reopened, _driver) = LocalLog::open(&path, options())?;
+        let reader = super::super::ReadOnlyLocalLog::open(&path, Default::default())?;
+        for log in [&*reopened as &dyn Log, &*reader as &dyn Log] {
+            assert_eq!(log.offset_at_position(Pos(0))?, LogOffset(-1));
+            assert_eq!(log.position_at_offset(LogOffset(-1))?, Pos(0));
+            for (index, offset) in offsets.iter().copied().enumerate().rev() {
+                let position = Pos(index as u64 + 1);
+                assert_eq!(log.position_at_offset(offset)?, position);
+                assert_eq!(log.offset_at_position(position)?, offset);
+            }
+            assert!(log.offset_at_position(Pos(4)).is_err());
+        }
+        Ok(())
     }
 
     #[tokio::test]
