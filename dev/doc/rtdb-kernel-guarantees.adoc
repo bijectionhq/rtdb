@@ -117,8 +117,9 @@ The default-mode engine rotates and destroys key generations using its ledger-de
 Multi seals objects under publication keyrings and makes retired pages unreadable by puncturing their derivation seeds.
 Multi's physical bound includes the lifetime of copies of those keyrings and their opened plaintext. link:../../rust/crates/storage/src/sealing/keyrings.rs[Keyring leases] · link:../../rust/crates/storage/src/sealing/plaintext_cache.rs[Plaintext cache]
 The platform supplies the keys.
-The newer Logkeeper deployment opens the domain key home for segment epoch keys.
-It scopes the epoch object, wrapping context and cached lease to the keeper's cell and pool within that domain.
+RTDB now uses Logkeeper's KeyHome package for lineage keys, publication keyrings and custody, with two regional KMS clients in the S3 configuration.
+The shared KeyHome package scopes a segment epoch object, its wrapping context and cached lease to the keeper's cell and pool within the domain.
+The RTDB epoch caller still supplies the domain in the cell field, so the active path needs to pass the authenticated cell before it can share the keeper's per-cell key identity. link:https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271[Shared KeyHome pin] · link:../../rust/crates/server/src/multi.rs[RTDB epoch caller]
 On the keeper's clock, after a forget returns a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
 With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
 Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
@@ -199,7 +200,8 @@ An awake parent can supply a newer application root than the Logkeeper root name
 The live proof must bind both roots, the selected cap, and the mapping from the child's application positions to keeper positions. link:../../rust/crates/db/src/multi/fork.rs[Captured fork] · link:../../rust/crates/db/src/replay.rs[Position mapping]
 The newer Logkeeper contract can name a parent's fresh flush root and its cap.
 It checks the named parent root at adoption and first wake, and rejects inherited proof positions above the cap.
-RTDB's pinned adapter still needs that contract and an exact root fetch after restart. link:https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4[Checked fork cap] · link:https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd[Adoption and wake checks]
+RTDB pins the contract at `dda679a9`.
+The fork callers still need the new cap and root-basis fields, and the verifier needs an exact root fetch after restart. link:https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4[Checked fork cap] · link:https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd[Adoption and wake checks] · link:https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271[Current RTDB pin]
 Under that contract, a durable root has its own signature context.
 Proof version 11 extends the record's chain to one verified anchor, using the newest verified root for a database's own records or the parent root named by the first covering fork for inherited records.
 The verifier checks an immutable parent root by fetch and can establish a parent's flush root from its durable seal.
