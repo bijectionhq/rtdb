@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseFollowup, FactCloseRetirementRequest, NativeClosureCoverage,
-    OriginalEpochClose, OriginalFactClose,
+    OriginalEpochClose, OriginalFactClose, retirement::CloseQueues,
 };
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,14 +30,6 @@ impl OriginalClosureRequest {
             Self::Epoch(close) => close.original,
             Self::Fact(close) => close.original,
             Self::FactFollowup(close) => close.first.original,
-        }
-    }
-
-    pub fn source(&self) -> ClosureRoute {
-        match self {
-            Self::Epoch(close) => close.source,
-            Self::Fact(close) => close.source,
-            Self::FactFollowup(close) => close.first.source,
         }
     }
 
@@ -72,76 +64,53 @@ impl OriginalClosureRequest {
         }
     }
 
-    /// Full-roster settlement is local to one timing domain. Every named
-    /// route and the settled custody fence must be present at this cut.
+    /// Settlement needs every route written in the selected partition and
+    /// the Original custody fence at the same observed cut.
     pub fn native_readiness(
         &self,
         index: &BranchIndex,
         observed_at: u64,
+        partition: [u8; 16],
     ) -> Result<Option<OriginalNativeReadiness>> {
         if self.checked_at() > observed_at {
             return Ok(None);
         }
+        let queues = CloseQueues::Partition(partition);
         let readiness = match self {
             Self::Epoch(request) => {
-                let Some(close) = OriginalEpochClose::authenticate(index, request.clone())? else {
+                let Some(close) = OriginalEpochClose::authenticate_scoped(index, request.clone(), queues)? else {
                     return Ok(None);
                 };
-                if !one_partition(request.source, close.routes()) {
-                    return Ok(None);
-                }
+                let routes = partition_routes(close.routes(), partition);
                 close
-                    .native_coverage_at(index, observed_at)?
+                    .native_partition_coverage(index, observed_at, partition, &routes)?
                     .map(|coverage| OriginalNativeReadiness {
-                        routes: close.routes().to_vec(),
+                        routes,
                         policy_sha256: close.policy_sha256(),
                         routes_sha256: close.routes_sha256(),
                         coverage,
                     })
             }
             Self::Fact(request) => {
-                let Some(close) = OriginalFactClose::authenticate(index, request.clone())? else {
+                let Some(close) = OriginalFactClose::authenticate_scoped(index, request.clone(), queues)? else {
                     return Ok(None);
                 };
-                if !one_partition(request.source, close.routes()) {
-                    return Ok(None);
-                }
+                let routes = partition_routes(close.routes(), partition);
                 close
-                    .native_coverage_at(index, observed_at)?
+                    .native_partition_coverage(index, observed_at, partition, &routes)?
                     .map(|coverage| OriginalNativeReadiness {
-                        routes: close.routes().to_vec(),
+                        routes,
                         policy_sha256: close.policy_sha256(),
                         routes_sha256: close.routes_sha256(),
                         coverage,
                     })
             }
-            Self::FactFollowup(request) => request.native_readiness(index, observed_at)?,
+            Self::FactFollowup(request) => request.native_readiness(index, observed_at, partition)?,
         };
         Ok(readiness)
     }
 }
 
-pub(super) fn one_partition(source: ClosureRoute, routes: &[ClosureRoute]) -> bool {
-    routes
-        .iter()
-        .all(|route| route.partition == source.partition)
-}
-
-#[test]
-fn one_timing_domain_cannot_wait_on_another_partitions_full_roster() {
-    let source = ClosureRoute {
-        partition: [1; 16],
-        world: [0; 16],
-        relation: [2; 16],
-    };
-    let local = ClosureRoute {
-        relation: [3; 16],
-        ..source
-    };
-    let remote = ClosureRoute {
-        partition: [4; 16],
-        ..local
-    };
-    assert!(one_partition(source, &[source, local]));
-    assert!(!one_partition(source, &[source, local, remote]));
+pub(super) fn partition_routes(routes: &[ClosureRoute], partition: [u8; 16]) -> Vec<ClosureRoute> {
+    routes.iter().copied().filter(|route| route.partition == partition).collect()
 }

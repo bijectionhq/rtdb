@@ -7,7 +7,7 @@ use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRou
 
 mod page;
 pub(super) use page::admits_fact_followup;
-use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_observation, covers_native_contributor, preserves_native_coverage,
+use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_observation, admits_partition_native_census, covers_native_contributor, preserves_native_coverage,
     publishes_native_completion};
 
 const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
@@ -222,10 +222,11 @@ impl NativeClose<'_> {
 
 pub(super) fn authenticate_native_coverage(
     index: &BranchIndex, original: [u8; 16], close: NativeClose<'_>,
-    first_custody: Option<NativeClose<'_>>, observed_at: u64,
+    first_custody: Option<NativeClose<'_>>, observed_at: u64, partition: Option<[u8; 16]>,
 ) -> Result<Option<NativeClosureCoverage>> {
     let head = index.head();
-    if original != head.basis.incarnation() || close.routes.is_empty()
+    let routes_in_scope = partition.is_none_or(|part| close.routes.iter().all(|route| route.partition == part));
+    if original != head.basis.incarnation() || !admits_partition_native_census(!close.routes.is_empty(), routes_in_scope)
         || close.stamp.version >= observed_at || observed_at > head.basis.position()
     {
         return Ok(None);
@@ -250,8 +251,9 @@ pub(super) fn authenticate_native_coverage(
     ) { return Ok(None); }
     let input_sha256: [u8; 32] = Sha256::digest(close.input).into();
     let mut hash = Sha256::new();
-    if first_custody.is_some() {
-        hash.update(b"rtdb.store/closure-followup-native-roster/v1\0");
+    if let Some(partition) = partition {
+        hash.update(b"rtdb.store/closure-partition-native-roster/v1\0");
+        hash.update(partition);
         hash.update(close.policy);
         hash.update(close.roster);
     } else {

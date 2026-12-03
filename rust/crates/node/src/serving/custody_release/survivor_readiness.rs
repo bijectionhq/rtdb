@@ -34,6 +34,7 @@ pub struct ClosureSurvivorRequest {
     pub authority: CustodyCarrierAuthority,
     pub presenter_written: [u8; Basis::WIDTH],
     pub close: OriginalClosureRequest,
+    pub partition: [u8; 16],
     pub native: OriginalNativeReadiness,
     pub local_enrollment: DerivativeEnrollmentSeal,
 }
@@ -44,6 +45,8 @@ impl ClosureSurvivorRequest {
             && self.close.original() == authority.incarnation
             && has_retirement_presenter(authority, &self.presenter_written)
             && self.local_enrollment.is_canonical()
+            && !self.native.routes.is_empty()
+            && self.native.routes.iter().all(|route| route.partition == self.partition)
     }
 }
 
@@ -100,6 +103,7 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
         authority,
         presenter_written: Basis::new(original, 1).to_bytes(),
         close,
+        partition: source.partition,
         native: OriginalNativeReadiness {
             routes: vec![source],
             policy_sha256: [9; 32],
@@ -127,6 +131,10 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
     reply.request = request.clone();
     reply.request.local_enrollment.sha256[0] ^= 1;
     assert!(!reply.matches(&request));
+    reply.request = request.clone();
+    reply.request.partition[0] ^= 1;
+    assert!(!reply.matches(&request));
+    assert!(!reply.request.matches_presenter(authority));
     reply.request = request.clone();
     reply.generation_count = 0;
     assert!(!reply.matches(&request));

@@ -49,3 +49,10 @@ pub(super) fn admits_native_completion_observation(
 pub(crate) fn admits_fact_followup(first: u64, first_micros: i64, later: u64, later_micros: i64, held: u64) -> bool {
     first > 0 && first < later && later <= held && first_micros <= later_micros
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (nonempty && all_in_scope),
+))]
+pub(super) fn admits_partition_native_census(nonempty: bool, all_in_scope: bool) -> bool {
+    nonempty && all_in_scope
+}

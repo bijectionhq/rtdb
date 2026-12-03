@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use super::{
     ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
     LogicalFactId, NativeClosureCoverage, OriginalNativeReadiness, QUEUE, ROOT, StoreStamp, append_position,
-    scan::{self, NativeClose, admits_fact_followup}, survivor::one_partition,
+    scan::{self, NativeClose, admits_fact_followup}, survivor::partition_routes,
 };
 
 mod clock;
@@ -54,14 +54,14 @@ pub struct FactCloseFollowup {
 }
 
 impl FactCloseFollowup {
-    pub(super) fn native_readiness(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<OriginalNativeReadiness>> {
+    pub(super) fn native_readiness(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16]) -> Result<Option<OriginalNativeReadiness>> {
         let close = &self.first;
         if self.close_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
             || !admits_fact_followup(close.first_version, close.first_micros, self.close_version, self.close_micros, close.at)
         {
             return Ok(None);
         }
-        let Some(first) = OriginalFactClose::authenticate(index, close.clone())? else { return Ok(None); };
+        let Some(first) = OriginalFactClose::authenticate_scoped(index, close.clone(), CloseQueues::Custody)? else { return Ok(None); };
         let head = index.head();
         let stamp = StoreStamp { micros: self.close_micros, version: self.close_version };
         let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(close.original, close.at)), Layer::Merged, head.system_time)?;
@@ -72,14 +72,12 @@ impl FactCloseFollowup {
             return Ok(None);
         }
         let input = first.input();
-        let Some((routes, policy)) = read_fact_occurrence(&view, close, stamp, self.close_ordinal, &input)? else { return Ok(None); };
-        if !one_partition(close.source, &routes) {
-            return Ok(None);
-        }
+        let Some((routes, policy)) = read_fact_occurrence(&view, close, stamp, self.close_ordinal, &input, CloseQueues::Partition(partition))? else { return Ok(None); };
         let roster = OriginalFactClose::route_commitment(&routes);
+        let routes = partition_routes(&routes, partition);
         let coverage = scan::authenticate_native_coverage(index, close.original, NativeClose {
             stamp, ordinal: self.close_ordinal, input: &input, routes: &routes, policy: policy.sha256, roster,
-        }, Some(first.native_close(&input)), observed_at)?;
+        }, Some(first.native_close(&input, first.routes())), observed_at, Some(partition))?;
         Ok(coverage.map(|coverage| OriginalNativeReadiness {
             routes, policy_sha256: policy.sha256, routes_sha256: roster, coverage,
         }))
@@ -122,17 +120,21 @@ impl OriginalFactClose {
     }
 
     pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
-        scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input()), None, observed_at)
+        scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input(), &self.routes), None, observed_at, None)
+    }
+
+    pub(super) fn native_partition_coverage(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
+        scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input(), routes), None, observed_at, Some(partition))
     }
 
     fn input(&self) -> Vec<u8> {
         [self.request.source.queue_source().as_slice(), self.request.id.0.as_bytes()].concat()
     }
 
-    fn native_close<'a>(&'a self, input: &'a [u8]) -> NativeClose<'a> {
+    fn native_close<'a>(&self, input: &'a [u8], routes: &'a [ClosureRoute]) -> NativeClose<'a> {
         NativeClose {
             stamp: StoreStamp { micros: self.request.first_micros, version: self.request.first_version },
-            ordinal: self.request.first_ordinal, input, routes: &self.routes,
+            ordinal: self.request.first_ordinal, input, routes,
             policy: self.policy_sha256, roster: self.routes_sha256,
         }
     }
@@ -150,6 +152,12 @@ impl OriginalFactClose {
     pub fn authenticate(
         index: &BranchIndex,
         request: FactCloseRetirementRequest,
+    ) -> Result<Option<Self>> {
+        Self::authenticate_scoped(index, request, CloseQueues::All)
+    }
+
+    pub(super) fn authenticate_scoped(
+        index: &BranchIndex, request: FactCloseRetirementRequest, queues: CloseQueues,
     ) -> Result<Option<Self>> {
         let head = index.head();
         if request.original != head.basis.incarnation()
@@ -199,7 +207,7 @@ impl OriginalFactClose {
             request.source.queue_source().as_slice(),
             request.id.0.as_bytes(),
         ].concat();
-        let Some((routes, policy)) = read_fact_occurrence(&view, &request, stamp, ordinal, &input)? else { return Ok(None); };
+        let Some((routes, policy)) = read_fact_occurrence(&view, &request, stamp, ordinal, &input, queues)? else { return Ok(None); };
         let Some(hold_cutoff_ns) = hold_cutoff_ns(stamp.micros, policy.hold_window_micros, request.retire_ns)
         else {
             return Ok(None);
@@ -221,19 +229,14 @@ struct ReadFactPolicy {
 
 fn read_fact_occurrence(
     view: &BranchView<'_>, request: &FactCloseRetirementRequest, stamp: StoreStamp, ordinal: u64, input: &[u8],
+    queues: CloseQueues,
 ) -> Result<Option<(Vec<ClosureRoute>, ReadFactPolicy)>> {
     let written = Basis::new(request.original, stamp.version);
     let mut roster_key = request.source.fact_routes_prefix(&request.id);
     append_position(&mut roster_key, stamp, ordinal);
     let Some(roster_bytes) = exact(view, roster_key, written)? else { return Ok(None); };
     let Some(routes) = request.source.decode_route_vector(&roster_bytes) else { return Ok(None); };
-    for route in &routes {
-        let mut queue_key = route.namespace_at_relation(QUEUE);
-        append_position(&mut queue_key, stamp, ordinal);
-        if exact(view, queue_key, written)?.as_deref() != Some(input) {
-            return Ok(None);
-        }
-    }
+    if !queues.authenticates(view, written, stamp, ordinal, input, &routes)? { return Ok(None); }
     let mut policy_key = request.source.fact_policy_prefix(&request.id);
     append_position(&mut policy_key, stamp, ordinal);
     let Some(policy_bytes) = exact(view, policy_key, written)? else { return Ok(None); };
@@ -245,6 +248,30 @@ fn read_fact_occurrence(
     hash.update(b"bijection.owned.fact-close-policy.v1\0");
     hash.update(policy_bytes);
     Ok(Some((routes, ReadFactPolicy { hold_window_micros: policy.hold_window_micros, sha256: hash.finalize().into() })))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CloseQueues {
+    All,
+    Partition([u8; 16]),
+    Custody,
+}
+
+impl CloseQueues {
+    fn authenticates(self, view: &BranchView<'_>, written: Basis, stamp: StoreStamp, ordinal: u64,
+        input: &[u8], routes: &[ClosureRoute],
+    ) -> Result<bool> {
+        if matches!(self, Self::Custody) { return Ok(true); }
+        let mut selected = false;
+        for route in routes {
+            if matches!(self, Self::Partition(partition) if route.partition != partition) { continue; }
+            selected = true;
+            let mut queue_key = route.namespace_at_relation(QUEUE);
+            append_position(&mut queue_key, stamp, ordinal);
+            if exact(view, queue_key, written)?.as_deref() != Some(input) { return Ok(false); }
+        }
+        Ok(selected)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,16 +365,28 @@ impl OriginalEpochClose {
     }
 
     pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
+        self.coverage(index, observed_at, &self.routes, None)
+    }
+
+    pub(super) fn native_partition_coverage(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
+        self.coverage(index, observed_at, routes, Some(partition))
+    }
+
+    fn coverage(&self, index: &BranchIndex, observed_at: u64, routes: &[ClosureRoute], partition: Option<[u8; 16]>) -> Result<Option<NativeClosureCoverage>> {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
         let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
         scan::authenticate_native_coverage(index, close.original, NativeClose {
-            stamp, ordinal: close.close_ordinal, input: &input, routes: &self.routes,
+            stamp, ordinal: close.close_ordinal, input: &input, routes,
             policy: self.policy_sha256, roster: self.routes_sha256,
-        }, None, observed_at)
+        }, None, observed_at, partition)
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
+        Self::authenticate_scoped(index, request, CloseQueues::All)
+    }
+
+    pub(super) fn authenticate_scoped(index: &BranchIndex, request: EpochCloseRetirementRequest, queues: CloseQueues) -> Result<Option<Self>> {
         let head = index.head();
         if request.original != head.basis.incarnation()
             || request.source.world != ROOT
@@ -379,13 +418,7 @@ impl OriginalEpochClose {
             return Ok(None);
         };
         let input = [request.source.queue_source().as_slice(), &request.family_token, &epoch].concat();
-        for route in &routes {
-            let mut queue_key = route.namespace_at_relation(QUEUE);
-            append_position(&mut queue_key, stamp, request.close_ordinal);
-            if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
-                return Ok(None);
-            }
-        }
+        if !queues.authenticates(&view, written, stamp, request.close_ordinal, &input, &routes)? { return Ok(None); }
         let window_key = request.source.address_key(EPOCH_CLOSE_WINDOW, &request.family_token, &epoch);
         let window = request.window_value(stamp);
         if exact(&view, window_key, written)?.as_deref() != Some(window.as_slice()) {

@@ -35,6 +35,13 @@ fn a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut() {
     assert(distinct && !same_append && !future && !earlier_instant);
 }
 
+fn a_partition_census_requires_its_own_nonempty_roster() {
+    let local = marker_scan_page::admits_partition_native_census(true, true);
+    let empty = marker_scan_page::admits_partition_native_census(false, true);
+    let foreign = marker_scan_page::admits_partition_native_census(true, false);
+    assert(local && !empty && !foreign);
+}
+
 fn a_retained_raw_basis_cannot_use_a_later_settlement() {
     let before = closure_floor::covers_closure_floor(true, 9, 8);
     let exact = closure_floor::covers_closure_floor(true, 9, 9);

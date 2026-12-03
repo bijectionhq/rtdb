@@ -950,19 +950,20 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let replace = admit(record_custody(14, 8, [1; 32].to_vec()));
     assert!(state.resolve(&replace, 9, Timestamp(90), DEFAULT, &claims()).is_err());
 
-    let settlement_key = [b"\x00\x04hostowned.closure-settlement.v1\0\x01".as_slice(), &INCARNATION, &order].concat();
+    let settlement_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &order, &route.partition].concat();
     let inventory_commitment = [3u8; 32];
     let disposition_commitment = [4u8; 32];
     let mut observed_close = original.request().clone();
     observed_close.at = coverage.observed_at;
+    let scoped = OriginalClosureRequest::Epoch(observed_close.clone()).native_readiness(state.index(), 8, route.partition).unwrap().unwrap().coverage;
     let settlement = |key, since, native| admit(store_append(key, since,
         vec![KeyRange { start: settlement_key.clone(), end: Some([settlement_key.as_slice(), &[0]].concat()) }],
         vec![StoreWrite { key: settlement_key.clone(), key_stamp: None, value_stamp: None, value: Some(serde_json::to_vec(&serde_json::json!({
-            "close": { "epoch": &observed_close }, "native_commitment": native,
+            "close": { "epoch": &observed_close }, "partition": route.partition, "native_commitment": native,
             "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
         })).unwrap()) }], Window::default()));
     assert_eq!(refused(&state, &settlement(15, 8, [8; 32]), 9, 90), "rtdb.store/closure-settlement-unready");
-    let prepared = plan(&state, &settlement(16, 8, coverage.commitment), 9, 90, DEFAULT);
+    let prepared = plan(&state, &settlement(16, 8, scoped.commitment), 9, 90, DEFAULT);
     let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected a settlement"); };
     let mut missing_floor = tx.clone();
     use rtdb_index::branches::store::closure_fence::{PendingClosure, closure_ready_from_key};
@@ -976,7 +977,7 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let mut neighbor = state.clone();
     let next_close = admit(request(17, close.ops.clone()));
     commit(&mut neighbor, 9, &next_close);
-    commit(&mut neighbor, 10, &settlement(18, 9, coverage.commitment));
+    commit(&mut neighbor, 10, &settlement(18, 9, scoped.commitment));
     let neighbor_view = neighbor.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(100)).unwrap();
     assert_eq!(neighbor_view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
     let pending = PendingClosure { partition: route.partition, required: basis(5),
@@ -1043,7 +1044,7 @@ fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
 }
 
 #[test]
-fn repeated_fact_settlement_uses_its_roster_and_the_first_custody_fence() {
+fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
     use rtdb_index::branches::store::closure_fence::PendingClosure;
 
     let mut state = TransactState::new(INCARNATION);
@@ -1058,15 +1059,16 @@ fn repeated_fact_settlement_uses_its_roster_and_the_first_custody_fence() {
     let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
     let first_route = ClosureRoute { relation: [8; 16], ..source };
     let later_route = ClosureRoute { relation: [9; 16], ..source };
+    let remote = ClosureRoute { partition: [2; 16], ..later_route };
     let text = format!("a1_{}", "A".repeat(64));
     let id = LogicalFactId::try_from(text.clone()).unwrap();
-    let close = |key, policy: &[u8], route| admit(request(key, vec![Op::StoreCloses {
+    let close = |key, policy: &[u8], routes| admit(request(key, vec![Op::StoreCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
-        closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: id.clone(), source, routes: vec![source, route],
+        closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: id.clone(), source, routes,
             policy: FactClosePolicy::decode(policy).unwrap() })],
     }]));
-    commit(&mut state, 2, &close(6, br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"first","destruction_label":null}}"#, first_route));
-    commit(&mut state, 3, &close(7, br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"later","destruction_label":null}}"#, later_route));
+    commit(&mut state, 2, &close(6, br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"first","destruction_label":null}}"#, vec![source, first_route]));
+    commit(&mut state, 3, &close(7, br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"later","destruction_label":null}}"#, vec![source, later_route, remote]));
 
     let ordinal = 1 << 63;
     let first = FactCloseRetirementRequest {
@@ -1075,8 +1077,8 @@ fn repeated_fact_settlement_uses_its_roster_and_the_first_custody_fence() {
     };
     let original = OriginalFactClose::authenticate(state.index(), first.clone()).unwrap().unwrap();
     let mut followup = FactCloseFollowup { first, close_micros: 30, close_version: 3, close_ordinal: ordinal };
-    let read = |state: &TransactState, request: &FactCloseFollowup| {
-        OriginalClosureRequest::FactFollowup(request.clone()).native_readiness(state.index(), state.index().head().basis.position()).unwrap()
+    let read = |state: &TransactState, request: &FactCloseFollowup, partition| {
+        OriginalClosureRequest::FactFollowup(request.clone()).native_readiness(state.index(), state.index().head().basis.position(), partition).unwrap()
     };
     let scan = |state: &mut TransactState, route, position| {
         let mut pipeline = TransactPipeline::new(state.clone(), position, 1).unwrap();
@@ -1097,32 +1099,50 @@ fn repeated_fact_settlement_uses_its_roster_and_the_first_custody_fence() {
     let custody = admit(store_append(8, 5, vec![point(&key)], vec![write(key, digest.to_vec())], Window::default()));
     let mut no_custody = state.clone();
     commit(&mut state, 6, &custody);
-    assert!(read(&state, &followup).is_none());
+    assert!(read(&state, &followup, source.partition).is_none());
     scan(&mut no_custody, later_route, 6);
-    assert!(read(&no_custody, &followup).is_none());
+    assert!(read(&no_custody, &followup, source.partition).is_none());
     scan(&mut state, later_route, 7);
 
-    let ready = read(&state, &followup).unwrap();
+    let ready = read(&state, &followup, source.partition).unwrap();
     assert_eq!(ready.routes, vec![source, later_route]);
+    assert!(read(&state, &followup, remote.partition).is_none());
+    assert!(read(&state, &followup, [4; 16]).is_none());
     assert!(original.native_coverage(state.index()).unwrap().is_none());
     for wrong in [
         FactCloseFollowup { close_ordinal: ordinal + 1, ..followup.clone() },
         FactCloseFollowup { close_micros: 20, close_version: 2, ..followup.clone() },
         FactCloseFollowup { first: FactCloseRetirementRequest { first_micros: 30, first_version: 3, ..followup.first.clone() }, ..followup.clone() },
     ] {
-        assert!(read(&state, &wrong).is_none());
+        assert!(read(&state, &wrong, source.partition).is_none());
     }
     followup.first.at = ready.coverage.observed_at;
-    let receipt_key = [b"\x00\x04hostowned.closure-settlement.v1\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp)].concat();
-    let close = OriginalClosureRequest::FactFollowup(followup);
-    let payload = serde_json::to_vec(&serde_json::json!({"close": close, "native_commitment": ready.coverage.commitment,
-        "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
-    commit(&mut state, 8, &admit(store_append(9, 7, vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default())));
+    let settle = |key, close: &FactCloseFollowup, partition: [u8; 16], native_commitment| {
+        let receipt_key = [b"\x00\x04hostowned.closure-settlement.v2\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp), &partition].concat();
+        let close = OriginalClosureRequest::FactFollowup(close.clone());
+        let payload = serde_json::to_vec(&serde_json::json!({"close": close, "partition": partition, "native_commitment": native_commitment,
+            "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
+        admit(store_append(key, close.checked_at(), vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default()))
+    };
+    commit(&mut state, 8, &settle(9, &followup, source.partition, ready.coverage.commitment));
     let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(80)).unwrap();
     let first_pending = PendingClosure { partition: source.partition, required: basis(2), stamp: first_stamp, ordinal };
     let later_pending = PendingClosure { required: basis(3), stamp: later_stamp, ..first_pending };
+    let remote_pending = PendingClosure { partition: remote.partition, ..later_pending };
     assert!(view.store_value(&first_pending.bytes().0).unwrap().is_some());
     assert!(view.store_value(&later_pending.bytes().0).unwrap().is_none());
+    assert!(view.store_value(&remote_pending.bytes().0).unwrap().is_some());
+
+    scan(&mut state, remote, 9);
+    let remote_ready = read(&state, &followup, remote.partition).unwrap();
+    assert_eq!(remote_ready.routes, vec![remote]);
+    followup.first.at = remote_ready.coverage.observed_at;
+    let wrong = settle(10, &followup, remote.partition, ready.coverage.commitment);
+    assert_eq!(refused(&state, &wrong, 10, 100), "rtdb.store/closure-settlement-unready");
+    commit(&mut state, 10, &settle(11, &followup, remote.partition, remote_ready.coverage.commitment));
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(100)).unwrap();
+    assert!(view.store_value(&first_pending.bytes().0).unwrap().is_some());
+    assert!(view.store_value(&remote_pending.bytes().0).unwrap().is_none());
 }
 
 #[test]

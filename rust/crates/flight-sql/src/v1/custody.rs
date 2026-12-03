@@ -337,6 +337,7 @@ enum Request {
     },
     ClosureSurvivorsReady {
         close: OriginalClosureRequest,
+        partition: [u8; 16],
         local_enrollment: DerivativeEnrollmentSeal,
     },
     FactCloseDerivativesRetired {
@@ -1091,8 +1092,8 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
-            Request::ClosureSurvivorsReady { close, local_enrollment } => Reply::ClosureSurvivors {
-                readiness: mounted.closure_survivors_ready(close, local_enrollment).await.map_err(error::anomaly)?,
+            Request::ClosureSurvivorsReady { close, partition, local_enrollment } => Reply::ClosureSurvivors {
+                readiness: mounted.closure_survivors_ready(close, partition, local_enrollment).await.map_err(error::anomaly)?,
             },
             Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)
                 | Request::EpochCloseDerivativesRetired { .. } | Request::RetiredEpochCloseDerivativesRetired { .. }

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::super::{Guard, KeyRange, StoreAppend};
 use super::{OriginalClosureRequest, append_position};
 
-const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v1\0\x01";
+const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 
 /// A report by the fenced Kernel writer. It asserts that the mounted,
 /// signed derivative census admitted the complete rebuilt cohort. RTDB
@@ -23,6 +23,7 @@ const SETTLEMENT: &[u8] = b"\x00\x04hostowned.closure-settlement.v1\0\x01";
 #[serde(deny_unknown_fields)]
 pub(in crate::transact) struct Settlement {
     close: OriginalClosureRequest,
+    partition: [u8; 16],
     native_commitment: [u8; 32],
     inventory_commitment: [u8; 32],
     disposition_commitment: [u8; 32],
@@ -46,6 +47,7 @@ impl Settlement {
         let (stamp, ordinal) = self.close.position();
         let mut key = [SETTLEMENT, &original].concat();
         append_position(&mut key, stamp, ordinal);
+        key.extend_from_slice(&self.partition);
         key
     }
 
@@ -96,17 +98,16 @@ impl Settlement {
         let (stamp, ordinal) = self.close.position();
         let roster = self
             .close
-            .native_readiness(index, self.close.checked_at())?
+            .native_readiness(index, self.close.checked_at(), self.partition)?
             .ok_or_else(unready)?;
         if roster.coverage.commitment != self.native_commitment {
             return Err(unready());
         }
-        let partition = self.close.source().partition;
         let required = Basis::new(original, stamp.version);
         retire(
             &prior,
             PendingClosure {
-                partition,
+                partition: self.partition,
                 required,
                 stamp,
                 ordinal,
