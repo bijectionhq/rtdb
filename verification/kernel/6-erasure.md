@@ -237,11 +237,18 @@ It requires the authority of the lineage root database, so a test fork can never
 It uses the same mechanism as the default erase, with the scope set to the lineage root.
 
 *Pins.*
-No pin outlives `W_max`, the 35-day maximum history window.
+No history pin outlives `W_max`, the 35-day maximum history window.
 For history pins this is implemented: `pin_time` brings `expires` within `MAX_HISTORY_WINDOW` of the pin's time (`rust/crates/db/src/multi/backup.rs`), and the fold refuses a pin past it with `rtdb/pin-expiry` (`rust/crates/index/src/fold_meta/pins.rs`).
-A fork-basis pin is not bounded by time: it is held until the child registers a root of its own or is disposed (`ForkReleased`).
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
 So there are no paid holds past `W_max`.
+A fork-basis pin is the child's own reference to the files it reads, not a history pin, so in substance it is the child's data.
+It holds neither the parent's history floor nor its compaction horizon: `compaction_horizon` takes the minimum of the read floor, the scoped and Store hold floors and `oldest_pin`, which reads history pins alone (`rust/crates/db/src/replay.rs:201`, `rust/crates/index/src/fold_meta/pins.rs:26`), and fork pins are a separate fold map (`rust/crates/index/src/fold_meta/fork_pins.rs`).
+It lasts as long as the child needs it: until the child's own registered root takes over the reference, or the child is disposed (`ForkReleased`, `rust/crates/db/src/multi/fork.rs`).
+Erasure reaches it both ways, and this is implemented.
+The parent's erases reach it by descent, and a forced destruction names a child that has only its pin among the readers it makes unreadable (`rust/crates/db/src/multi/key_reclaim.rs:91`, `:143`).
+The child's own erases reach it by the child's condemnation: its holder condemns the inherited files its rewrite supersedes, and a pinned root counts as the child's, not as a holder outside the eraser's family (`rust/crates/db/src/domain/collection/condemned.rs:78`, `:104`).
+It is billed to the child: a parked fork's bytes include the inherited files its basis pin holds.
+Not implemented yet: nothing counts any database's bytes for billing today (the Store's `StorageSizes` reports key and value balances, not files), so neither a parked fork's own files nor its inherited ones are counted to it; it lands with the billing of parked forks.
 
 *Erasure verification.*
 Decided, not yet implemented, scheduled right after M4.

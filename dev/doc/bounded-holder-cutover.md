@@ -357,9 +357,14 @@ It uses the same mechanism as the default erase, with the scope set to the linea
 
 ### 10.2 Pins
 
-No pin outlives `W_max`, the 35-day maximum history window; §9's `pin_time` already enforces this for history pins.
+No history pin outlives `W_max`, the 35-day maximum history window; §9's `pin_time` already enforces this.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
-A fork-basis pin is still held until the child registers its own root or is disposed, with no time bound; whether it should carry one is open.
+A fork-basis pin is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/db/src/replay.rs:201`, reads history pins alone).
+In substance it is the child's data.
+It lasts as long as the child needs it, until the child's own registered root takes over the reference or the child is disposed.
+Erasure reaches it: the parent's erases by descent, the child's own by the child's condemnation of the inherited files its rewrite supersedes.
+It is billed to the child: a parked fork's bytes include the inherited files its basis pin holds.
+Nothing counts any database's bytes for billing today, so this lands with the billing of parked forks.
 
 ### 10.3 Erasure verification
 

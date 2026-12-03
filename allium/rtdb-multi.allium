@@ -171,6 +171,13 @@ contract DomainCollection {
         -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent announces again.
         -- Disposing a parent tombstones its registered roots but keeps each pin whose child is neither disposed nor registered, and collection tombstones a kept pin once its child is either.
 
+    @invariant ForkBasisPinIsTheChildsReference
+        -- A fork-basis pin is the child's own reference to the files it reads, held in the parent's fold and registry on the child's behalf, so in substance it is the child's data.
+        -- It holds neither the parent's history floor nor its compaction horizon, which a history pin holds (PinsHoldTheirTime).
+        -- It lasts as long as the child needs it: until the child's own registered root takes over the reference, or the child is disposed (ForkPinsReleased).
+        -- Erasure reaches what it keeps: the parent's erases by descent (EraseCoversTheIssuerAndItsDescendants), naming a child that has only its pin among the readers a forced destruction makes unreadable, and the child's own erases by condemning the inherited files its rewrite supersedes, a pinned root counting as the child's, not as a holder outside its family.
+        -- The bytes it keeps are billed to the child, which is not yet implemented (LongTermSnapshotsAreParkedForks).
+
     @invariant UnreachableForTheGrace
         -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.
         -- An object becomes due once it has stayed unreachable for collectionGrace plus the clock drift bound.
@@ -955,7 +962,9 @@ deferred FamilyWideErase
 
 deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
-  -- No pin or paid hold outlives the maximum window.
+  -- No history pin or paid hold outlives the maximum window.
+  -- A parked fork's billed bytes include the inherited files its basis pin holds (ForkBasisPinIsTheChildsReference).
+  -- Nothing counts any database's bytes for billing today, so neither a parked fork's own files nor the inherited files its pin holds are counted to it.
 
 deferred SharedKeyringSuccessors
   -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
@@ -973,11 +982,3 @@ deferred ErasureVerification
 deferred PageKeysFromGgmSeed
   -- Each publication's page-level keys derive from a GGM seed, and puncturing the seed replaces destroying a whole generation.
   -- Third after M4.
-
-------------------------------------------------------------
--- Open Questions
-------------------------------------------------------------
-
-open question "Should a fork-basis pin be bounded by the 35-day maximum window?"
-    -- The owner decided that no pin outlives the maximum window.
-    -- A history pin cannot (PinsHoldTheirTime), but a fork-basis pin is held until the child registers a root of its own or is disposed (ForkPinsReleased), with no bound in time.
