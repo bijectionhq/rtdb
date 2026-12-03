@@ -3608,3 +3608,75 @@ async fn a_fork_child_writes_an_inherited_entity_under_its_parents_iid() {
 }
 
 mod seated;
+
+/// `inc`'s root objects, oldest first, with the announced position and top digest each names.
+async fn root_objects(cell: &Cell, inc: Uuid) -> Vec<(rtdb_store::ObjectKey, u64, [u8; 32])> {
+    super::roots::root_objects(cell.store.as_ref(), inc).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+        super::roots::ColdRoot::Root(root) => Some((key, root.announce.through.0, root.announce.root)),
+        _ => None,
+    }).collect()
+}
+
+#[tokio::test]
+async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones_survive() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    for key in 1..=6 {
+        announce_root(&mut writer, key).await;
+    }
+    let before = root_objects(&cell, DATABASE).await;
+    assert!(before.len() >= 5, "one root object per flush");
+    let (_, at, root) = before[0].clone();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
+    let (_, at, root) = before[1].clone();
+    cell.child(DATABASE, at, root).await;
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    cell.storage.collect().await.unwrap();
+
+    let after = root_objects(&cell, DATABASE).await;
+    let superseded = &before[2..before.len() - super::roots::KEPT_NEWEST];
+    assert!(!superseded.is_empty());
+    let expected: Vec<_> = before.iter().filter(|object| !superseded.contains(object)).cloned().collect();
+    assert_eq!(after, expected, "the edge's root, the child's birth root and the two newest survive; the rest go");
+}
+
+#[tokio::test]
+async fn root_objects_inside_the_restorable_range_survive_collection() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=5 {
+        announce_root(&mut writer, key).await;
+    }
+    let before = root_objects(&cell, DATABASE).await;
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    cell.storage.collect().await.unwrap();
+
+    assert_eq!(root_objects(&cell, DATABASE).await, before, "a restore anywhere above the default floor finds its root");
+}
+
+#[tokio::test]
+async fn a_fork_child_born_on_an_old_root_keeps_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.set_history_window(Duration::from_micros(1)).await.unwrap();
+    parent.transact(&put(1, 1, "under the old root")).await.unwrap();
+    parent.flush().await.unwrap();
+    let (old, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
+    cell.child(DATABASE, at, root).await;
+    for key in 2..=6 {
+        announce_root(&mut parent, key).await;
+    }
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    cell.storage.collect().await.unwrap();
+
+    assert!(cell.store.get(&old).await.is_ok(), "the child's birth root names it");
+    let mut child = cell.reader(CHILD).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the child reads through the old root");
+}

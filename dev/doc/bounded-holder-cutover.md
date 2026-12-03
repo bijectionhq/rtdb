@@ -504,7 +504,7 @@ An object written and superseded between two passes while its tenure lives keeps
 
 Each pass lists `db/<db>/roots/` and walks every database's newest root object beside its registered roots, and an unrooted publication settles against the newer of the two.
 A fork child whose newest root object is still its birth `ForkRoot` has the parent's root it names walked, so a child that has not flushed keeps its state after the parent's edge closes and the parent retires that root.
-Root objects are never collection candidates; they carry no tenure tag and leave with their database's disposal.
+Root objects carry no tenure tag, and collection retires them by their own rule (§11.13).
 Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
 
 ### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)
@@ -541,3 +541,12 @@ Keepers expire a segment nothing was ever appended to, hours after its genesis, 
 A waker that won its CAS but paused past that expiry finds the tombstone, or `NotFound`, on its first append, and treats either exactly as `Fenced`: `needs_reseal` holds and it reseals onto a fresh segment at the same base.
 No record is at risk, because the segment held none.
 The segment's orphan timers stay on the expired segment, not on its successor; that is the control plane's side.
+
+### 11.13 Root objects are retired (writer seam)
+
+A writer cuts a root object per flush, and until now they stayed until their database's disposal.
+Each collection pass now retires the root objects of every database not disposed, by `rtdb_db::multi::roots::retired`.
+It keeps the two newest, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any announced after the restore floor, and the newest at or below it.
+The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.
+The protections are read again just before the deletions, and a read whose root object has gone restarts on the newest.
+Storage for root objects is bounded by the restorable range plus what pins and edges hold.

@@ -30,6 +30,7 @@ use super::{
 };
 
 mod condemned;
+mod root_objects;
 
 pub(crate) use condemned::{condemn_copies, copies_owed};
 
@@ -360,6 +361,7 @@ impl DomainStorage {
     /// A disposed incarnation's prefixes go in the pass that finds no fork child still needing one of its pins.
     /// An ancestor's copy an erase condemned goes from that erase's destroy time unless a live database outside the
     /// eraser's family reaches it.
+    /// A database's superseded root objects go once nothing names them and a restore to its floor no longer needs them.
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
         self.finish_disposals().await?;
@@ -371,7 +373,7 @@ impl DomainStorage {
             }
         }
         let mut collected = walk.finish().await?;
-        collected.deleted += swept;
+        collected.deleted += swept + self.retire_root_objects().await?;
         collected.named_generations = named_generations(self.store.as_ref()).await?;
         Ok(collected)
     }

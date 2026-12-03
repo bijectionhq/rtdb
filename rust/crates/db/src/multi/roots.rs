@@ -8,6 +8,8 @@
 //! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
 //! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
+use std::collections::BTreeSet;
+
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::journal::Record;
 use rtdb_lineage::Digest;
@@ -228,8 +230,9 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
 }
 
 /// Writes `root` as `db`'s root object at its `through`, before the `Announce` that names it, so an announced root
-/// always has its object. Collection never lists root objects, which leave only with their database's disposal, so it
-/// carries no tenure tag. A repeat with the same bytes is a completed retry.
+/// always has its object. It carries no tenure tag: collection retires root objects by [`retired`], never by tag, and
+/// never one of the two newest, so a root being written is never a candidate. A repeat with the same bytes is a
+/// completed retry.
 pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) -> Result<()> {
     store.put(&root_key(db, root.through)?, ColdRoot::Root(root.clone()).encode()?).await?;
     Ok(())
@@ -237,7 +240,8 @@ pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) 
 
 /// Writes a fork child's `ForkRoot` as its root object at position zero, before its `Cold` head is created: the head
 /// will name the root by digest alone once the child wakes, and a failover that walks back to it finds the bytes here.
-/// Like every root object it carries no tenure tag: collection never lists it, and the child's disposal sweeps it.
+/// Like every root object it carries no tenure tag; collection retires it once the child has a root at or below its
+/// read floor, and the child's disposal sweeps it otherwise.
 /// Until the child cuts a root of its own, collection walks the parent's root it names, so the pages it reads through
 /// stay whether or not the parent's fork edge remains.
 /// A repeat with the same bytes is a completed retry.
@@ -270,6 +274,47 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
     })
 }
 
+/// Every root object of `db`, oldest first, decoded.
+pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(ObjectKey, ColdRoot)>> {
+    let mut keys: Vec<ObjectKey> = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?.into_iter()
+        .map(|object| object.key).collect();
+    keys.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let mut objects = Vec::with_capacity(keys.len());
+    for key in keys {
+        let root = ColdRoot::decode(&store.get(&key).await?)?;
+        objects.push((key, root));
+    }
+    Ok(objects)
+}
+
+/// How many of a database's newest root objects are never retired: a writer cuts two roots per epoch trim, and a
+/// failover opens from the newest.
+pub(crate) const KEPT_NEWEST: usize = 2;
+
+/// The root objects of one database, `objects` oldest first, that nothing still needs:
+/// - neither of the [`KEPT_NEWEST`] newest;
+/// - no root `protected` names by its announced position and top digest: a registered or pinned root, a fork edge's,
+///   or one a fork child's `ForkRoot` is born on;
+/// - not announced after `floor`, the database's read floor lowered by its holds and pins, nor the newest root at or
+///   below it, from which a restore to the floor reads. A `ForkRoot` stands at or below every floor.
+pub(crate) fn retired(objects: &[(ObjectKey, ColdRoot)], protected: &BTreeSet<(u64, Digest)>, floor: Timestamp)
+    -> Vec<ObjectKey>
+{
+    let candidates = objects.len().saturating_sub(KEPT_NEWEST);
+    let below_floor = |root: &ColdRoot| match root {
+        ColdRoot::Root(root) => root.announce.t_through <= floor,
+        ColdRoot::Empty | ColdRoot::Fork(_) => true,
+    };
+    let floor_root = objects.iter().rposition(|(_, root)| below_floor(root));
+    objects[..candidates].iter().enumerate()
+        .filter(|(index, (_, root))| Some(*index) != floor_root && below_floor(root) && match root {
+            ColdRoot::Root(root) => !protected.contains(&(root.announce.through.0, root.announce.root)),
+            ColdRoot::Empty | ColdRoot::Fork(_) => true,
+        })
+        .map(|(_, (key, _))| key.clone())
+        .collect()
+}
+
 /// Every database's newest root object, found by listing: the current root of each awake database, which collection
 /// walks whatever its registry holds.
 pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, RootRef)>> {
@@ -282,7 +327,7 @@ pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, 
 /// Every database's newest root object, whatever it encodes: a fork child that has not flushed yet has only its birth
 /// root, whose `ForkRoot` names the parent's root its state is read through.
 pub(crate) async fn current_colds(store: &dyn ObjectStore) -> Result<Vec<(Uuid, ColdRoot)>> {
-    let mut databases = std::collections::BTreeSet::new();
+    let mut databases = BTreeSet::new();
     for object in store.list(Some(&ObjectKey::new("db")?)).await? {
         let mut parts = object.key.as_str().split('/');
         if let (Some("db"), Some(db), Some("roots")) = (parts.next(), parts.next(), parts.next())
@@ -366,6 +411,45 @@ mod tests {
         let db = Uuid::from_u128(1);
         let (nine, ten) = (root_key(db, Lsn(9)).unwrap(), root_key(db, Lsn(10)).unwrap());
         assert!(nine.as_str() < ten.as_str());
+    }
+
+    fn object(db: Uuid, through: u64, t_through: i64) -> (ObjectKey, ColdRoot) {
+        let root = RootRef { announce: Announce { t_through: Timestamp(t_through), ..announce(through - 1) }, through: Lsn(through),
+            last_masking: Lsn(0), depth: 0 };
+        (root_key(db, Lsn(through)).unwrap(), ColdRoot::Root(root))
+    }
+
+    #[test]
+    fn superseded_roots_are_retired_while_protected_floor_and_newest_roots_survive() {
+        let db = Uuid::from_u128(1);
+        let objects: Vec<_> = (1..=8).map(|n| object(db, n * 10, n as i64 * 100)).collect();
+        let pinned = match &objects[1].1 { ColdRoot::Root(root) => (root.announce.through.0, root.announce.root), _ => unreachable!() };
+        let retired = retired(&objects, &BTreeSet::from([pinned]), Timestamp(450));
+        // 20 is pinned, 40 is the newest root at or below the floor, 50 and later are above it, 70 and 80 the newest.
+        assert_eq!(retired, vec![objects[0].0.clone(), objects[2].0.clone()]);
+    }
+
+    #[test]
+    fn a_restore_to_the_floor_still_finds_its_root() {
+        let db = Uuid::from_u128(1);
+        let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
+        let floor = Timestamp(300);
+        let retired = retired(&objects, &Default::default(), floor);
+        let kept: Vec<_> = objects.iter().filter(|(key, _)| !retired.contains(key)).collect();
+        let at_or_below = kept.iter().filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.announce.t_through), _ => None })
+            .filter(|time| *time <= floor).max();
+        assert_eq!(at_or_below, Some(floor), "the newest root at or below the floor survives");
+        assert_eq!(retired, vec![objects[0].0.clone(), objects[1].0.clone()]);
+    }
+
+    #[test]
+    fn a_birth_root_stays_until_a_root_of_the_childs_own_is_at_or_below_its_floor() {
+        let child = Uuid::from_u128(3);
+        let birth = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1 });
+        let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
+        objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
+        assert!(retired(&objects, &Default::default(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");
+        assert_eq!(retired(&objects, &Default::default(), Timestamp(100)), vec![objects[0].0.clone()]);
     }
 
     #[tokio::test]

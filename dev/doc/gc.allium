@@ -84,6 +84,16 @@ entity ForkEdge {
     roots: Set<RootRef>
 }
 
+entity RootObject {
+    -- A root a writer cut, written as `db/<database>/roots/<through>` before the `Announce` that names it, or a fork child's birth `ForkRoot` at position zero.
+    -- It carries no tenure tag; collection retires it by `RetireRootObject`, and a disposal sweeps the rest with its database's prefix.
+    -- See: db/src/multi/roots.rs, db/src/domain/collection/root_objects.rs
+    database: Bytes
+    through: Integer
+    root: RootRef?
+    announced_at: Timestamp?
+}
+
 entity UnrootedPublication {
     -- Objects a `Publish` names, recorded with the position the record takes before the holder appends it.
     -- Collection keeps them until a walked root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
@@ -163,6 +173,36 @@ rule DeleteUnreachable {
         for tag in TenureTag.all where tag.object = o:
             remove tag
 }
+
+rule RetireRootObject {
+    -- Each collection pass retires the root objects of every database not disposed whose newest root object is a root of its own.
+    -- The floor is that newest root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
+    -- A root object stays while it is one of the `KEPT_NEWEST` newest, because a writer cuts two roots per epoch trim and a failover opens from the newest.
+    -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.
+    -- It stays while it was announced after the floor, or is the newest at or below it, so a restore anywhere in the restorable range finds a root at or below its cut.
+    -- A birth `ForkRoot` stands at or below every floor, so it goes once the child has a root of its own at or below its floor.
+    -- The pass reads the registrations, edges and birth roots again just before its deletions, and keeps a root object they name by then.
+    -- A read whose root object has gone restarts on the newest, which is never retired.
+    when: CollectionPass(now)
+
+    ensures:
+        for r in RootObject.all where not disposed(r.database) and not kept_root_object(r):
+            delete r
+}
+
+deferred kept_root_object
+    -- Whether one of the rules above keeps the root object: among the two newest of its database, named by `named_root`, announced after `restore_floor`, or the newest at or below it.
+    -- See: db/src/multi/roots.rs (retired)
+
+deferred restore_floor
+    -- A database's read floor at its newest root, lowered to the oldest scoped hold, Store hold and pin that root's fold metadata carries.
+    -- See: db/src/domain/collection/root_objects.rs (root_floor)
+
+deferred disposed
+    -- Whether the database is disposed; its root objects then go with its prefixes.
+
+deferred named_root
+    -- Whether a registered or pinned root, an open fork edge's root, or a fork child's birth `ForkRoot` names the root.
 
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.
