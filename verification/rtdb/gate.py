@@ -189,7 +189,15 @@ def test_count(output):
     return sum(map(int, re.findall(r"^test result: ok\. (\d+) passed;", output, re.M)))
 
 
-def gate_result(command, returncode, output, *, tlc=False, violation=None):
+def sole_trailing_property(config, name):
+    source = config.read_text()
+    if len(re.findall(r"\bPROPERT(?:Y|IES)\b", source)) != 1:
+        return False
+    lines = [line for raw in source.splitlines() if (line := raw.split(r"\*", 1)[0].strip())]
+    return bool(lines) and lines[-1].split() in (["PROPERTY", name], ["PROPERTIES", name])
+
+
+def gate_result(command, returncode, output, *, tlc=False, violation=None, config=None):
     if tlc:
         if violation:
             kind, _, name = violation.partition(":")
@@ -199,8 +207,13 @@ def gate_result(command, returncode, output, *, tlc=False, violation=None):
                 expected = f"Action property {name} is violated"
             else:
                 expected = f"Invariant {violation} is violated"
-            if returncode and expected in output:
+            ending = r"(?:\.| by the initial state:)?" if kind not in {"temporal", "action"} else r"\.?"
+            if returncode and re.search(rf"^(?:Error: )?{re.escape(expected)}{ending}$", output, re.M):
                 return 0, f"observed {expected}"
+            if (kind == "temporal" and returncode == 13 and config is not None
+                    and "Error: Temporal properties were violated." in output.splitlines()
+                    and sole_trailing_property(config, name)):
+                return 0, f"observed {expected} (sole configured property)"
             return 1, f"expected {expected}"
         if returncode or "No error has been found." not in output or not re.search(
             r"[1-9][0-9,]* distinct states found, 0 states left on queue", output,
@@ -333,7 +346,8 @@ class Gate:
             log.seek(0)
             output = log.read()
         print(output, end="", flush=True)
-        code, reason = gate_result(command, result.returncode, output, tlc=tlc, violation=violation)
+        config = cwd / command[command.index("-config") + 1] if tlc else None
+        code, reason = gate_result(command, result.returncode, output, tlc=tlc, violation=violation, config=config)
         self.lines.append(f"- `{display}` ({cwd.relative_to(ROOT)}): exit {code}"
                           + (f" ({reason}; process exit {result.returncode})" if reason else ""))
         if command[:2] == ["cargo", "test"]:
@@ -513,7 +527,23 @@ class GateTests(unittest.TestCase):
         self.assertEqual(gate_result([], 0, baseline, tlc=True)[0], 0)
         control = "Invariant Safe is violated"
         self.assertEqual(gate_result([], 12, control, tlc=True, violation="Safe")[0], 0)
+        self.assertEqual(gate_result([], 12, f"Error: {control} by the initial state:", tlc=True, violation="Safe")[0], 0)
         self.assertEqual(gate_result([], 12, control, tlc=True, violation="Safety")[0], 1)
+        self.assertEqual(gate_result([], 12, f"expected {control}", tlc=True, violation="Safe")[0], 1)
+
+    def test_tlc_unnamed_temporal_failure_requires_a_sole_property(self):
+        failure = "Error: Temporal properties were violated."
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / "control.cfg"
+            config.write_text('SPECIFICATION Spec\nPROPERTY EventuallyReclaims \\* the only property\n')
+            result = gate_result([], 13, failure, tlc=True, violation="temporal:EventuallyReclaims", config=config)
+            self.assertEqual(result[0], 0)
+            self.assertEqual(gate_result([], 12, failure, tlc=True, violation="temporal:EventuallyReclaims", config=config)[0], 1)
+            self.assertEqual(gate_result([], 13, failure, tlc=True, violation="temporal:EventuallyCloses", config=config)[0], 1)
+            config.write_text('SPECIFICATION Spec\nPROPERTIES EventuallyReclaims\n           EventuallyCloses\n')
+            self.assertEqual(gate_result([], 13, failure, tlc=True, violation="temporal:EventuallyReclaims", config=config)[0], 1)
+            config.write_text('SPECIFICATION Spec PROPERTY EventuallyCloses\nPROPERTY EventuallyReclaims\n')
+            self.assertEqual(gate_result([], 13, failure, tlc=True, violation="temporal:EventuallyReclaims", config=config)[0], 1)
 
     def test_features_are_explicit_and_multi_gates_enable_their_code(self):
         command = ["cargo", "test", "--locked", "-p", "rtdb-reclaim"]

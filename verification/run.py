@@ -13,7 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from rtdb.gate import tool_environment, wait_for_disk
+from rtdb.gate import gate_result, tool_environment, wait_for_disk
 from residence_trace import project
 
 
@@ -533,18 +533,13 @@ def verify_tlc_case(args, scratch, case):
     with tempfile.TemporaryDirectory(prefix="states-", dir=scratch / name) as metadir:
         log = run_case(
             [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",
-             "-workers", "2", "-metadir", metadir, "-noGenerateSpecTE",
+             "-workers", "2", "-metadir", metadir,
              "-config", config.name, source.name],
             source.parent, args.evidence, name,
         )
     if invariant := case.get("violation"):
-        if invariant.startswith("temporal:"):
-            message = f"Temporal property {invariant.removeprefix('temporal:')} was violated"
-        elif invariant.startswith("action:"):
-            message = f"Action property {invariant.removeprefix('action:')} is violated"
-        else:
-            message = f"Invariant {invariant} is violated"
-        if not log.returncode or message not in log.stdout:
+        code, _ = gate_result([], log.returncode, log.stdout, tlc=True, violation=invariant, config=config)
+        if code:
             raise ValueError(f"{name}: expected a counterexample to {invariant}")
         print(f"{name}: {invariant} rejected the negative control")
     else:
@@ -640,7 +635,7 @@ def check_residence_trace(args, scratch, case, trace, refusal, *, extended):
     with tempfile.TemporaryDirectory(prefix="states-", dir=directory) as metadir:
         checked = run_case(
             [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",
-             "-workers", "1", "-metadir", metadir, "-noGenerateSpecTE",
+             "-workers", "1", "-metadir", metadir,
              "-config", config.name, source.name],
             source.parent, args.evidence, name,
         )
