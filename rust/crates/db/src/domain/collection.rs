@@ -567,6 +567,7 @@ impl DomainStorage {
     /// Reads `db`'s own tags only, so a database whose tenures have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.store.as_ref();
+        self.finish_intents(db).await?;
         let tags = super::tags::of(store, db).await?;
         let ended_before = if family.disposed.contains(&db) {
             u64::MAX
@@ -580,9 +581,14 @@ impl DomainStorage {
         }
         let kept = self.unrooted(db).await?;
         let patches = super::erasure::patch_prefix(self.domain.as_str(), db);
+        let ended: Vec<_> = ended.into_iter().filter(|(key, _)| !kept.contains(*key)).collect();
+        let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone())
+            .filter(|key| !key.as_str().starts_with(&patches)).collect();
+        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();
+        let intent = retirements::write_intent(store, db, retirements::IntentPass::Orphan, (self.options.clock)(),
+            &seals.iter().map(|(key, seal)| (key.clone(), *seal)).collect::<Vec<_>>()).await?;
         let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
         for (key, tags) in ended {
-            if kept.contains(key) { continue; }
             family.refresh(db).await?;
             if family.reaches(key, None).await? || self.is_current_root_object(family, db, key).await? {
                 super::tags::untag(store, tags).await?;
@@ -592,14 +598,35 @@ impl DomainStorage {
             // the swap against this pass: a patch goes only once a successor has named it and no root reaches that
             // successor, or with the issuer's disposal.
             if key.as_str().starts_with(&patches) { continue; }
-            let seal = self.seal_of(key).await?;
             delete_missing_ok(store, key).await?;
             super::tags::untag(store, tags).await?;
             rings.extend(tags.iter().filter_map(|tag| tag.ring));
-            deleted.push((key.clone(), seal));
+            deleted.push((key.clone(), seals.get(key).copied()));
         }
         self.puncture_retired(db, &deleted, rings).await?;
+        if let Some(intent) = intent { delete_missing_ok(store, &intent).await?; }
         Ok(deleted.len())
+    }
+
+    /// Finishes the intents a pass of `db` that crashed between its deletions and its punctures left: punctures each
+    /// object one names that is gone, then removes it. An object still stored was kept by that pass and stays open.
+    /// Only an intent older than one disposal pace counts as left, so a pass still running keeps its own.
+    async fn finish_intents(&self, db: Uuid) -> Result<()> {
+        let store = self.store.as_ref();
+        let before = Timestamp((self.options.clock)().0.saturating_sub(micros(self.options.disposal_pace)));
+        for (intent, seals) in retirements::intents(store, db, before).await? {
+            let mut gone = Vec::new();
+            for (key, seal) in seals {
+                match store.head_fresh(&key).await {
+                    Err(StorageError::MissingObject(_)) => gone.push((key, Some(seal))),
+                    Ok(_) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            self.puncture_retired(db, &gone, BTreeSet::new()).await?;
+            delete_missing_ok(store, &intent).await?;
+        }
+        Ok(())
     }
 
     /// Whether `key` is the object of a root of `db` that is current: one root retirement, not its tag, governs.
@@ -761,23 +788,32 @@ impl DomainStorage {
             prefixes.extend(super::erase_ledger::prefixes(self.domain.as_str(), inc));
             prefixes.push(super::erasure::patch_prefix(self.domain.as_str(), inc));
         }
-        let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
+        self.finish_intents(inc).await?;
+        let mut listed = Vec::new();
         for prefix in prefixes {
-            for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
-                family.refresh(inc).await?;
-                if family.reaches(&object.key, None).await? {
-                    kept = true;
-                    continue;
-                }
-                if !super::disposed(store, inc).await? {
-                    return Err(Anomaly::fault("rtdb/not-disposed", "A disposed incarnation is no longer marked disposed"));
-                }
-                let seal = self.seal_of(&object.key).await?;
-                delete_missing_ok(store, &object.key).await?;
-                deleted.push((object.key, seal));
+            listed.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+        }
+        // An intent left by a pass not yet old enough to finish keeps the incarnation until a later pass finishes it.
+        let (intents, listed): (Vec<ObjectKey>, Vec<ObjectKey>) = listed.into_iter().partition(|key| retirements::is_intent(inc, key));
+        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
+        let intent = retirements::write_intent(store, inc, retirements::IntentPass::Sweep, (self.options.clock)(),
+            &seals.iter().map(|(key, seal)| (key.clone(), *seal)).collect::<Vec<_>>()).await?;
+        let (mut deleted, mut kept) = (Vec::new(), ledger_kept || !intents.is_empty());
+        for key in listed {
+            family.refresh(inc).await?;
+            if family.reaches(&key, None).await? {
+                kept = true;
+                continue;
             }
+            if !super::disposed(store, inc).await? {
+                return Err(Anomaly::fault("rtdb/not-disposed", "A disposed incarnation is no longer marked disposed"));
+            }
+            delete_missing_ok(store, &key).await?;
+            let seal = seals.get(&key).copied();
+            deleted.push((key, seal));
         }
         self.puncture_retired(inc, &deleted, BTreeSet::new()).await?;
+        if let Some(intent) = intent { delete_missing_ok(store, &intent).await?; }
         Ok((deleted.len(), !kept && registry(inc).read(store).await?.bytes.is_none()))
     }
 

@@ -215,6 +215,9 @@ rule CollectionPass {
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
     -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.
     -- Each deletion punctures the deleted object's subtree in the keyring it was sealed under (`puncture_retired`), and a keyring left with no stored object is retired (RetireEmptiedKeyring).
+    -- Orphan collection and a disposal's sweep delete objects no record names, so each first writes a pass-scoped intent holding the seals of what it may delete, punctures what it deleted, and then removes the intent.
+    -- A pass first finishes each intent older than one disposal pace, which a pass that crashed between its deletions and its punctures left: it punctures every object the intent names that is gone, and removes the intent; an object still stored was kept and stays open.
+    -- A sweep that finds an intent too young to finish leaves the database unswept until a later pass finishes it.
     -- See: db/src/domain/collection.rs (collect_db)
     when: CollectionPass(database)
 

@@ -161,12 +161,7 @@ pub(crate) async fn seals(
         Err(error) => return Err(error.into()),
     }
     let seals = read.await?;
-    let encoded = Seals {
-        format: FORMAT,
-        seals: seals.iter().map(|(name, seal)| (name.as_str().to_owned(), seal.lineage.0, seal.keyring, seal.object)).collect(),
-    };
-    let bytes = serde_json::to_vec(&encoded).map_err(|_| malformed())?;
-    match store.put(&key, Bytes::from(bytes)).await {
+    match store.put(&key, encode_seals(&seals)?).await {
         Ok(()) => Ok(seals),
         // A concurrent pass wrote them first, perhaps after a deletion this pass's read missed: theirs stand.
         Err(StorageError::ConflictingObject(_)) => decode_seals(&store.get_fresh(&key).await?),
@@ -177,4 +172,64 @@ pub(crate) async fn seals(
 /// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
 pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey) -> Result<()> {
     super::delete_missing_ok(store, &seals_key(record_key)?).await
+}
+
+fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {
+    let encoded = Seals {
+        format: FORMAT,
+        seals: seals.iter().map(|(name, seal)| (name.as_str().to_owned(), seal.lineage.0, seal.keyring, seal.object)).collect(),
+    };
+    Ok(Bytes::from(serde_json::to_vec(&encoded).map_err(|_| malformed())?))
+}
+
+/// A pass that deletes objects no retirement record names: orphan collection, or a disposal's sweep.
+#[derive(Clone, Copy)]
+pub(crate) enum IntentPass {
+    Orphan,
+    Sweep,
+}
+
+impl IntentPass {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Orphan => "orphan",
+            Self::Sweep => "sweep",
+        }
+    }
+}
+
+/// Writes, before `pass` deletes anything, the seals of the objects it may delete, under
+/// `collection/punctures/<db>/<pass>-<micros>-<pass id>`; `None` when none is sealed under a keyring. The pass punctures
+/// what it deleted and then removes the intent; a later pass finishes one a crash left ([`intents`]).
+pub(crate) async fn write_intent(
+    store: &dyn ObjectStore, db: Uuid, pass: IntentPass, now: Timestamp, seals: &[(ObjectKey, UnitSeal)],
+) -> Result<Option<ObjectKey>> {
+    if seals.is_empty() { return Ok(None); }
+    let key = ObjectKey::new(format!("{}/{}-{:020}-{}", seals_prefix(db), pass.name(), now.0.max(0), Uuid::new_v4().simple()))?;
+    store.put(&key, encode_seals(seals)?).await?;
+    Ok(Some(key))
+}
+
+/// Whether `key` is an intent of a pass of `db` rather than a record's seals.
+pub(crate) fn is_intent(db: Uuid, key: &ObjectKey) -> bool {
+    let Some(name) = key.as_str().strip_prefix(&seals_prefix(db)).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    [IntentPass::Orphan, IntentPass::Sweep].iter().any(|pass| name.starts_with(&format!("{}-", pass.name())))
+}
+
+/// `db`'s intents written before `before`, with their seals: those a pass that crashed may have left.
+pub(crate) async fn intents(store: &dyn ObjectStore, db: Uuid, before: Timestamp) -> Result<Vec<(ObjectKey, Vec<(ObjectKey, UnitSeal)>)>> {
+    let mut intents = Vec::new();
+    for object in store.list(Some(&ObjectKey::new(seals_prefix(db))?)).await? {
+        if !is_intent(db, &object.key) { continue; }
+        let written = object.key.as_str().rsplit('/').next().and_then(|name| name.split('-').nth(1))
+            .and_then(|micros| micros.parse::<i64>().ok()).ok_or_else(malformed)?;
+        if written > before.0 { continue; }
+        let bytes = match store.get_fresh(&object.key).await {
+            Ok(bytes) => bytes,
+            Err(StorageError::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        intents.push((object.key, decode_seals(&bytes)?));
+    }
+    Ok(intents)
 }
