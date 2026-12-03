@@ -17,6 +17,10 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+/// The key home's top-level directory. No data-store key names it, so no store, read tier, replica, peer or disk
+/// cache can be handed key material.
+pub const KEY_HOME_PREFIX: &str = "keys";
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ObjectKey(String);
 
@@ -27,6 +31,7 @@ impl ObjectKey {
             || key.split('/').any(|part| part.is_empty() || part == "." || part == "..")
             || Path::new(&key).components().any(|component| !matches!(component, Component::Normal(_)))
             || key.split('/').any(|part| part == ".tmp")
+            || key.split('/').next() == Some(KEY_HOME_PREFIX)
         {
             return Err(Error::InvalidKey(key));
         }
@@ -1795,6 +1800,14 @@ fn remove_local_object(root: &Path, path: &Path, mapped: &parking_lot::Mutex<Map
 #[cfg(test)]
 mod mapping_tests {
     use super::*;
+
+    #[test]
+    fn no_object_key_names_the_key_home_so_no_replica_peer_or_disk_cache_can_route_one() {
+        for key in ["keys", "keys/d/lineage/00", "keys/cell/logkeeper/p/epoch/1"] {
+            assert!(matches!(ObjectKey::new(key), Err(Error::InvalidKey(_))), "{key}");
+        }
+        assert!(ObjectKey::new("tables/keys/data").is_ok(), "only the top-level directory is the key home's");
+    }
 
     #[tokio::test]
     async fn local_stores_carry_independent_apple_sync_policies() {
