@@ -46,8 +46,8 @@ pub struct Announced {
 pub enum Replay {
     /// Every retained record, and then whatever is appended: a database that may write or follow its writer.
     All,
-    /// The records at or below this position and no later one, so a quarantined database serves the state just before
-    /// the record it could not fold. The open installs the newest root announced at or below it.
+    /// The records through this exact position, so a quarantined database serves the state just before the record it
+    /// could not fold. The open installs the newest root announced at or below it.
     Through(Pos),
 }
 
@@ -131,14 +131,7 @@ pub async fn open_from_root(
             Replay::All => None,
             Replay::Through(through) => Some(replica_position(through, logs)?),
         };
-        let observed = logs.latest_replica_position()?;
-        if replay_through.is_some_and(|through| through < after) {
-            return Err(invalid("The replay bound precedes the retained log"));
-        }
-        let observed = replay_through.map_or(observed, |through| observed.min(through));
-        if observed < after {
-            return Err(invalid("The observed replica head precedes the retained prefix"));
-        }
+        let observed = recovery_head_at(after, logs.latest_replica_position()?, replay_through)?;
         let trimmed = after > logs.replica_floor()?;
         let (announced, fence) = if after < observed {
             newest_announce(logs, after, observed, trimmed, logs.memory()).await?
@@ -231,6 +224,25 @@ pub async fn open_from_root(
         .run_until_cancelled(work)
         .await
         .ok_or_else(crate::progress::cancelled)?
+}
+
+fn recovery_head_at(
+    after: ReplicaPosition,
+    observed: ReplicaPosition,
+    requested: Option<ReplicaPosition>,
+) -> Result<ReplicaPosition> {
+    if observed < after || requested.is_some_and(|through| through > observed) {
+        return Err(Anomaly::fault(
+            "rtdb/journal-regressed",
+            "The observed replica head does not cover the required recovery position",
+        )
+        .with_context("observed-head", observed.0.into())
+        .with_context("required-position", requested.unwrap_or(after).max(after).0.into()));
+    }
+    if requested.is_some_and(|through| through < after) {
+        return Err(invalid("The replay bound precedes the retained log"));
+    }
+    Ok(requested.unwrap_or(observed))
 }
 
 fn installed_source_position(
@@ -436,6 +448,19 @@ mod tests {
     use rtdb_types::{TableRef, Timestamp};
 
     use super::*;
+
+    #[test]
+    fn recovery_open_refuses_a_bound_above_the_observed_head() {
+        let after = ReplicaPosition(5);
+        let head = ReplicaPosition(9);
+        let requested = ReplicaPosition(10);
+        let refused = recovery_head_at(after, head, Some(requested)).unwrap_err();
+        assert_eq!(refused.code, "rtdb/journal-regressed");
+        assert_eq!(refused.context["observed-head"].as_i64(), Some(9));
+        assert_eq!(refused.context["required-position"].as_i64(), Some(10));
+        assert_eq!(recovery_head_at(after, head, Some(after)).unwrap(), after);
+        assert_eq!(recovery_head_at(after, head, None).unwrap(), head);
+    }
 
     #[tokio::test]
     async fn recovery_open_waits_for_a_retained_frame_the_provider_has_observed() {
