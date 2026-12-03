@@ -51,6 +51,20 @@ impl CatalogTrie {
             metadata_file_size, run_index })
     }
 
+    /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with.
+    /// Derived files are not carried: the descriptor's artefacts are not folded into this view.
+    pub fn published(descriptor: &log_pb::publication::File) -> Result<Self> {
+        let key: TrieKey = descriptor.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
+        let length = |object: &Option<log_pb::publication::PhysicalObject>| object.as_ref().and_then(|object| object.length);
+        let data_file_size = length(&descriptor.data).ok_or_else(|| invalid("A published file has no data length"))?;
+        let data_file_size = i64::try_from(data_file_size).map_err(|_| invalid("A published file's data length exceeds the trie size range"))?;
+        let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
+        let run_index = descriptor.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
+        if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
+        Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
+            state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size, run_index })
+    }
+
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
         let (state, garbage_as_of) = match self.state {
             TrieState::Nascent => (0, None), TrieState::Live => (1, None),
@@ -225,6 +239,31 @@ impl TrieCatalog {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
+
+    /// The view with `table`'s entry replaced by exactly `tries`, each live.
+    /// No supersession runs: the bounded catalog has already decided which files are live.
+    /// Refuses two files at one shard and block index, which this view cannot tell apart.
+    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<Self> {
+        let mut state = TableTries::default();
+        for mut trie in tries {
+            trie.state = TrieState::Live;
+            let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
+            if shard.tries.contains_key(&trie.key.block_index()) {
+                return Err(invalid(format!("Two live files share the trie position of {}", trie.key)));
+            }
+            shard.insert(trie);
+        }
+        let mut next = self.clone();
+        next.tables.insert(table, Arc::new(state));
+        Ok(next)
+    }
+
+    /// The view of only the tables `keep` admits.
+    pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
+        let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();
+        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch }
+    }
+
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
     pub fn max_block_index(&self, table: &TableRef, shard: &Shard) -> BlockIndex {
         self.tables.get(table).and_then(|table| table.shards.get(shard)).map_or(BlockIndex(-1), |state| state.max_block_index)

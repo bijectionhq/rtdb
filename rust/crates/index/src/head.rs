@@ -1,9 +1,15 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_storage::ObjectStore;
+use rtdb_trie::TrieConfig;
+use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, Pos}, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use crate::{Snapshot, catalog::BoundedCatalog, fold_meta::FoldMeta};
+use crate::{
+    CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
+    catalog::{BoundedCatalog, CatalogEvent, PageCache, TableTries},
+    fold_meta::FoldMeta,
+};
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +20,9 @@ pub struct Cut {
 
 /// Everything a holder decides against at its head: the live index over the current catalog, the catalog itself and the
 /// bounded non-row metadata.
+///
+/// The snapshot's file view holds only the tables whose catalog leaves are resident: a read or decision first calls
+/// [`HeadState::make_resident`] for the tables it touches, so holder memory stays bounded by the page cache.
 #[derive(Clone, Debug)]
 pub struct HeadState {
     pub snapshot: Snapshot,
@@ -22,5 +31,187 @@ pub struct HeadState {
 }
 
 impl HeadState {
+    /// The head of a database no flush has announced yet: an empty catalog named under `incarnation` and an empty live
+    /// index.
+    pub fn empty(incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig) -> Self {
+        let catalog = BoundedCatalog::empty(incarnation, TableCatalog::default(), store, cache);
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)));
+        Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
+    }
+
+    /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
+    /// changed since install and those in the page cache.
+    pub fn from_parts(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex) -> Result<Self> {
+        let mut view = TrieCatalog::default();
+        for table in catalog.tables() {
+            if let Some(tries) = catalog.resident_tries(table) {
+                view = view.with_live_tries(table.clone(), scan_tries(&tries)?)?;
+            }
+        }
+        let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
+    }
+
     pub fn cut(&self) -> Cut { self.meta.head() }
+
+    pub fn live(&self) -> &LiveIndex { self.snapshot.live() }
+
+    /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
+    /// The view keeps the other tables only while their leaves stay resident, so it never outgrows the cache.
+    pub async fn make_resident(&self, tables: &[TableRef]) -> Result<HeadState> {
+        let mut loaded = Vec::with_capacity(tables.len());
+        for table in tables {
+            loaded.push(self.catalog.tries(table).await?);
+        }
+        let requested: BTreeSet<&TableRef> = tables.iter().collect();
+        let mut view = self.snapshot.trie_catalog().retaining(|table| requested.contains(&table) || self.catalog.is_resident(table));
+        for tries in &loaded {
+            view = view.with_live_tries(tries.table().clone(), scan_tries(tries)?)?;
+        }
+        let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
+        Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
+    }
+
+    /// The tables whose leaves `step` needs resident to fold `event`.
+    pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
+        match event {
+            CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
+            CatalogEvent::Retire { table } => vec![table.clone()],
+            CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
+            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) => Vec::new(),
+        }
+    }
+
+    /// Folds one catalog event at `at`, whose [`HeadState::touched_tables`] must be resident.
+    ///
+    /// A publication with a tail moves the rows of `(lo, hi]` into files. The live index absorbs them only once every
+    /// table holding live rows at or below `hi` has published that tail: a flush cut appends one `Publish` per table,
+    /// and absorbing on the first would hide the other tables' rows until theirs is folded.
+    /// Live positions are journal positions, so `hi` is the transaction the cut ends at.
+    pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
+        let catalog = self.catalog.step(at, event)
+            .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
+        let changed = match event {
+            CatalogEvent::Publish(record) => Some(&record.publication().table),
+            CatalogEvent::Retire { table } => Some(table),
+            CatalogEvent::Removed(_) | CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) => None,
+        };
+        let mut view = Arc::clone(self.snapshot.trie_catalog_ref());
+        if let Some(table) = changed {
+            let tries = catalog.resident_tries(table)
+                .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
+            view = Arc::new(view.with_live_tries(table.clone(), scan_tries(&tries)?)?);
+        }
+        let absorbed = match event {
+            CatalogEvent::Publish(record) => match record.publication().tail {
+                Some((_, hi)) => absorbed(self.live(), &catalog, hi)?,
+                None => None,
+            },
+            _ => None,
+        };
+        let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
+        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live);
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
+    }
+}
+
+/// The live index without the rows at or below `hi`, once every table holding such rows has published them.
+fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Option<LiveIndex>> {
+    let tx_id = i64::try_from(hi.0).map(TxId)
+        .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"))?;
+    if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id)
+        || !live.tables_through(tx_id).iter().all(|table| catalog.flushed(table).is_some_and(|flushed| flushed >= hi))
+    {
+        return Ok(None);
+    }
+    let system_time = live.batch_times().get(&hi.0).copied()
+        .or_else(|| live.latest_completed_tx().map(|key| key.system_time))
+        .unwrap_or(Timestamp(0));
+    live.absorb(TransactionKey { tx_id, system_time }).map(Some)
+}
+
+fn scan_tries(tries: &TableTries) -> Result<Vec<CatalogTrie>> {
+    tries.descriptors().iter().map(|descriptor| CatalogTrie::published(descriptor)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
+    use rtdb_storage::MemoryStore;
+    use rtdb_types::{
+        BlockIndex, EntityId, Interval, StructFields, Value,
+        kernel::{ObjectName, ObjectRef, Publication},
+    };
+
+    use super::*;
+    use crate::{IndexBatch, StagedWrite, TableWrite, catalog::page_key};
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+    fn other() -> TableRef { TableRef::new("public", "other") }
+
+    fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+            system_from: Timestamp(id), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
+        let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
+        let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id) };
+        let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
+        live.apply(&staged).unwrap()
+    }
+
+    /// The `Publish` of `table`'s level-0 file `seq` holding the rows of `(0, hi]`.
+    fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
+        let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
+        let descriptor = publication::File {
+            data: Some(publication::PhysicalObject { name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
+            trie_key: Some(TrieKey::l0(BlockIndex(hi as i64)).unwrap().to_string()),
+            ..Default::default()
+        };
+        let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+            drop_markers_below: None, absorbs_erase: None };
+        CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
+    }
+
+    fn empty(store: &Arc<dyn ObjectStore>) -> HeadState {
+        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(1 << 20), TrieConfig::default())
+    }
+
+    fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
+        let memory = MemoryBudget::new(1 << 24);
+        let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
+        let empty = empty(store);
+        let head = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live).unwrap();
+        let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
+        (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())
+    }
+
+    #[test]
+    fn a_flush_is_visible_to_scans_and_absorbed_once_every_table_has_published_it() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (first, both) = flushed_head(&store);
+        assert_eq!(first.snapshot.trie_entries(&docs()).len(), 1);
+        assert_eq!(first.live().row_count(), 2, "the other table's rows stay live until its own Publish is folded");
+        assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
+        assert_eq!(both.snapshot.trie_entries(&other()).len(), 1);
+        assert_eq!(both.live().row_count(), 0);
+        assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    #[tokio::test]
+    async fn an_installed_table_enters_the_scan_view_once_made_resident() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (_, both) = flushed_head(&store);
+        let delta = both.catalog.write_delta(&empty(&store).catalog).unwrap();
+        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        let installed = BoundedCatalog::install(delta.root().unwrap(), &store, PageCache::new(1 << 20)).await.unwrap();
+
+        let head = HeadState::from_parts(installed, Arc::clone(&both.meta), LiveIndex::new(None, TrieConfig::default())).unwrap();
+        assert!(head.snapshot.trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
+        let resident = head.make_resident(&[docs()]).await.unwrap();
+        assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);
+        assert!(resident.snapshot.trie_entries(&other()).is_empty());
+    }
 }

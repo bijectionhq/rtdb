@@ -250,6 +250,11 @@ impl BoundedCatalog {
         Ok(Arc::new(TableTries::of(table, Some(body.as_ref()))))
     }
 
+    /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
+    pub fn is_resident(&self, table: &TableRef) -> bool {
+        !self.tables.contains_key(table) || matches!(self.resident(table), Ok(Some(_)))
+    }
+
     /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
     /// has no files.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {

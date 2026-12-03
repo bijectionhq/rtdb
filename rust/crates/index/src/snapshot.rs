@@ -129,6 +129,12 @@ impl Snapshot {
         self
     }
 
+    /// The same snapshot over another file view of its tables.
+    pub fn with_trie_catalog(mut self, trie_catalog: Arc<TrieCatalog>) -> Self {
+        self.visible = Arc::new(VisibleState { trie_catalog, ..(*self.visible).clone() });
+        self
+    }
+
     pub fn with_primary_base(mut self, base: &Self) -> Self {
         self.visible = Arc::new(VisibleState {
             trie_catalog: Arc::clone(&base.visible.trie_catalog),
@@ -206,6 +212,7 @@ impl Snapshot {
         Ok(self)
     }
     pub fn live(&self) -> &LiveIndex { &self.visible.durable }
+    pub fn live_ref(&self) -> &Arc<LiveIndex> { &self.visible.durable }
     pub fn trie_catalog(&self) -> &TrieCatalog { &self.visible.trie_catalog }
     pub fn trie_catalog_ref(&self) -> &Arc<TrieCatalog> { &self.visible.trie_catalog }
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }

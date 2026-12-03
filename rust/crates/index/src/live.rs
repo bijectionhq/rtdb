@@ -1342,6 +1342,16 @@ impl LiveIndex {
 
     fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
 
+    /// The tables with rows at or below `hi`: those a flush cut at `hi` publishes, all of which must be published
+    /// before the cut is absorbed.
+    pub fn tables_through(&self, hi: rtdb_types::TxId) -> std::collections::BTreeSet<TableRef> {
+        self.segments().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id <= hi))
+            .flat_map(|segment| segment.tables.iter())
+            .filter(|(_, table)| table.row_count() > 0)
+            .map(|(table, _)| table.clone())
+            .collect()
+    }
+
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
         if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
         let mut next = self.clone();
@@ -3258,6 +3268,9 @@ mod cut_tests {
         let sealed = put(&live.seal(), &docs, 3, &memory);
         assert_eq!(sealed.last_writes(), &BTreeMap::from([(docs.clone(), key(3)), (other.clone(), key(2))]));
         assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
+
+        assert_eq!(sealed.tables_through(rtdb_types::TxId(2)), [docs.clone(), other.clone()].into());
+        assert_eq!(sealed.tables_through(rtdb_types::TxId(0)), Default::default());
 
         let frozen = sealed.freeze(key(2)).unwrap();
         assert_eq!(frozen.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
