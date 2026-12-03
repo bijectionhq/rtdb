@@ -70,6 +70,9 @@ pub struct AgentOptions {
     pub timers_every: Duration,
     /// The writer tick: how often each written database is checked for a self-seal (`MultiDatabase::needs_reseal`).
     pub reseal_every: Duration,
+    /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
+    /// `Beacon` to fold it (`MultiDatabase::witness_beacon_due`). The tick runs at least this often.
+    pub witness_beacon_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// The member record's `cache` and `peer_cache` (`process::start_node` fills both).
@@ -91,6 +94,7 @@ impl Default for AgentOptions {
             job_every: Duration::from_secs(30),
             timers_every: Duration::from_secs(5),
             reseal_every: Duration::from_secs(1),
+            witness_beacon_every: Duration::from_secs(1),
             timing: Timing::default(),
             cache: None,
             peer_cache: None,
@@ -769,6 +773,15 @@ impl Writer for NodeWriter {
     /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
     fn unflushed_bytes(&self) -> u64 {
         self.serving.database().try_lock().map_or(0, |database| database.unflushed_bytes())
+    }
+
+    /// A database busy under its lock is appending, which folds the witness anyway; the next tick looks again.
+    fn witness_beacon_due(&self, beta: Duration) -> bool {
+        self.serving.database().try_lock().is_ok_and(|database| database.witness_beacon_due(beta))
+    }
+
+    fn witness_beacon(&self) -> Fut<'_, ()> {
+        Box::pin(async move { self.serving.database().lock().await.witness_beacon().await })
     }
 
     fn close(&self) -> Fut<'_, ()> {

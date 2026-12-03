@@ -34,7 +34,7 @@ const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --keepers UUID/ZONE@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
-                  [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
+                  [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
@@ -49,6 +49,7 @@ IDENTITY is --trust FILE and either --identity-url URL (the issuance function; n
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
 A node places segments on the --keepers it lists, one or more per zone; --q-cell-ms is the keepers' writer silence q.\n\
+--witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
 --quota-bytes, --max-record-bytes and --journal (the application journal, in hex) bound funded and timed Store writes.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
@@ -141,6 +142,10 @@ async fn node(arguments: &Arguments) -> Result<()> {
         },
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
+        witness_beacon_every: match arguments.optional("witness-beacon-ms") {
+            Some(_) => Duration::from_millis(arguments.required_number("witness-beacon-ms")?),
+            None => defaults.witness_beacon_every,
+        },
         collection_every: configuration.domain_storage.as_ref().map_or(defaults.collection_every, |settings| settings.collection_interval),
         job_every: configuration.domain_storage.as_ref().map_or(defaults.job_every, |settings| settings.job_interval),
         ..defaults
@@ -396,7 +401,7 @@ impl Arguments {
             "node" => &[
                 "journal", "keepers", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers",
+                "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[

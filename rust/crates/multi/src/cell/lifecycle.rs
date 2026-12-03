@@ -718,6 +718,22 @@ impl CellLifecycle {
         }
     }
 
+    /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
+    /// appends a `Beacon` that folds it. Errors are logged, never returned: a fenced segment's beacon fails, and the
+    /// tick's reseal check takes it from there. Answers how many beaconed.
+    pub async fn witness_beacons(&self, beta: Duration) -> usize {
+        let mut beaconed = 0;
+        for db in self.writing() {
+            let Some(writer) = self.writer(db) else { continue };
+            if !writer.witness_beacon_due(beta) { continue; }
+            match writer.witness_beacon().await {
+                Ok(()) => beaconed += 1,
+                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A witness beacon failed; the next tick looks again"),
+            }
+        }
+        beaconed
+    }
+
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
     /// needs the folded head and its batch times, which only an open database reads.
     pub async fn restore_points(&self, name: &str) -> Result<(Outcome, Option<RestorePoints>)> {

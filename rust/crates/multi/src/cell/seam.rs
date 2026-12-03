@@ -103,6 +103,12 @@ pub trait Writer: Send + Sync {
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
     fn unflushed_bytes(&self) -> u64;
+    /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into
+    /// (storage's `MultiDatabase::witness_beacon_due`). A writer busy under its lock reads as not due.
+    fn witness_beacon_due(&self, beta: Duration) -> bool;
+    /// Appends a `Record::Beacon`, whose signed header folds that pending witness, so an "after T" action does not wait
+    /// on the next write (storage's `MultiDatabase::witness_beacon`).
+    fn witness_beacon(&self) -> Fut<'_, ()>;
     /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
     fn close(&self) -> Fut<'_, ()>;
 }

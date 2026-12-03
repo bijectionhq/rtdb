@@ -40,6 +40,14 @@ struct FakeWriter {
     end: Mutex<Lsn>,
     /// The history window, shared with the storage double (storage keeps it in the database's fold).
     window: Arc<Mutex<Duration>>,
+    witness: Arc<Witness>,
+}
+
+/// The keeper witness of a writer's newest append, waiting for an append to fold it (storage's `witnessed`).
+#[derive(Default)]
+struct Witness {
+    pending_since: Mutex<Option<tokio::time::Instant>>,
+    beacons: std::sync::atomic::AtomicUsize,
 }
 
 impl Writer for FakeWriter {
@@ -82,6 +90,14 @@ impl Writer for FakeWriter {
     }
     fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
     fn unflushed_bytes(&self) -> u64 { 0 }
+    fn witness_beacon_due(&self, beta: Duration) -> bool {
+        self.witness.pending_since.lock().is_some_and(|since| since.elapsed() >= beta)
+    }
+    fn witness_beacon(&self) -> Fut<'_, ()> {
+        *self.witness.pending_since.lock() = None;
+        self.witness.beacons.fetch_add(1, Ordering::SeqCst);
+        ok(())
+    }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
 }
 
@@ -91,6 +107,8 @@ struct FakeStorage {
     owed: Arc<Mutex<Vec<Owed>>>,
     /// The history window every database's fold holds.
     window: Arc<Mutex<Duration>>,
+    /// The pending keeper witness every writer shares.
+    witness: Arc<Witness>,
     /// `lost/<from> = successor` (`DomainStorage::lost_successor`).
     lost: Mutex<HashMap<Db, Db>>,
     refuse_lost: AtomicBool,
@@ -109,7 +127,7 @@ impl FakeStorage {
         let segment = won.head.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
-            window: Arc::clone(&self.window),
+            window: Arc::clone(&self.window), witness: Arc::clone(&self.witness),
         })
     }
 }
@@ -609,6 +627,38 @@ async fn history_window_and_restore_points_run_on_the_writer() {
     let refused = x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
     assert_eq!(*storage.window.lock(), day);
+}
+
+// -------------------------------------------------------------------------------------------------
+// The writer tick's witness beacon (storage round 9)
+
+/// An idle writer whose newest append's keeper witness is pending beacons once it has waited β, and not before; a
+/// tick that runs every β (`agent::watch::writer_tick`) so beacons within β of the witness coming due.
+#[tokio::test(start_paused = true)]
+async fn an_idle_writer_with_a_pending_witness_beacons_within_beta() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let beta = Duration::from_millis(500);
+    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "nothing is pending");
+    let since = tokio::time::Instant::now();
+    *storage.witness.pending_since.lock() = Some(since);
+    tokio::time::sleep(beta / 2).await;
+    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "the witness has not waited beta yet");
+    // The writer tick, every beta: the beacon lands by the first tick at or past beta.
+    let mut ticks = 0;
+    while storage.witness.beacons.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(beta / 2).await;
+        x.lifecycle.witness_beacons(beta).await;
+        ticks += 1;
+        assert!(ticks < 10, "no beacon");
+    }
+    assert!(since.elapsed() <= 2 * beta, "beaconed within beta of the witness coming due");
+    assert!(storage.witness.pending_since.lock().is_none(), "the beacon folded the witness");
+    assert_eq!(x.lifecycle.witness_beacons(beta).await, 0, "nothing more is pending");
 }
 
 // -------------------------------------------------------------------------------------------------

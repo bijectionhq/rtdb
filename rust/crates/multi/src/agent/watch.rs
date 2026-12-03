@@ -2,7 +2,8 @@
 //!
 //! * Idle parking: a database nobody used for `park_after` parks (`Hot{me} → Cold`).
 //! * The writer tick: a written database whose segment a member fenced, or whose member was lost, self-seals onto
-//!   fresh members (`CellLifecycle::reseal`), most unflushed bytes first (§9 Q7).
+//!   fresh members (`CellLifecycle::reseal`), most unflushed bytes first (§9 Q7); then an idle written database whose
+//!   keeper witness has waited β appends a `Beacon` that folds it (`CellLifecycle::witness_beacons`).
 //! * The certificate's renewal standing (SPEC P6): at `Release` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
@@ -36,10 +37,13 @@ impl Agent {
         }
     }
 
-    /// The writer tick: every `reseal_every`, each database this node writes self-seals if storage says it must
-    /// (`MultiDatabase::needs_reseal`). An append error checks at once ([`super::InUse`]); this catches the rest.
+    /// The writer tick: every `reseal_every` (or β, when shorter), each database this node writes self-seals if
+    /// storage says it must (`MultiDatabase::needs_reseal`); an append error checks at once ([`super::InUse`]), this
+    /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
+    /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
     pub(crate) async fn run_reseal(self: Arc<Self>, cancellation: CancellationToken) {
-        let interval = self.options.reseal_every.max(Duration::from_millis(100));
+        let beta = self.options.witness_beacon_every;
+        let interval = writer_tick(self.options.reseal_every, beta);
         loop {
             tokio::select! {
                 _ = cancellation.cancelled() => return,
@@ -51,6 +55,7 @@ impl Agent {
                     self.reseal(db).await;
                 }
             }
+            self.cell.witness_beacons(beta).await;
         }
     }
 
@@ -77,5 +82,22 @@ impl Agent {
                 changed = standing.changed() => if changed.is_err() { return },
             }
         }
+    }
+}
+
+/// The writer tick's period: `reseal_every`, or β when shorter, so a due witness beacons within β; never under 100 ms.
+fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(Duration::from_millis(100)) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_writer_tick_runs_at_least_every_beta() {
+        let second = Duration::from_secs(1);
+        assert_eq!(writer_tick(second, second), second);
+        assert_eq!(writer_tick(second, Duration::from_millis(250)), Duration::from_millis(250));
+        assert_eq!(writer_tick(Duration::from_millis(200), second), Duration::from_millis(200));
+        assert_eq!(writer_tick(second, Duration::ZERO), Duration::from_millis(100));
     }
 }
