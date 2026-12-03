@@ -78,17 +78,20 @@ enum Access {
 #[derive(Clone, Copy)]
 enum RecordKind {
     Source,
-    ReplicaWithBarriers,
     OrderedSource,
     OrderedReplica,
+    #[cfg(test)]
+    MockReplica,
 }
 
 impl RecordKind {
     fn has_replica_references(self) -> bool {
-        matches!(
-            self,
-            Self::ReplicaWithBarriers | Self::OrderedReplica
-        )
+        match self {
+            Self::OrderedReplica => true,
+            #[cfg(test)]
+            Self::MockReplica => true,
+            _ => false,
+        }
     }
 
     fn requires_durable_topic(self) -> bool {
@@ -96,12 +99,10 @@ impl RecordKind {
     }
 
     fn producer_rights(self, read_only: bool) -> Option<ProducerRights> {
-        match (self, read_only) {
-            (_, false) => Some(ProducerRights::Writable),
-            (Self::ReplicaWithBarriers | Self::OrderedReplica, true) => {
-                Some(ProducerRights::BarriersOnly)
-            }
-            (_, true) => None,
+        if read_only {
+            self.has_replica_references().then_some(ProducerRights::BarriersOnly)
+        } else {
+            Some(ProducerRights::Writable)
         }
     }
 }
@@ -150,9 +151,7 @@ impl KafkaLog {
         memory: Arc<MemoryBudget>,
         vault: ClassicKeyVault,
     ) -> Result<OpenedKafkaLog> {
-        Self::open_log(
-            cluster, options, observer, memory, Some(LogSeal::Classic(vault)), RecordKind::ReplicaWithBarriers, None,
-        ).await
+        Self::open_ordered_replica(cluster, options, observer, memory, vault).await
     }
 
     pub async fn open_ordered_source(
@@ -752,6 +751,9 @@ mod producer_rights_tests {
         ).await;
         let mut replica_options = options.clone();
         replica_options.read_only = true;
+        let barriers = KafkaLog::open_classic_replica_with_barriers(
+            &cluster, replica_options.clone(), Arc::clone(&observer), Arc::clone(&memory), vault.clone(),
+        ).await;
         let replica = KafkaLog::open_classic_replica(
             &cluster, replica_options, Arc::clone(&observer), Arc::clone(&memory), vault.clone(),
         ).await;
@@ -764,6 +766,7 @@ mod producer_rights_tests {
         }
         assert_invalid_acks(source);
         assert_invalid_acks(replica);
+        assert_invalid_acks(barriers);
     }
 
     #[tokio::test]
@@ -807,7 +810,7 @@ mod producer_rights_tests {
             Arc::new(Observer),
             MemoryBudget::new(64 << 20),
             None,
-            RecordKind::ReplicaWithBarriers,
+            RecordKind::MockReplica,
             None,
         ).await.unwrap();
         assert!(matches!(

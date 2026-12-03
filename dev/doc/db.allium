@@ -30,6 +30,7 @@
 -- The default profile requires at least three assigned replicas.
 -- Automatically created ordered journals use three replicas with a flush bound of one message.
 -- Writable journals and barrier producers require acknowledgements from the in-sync replica set.
+-- A read-only replica that produces barriers verifies the ordered topic profile before opening and can append only barrier frames.
 -- The configured replica assignment guarantees rack diversity for every eligible in-sync set, or the effective configuration records a finite flush bound.
 -- A time-based flush needs a finite topic interval and a finite flush check interval on every assigned broker.
 -- A sharing fork inherits the verified parent state at its retained cut.
