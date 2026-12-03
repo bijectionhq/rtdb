@@ -1,7 +1,8 @@
 #![recursion_limit = "256"]
 
-//! The RTDB cell processes (SPEC §6.1): `node`, `worker`, `ingress` and `reconcile`, plus the two operator requests a
-//! cell admits, `release` and `drain`, sent over the peer protocol under a `Reconcile` certificate.
+//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` and `control`, plus the operator's
+//! requests: `admin` to the control process, and `release` and `drain` to one node, each sent over the peer protocol
+//! under a `control` certificate.
 //!
 //! Every process holds one key for its life and presents its node certificate on every channel (P6). No process keeps
 //! durable state (R2).
@@ -12,15 +13,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_directory::{Domain, FileTable, Table};
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_journal_logkeeper::{CellLimits, JournalId, Keepers};
 use rtdb_multi::agent::AgentOptions;
-use rtdb_multi::application::LifecycleOptions;
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
-use rtdb_multi::process::{self, IngressSettings, NodeSettings, ReconcileProcess};
-use rtdb_multi::reconcile::ReconcileSettings;
+use rtdb_multi::process::{self, IngressSettings, NodeSettings};
 use rtdb_multi::worker::{WorkerSettings, run_worker};
 use rtdb_multi::zone_peers;
 use rtdb_server::config::{DiskCacheSettings, NodeConfiguration};
@@ -32,22 +30,24 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --table TABLE --registers REGISTERS [--domain DOMAIN] --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+       rtdb-multi node IDENTITY --registers REGISTERS --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--history-window SECONDS] [--peer-cache-port PORT]\n\
-       rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
+                  [--peer-cache-port PORT]\n\
+       rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
-       rtdb-multi ingress IDENTITY --table TABLE --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
+       rtdb-multi ingress IDENTITY --registers REGISTERS --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi reconcile IDENTITY --table TABLE --domains D,D [--drill-names NAME,NAME --config FILE]\n\
+       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR\n\
+       rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi release IDENTITY --node ADDR --inc UUID [--to NODE-ID]\n\
-       rtdb-multi drain IDENTITY --node ADDR\n\
-       rtdb-multi lifecycle IDENTITY --node ADDR --request JSON\n\n\
+       rtdb-multi drain IDENTITY --node ADDR\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
-TABLE is file:PATH, or dynamodb:NAME (needs the `dynamodb` feature; RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local).\n\
+REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}, drop, fork, restore (keep_undone),\n\
+move (to_pool), declare_loss (keepers, terminated, statement, confirmed) or route; see `control::Request`.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 
@@ -83,18 +83,22 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "node" => node(&arguments).await,
         "worker" => worker(&arguments).await,
         "ingress" => ingress(&arguments).await,
-        "reconcile" => reconcile(&arguments).await,
+        "control" => {
+            let (identity, _standing, _renewal) = identity(&arguments).await?;
+            let registers = registers(arguments.required("registers")?).await?;
+            process::run_control(identity, registers, arguments.address("listen")?, cancel_on_signal()).await
+        }
+        "admin" => {
+            let request = serde_json::from_str(arguments.required("request")?)
+                .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
+            operator(&arguments, "control", Request::Admin(request)).await
+        }
         "release" => {
             let to = arguments.optional("to").map(str::to_owned);
             let inc = parse_inc(arguments.required("inc")?)?;
-            operator(&arguments, Request::Release { inc, to }).await
+            operator(&arguments, "node", Request::Release { inc, to }).await
         }
-        "drain" => operator(&arguments, Request::Drain).await,
-        "lifecycle" => {
-            let request = serde_json::from_str(arguments.required("request")?)
-                .map_err(|error| usage(format!("--request is not a lifecycle request: {error}")))?;
-            operator(&arguments, Request::Lifecycle(request)).await
-        }
+        "drain" => operator(&arguments, "node", Request::Drain).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
@@ -102,7 +106,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
     let (identity, standing, renewal) = identity(arguments).await?;
-    let table = table(arguments.required("table")?).await?;
     let registers = registers(arguments.required("registers")?).await?;
     let configuration = configuration(arguments)?;
     let limits = CellLimits {
@@ -122,12 +125,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
     }
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
-    // O7: the history window a create, fork or window change applies when its request gives none, `--history-window`
-    // seconds, else 7 days; at most 35 days.
-    let history_window = seconds(arguments, "history-window", rtdb_multi::application::HISTORY_WINDOW)?;
-    if history_window > rtdb_db::MAX_HISTORY_WINDOW {
-        return Err(usage(format!("--history-window is at most {} seconds (35 days)", rtdb_db::MAX_HISTORY_WINDOW.as_secs())));
-    }
     let defaults = AgentOptions::default();
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
@@ -143,29 +140,16 @@ async fn node(arguments: &Arguments) -> Result<()> {
         job_every: configuration.domain_storage.as_ref().map_or(defaults.job_every, |settings| settings.job_interval),
         ..defaults
     };
-    // The pool's storage domain: `--domain`, else `domainStorage.domain`.
-    let domain = match arguments.optional("domain") {
-        Some(domain) => Domain::new(domain),
-        None => Domain::new(
-            configuration.domain_storage.as_ref()
-                .ok_or_else(|| usage("--domain or a domainStorage section names the pool's storage domain".into()))?
-                .domain.as_str(),
-        ),
-    };
-    // The fork depth limit is storage's (`fork_cold` refuses `rtdb/fork-depth`); the control plane keeps none.
-    let lifecycle = LifecycleOptions { history_window, ..LifecycleOptions::default() };
     let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
-        identity, table, registers, logs: rtdb_multi::cell::logkeeper_logs(), keepers, standing, configuration,
+        identity, registers, logs: rtdb_multi::cell::logkeeper_logs(), keepers, standing, configuration,
         allocation_limit_bytes, memory,
-        domain,
         peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
         peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
         agent,
-        lifecycle,
     }).await?;
     let exit = running.exit();
     tokio::select! {
@@ -176,7 +160,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
 
 async fn worker(arguments: &Arguments) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments).await?;
-    let table = table(arguments.required("table")?).await?;
+    let registers = registers(arguments.required("registers")?).await?;
     let mut configuration = configuration(arguments)?;
     // `--cache`, like the node's, when the configuration names no disk cache.
     if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
@@ -192,7 +176,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
         None => None,
     };
-    let jobs = rtdb_multi::application::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
+    let jobs = rtdb_multi::residence::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
     let mut peer_tasks = tokio::task::JoinSet::new();
@@ -201,14 +185,14 @@ async fn worker(arguments: &Arguments) -> Result<()> {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
         cache = Some(lifetime.hyphenated().to_string());
         let peer = zone_peers::PeerCache {
-            identity: &identity, table: Arc::clone(&table), domain: jobs.domain(), zone: zone.clone(),
+            identity: &identity, registers: registers.clone(), zone: zone.clone(),
             settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
             bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
         };
         peer_cache = zone_peers::join(peer, cancellation.clone(), &mut peer_tasks).await?;
     }
     let settings = WorkerSettings {
-        identity, table, jobs, listener, addr, zone,
+        identity, registers, jobs, listener, addr, zone,
         member_ttl: AgentOptions::default().member_ttl,
         cache, peer_cache,
     };
@@ -231,7 +215,7 @@ fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 
 async fn ingress(arguments: &Arguments) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments).await?;
-    let table = table(arguments.required("table")?).await?;
+    let registers = registers(arguments.required("registers")?).await?;
     let tls = client_tls(&identity, arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let pgwire = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let flight = match arguments.optional("flight-listen") {
@@ -246,44 +230,25 @@ async fn ingress(arguments: &Arguments) -> Result<()> {
         shutdown_grace: seconds(arguments, "shutdown-grace", defaults.shutdown_grace)?,
         ..defaults
     };
-    process::run_ingress(IngressSettings { identity, table, tls, pgwire, flight, options }, cancel_on_signal()).await
+    process::run_ingress(IngressSettings { identity, registers, tls, pgwire, flight, options }, cancel_on_signal()).await
 }
 
-async fn reconcile(arguments: &Arguments) -> Result<()> {
+/// `admin`, `release` and `drain`: one request to the process at `--<to>`, answered once.
+async fn operator(arguments: &Arguments, to: &str, request: Request) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments).await?;
-    let table = table(arguments.required("table")?).await?;
-    let drill_names = list(arguments.optional("drill-names"));
-    let drill = match drill_names.is_empty() {
-        true => None,
-        false => {
-            let configuration = configuration(arguments)?;
-            let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
-            Some(rtdb_multi::application::scratch_residences(&configuration, &identity, &memory).await?)
-        }
-    };
-    let settings = ReconcileSettings {
-        domains: list(arguments.optional("domains")).into_iter().map(Domain::new).collect(),
-        drill_names,
-        ..ReconcileSettings::default()
-    };
-    if settings.domains.is_empty() { return Err(usage("--domains names at least one storage domain".into())); }
-    let lifecycle = rtdb_multi::application::lifecycle_handler(&identity, Arc::clone(&table))?;
-    process::run_reconciler(ReconcileProcess { identity, table, lifecycle, drill, settings }, cancel_on_signal()).await
-}
-
-/// `release` and `drain`: one request to one node, answered once.
-async fn operator(arguments: &Arguments, request: Request) -> Result<()> {
-    let (identity, _standing, _renewal) = identity(arguments).await?;
-    let dialer = Dialer::new(identity, Duration::from_secs(10))?;
-    match dialer.request(arguments.required("node")?, &request).await?.0 {
+    let dialer = Dialer::new(identity, rtdb_multi::control::ACT_TIMEOUT)?;
+    match dialer.request(arguments.required(to)?, &request).await?.0 {
         Answer::Done => Ok(()),
-        Answer::Lifecycle(outcome) => {
-            println!("{}", serde_json::to_string(&outcome).map_err(|error| Anomaly::fault("rtdb.multi/operator", error.to_string()))?);
-            Ok(())
-        }
+        Answer::Admin(reply) => print(&reply),
+        Answer::Acted(acted) => print(&acted),
         Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
     }
+}
+
+fn print(answer: &impl serde::Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::fault("rtdb.multi/operator", error.to_string()))?);
+    Ok(())
 }
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
@@ -375,30 +340,6 @@ async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 
-async fn table(spec: &str) -> Result<Arc<dyn Table>> {
-    if let Some(path) = spec.strip_prefix("file:") { return Ok(Arc::new(FileTable::open(Path::new(path))?)); }
-    if let Some(name) = spec.strip_prefix("dynamodb:") { return dynamodb(name).await; }
-    Err(usage(format!("{spec} is not a table: use file:PATH or dynamodb:NAME")))
-}
-
-#[cfg(feature = "dynamodb")]
-async fn dynamodb(name: &str) -> Result<Arc<dyn Table>> {
-    let table = match std::env::var("RTDB_DYNAMODB_ENDPOINT") {
-        Ok(endpoint) => {
-            let table = rtdb_directory::DynamoTable::local(&endpoint, name);
-            table.create_table().await?;
-            table
-        }
-        Err(_) => rtdb_directory::DynamoTable::from_sdk_config(&aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await, name),
-    };
-    Ok(Arc::new(table))
-}
-
-#[cfg(not(feature = "dynamodb"))]
-async fn dynamodb(_: &str) -> Result<Arc<dyn Table>> {
-    Err(Anomaly::unsupported("rtdb.multi/dynamodb", "This binary was built without the dynamodb feature"))
-}
-
 fn journal(hex: &str) -> Result<JournalId> {
     u128::from_str_radix(hex, 16).map(JournalId).map_err(|_| usage("--journal must be the journal id in hex".into()))
 }
@@ -411,10 +352,6 @@ fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: u
 fn configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
     NodeConfiguration::from_hosted_yaml(&yaml)
-}
-
-fn list(value: Option<&str>) -> Vec<String> {
-    value.map(|value| value.split(',').map(str::trim).filter(|item| !item.is_empty()).map(str::to_owned).collect()).unwrap_or_default()
 }
 
 fn seconds(arguments: &Arguments, name: &str, default: Duration) -> Result<Duration> {
@@ -451,19 +388,19 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
+                "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
                 "max-batch-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit", "history-window", "peer-cache-port", "registers",
+                "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers",
             ],
-            "worker" => &["table", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
+            "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[
-                "table", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
+                "registers", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
             ],
-            "reconcile" => &["table", "domains", "drill-names", "config", "memory-limit"],
+            "control" => &["registers", "listen"],
+            "admin" => &["control", "request"],
             "release" => &["node", "inc", "to"],
             "drain" => &["node"],
-            "lifecycle" => &["node", "request"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();

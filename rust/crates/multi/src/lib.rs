@@ -1,27 +1,26 @@
-//! RTDB multi: many databases on one shared, autoscaling cell (SPEC revision 3).
+//! RTDB multi: many databases on one shared, autoscaling cell (SPEC revision 4, IDEAL draft 4).
 //!
-//! Authority is the log's (R1): a node holds a database because the keepers admitted its `Writer` claim, and stops
-//! when it releases or is fenced. The table carries names, route and member hints and deadlines (P4); location is a
-//! pure function over members (P3); every process authenticates by its node certificate (P6).
+//! Authority is the head register's (SPEC r4 §2): a node writes a database because its CAS installed `Hot{segment,
+//! writer: me}`, and stops when it seals the head on or is fenced. The registers (`route/`, `name/`, `member/`, `due/`)
+//! carry names, routes, member hints and timers; placement is the bounded `rank` over member records; every process
+//! authenticates by its node certificate (P6).
 //!
-//! Processes (SPEC §6.1): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
-//! `ingress` (SNI routing and the session splice) and `reconcile` (the deadlines and drill classes).
+//! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
+//! `ingress` (SNI routing and the session splice) and `control` (the admin API and `route/`).
 #![recursion_limit = "256"]
 
 pub mod agent;
-pub mod application;
-pub mod candidates;
 pub mod cell;
+pub mod control;
 pub mod format_gate;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
-pub mod install;
 pub mod peer;
 pub mod process;
-pub mod reconcile;
 pub mod relay;
 mod replay_admission;
 mod replay_deadline;
+pub mod residence;
 pub mod session;
 pub mod waker;
 pub mod worker;

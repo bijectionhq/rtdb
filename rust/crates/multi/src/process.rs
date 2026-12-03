@@ -1,4 +1,4 @@
-//! Starts the four `rtdb` service modes: node, worker, ingress and reconcile (SPEC §6.1).
+//! Starts the `rtdb-multi` service modes: node, worker, ingress and control (SPEC §6.1, SPEC r4 §3.3).
 //!
 //! Each process holds one key for its life and presents its node certificate on every channel (P6). No mode keeps
 //! durable state (R2); no mode needs a control service to serve (R4).
@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::Table;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::Keepers;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
@@ -22,32 +21,27 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::{Agent, AgentOptions, AgentParts, Residences};
 use crate::ingress::{Ingress, IngressOptions};
 use crate::peer::Dialer;
-use crate::reconcile::{LifecycleHandler, ReconcileSettings, Reconciler, RequestActs};
 use crate::relay::{Listeners, NodeHandler, Vouches};
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
-const PEER_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct NodeSettings {
     pub identity: NodeIdentity,
-    pub table: Arc<dyn Table>,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn crate::cell::Logs>,
     pub keepers: Keepers,
-    /// The storage domain this node's pool belongs to: the lifecycle arms its due items there.
-    pub domain: rtdb_directory::Domain,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
-    /// Also opens the pool's storage domain (`application::residences`), once the serving node exists: its holders
+    /// Also opens the pool's storage domain (`residence::residences`), once the serving node exists: its holders
     /// tell the node's erasure observer, and wake parked descendants through the cell.
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
     pub memory: Arc<MemoryBudget>,
-    /// Where the node accepts verified peers: ingress preambles, admin and reconciler requests.
+    /// Where the node accepts verified peers: ingress preambles, operator requests and the control process's acts.
     pub peer: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
@@ -59,8 +53,6 @@ pub struct NodeSettings {
     /// Whether this node's holders compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
     pub agent: AgentOptions,
-    /// The lifecycle handler's timings and `D_fork`.
-    pub lifecycle: crate::application::LifecycleOptions,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
@@ -100,10 +92,10 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // The writers' residences are built once the node is open, so that a forced erasure reaches the node's
     // `ErasureObserver` (the metric `Node::metrics_provider` publishes). Their commit-time obligations become `due/`
     // timers before the commit is acknowledged (`cell::timers::TimerSink`).
-    let pool = crate::candidates::own_pool(&settings.identity.scope())?;
-    let timer_sink = Agent::timer_sink(settings.registers.clone(), pool, &settings.identity.node().to_string());
-    let residences = match crate::application::residences(
-        &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, Arc::clone(&settings.table),
+    let pool = crate::peer::own_pool(&settings.identity.scope())?;
+    let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
+    let residences = match crate::residence::residences(
+        &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, &settings.registers, &pool,
         server.node().erasure_observer(), server.disk_cache(), timer_sink as Arc<dyn rtdb_db::ObligationSink>,
     ).await {
         Ok(residences) => residences,
@@ -126,7 +118,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         agent_options.cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
             let peer = crate::zone_peers::PeerCache {
-                identity: &settings.identity, table: Arc::clone(&settings.table), domain: settings.domain.clone(),
+                identity: &settings.identity, registers: settings.registers.clone(),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
             };
@@ -134,13 +126,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     }
     let agent = Agent::new(AgentParts {
-        identity: settings.identity.clone(), table: Arc::clone(&settings.table), registers: settings.registers,
+        identity: settings.identity.clone(), registers: settings.registers,
         logs: settings.logs, residences, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
     })?;
-    let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), lifecycle, listeners, vouches });
+    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), listeners, vouches });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, cancellation, tasks })
 }
@@ -173,7 +164,8 @@ impl RunningNode {
 
 pub struct IngressSettings {
     pub identity: NodeIdentity,
-    pub table: Arc<dyn Table>,
+    /// The registers ingress resolves names over: `route/`, `name/`, `member/`.
+    pub registers: rtdb_directory::Registers,
     /// The client-facing TLS configuration.
     pub tls: Arc<tokio_rustls::rustls::ServerConfig>,
     pub pgwire: TcpListener,
@@ -183,7 +175,8 @@ pub struct IngressSettings {
 
 /// Runs ingress until cancelled.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let ingress = Ingress::new(settings.table, Dialer::new(settings.identity, settings.options.peer_timeout)?, settings.options)?;
+    let cell = rtdb_directory::Cell::new(settings.identity.scope().cell.clone());
+    let ingress = Ingress::new(settings.registers, cell, Dialer::new(settings.identity, settings.options.peer_timeout)?, settings.options)?;
     let pgwire = crate::ingress::serve_pgwire(settings.pgwire, Arc::clone(&ingress), Arc::clone(&settings.tls), cancellation.clone());
     match settings.flight {
         Some(flight) => {
@@ -194,25 +187,10 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
     }
 }
 
-pub struct ReconcileProcess {
-    pub identity: NodeIdentity,
-    pub table: Arc<dyn Table>,
-    /// Resumes lifecycle operations whose due item fired.
-    pub lifecycle: Arc<dyn LifecycleHandler>,
-    /// Scratch installs for the restore drill; `None` turns the drill off.
-    pub drill: Option<Arc<dyn Residences>>,
-    pub settings: ReconcileSettings,
-}
-
-/// Runs the RT reconciler until cancelled. Its acts reach nodes through the same walk ingress uses.
-pub async fn run_reconciler(process: ReconcileProcess, cancellation: CancellationToken) -> Result<()> {
-    let dialer = Dialer::new(process.identity.clone(), PEER_TIMEOUT)?;
-    let ingress = Ingress::new(Arc::clone(&process.table), dialer.clone(), IngressOptions::default())?;
-    let acts = Arc::new(RequestActs { ingress, table: Arc::clone(&process.table), dialer });
-    let reconciler = Arc::new(Reconciler {
-        table: process.table, acts, lifecycle: process.lifecycle, drill: process.drill, settings: process.settings,
-    });
-    reconciler.run(cancellation).await
+/// Runs the control process until cancelled (`control::run_control`).
+pub async fn run_control(identity: NodeIdentity, registers: rtdb_directory::Registers, listen: SocketAddr, cancellation: CancellationToken) -> Result<()> {
+    let listener = TcpListener::bind(listen).await.map_err(io)?;
+    crate::control::run_control(identity, registers, listener, cancellation).await
 }
 
 pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {

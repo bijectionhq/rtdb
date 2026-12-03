@@ -33,7 +33,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features dynamodb,aws
+    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features s3,aws
 
 FROM build-environment AS build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
