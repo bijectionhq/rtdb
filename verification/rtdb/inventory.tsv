@@ -350,7 +350,7 @@ verification/lean/LiveRowAddress.lean	-	lean	keep	r-w5-compaction	RTDB.Query / r
 verification/lean/MemoryAdmission.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/MemoryTrie.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/MessagePosition.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active
-verification/lean/Minimality.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis / Refusal	design	active
+verification/lean/Minimality.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Laws / Controls, clean audit be6508aeb5	design	retired
 verification/lean/MixedJournalRoundtrip.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/MixedOriginalReceipt.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/MonotoneReferenceManifest.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired

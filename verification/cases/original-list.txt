@@ -201,7 +201,6 @@ lean-memory-trie-look-in-wrong-bucket
 lean-message-position-allow-sign-bit
 lean-message-position-baseline
 lean-message-position-short-epoch-spacing
-lean-minimality
 lean-monotone-reference-manifest-baseline
 lean-monotone-reference-manifest-omit-withdrawal
 lean-monotone-reference-manifest-prune-head
