@@ -92,7 +92,7 @@ locals {
   YAML
 
   # Run as `sh -ec SCRIPT rtdb-multi ARGUMENTS...`, so `"$@"` is ARGUMENTS. It writes the trust anchor, the
-  # configuration, the node's client TLS files and the journal anchors to a private directory, then appends the task's
+  # configuration, the node's client TLS files and the Logkeeper anchors to a private directory, then appends the task's
   # address and zone for the processes that advertise a member item (RTDB_ADVERTISE=1).
   multi_launcher = <<-SH
     umask 077
@@ -103,10 +103,10 @@ locals {
       printf '%s' "$RTDB_TLS_CERTIFICATE" > tls-certificate.pem
       printf '%s' "$RTDB_TLS_PRIVATE_KEY" > tls-private-key.pem
     fi
-    for journal in $(env | sed -n 's/^RTDB_ANCHOR_\([0-9a-f]*\)=.*/\1/p'); do
+    for anchor in $(env | sed -n 's/^RTDB_ANCHOR_\([0-9a-f]*\)=.*/\1/p'); do
       mkdir -p anchors
-      printenv "RTDB_ANCHOR_$journal" | base64 -d > "anchors/$journal"
-      unset "RTDB_ANCHOR_$journal"
+      printenv "RTDB_ANCHOR_$anchor" | base64 -d > "anchors/$anchor"
+      unset "RTDB_ANCHOR_$anchor"
       export LOGKEEPER_ANCHORS="$PWD/anchors"
     done
     unset RTDB_TRUST RTDB_CONFIGURATION RTDB_TLS_CERTIFICATE RTDB_TLS_PRIVATE_KEY
@@ -125,7 +125,7 @@ locals {
   multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
       "--registers", local.multi_registers,
-      "--log", local.multi_config.journal_id,
+      "--log", local.multi_config.log_id,
       "--config", "config.yaml",
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",
@@ -179,7 +179,7 @@ locals {
     node = merge(
       { RTDB_ROOT_PASSWORD = var.root_password_secret },
       local.multi_config.node_configuration_secret == null ? {} : { RTDB_CONFIGURATION = local.multi_config.node_configuration_secret },
-      { for journal, arn in local.multi_config.logkeeper.anchor_parameter_arns : "RTDB_ANCHOR_${journal}" => arn },
+      { for anchor, arn in local.multi_config.logkeeper.anchor_parameter_arns : "RTDB_ANCHOR_${anchor}" => arn },
       {
         RTDB_TLS_CERTIFICATE = local.multi_config.client_tls.certificate_secret
         RTDB_TLS_PRIVATE_KEY = local.multi_config.client_tls.private_key_secret

@@ -28,7 +28,7 @@ Each task caches remote files in its own ephemeral disk under `/var/lib/rtdb/cac
 The bundled `cluster-default.yaml` enables `defaultV1Serving` for the primary database.
 Provision v1 writes on a primary with fresh topics and object storage.
 Bring all replica-log readers up with v1 serving enabled before admitting those writes.
-Each replica opens the same database incarnation from S3.
+Each replica opens the same database from S3.
 An applied Classic transaction makes the primary database's v1 branch route unavailable.
 Tracked queries, page continuations and claim guards require a shared token-key vault in the runtime.
 
@@ -38,7 +38,7 @@ Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/
 One module instance is one cell.
 
 WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.
-The cell's Logkeeper journal is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
+The cell's Logkeeper is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
 Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
 Every caller passes it, in either mode, because the module declares it as a configuration alias.
@@ -72,7 +72,9 @@ When `multi.identity` is null (the default), the module creates the cell's ident
 * the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root, behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
 
 The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
-A pool's node and worker roles both name that pool; the `control` role names the reserved pool `control`, which no pool may be named.
+A pool's node and worker roles both name that pool; the `control` role names the reserved pool `control`.
+No pool may be named `control`, or `keepers`, the pool Logkeeper reserves for its keepers: the variable validation and the issuance function both refuse it.
+Keepers obtain no certificate from this function; their role, `rtdb.<cell>.keeper`, is not one it maps.
 Ingress obtains no certificate.
 Certificates never name a role or a database, and there are no per-database credentials.
 Authorization is the receiver's: keepers check a segment's `{cell, pool}` scope and the writer key, IAM confines storage and the registers, the registers' member records say which peers are nodes, and a process acts only for its own pool.
@@ -93,14 +95,19 @@ The bucket uses SSE-S3: registers hold no user data and no keys, and KMS stays o
 
 | `head/<pool>/` | that pool's nodes, create-only or `If-Match` | the cell's nodes
 | `name/<pool>/` | that pool's nodes, create-only or `If-Match` | that pool's nodes, ingress
-| `member/<pool>/` | that pool's nodes and workers, create-only or `If-Match`, delete | that pool's nodes and workers, ingress
+| `member/<pool>/` | that pool's nodes and workers, create-only or `If-Match`, delete | that pool's nodes and workers, ingress, the `control` role
+| `alias/<pool>/` | that pool's nodes, create-only or `If-Match`, delete | that pool's nodes, ingress, the `control` role
+| `domain/<pool>/` | that pool's nodes, create-only; the `control` role deletes only by break-glass | that pool's nodes, the `control` role
 | `due/<pool>/` | that pool's nodes, create-only, delete | that pool's nodes
 | `route/<cell>/` | the `control` role only, create-only or `If-Match` | the cell's nodes, ingress
 | `keeper/<cell>/` | the keeper role | the cell's nodes
 |===
 
-IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `route/` and `due/` that carries neither.
+IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/` and `retry/` that carries neither.
 No role may delete a `head/` or `name/` register.
+
+Break-glass: a pool's first node binds it to its storage domain (`domain/<pool>/domain`, create-only), and nodes of any other domain are then refused.
+To repair a pool bound to the wrong domain, set `allow_domain_rebind = true`, which lets the `control` role delete that one object for every pool; delete it, let the pool's next node rebind it, and set the variable back to `false`.
 IAM cannot tell one node of a pool from another, so any node or worker of a pool may write any member hint of that pool; hints are inert.
 
 The `control` role, `rtdb.<cell>.control`, is the only writer of routes; ingress only reads them.

@@ -11,8 +11,8 @@
 # collection, granted in its own `multi_node_disposal` policy. Nodes collect: the first node by `rank` of each pool
 # runs `collect` (rust/crates/multi/src/agent/collect.rs). Workers are denied every delete and never collect.
 #
-# The key home (rust/crates/keyhome: home.rs, keyring.rs, lineage.rs, custody.rs, aws_kms.rs,
-# object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`multi_key_buckets`), each a
+# The key home (Logkeeper's `keyhome` crate, pinned in rust/Cargo.toml: home.rs, keyring.rs, lineage.rs, custody.rs,
+# aws_kms.rs, object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`multi_key_buckets`), each a
 # revisioned envelope. Every keyhome write is conditional: `If-None-Match: *` to create a name, `If-Match: <etag>` to
 # replace what was read. The primary bucket decides; the secondary follows by revision, create-only where it holds
 # nothing and If-Match over a lower revision. Retirement is a tombstone, which overwrites the key material and keeps
@@ -31,7 +31,7 @@
 #                                                its pool's KEK                  delete (the dropper, when S drops)
 #   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
 #                                                                                the pool); read
-#   <incarnation>/<generation>                   token keys (BucketKeyService)   node: create-only
+#   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only
 # A lineage key and a pool's KEK are wrapped by `kms:Encrypt` on the domain key under the encryption context
 # `{"domain": <domain>, "keyhome-context": <hex>}` (`AwsKms`), and opened by `kms:Decrypt`; every key a lineage key
 # seals (keyrings, custody group keys) is sealed and opened locally once the lineage key is unwrapped, and every
@@ -41,7 +41,7 @@
 # Lineage keys are unwrapped at most `L_KEY` (30 s) apart. A GetObject of a name never written must answer 404, which
 # S3 gives only to a caller with `s3:ListBucket`; keyhome reads 403 as "unavailable", never as "absent".
 # BucketKeyService (rust/crates/crypt/src/bucket.rs) still keeps each database's token keys, generation 1 under the
-# context {domain, incarnation, generation}, created if-none-match; opening it reads both key buckets' posture and
+# context {domain, database_id, generation}, created if-none-match; opening it reads both key buckets' posture and
 # describes both regions' domain keys, so every process that opens domain storage needs those reads.
 # Who runs what (rust/crates/storage sealing/keyrings.rs, rust/crates/db domain/lineage_secrets.rs and
 # domain/collection.rs, rust/crates/server resources.rs):
@@ -54,7 +54,7 @@
 #             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
 #             key, so kms:Decrypt. A job's lineage key already exists (its database's writer created it before
 #             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
-#             Workers read no Logkeeper log (no keeper hints or `--journal`) and open no custody group: they read only
+#             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
 #             lineage keys (and each lineage's `destroyed` marker), keyrings and token keys, and are denied
 #             `seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.
@@ -78,7 +78,7 @@ locals {
     custody  = "lineage/*/custody/*"
     segments = "seg/*"
     kek      = "kek/*"
-    # A token-key generation, `<incarnation>/<generation>`: the incarnation is 64 hex digits, which no key-home
+    # A token-key generation, `<database id>/<generation>`: the database id is 64 hex digits, which no key-home
     # directory name matches.
     tokens = "${join("", [for _ in range(64) : "?"])}/*"
   } : name => [for home in local.multi_key_homes : "${home}/${path}"] }
@@ -269,7 +269,7 @@ resource "aws_iam_role_policy" "multi" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
 }
 
-# The node's removals: disposal of ended incarnations and the domain's collection, scoped to the domain's data
+# The node's removals: disposal of dropped databases and the domain's collection, scoped to the domain's data
 # objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
 # by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family destroys
 # its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace a live family's

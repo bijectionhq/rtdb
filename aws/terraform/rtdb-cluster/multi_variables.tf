@@ -8,9 +8,9 @@ variable "multi" {
       `control` and `keeper` roles are `rtdb.<cell>.control` and `rtdb.<cell>.keeper`.
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps either to the
-      certificate's `{cell, pool}`, and `rtdb.<cell>.control` to the reserved pool `control`, which no pool may be
-      named; a certificate names no role (P6, OD-SP13).
-    - `journal_id`, `limits`: the application journal (hex), a node's `--journal`, and the cell limits, a node's
+      certificate's `{cell, pool}`, and `rtdb.<cell>.control` to the reserved pool `control`. No pool may be named
+      `control`, or `keepers`, the pool Logkeeper reserves for its keepers; a certificate names no role (P6, OD-SP13).
+    - `log_id`, `limits`: the application log id (hex), a node's `--log`, and the cell limits, a node's
       `--quota-bytes` and `--max-record-bytes`, which bound funded and timed Store writes.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
       certificate and chain become every process's `--trust`. When null (the default), multi_identity.tf creates the
@@ -24,9 +24,8 @@ variable "multi" {
       keepers publish under `keeper/<cell>/`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
       must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
       equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
-      `anchor_parameter_arns` holds
-      the SSM parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
-      journal). Nodes also join `journal_client_security_group_id`.
+      `anchor_parameter_arns` holds the SSM parameter ARNs of the Logkeeper anchors, keyed by Logkeeper JournalId in hex
+      (the cell's and the region anchor's). Nodes also join `journal_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
@@ -53,7 +52,7 @@ variable "multi" {
         memory = optional(number, 4096)
       }), {})
     }))
-    journal_id = string
+    log_id = string
     limits = object({
       quota_bytes      = number
       max_record_bytes = number
@@ -127,20 +126,20 @@ variable "multi" {
       can(regex("^[a-z0-9-]{1,63}$", var.multi.cell)) &&
       length(var.multi.pools) > 0 &&
       alltrue([for pool in keys(var.multi.pools) :
-        can(regex("^[a-z0-9-]{1,63}$", pool)) && pool != "control" && length("rtdb.${var.multi.cell}.${pool}.worker") <= 64
+        can(regex("^[a-z0-9-]{1,63}$", pool)) && pool != "control" && pool != "keepers" && length("rtdb.${var.multi.cell}.${pool}.worker") <= 64
       ]),
       false
     )
-    error_message = "Name the cell and at least one pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters). No pool may be named control, the control plane's reserved pool."
+    error_message = "Name the cell and at least one pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters). No pool may be named control, the control plane's reserved pool, or keepers, Logkeeper's reserved pool."
   }
 
   validation {
     condition = var.multi == null || try(
-      can(regex("^[0-9a-f]{1,32}$", var.multi.journal_id)) &&
+      can(regex("^[0-9a-f]{1,32}$", var.multi.log_id)) &&
       alltrue([for limit in values(var.multi.limits) : limit >= 1 && floor(limit) == limit]),
       false
     )
-    error_message = "Give the journal ID in hex and whole positive cell limits."
+    error_message = "Give the log ID in hex and whole positive cell limits."
   }
 
   validation {
@@ -168,12 +167,12 @@ variable "multi" {
     condition = var.multi == null || try(
       length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
       alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
-      alltrue([for journal, arn in var.multi.logkeeper.anchor_parameter_arns :
-        can(regex("^[0-9a-f]{1,32}$", journal)) && can(regex("^arn:[a-z0-9-]+:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))
+      alltrue([for anchor, arn in var.multi.logkeeper.anchor_parameter_arns :
+        can(regex("^[0-9a-f]{1,32}$", anchor)) && can(regex("^arn:[a-z0-9-]+:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))
       ]),
       false
     )
-    error_message = "Supply the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
+    error_message = "Supply the anchor parameter ARNs keyed by Logkeeper JournalId in hex, and IAM ARNs in control_principals."
   }
 
   validation {
@@ -230,6 +229,13 @@ variable "multi" {
     )
     error_message = "Run at least one task of every scaled tier, with max >= min."
   }
+}
+
+variable "allow_domain_rebind" {
+  description = "Break-glass: let the cell's control role delete a pool's storage-domain binding, `domain/<pool>/domain`, in the registers bucket, so that a pool bound to the wrong domain can be rebound by its next node. Keep false except during that repair."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "issuer_log_retention_days" {

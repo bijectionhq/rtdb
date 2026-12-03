@@ -5,7 +5,9 @@
 #   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match
-#   domain/<pool>/domain            the storage domain the pool serves  that pool's nodes; create-only
+#   domain/<pool>/domain            the storage domain the pool serves  that pool's nodes; create-only; the `control`
+#                                                                       role deletes it only by break-glass
+#                                                                       (`allow_domain_rebind`)
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
@@ -15,9 +17,10 @@
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
-# domain here), their own pool's `name/`, `member/`, `due/` and `domain/`, the cell's routes and keeper hints; the control role reads every pool's `domain/`. Workers read their
-# pool's members (job dispatch and the zone peer cache run over them). Ingress, the edge, reads routes and every
-# pool's names and members (`SNI → route → pool → rank(db, members)`) and writes nothing.
+# domain here), their own pool's `name/`, `member/`, `alias/`, `due/` and `domain/`, the cell's routes and keeper
+# hints; the control role reads every pool's `member/`, `alias/` and `domain/`. Workers read their pool's members
+# (job dispatch and the zone peer cache run over them). Ingress, the edge, reads routes and every pool's names and
+# members (`SNI → route → pool → rank(db, members)`) and writes nothing.
 #
 # Which bucket: a separate registers bucket, not prefixes in the domain data bucket. Three reasons.
 #   1. The data bucket holds immutable objects (L3), the registers bucket mutable ones. Only here can the bucket
@@ -32,11 +35,15 @@
 # CompleteMultipartUpload) in both identity and bucket policies ("Enforce conditional writes on Amazon S3 buckets",
 # S3 user guide, since November 2024; available in every commercial region). Every register write grant below
 # requires one of them (create: `if-none-match = "*"`; swap: `if-match` present), and the bucket policy denies any
-# PutObject under `head/`, `name/`, `route/` and `due/` that carries neither, for every principal (r4 Q18). The
-# code gate stays too: only the register module issues puts there. A `due/` marker is create-only by IAM alone. Deletes (fired timers, a drained member's hint) are not conditioned in IAM; the
-# code deletes only what it read and owns. No role may delete a `head/` or `name/` register: `End` and a dropped name
-# are values, not absences. IAM cannot confine a member write to the writer's own node id (the id is the ECS task id,
-# not in the role), so a pool's nodes and workers may write any member hint of their pool; hints are inert (T9).
+# PutObject under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/` and `retry/` that carries
+# neither, for every principal (r4 Q18). Aliases and the pool's domain binding go through the register module's
+# compare-and-set (rust/crates/directory registers.rs `cas`, s3.rs: `If-None-Match: *` or `If-Match`), never a
+# blind put. The code gate stays too: only the register module issues puts there. A `due/` marker is create-only by
+# IAM alone. Deletes (fired timers, a drained member's hint) are not conditioned in IAM; the code deletes only what it
+# read and owns. No role may delete a `head/` or `name/` register: `End` and a dropped name are values, not
+# absences. Only the break-glass `allow_domain_rebind` lets the control role delete a pool's `domain/<pool>/domain`.
+# IAM cannot confine a member write to the writer's own node id (the id is the ECS task id, not in the role), so a
+# pool's nodes and workers may write any member hint of their pool; hints are inert (T9).
 #
 # Writer of `route/<cell>/`: a dedicated `control` role (`rtdb.<cell>.control`), not ingress. Ingress is the stateless
 # edge and only reads routes (§9 Routing); giving it route writes would let the internet-facing process re-point
@@ -81,7 +88,10 @@ locals {
   multi_control_retry_prefix = local.multi_services ? "retry/${local.multi_config.cell}/" : null
   multi_control_due_prefix   = local.multi_services ? "due/${local.multi_config.cell}/retry/" : null
   multi_control_grants = {
-    read   = concat([local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix], [for pool in local.multi_pools : "domain/${pool}/"])
+    read = concat(
+      [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix],
+      flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain"] : "${kind}/${pool}/"]]),
+    )
     create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
     swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
     delete = [local.multi_control_retry_prefix, local.multi_control_due_prefix]
@@ -135,14 +145,14 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Resource  = [local.multi_registers_arn, "${local.multi_registers_arn}/*"]
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
-      # Both keys absent: a blind overwrite. Every authority register and timer write is a create or a
-      # compare-and-set (r4 Q18). Member and keeper hints are left to IAM and the code: they are inert (T9).
+      # Both keys absent: a blind overwrite. Every authority register, alias, domain binding and timer write is a
+      # create or a compare-and-set (r4 Q18). Member and keeper hints are left to IAM and the code: they are inert (T9).
       {
         Sid       = "DenyUnconditionalWrites"
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "route", "due", "named", "retry", "domain"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]
@@ -220,5 +230,18 @@ resource "aws_iam_role_policy" "multi_control" {
   count  = local.multi_services ? 1 : 0
   name   = "rtdb-control-routes"
   role   = aws_iam_role.multi_control[0].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = local.multi_register_policy["control"] })
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.multi_register_policy["control"], local.multi_control_rebind) })
+}
+
+locals {
+  # BREAK-GLASS. A pool's first node binds it to its storage domain (`domain/<pool>/domain`, create-only), and every
+  # later node of another domain is refused, so a pool bound to the wrong domain stays wrong. Only with
+  # `allow_domain_rebind` may the control role delete that one binding object, so the next node to start rebinds the
+  # pool. Never a routine operation: enable it for the repair, apply, delete the binding, and disable it again.
+  multi_control_rebind = local.multi_services && var.allow_domain_rebind ? [{
+    Sid      = "BreakGlassDomainRebind"
+    Effect   = "Allow"
+    Action   = "s3:DeleteObject"
+    Resource = [for pool in local.multi_pools : "${local.multi_registers_arn}/domain/${pool}/domain"]
+  }] : []
 }
