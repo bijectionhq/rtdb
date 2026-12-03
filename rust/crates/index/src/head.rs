@@ -99,7 +99,7 @@ impl HeadState {
     pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
         match event {
             CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
-            CatalogEvent::Retire { table } => vec![table.clone()],
+            CatalogEvent::RetireTable { table } => vec![table.clone()],
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
         }
@@ -128,7 +128,7 @@ impl HeadState {
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
         let changed = match event {
             CatalogEvent::Publish(record) => Some(&record.publication().table),
-            CatalogEvent::Retire { table } => Some(table),
+            CatalogEvent::RetireTable { table } => Some(table),
             CatalogEvent::Removed(_) | CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => None,
         };
         let mut view = Arc::clone(self.snapshot.trie_catalog_ref());
@@ -268,7 +268,7 @@ mod tests {
             LiveIndex::new(None, TrieConfig::default())).await.unwrap();
         let table = docs();
         assert!(!head.catalog.is_resident(&table));
-        let event = CatalogEvent::Retire { table: table.clone() };
+        let event = CatalogEvent::RetireTable { table: table.clone() };
         let CatalogApplyOutcome::Applied(next) = head.apply_catalog_event(Pos(5), &event).await.unwrap() else {
             panic!("the installed table must retire");
         };

@@ -383,7 +383,7 @@ impl BoundedCatalog {
                     ..scalars
                 });
             }
-            CatalogEvent::Retire { table } => {
+            CatalogEvent::RetireTable { table } => {
                 let cat = self.table_cat(table)?.retire(at);
                 next.put_table(table, cat);
             }
@@ -398,7 +398,7 @@ impl BoundedCatalog {
     ) -> Result<std::result::Result<Self, CatalogRefusal>> {
         let table = match event {
             CatalogEvent::Publish(record) => &record.publication().table,
-            CatalogEvent::Retire { table } => table,
+            CatalogEvent::RetireTable { table } => table,
             CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
             _ => return Ok(self.step(at, event)),
         };
@@ -1055,7 +1055,7 @@ mod tests {
         let catalog = empty
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .step(Pos(3), &live).unwrap()
-            .step(Pos(4), &CatalogEvent::Retire { table: table() }).unwrap();
+            .step(Pos(4), &CatalogEvent::RetireTable { table: table() }).unwrap();
         let root = written(&catalog, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert!(!installed.is_resident(&table()));

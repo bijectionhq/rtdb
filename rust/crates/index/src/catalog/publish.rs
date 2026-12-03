@@ -96,7 +96,7 @@ pub enum CatalogEvent {
     Advance,
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
-    Retire { table: TableRef },
+    RetireTable { table: TableRef },
 }
 
 /// Where a builder of derived files submits the publication recording them: the leader's writer in replication's default
