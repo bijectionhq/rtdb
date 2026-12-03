@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/node/src/multi_serving/view_cache.rs"],
+      "require": {
+        "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
+      },
+      "forbid": {
+        "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/node/src/multi_serving.rs"],
+      "require": {
+        "a confirmed head carries the root and generation returned by the same holder call": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadReply> \\{[^}]*let \\(head, generation, root\\) = self\\.writes\\.confirmed_head_with_root\\(\\)\\.await\\?;.*?Ok\\(HeadReply \\{ head, generation, root, known_current \\}\\)",
+        "a captured query head carries its root lease through cut selection": "(?s)async fn open_query_head\\b.*?let reply = self\\.query_reply\\(at\\)\\.await\\?;\\s*let root_lease = self\\.lease\\(&reply\\);\\s*let selected = cut::resolve\\(&reply\\.head, &self\\.storage, at\\)\\.await\\?;.*?Ok\\(QueryHead \\{[^}]*root_lease,"
+      },
+      "forbid": {
+        "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/node/src/serving/root_lease.rs"],
+      "require": {
+        "a reader checks that its root remains registered after recording the lease": "(?s)async fn land\\(&self\\) -> Result<\\(\\)> \\{.*?self\\.port\\.lease\\(self\\.id, lease\\(self\\.claim, self\\.length\\)\\)\\.await\\?;\\s*if let Some\\(root\\) = &self\\.claim\\.root\\s*&& !self\\.port\\.registered\\(root\\)\\.await\\?\\s*\\{\\s*end\\(self\\.port\\.as_ref\\(\\), self\\.id\\)\\.await;\\s*return Err\\(root_collected\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/node/src/serving/cut.rs"],
+      "require": {
+        "statement residency checks the captured root lease before loading tables": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Snapshot> \\{\\s*if let Some\\(lease\\) = &read\\.root_lease \\{\\s*lease\\.check\\(\\)\\.await\\?;\\s*\\}\\s*let snapshot = snapshot\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;"
+      }
+    }
+  ]
+}
