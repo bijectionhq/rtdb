@@ -72,6 +72,16 @@ impl Cell {
     }
 
     fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
+        Self::with_options(limits, fold_meta_limits, Duration::from_secs(60))
+    }
+
+    /// A cell whose retired generations outlast their retirement deadline by `grace`.
+    fn with_retired_generation_grace(grace: Duration) -> Self {
+        Self::with_options(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_index::fold_meta::FoldMetaLimits::default(), grace)
+    }
+
+    fn with_options(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits, grace: Duration) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
@@ -88,7 +98,7 @@ impl Cell {
             buffer_bytes: 1 << 20,
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
     collection_grace: Duration::from_secs(60),
-    retired_generation_grace: Duration::from_secs(60),
+    retired_generation_grace: grace,
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
             erasure_observer: Some(forced.clone()),
@@ -2498,4 +2508,104 @@ async fn an_erase_after_a_fork_leaves_neither_prefix_holding_the_subject_once_bo
     assert_journal_erased(&parent, &writes).await;
     assert_journal_erased(&child, &[]).await;
     assert!(child.tx_status(&[30; 16]).await.is_ok(), "the child's own rows still read");
+}
+
+fn legal_deadline(writer: &MultiDatabase, erase: u64) -> Timestamp {
+    match writer.state().transactions.head().meta.erase_by(erase) {
+        rtdb_index::fold_meta::EraseBy::Due(deadline) => deadline,
+        other => panic!("the erase at {erase} has no open legal deadline: {other:?}"),
+    }
+}
+
+fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> Option<i64> {
+    obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
+}
+
+#[tokio::test]
+async fn an_erasers_generation_is_destroyed_at_the_legal_deadline_when_its_rotation_would_land_later() {
+    use crate::ObligationReason;
+    let cell = Cell::with_retired_generation_grace(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND * 2);
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let receipt = writer.transact(&erase(2, 1)).await.unwrap();
+    let erase_by = legal_deadline(&writer, receipt.basis.position());
+    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    assert_eq!(erase_by, Timestamp(receipt.system_time.0 + bound), "the erase's recorded system time plus the legal bound");
+    let unreadable_by = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
+    assert!(unreadable_by + bound * 2 > erase_by.0, "the rotation's own erasure deadline would land after the legal one");
+    assert_eq!(writer.erasure_deadline(rtdb_types::kernel::Pos(receipt.basis.position())).unwrap(), erase_by);
+    assert_eq!(owed(&writer.obligations().await.unwrap(), ObligationReason::ErasureDeadline), Some(erase_by.0));
+
+    cell.at(erase_by.0 - 1);
+    writer.reclaim_keys().await.unwrap();
+    assert!(!keys.destroyed(1).await.unwrap(), "the legal deadline has not passed, and a retained root still names the generation");
+    cell.at(erase_by.0);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "destroyed at the legal deadline");
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
+/// A parent that erased a row its fork child inherited, the child, and the legal deadline of the parent's erase.
+async fn erased_with_a_legal_deadline() -> (Cell, MultiDatabase, MultiDatabase, Timestamp, (u64, [u8; 32])) {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    let child_root = child.retained_root(None).await.unwrap();
+    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
+    let erase_by = legal_deadline(&parent, erased);
+    (cell, parent, child, erase_by, child_root)
+}
+
+#[tokio::test]
+async fn a_child_that_applies_a_notice_late_keeps_its_ancestors_legal_deadline() {
+    use crate::ObligationReason;
+    let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
+    cell.at(erase_by.0 - 1_000_000);
+    child.reclaim_keys().await.unwrap();
+    let erasure = owed(&child.obligations().await.unwrap(), ObligationReason::ErasureDeadline).expect("the applied erase is owed");
+    assert_eq!(erasure, erase_by.0, "δ_e is the ancestor's legal deadline, not the apply time plus the child's own δ_e");
+    let parked = child.park().await.unwrap();
+    assert_eq!(owed(&parked.obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
+}
+
+#[tokio::test]
+async fn a_grandchild_inherits_the_ancestors_legal_deadline_through_its_parents_notice() {
+    use crate::ObligationReason;
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
+    let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
+    let (child_at, child_root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    let grandchild_log = cell.child_log(CHILD, child_at, child_root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await;
+
+    cell.at(erase_by.0 - 2_000_000);
+    child.reclaim_keys().await.unwrap();
+    cell.at(erase_by.0 - 1_000_000);
+    grandchild.reclaim_keys().await.unwrap();
+    assert!(applied(&grandchild, CHILD) > child_at, "the grandchild applied its parent's notice");
+    assert_eq!(owed(&grandchild.obligations().await.unwrap(), ObligationReason::ErasureDeadline), Some(erase_by.0),
+        "the child's notice carries the original deadline on");
+}
+
+#[tokio::test]
+async fn a_revoked_custody_groups_key_is_owed_at_its_legal_deadline_when_the_database_parks() {
+    use crate::ObligationReason;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    writer.token_authority().custody_vault().create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    let revoked = writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let parked = writer.park().await.unwrap();
+    assert_eq!(owed(&parked.obligations, ObligationReason::CustodyDestroy), Some(revoked.system_time.0 + bound));
 }

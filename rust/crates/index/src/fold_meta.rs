@@ -17,6 +17,7 @@ mod custody;
 mod custody_placement;
 mod custody_release;
 mod custody_transfer;
+mod erasure;
 mod fork_child;
 mod fork_pins;
 mod grants;
@@ -24,6 +25,7 @@ mod group_counts;
 mod schema;
 mod scoped_hold;
 mod store_floor;
+pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
 pub use fork_pins::PinnedRoot;
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
@@ -333,9 +335,10 @@ pub enum FoldMetaEffect {
     GrantSettled { digest: [u8; 32] },
     /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
-    /// Records that the erasure notice `ancestor` wrote at `position` is applied; journalled as a `NoticeApplied`
-    /// record after the erase that applies it, never in a transaction.
-    NoticeApplied { ancestor: [u8; 16], position: u64 },
+    /// Records that the erasure notice `ancestor` wrote at `position` is applied, and lowers the deadline of the erase
+    /// that applied it to the notice's `erase_by`; journalled as a `NoticeApplied` record after that erase, never in a
+    /// transaction.
+    NoticeApplied { ancestor: [u8; 16], position: u64, erase_by: Timestamp },
     /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
     ForkPinned { child: [u8; 16], pin: PinnedRoot },
     /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
@@ -433,6 +436,12 @@ pub struct FoldMeta {
     ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
+    /// The legal deadline of each erase whose deadline the head has not passed, by position.
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    erase_by: Map<u64, Timestamp>,
+    /// The newest erase dropped from `erase_by` once the head passed its deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    erasures_closed_through: Option<u64>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -445,7 +454,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -576,10 +585,11 @@ impl FoldMeta {
                 }
                 self.history_window_micros = micros;
             }
-            FoldMetaEffect::NoticeApplied { ancestor, position } => {
+            FoldMetaEffect::NoticeApplied { ancestor, position, erase_by } => {
                 let entry = self.ancestors.iter_mut().find(|entry| entry.incarnation == ancestor)
                     .ok_or_else(|| Anomaly::incorrect("rtdb.multi/notice-ancestor", "An erasure notice names no ancestor of this incarnation"))?;
                 entry.applied = entry.applied.max(position);
+                self.adopt_erase_by(erase_by);
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),

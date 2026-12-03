@@ -640,9 +640,11 @@ impl Committed {
                 }
                 self.generation
             }
-            Record::NoticeApplied { ancestor, position } => {
+            Record::NoticeApplied { ancestor, position, erase_by } => {
                 if !self.rooted(lsn)? {
-                    self.transactions.fold_control(FoldMetaEffect::NoticeApplied { ancestor: ancestor.into_bytes(), position: *position })?;
+                    self.transactions.fold_control(FoldMetaEffect::NoticeApplied {
+                        ancestor: ancestor.into_bytes(), position: *position, erase_by: Timestamp(*erase_by),
+                    })?;
                 }
                 self.generation
             }

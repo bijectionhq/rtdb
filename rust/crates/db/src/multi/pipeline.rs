@@ -790,9 +790,8 @@ async fn finish_cut(
 /// never holds an erasure past its δ_e.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum DerivedClass {
-    /// A rewrite that absorbs an erase, admitted by the δ_e of the rotation that erase is retired under: a fork child
-    /// has one open for each erase of its own and each ancestor notice it applied. `Timestamp::MAX` while that
-    /// rotation has recorded none.
+    /// A rewrite that absorbs an erase, admitted by that erase's δ_e: a fork child has one open for each erase of its
+    /// own and each ancestor notice it applied. An erase whose δ_e cannot be read is due now.
     Erasure { deadline: Timestamp },
     /// A rewrite that moves files to the current key generation, one for one.
     Reseal,
@@ -800,10 +799,15 @@ pub(super) enum DerivedClass {
 }
 
 impl DerivedClass {
-    pub(super) fn of(record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Option<Timestamp>) -> Self {
+    pub(super) fn of(record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Result<Timestamp>) -> Self {
         let publication = record.publication();
         if let Some(erase) = publication.absorbs_erase {
-            Self::Erasure { deadline: deadline_of(erase).unwrap_or(Timestamp::MAX) }
+            let deadline = deadline_of(erase).unwrap_or_else(|error| {
+                tracing::error!(metric = "rtdb_erasure_deadline_unknown", erase = erase.0, %error,
+                    "An erasure rewrite's deadline is unknown; it is admitted as due now");
+                Timestamp::MIN
+            });
+            Self::Erasure { deadline }
         } else if publication.tail.is_none() && publication.drop_markers_below.is_none()
             && publication.inputs.len() == publication.outputs.len()
         {
@@ -1826,8 +1830,8 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
         }),
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
-        Record::NoticeApplied { ancestor, position } => Some(FoldMetaEffect::NoticeApplied {
-            ancestor: ancestor.into_bytes(), position: *position,
+        Record::NoticeApplied { ancestor, position, erase_by } => Some(FoldMetaEffect::NoticeApplied {
+            ancestor: ancestor.into_bytes(), position: *position, erase_by: rtdb_types::Timestamp(*erase_by),
         }),
         _ => None,
     }
@@ -1853,7 +1857,7 @@ mod waiting_tests {
     }
 
     fn offer(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>) {
-        let class = DerivedClass::of(&record, |_| deadline);
+        let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")));
         assert!(waiting.offer(class, record, oneshot::channel().0).is_ok());
     }
 
@@ -1879,11 +1883,11 @@ mod waiting_tests {
             .map(|(class, record, _)| (class, record.publication().absorbs_erase))
             .collect::<Vec<_>>();
         assert_eq!(admitted, [
+            (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Pos(3))),
             (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(2))),
             (DerivedClass::Erasure { deadline: Timestamp(10) }, Some(Pos(4))),
             (DerivedClass::Erasure { deadline: Timestamp(20) }, Some(Pos(1))),
-            (DerivedClass::Erasure { deadline: Timestamp::MAX }, Some(Pos(3))),
-        ], "earliest deadline first, arrival order within a tie, an unrecorded deadline last");
+        ], "an unknown deadline is due now, then earliest deadline first, arrival order within a tie");
     }
 
     #[test]

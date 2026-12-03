@@ -84,6 +84,8 @@ struct NoticeApplied {
     ancestor: Vec<u8>,
     #[prost(uint64, tag = "2")]
     position: u64,
+    #[prost(int64, tag = "3")]
+    erase_by: i64,
 }
 
 #[derive(Message)]
@@ -370,8 +372,8 @@ impl TryFrom<&super::Record> for Record {
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
-            NoticeApplied { ancestor, position } => Kind::NoticeApplied(self::NoticeApplied {
-                ancestor: ancestor.as_bytes().to_vec(), position: *position,
+            NoticeApplied { ancestor, position, erase_by } => Kind::NoticeApplied(self::NoticeApplied {
+                ancestor: ancestor.as_bytes().to_vec(), position: *position, erase_by: *erase_by,
             }),
             GrantAnchor(anchor) => Kind::GrantAnchor(self::GrantAnchor {
                 change: Some(match anchor {
@@ -482,7 +484,9 @@ impl TryFrom<Record> for super::Record {
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
-                Kind::NoticeApplied(applied) => Self::NoticeApplied { ancestor: uuid(&applied.ancestor)?, position: applied.position },
+                Kind::NoticeApplied(applied) => Self::NoticeApplied {
+                    ancestor: uuid(&applied.ancestor)?, position: applied.position, erase_by: applied.erase_by,
+                },
                 Kind::GrantAnchor(anchor) => Self::GrantAnchor(match anchor.change.ok_or_else(|| invalid("A grant anchor records its change"))? {
                     AnchorChange::Issued(issued) => super::GrantAnchor::Issued {
                         ledger: issued.ledger,

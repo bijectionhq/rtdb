@@ -161,6 +161,17 @@ An erased or revoked cell whose rewrite has not run, while its key still exists,
 `rtdb/erasure-pending` is the retryable refusal of the work that waits on an erasure, such as its receipt and its rotation (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL).
 A read that reaches units of a destroyed generation refuses with `rtdb/unit-erased`, which is permanent (`Forbidden`; SQLSTATE `42501` over pgwire, `PermissionDenied` over Flight SQL): no retry can open a destroyed generation.
 A key reclamation pass skips a key whose erasure is pending and fails on a destroyed unit.
+Every erase has a legal deadline, `erase_by`: the erase's recorded system time plus the legal erasure bound L, 30 days (`LEGAL_ERASURE_BOUND`).
+The invariant is that `erase_by` is never later than the legal deadline; earlier is safe.
+It is computed from the recorded system time alone, so every node folds the same value, and the fold keeps it per erase until the head passes it, at most 1,024 apart, past which a new erase lowers the newest one's deadline instead.
+The erasure deadline δ_e of a rotation is the earlier of its retirement deadline plus the ledger grace and the earliest `erase_by` of the erases before its cut.
+Its retirement deadline is capped at the same `erase_by`, but never set before the rotation's own observation, so that the forced destroy can happen at `erase_by`.
+This holds for the eraser as for a descendant: a grace longer than L is cut to it.
+A notice carries its erase's `erase_by`, and a descendant applying it lowers its own erase's deadline to it through the `NoticeApplied` record, so a descendant that wakes late, and its own descendants after it, keep the ancestor's deadline rather than extending it.
+The descendant's own notice for that erase carries the lower of the two.
+An erase that finds the previous erase's generation not yet destroyed waits, and its notice is applied by a later reclaim pass.
+`erasure_deadline` reads δ_e from the fold, so it survives a trim; an erase whose deadline is unknown, such as one inherited through a fork, is admitted to the erasure slot as due now and raises `rtdb_erasure_deadline_unknown`.
+Revoking a custody group a database created owes the destruction of its key by the revocation's recorded system time plus L, which the database's obligations report as `CustodyDestroy` while the key exists.
 A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
 Ordinary compaction and the byte rewrite leave a tainted file alone; the erasure rewrite replaces it.
 The holder plans it, with the file's level peers in the roll-up or merge that takes it, or alone at its own level and partition under the next epoch of its trie key, at most 16 alone per table per plan, ahead of every other job of the pass.

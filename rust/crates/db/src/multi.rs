@@ -346,6 +346,9 @@ pub struct MultiDatabase {
     scratch_lease: Option<scratch_lease::ScratchLease>,
     /// When each laggard descendant was last woken, so it is woken at most once per collection grace.
     woken: std::collections::BTreeMap<Uuid, i64>,
+    /// While an ancestor's notice is applied, its `erase_by`: the erase applying it writes its own notice before the
+    /// `NoticeApplied` that folds the bound, and that notice has to carry it on to this incarnation's descendants.
+    applying_erase_by: Option<Timestamp>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -401,6 +404,7 @@ impl MultiDatabase {
             regressed: None,
             scratch_lease: None,
             woken: std::collections::BTreeMap::new(),
+            applying_erase_by: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]

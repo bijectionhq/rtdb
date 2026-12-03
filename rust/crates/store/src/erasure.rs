@@ -85,6 +85,11 @@ impl Retirement {
         self.unreadable_by
     }
 
+    /// The same retirement, due no later than `by`.
+    pub fn capped(self, by: i64) -> Self {
+        Self { unreadable_by: self.unreadable_by.min(by), ..self }
+    }
+
     /// Destroys the retired generation; repeatable. Refuses before the deadline and for a grant that condemns
     /// another generation.
     pub async fn destroy(self, keys: &DatabaseKeys, grant: &DestructionGrant, now: i64) -> Result<()> {

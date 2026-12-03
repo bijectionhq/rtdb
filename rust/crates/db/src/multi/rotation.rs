@@ -1,4 +1,5 @@
 use rtdb_crypt::DestructionGrant;
+use rtdb_index::fold_meta::EraseBy;
 use rtdb_store::{ErasurePlan, Retirement};
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
@@ -30,20 +31,46 @@ impl ArmedRotation {
     pub(super) fn pending_destruction_at(&self) -> Option<i64> {
         (!self.destroyed).then(|| self.retirement.unreadable_by())
     }
+
+    pub(super) fn cut(&self) -> Lsn { self.cut }
+
+    /// The same rotation, due no later than the legal deadline `cap`.
+    pub(super) fn capped(self, cap: Option<i64>) -> Self {
+        match cap {
+            Some(cap) => Self { retirement: self.retirement.capped(cap), ..self },
+            None => self,
+        }
+    }
 }
 
 impl MultiDatabase {
-    /// The δ_e of the erase at `erase`: the deadline the first rotation after it recorded in its retained
-    /// `KeyRetirement`, or `None` while it has recorded none.
-    pub(super) fn erasure_deadline(&self, erase: rtdb_types::kernel::Pos) -> Option<Timestamp> {
+    /// The δ_e of the erase at `erase`: the earlier of its folded legal deadline and the erasure deadline the first
+    /// rotation after it recorded in its retained `KeyRetirement`. An erase whose legal deadline has passed is due now.
+    /// Refuses only where the fold holds neither, as for an erase inherited through a fork.
+    pub(super) fn erasure_deadline(&self, erase: rtdb_types::kernel::Pos) -> Result<Timestamp> {
         let state = self.state();
-        state.records.iter().filter_map(|record| match record {
+        let legal = match state.transactions.head().meta.erase_by(erase.0) {
+            EraseBy::Passed => return Ok(Timestamp::MIN),
+            EraseBy::Due(deadline) => Some(deadline),
+            EraseBy::Unknown => None,
+        };
+        let grace = i64::try_from(self.options.retired_generation_grace.as_micros()).unwrap_or(i64::MAX);
+        let recorded = state.records.iter().filter_map(|record| match record {
             Record::KeyRetirement { rotation_lsn, unreadable_by: Some(deadline), .. } => Some((*rotation_lsn, *deadline)),
             _ => None,
         })
             .filter(|(rotation_lsn, _)| state.coordinates.position(Lsn(*rotation_lsn)).is_ok_and(|position| position > erase.0))
             .min_by_key(|(rotation_lsn, _)| *rotation_lsn)
-            .map(|(_, deadline)| Timestamp(deadline))
+            .map(|(_, deadline)| Timestamp(deadline.saturating_add(grace)));
+        legal.into_iter().chain(recorded).min().ok_or_else(|| Anomaly::fault(
+            "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has neither a legal nor a recorded deadline", erase.0)))
+    }
+
+    /// The earliest legal deadline of the erases before the rotation cut at `cut`, which no deadline of that rotation
+    /// may pass.
+    pub(super) fn legal_cap(&self, cut: Lsn) -> Result<Option<i64>> {
+        let position = self.state().coordinates.position(cut)?;
+        Ok(self.state().transactions.head().meta.earliest_erase_by(position).map(|deadline| deadline.0))
     }
 
     pub(super) async fn check_erase_storage(&self, _tenure: Tenure) -> Result<()> {
@@ -192,7 +219,12 @@ impl MultiDatabase {
                         // Sample only after seeing KeyRotate commit, and persist the observation so successors keep
                         // the original deadline.
                         let observed_at = self.upper();
-                        let retirement = plan.retirement(observed_at)?;
+                        // A rotation that commits after the legal deadline is due at once: its deadline cannot precede
+                        // its own observation.
+                        let retirement = match self.legal_cap(rotation.cut)? {
+                            Some(cap) => plan.retirement(observed_at)?.capped(cap.max(observed_at)),
+                            None => plan.retirement(observed_at)?,
+                        };
                         self.append_control(tenure, Record::KeyRetirement {
                             generation: rotation.generation,
                             rotation_lsn: plan.rotation_lsn(),

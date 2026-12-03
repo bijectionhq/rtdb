@@ -266,7 +266,10 @@ pub(crate) fn stage(
                 buffer.put(table.clone(), cells.clone(), *valid)?;
             }
             Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
-            Effect::Erase { table, id } => buffer.erase(table.clone(), id)?,
+            Effect::Erase { table, id } => {
+                buffer.erase(table.clone(), id)?;
+                meta = meta.record_erase()?;
+            }
             Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
             Effect::StoreKey(key) => {
                 let table = store_keys_table();

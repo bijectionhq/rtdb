@@ -10,7 +10,7 @@ impl FoldMeta {
     /// The child carries what describes the rows it inherits: (1) table definitions, custody groups and their placements,
     /// the store history floor and last store reading, the format floor and the history window.
     /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, lineage, store-writer
-    /// fences, custody transfers, scoped holds, attached databases, grants and fork pins.
+    /// fences, custody transfers, scoped holds, attached databases, grants, fork pins and its erases' deadlines.
     /// It derives (3) its ancestors from the parent's.
     pub fn fork_child(
         parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, lineage: Lineage, limits: FoldMetaLimits,
@@ -34,6 +34,8 @@ impl FoldMeta {
             history_window_micros, // (1)
             ancestors: _, // (3)
             fork_pins: _, // (2)
+            erase_by: _, // (2): the parent's erases before the fork are absent from the copy
+            erasures_closed_through: _, // (2)
             changed_catalog: _, // (2)
             limits: _, // (2)
         } = parent;

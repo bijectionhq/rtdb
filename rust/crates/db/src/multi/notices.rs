@@ -12,17 +12,20 @@ use bytes::Bytes;
 use rtdb_format::journal::Record;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_tx::transact::{Op, Transact, Window};
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, kernel::Pos};
+use rtdb_index::fold_meta::EraseBy;
+use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::MultiDatabase;
 
-/// The tables an erase removed subjects from, each with how many pages of them the notice holds.
+/// The tables an erase removed subjects from, each with how many pages of them the notice holds, and the erase's legal
+/// deadline, which no descendant applying the notice may extend.
 #[derive(Serialize, Deserialize)]
 struct Notice {
     tables: Vec<(TableRef, u32)>,
+    erase_by: Timestamp,
 }
 
 /// Up to [`NOTICE_PAGE_SUBJECTS`] of one table's erased subjects, ascending by IID, every IID above the page before.
@@ -98,7 +101,7 @@ impl NoticeErasures {
         let generation = listed(self.store.as_ref(), &self.domain, self.inc).await?.into_iter()
             .find(|(position, _)| *position == at.0).map(|(_, generation)| generation)
             .ok_or_else(|| corrupt(format!("No erasure notice at {}", at.0)))?;
-        let Some(Notice { tables }) = read_notice(self.store.as_ref(), &self.domain, self.inc, at.0, generation).await? else {
+        let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, self.inc, at.0, generation).await? else {
             return Err(rtdb_storage::Error::UnitErased { key: notice(&self.domain, self.inc, at.0, generation)?.to_string(), generation }.into());
         };
         let index = tables.iter().position(|(erased, _)| erased == table)
@@ -113,7 +116,7 @@ impl rtdb_maintenance::ErasedSource for NoticeErasures {
         let mut erases = Vec::new();
         for (position, generation) in listed(self.store.as_ref(), &self.domain, self.inc).await? {
             if position <= since.0 || position > through.0 { continue; }
-            let Some(Notice { tables }) = read_notice(self.store.as_ref(), &self.domain, self.inc, position, generation).await? else {
+            let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, self.inc, position, generation).await? else {
                 return Ok(None);
             };
             if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
@@ -200,6 +203,10 @@ impl MultiDatabase {
     /// which the erase's rotation retires; a retry finds the same notice.
     /// The pages go first, so that a listed notice is complete.
     pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, EntityId)>) -> Result<()> {
+        let EraseBy::Due(own) = self.state().transactions.head().meta.erase_by(position) else {
+            return Err(corrupt(format!("The erase at {position} has no open legal deadline")));
+        };
+        let erase_by = self.applying_erase_by.map_or(own, |inherited| inherited.min(own));
         let (domain, inc, generation) = (&self.options.domain, self.options.database, self.state().generation);
         let sealing = self.sealing();
         let mut tables = Vec::new();
@@ -216,7 +223,7 @@ impl MultiDatabase {
             tables.push((table, count));
         }
         let mut bytes = Vec::new();
-        ciborium::into_writer(&Notice { tables }, &mut bytes).map_err(corrupt)?;
+        ciborium::into_writer(&Notice { tables, erase_by }, &mut bytes).map_err(corrupt)?;
         Ok(sealing.put(&notice(domain, inc, position, generation)?, Bytes::from(bytes)).await?)
     }
 
@@ -232,7 +239,7 @@ impl MultiDatabase {
                 .filter(|(position, _)| *position > ancestor.applied);
             for (position, generation) in pending {
                 let header = read_notice(self.store.as_ref(), &self.options.domain, inc, position, generation).await?;
-                let Some(Notice { tables }) = header else {
+                let Some(Notice { tables, erase_by }) = header else {
                     tracing::error!(
                         metric = "rtdb_erasure_forced_unreadable", inc = %self.options.database, ancestor = %inc, position,
                         "An ancestor's erasure deadline destroyed a notice this incarnation had not applied; its copies of the rows remain",
@@ -247,8 +254,16 @@ impl MultiDatabase {
                     }
                     erased.push((table, ids));
                 }
-                self.transact(&erase_request(inc, position, erased)).await?;
-                self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position }).await?;
+                self.applying_erase_by = Some(erase_by);
+                let committed = self.transact(&erase_request(inc, position, erased)).await;
+                self.applying_erase_by = None;
+                match committed {
+                    // An erase waits while the previous erase's generation is not yet destroyed; the notice is applied
+                    // by a later pass.
+                    Err(error) if error.category == rtdb_types::AnomalyCategory::Busy => return Ok(applied),
+                    result => { result?; }
+                }
+                self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position, erase_by: erase_by.0 }).await?;
                 applied += 1;
             }
         }

@@ -80,12 +80,21 @@ impl MultiDatabase {
                 reclaimed.custody_groups.push(group);
             }
 
-            let armed = self.writer.as_ref().ok_or_else(no_writer)?.rotation;
+            // A notice applied after its erase's rotation recorded its deadline lowers that deadline here.
+            let armed = match self.writer.as_ref().ok_or_else(no_writer)?.rotation {
+                Some(armed) => Some(armed.capped(self.legal_cap(armed.cut())?)),
+                None => None,
+            };
+            if let (Some(armed), Some(writer)) = (armed, self.writer.as_mut()) { writer.rotation = Some(armed); }
             let grace = i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX);
+            let legal = match armed { Some(armed) => self.legal_cap(armed.cut())?, None => None };
             let reached = armed.filter(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline));
-            // The erasure deadline: rewrites and notices had from the rotation until now, and whatever still names the
-            // generation, or has not applied a notice it seals, is made unreadable rather than postponing destruction.
-            let forced = armed.is_some_and(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline.saturating_add(grace)));
+            // The erasure deadline, the earlier of the retirement deadline plus the grace and the legal deadline:
+            // rewrites and notices had from the rotation until now, and whatever still names the generation, or has not
+            // applied a notice it seals, is made unreadable rather than postponing destruction.
+            let forced = armed.is_some_and(|armed| armed.pending_destruction_at().is_some_and(|deadline| {
+                now.0 >= legal.map_or(deadline.saturating_add(grace), |legal| legal.min(deadline.saturating_add(grace)))
+            }));
             if let Some(armed) = reached {
                 self.reannounce_past(tenure, armed.retired_generation()).await?;
             }

@@ -2,6 +2,8 @@
 //! a durable due item for each obligation before it releases the tenure, and each due item activates the database, whose
 //! reclaim pass does the work and hands the next obligations back at its next park.
 
+use std::sync::Arc;
+
 use rtdb_types::{Result, Timestamp};
 
 use super::MultiDatabase;
@@ -24,6 +26,8 @@ pub enum ObligationReason {
     ErasureDeadline,
     /// The retired generation's retirement deadline, from which it is destroyed as soon as nothing needs it.
     RetirementDeadline,
+    /// The legal deadline for destroying the key of a custody group this database created and revoked.
+    CustodyDestroy,
 }
 
 impl MultiDatabase {
@@ -31,6 +35,25 @@ impl MultiDatabase {
     /// awaits its rotation. Reads the key service's destruction state and the descendants' registered roots, and writes
     /// nothing.
     pub async fn obligations(&self) -> Result<Vec<Obligation>> {
+        let mut obligations = self.custody_obligations().await?;
+        obligations.extend(self.rotation_obligations().await?);
+        Ok(obligations)
+    }
+
+    /// The legal destroy deadline of each revoked custody group's key this database created and has not destroyed.
+    async fn custody_obligations(&self) -> Result<Vec<Obligation>> {
+        let meta = Arc::clone(&self.state().transactions.head().meta);
+        let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
+        let mut obligations = Vec::new();
+        for (group, at) in meta.custody_destroy_by() {
+            if !self.stream.keys.service().destroyed(vault.generation(group)).await? {
+                obligations.push(Obligation { at, reason: ObligationReason::CustodyDestroy });
+            }
+        }
+        Ok(obligations)
+    }
+
+    async fn rotation_obligations(&self) -> Result<Vec<Obligation>> {
         let state = self.state();
         let rotation = match state.rotation {
             Some(rotation) => {
@@ -59,7 +82,15 @@ impl MultiDatabase {
             }
         };
         let micros = |duration: std::time::Duration| i64::try_from(duration.as_micros()).unwrap_or(i64::MAX);
+        let cut = match rotation {
+            Some(rotation) => rotation.cut,
+            None => state.head.0.checked_add(1).map(super::Lsn).ok_or_else(|| missing("The journal is full"))?,
+        };
+        // The legal deadline of the erases the rotation retires caps both.
+        let legal = self.legal_cap(cut)?;
+        let deadline = legal.map_or(deadline, |legal| deadline.min(legal));
         let erasure = deadline.saturating_add(micros(self.options.retired_generation_grace));
+        let erasure = legal.map_or(erasure, |legal| erasure.min(legal));
         let mut obligations = vec![
             Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline },
             Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline },

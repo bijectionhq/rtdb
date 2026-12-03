@@ -269,10 +269,12 @@ pub enum Record {
     HistoryWindow {
         micros: u64,
     },
-    /// The erase that applies the erasure notice `ancestor` wrote at `position` precedes this record.
+    /// The erase that applies the erasure notice `ancestor` wrote at `position` precedes this record, and its legal
+    /// deadline is no later than the notice's `erase_by`, in microseconds.
     NoticeApplied {
         ancestor: uuid::Uuid,
         position: u64,
+        erase_by: i64,
     },
     /// A flush cut froze the live rows through the transaction at `tx_lsn`: later rows go to a new live segment, and
     /// the cut's `Publish` records and its `Announce`, through this record, follow.
