@@ -90,8 +90,6 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let vouches = Arc::new(Vouches::default());
     let placed = PlacedOptions {
         decision_clock: None,
-        // No read fence: a fresh read at any node asks the keepers for the head's segment (`cell::fresh`).
-        read_fence: None,
         capabilities: Some(vouches.clone() as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: None,
         exact_replicas: None,

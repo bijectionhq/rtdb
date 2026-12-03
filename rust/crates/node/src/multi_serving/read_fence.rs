@@ -2,7 +2,7 @@
 //!
 //! A linearizable read must not be served from a state another writer has
 //! overtaken. The journal decides, through the engine's fence
-//! (`MultiDatabase::confirm_linearizable`):
+//! (`MultiDatabase::confirm_fresh_read`):
 //!
 //! - **the writer** confirms its epoch and serves only at its own last
 //!   committed LSN. A successor's seal fences the writer at the same LSN too;
@@ -11,13 +11,6 @@
 //!
 //! The fence enters through `WritePipeline`, between commit groups, so it runs
 //! under the same seal as every write.
-//!
-//! The old `hold_active_call` and `hold_transaction_custody` need no hook: a
-//! call or transaction is admitted to the pipeline, which commits under the
-//! writer's epoch, so a deposed holder's work fails at the journal and
-//! `shutdown_writer` drains what was admitted before it releases the writer
-//! role. `confirm_hosted` and `AppliedReadFloor` served only the deleted owned
-//! wire.
 
 use super::*;
 

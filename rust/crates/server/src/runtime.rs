@@ -15,7 +15,6 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 #[derive(Default)]
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
-    pub read_fence: Option<Arc<dyn rtdb_node::ReadFence>>,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
@@ -210,7 +209,6 @@ impl ServerDriver {
             None => resources,
         };
         let decision_clock = placed.as_ref().and_then(|placed| placed.decision_clock.clone());
-        let read_fence = placed.as_ref().and_then(|placed| placed.read_fence.clone());
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
         let exact_replicas = placed.as_ref().and_then(|placed| placed.exact_replicas.clone());
@@ -221,7 +219,7 @@ impl ServerDriver {
         if resources.journal_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
             options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
         }
-        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, read_fence, decision_clock,
+        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, decision_clock,
             ..NodeServices::local_with_search_format(authority, metrics.clone(), auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled { services.scan_accelerators.clear(); }
         let (node, driver) = Node::open_with_memory(options, services, memory).await?;

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{DomainStorage, JobDispatcher, LeasedRoot, MultiDatabase, Parked, ReclaimedKeys, Role, SessionLease, WritePipeline};
+use rtdb_db::{JobDispatcher, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -12,7 +12,6 @@ use rtdb_tx::transact::{
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
-    kernel::KeyName,
     rtdb_v1::{At, Basis, ClaimEvidence},
 };
 use tokio::{sync::Mutex, time::Instant};
@@ -20,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, Claim, CustodyScan, DEFAULT_ROOT_LEASE, LeasedHead, NodeRootLeases, QueryHead, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
+    ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
@@ -40,22 +39,11 @@ pub(crate) struct MultiSqlDelivery {
     pub(crate) attachment: Weak<Database>,
     pub(crate) generation: Option<u64>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
-    pub(crate) root_lease: Option<RootLease>,
-}
-
-impl MultiSqlDelivery {
-    async fn check_root(&self) -> Result<()> {
-        match &self.root_lease {
-            Some(lease) => lease.check().await,
-            None => Ok(()),
-        }
-    }
 }
 
 #[async_trait]
 impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.check_root().await?;
         let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
@@ -64,7 +52,6 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     }
 
     async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
-        self.check_root().await?;
         let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
@@ -80,13 +67,10 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
     }
 }
 
-/// Passive value: a head, the key generation it reads with and the root it was built on, read as one, with an instant
-/// at which that root was still current.
+/// Passive value: a head and the key generation it reads with, read as one.
 struct HeadReply {
     head: HeadState,
     generation: u64,
-    root: Option<LeasedRoot>,
-    known_current: Instant,
 }
 
 pub struct MultiServing {
@@ -106,39 +90,6 @@ pub struct MultiServing {
     heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
     quorum_head: view_cache::FreshViewCoalescer<rtdb_db::QuorumHead>,
-    root_leases: Option<Arc<NodeRootLeases>>,
-    root_lease_length: Duration,
-}
-
-/// Passive: the `RootLeases` of one database incarnation, over its storage domain's ledger.
-pub struct DomainRootLeases {
-    storage: Arc<DomainStorage>,
-    inc: Uuid,
-}
-
-impl DomainRootLeases {
-    pub fn new(storage: Arc<DomainStorage>, inc: Uuid) -> Self {
-        Self { storage, inc }
-    }
-}
-
-#[async_trait]
-impl RootLeases for DomainRootLeases {
-    async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
-        self.storage.lease_session(self.inc, session, lease).await
-    }
-
-    async fn end(&self, session: [u8; 16]) -> Result<()> {
-        self.storage.end_session(self.inc, session).await
-    }
-
-    async fn registered(&self, root: &LeasedRoot) -> Result<bool> {
-        self.storage.root_registered(root.inc, root.through, root.digest).await
-    }
-
-    fn unleased_read(&self) -> Duration {
-        rtdb_db::UNLEASED_READ
-    }
 }
 
 pub struct MultiFollower {
@@ -187,7 +138,7 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
-                let (head, generation, _lease) = self.leased_follower_head().await?;
+                let (head, generation) = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 let page = crate::serving::store_page(&head, &self.serving.storage, selected, &read).await?;
                 let database = self.serving.database.lock().await;
@@ -203,25 +154,6 @@ impl MultiFollower {
         let (head, generation) = self.serving.database.lock().await.follower_head(&self.owner)?;
         require_plain_follower(&head.meta)?;
         Ok((head, generation))
-    }
-
-    /// Unlike the holder's, the root is read under the same lock as the head: the follower's head may lag the holder's
-    /// newest root, and replay can move both between two locks.
-    async fn leased_follower_head(&self) -> Result<(HeadState, u64, Option<RootLease>)> {
-        let read_at = Instant::now();
-        let (head, generation, root) = {
-            let database = self.serving.database.lock().await;
-            let (head, generation) = database.follower_head(&self.owner)?;
-            (head, generation, self.serving.leased_root(&database))
-        };
-        require_plain_follower(&head.meta)?;
-        let known_current = match (&self.serving.root_leases, &root) {
-            (Some(leases), Some(root)) => leases.confirmed(root).await?,
-            _ => read_at,
-        };
-        let reply = HeadReply { head, generation, root, known_current };
-        let lease = self.serving.lease(&reply);
-        Ok((reply.head, reply.generation, lease))
     }
 
     pub async fn check_store_delivery(
@@ -306,9 +238,9 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
-                let (head, cut, generation, root_lease) = self.select(&source, now).await?;
+                let (head, cut, generation) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation), root_lease })
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation) })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -318,26 +250,25 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected, generation, root_lease) = self.select(&source, now).await?;
+                let (head, selected, generation) = self.select(&source, now).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: Some(generation),
-                    root_lease,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut, u64, Option<RootLease>)> {
+    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut, u64)> {
         let at = self.confirmed(source.at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
-        let (head, generation, root_lease) = self.leased_follower_head().await?;
+        let (head, generation) = self.follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
         require_history(&head, selected, source)?;
-        Ok((head, selected, generation, root_lease))
+        Ok((head, selected, generation))
     }
 
     pub async fn check_delivery(&self, basis: Basis, generation: u64, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
@@ -377,7 +308,6 @@ fn require_history(head: &HeadState, selected: Cut, source: &QuerySource) -> Res
 /// Passive value: what an unscoped read's gates admitted against one head.
 struct AdmittedRead {
     selected: Cut,
-    root_lease: Option<RootLease>,
     custody_scan: Option<CustodyScan>,
 }
 
@@ -410,7 +340,7 @@ impl MultiServing {
     async fn changed_store_keys_with_generation(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, u64)> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, generation, _lease) = self.leased(self.current_head()).await?;
+                let HeadReply { head, generation } = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
                 let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
@@ -425,7 +355,7 @@ impl MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (head, generation, lease) = self.leased(self.current_head()).await?;
+                    let HeadReply { head, generation } = self.current_head().await?;
                     require_unlabelled_store(&head.meta)?;
                     let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
                     let through = head.cut().basis;
@@ -435,7 +365,7 @@ impl MultiServing {
                     if result.touched.is_some() || Instant::now() >= watch.deadline {
                         return Ok((result, generation));
                     }
-                    drop((head, lease));
+                    drop(head);
                     applied.changed(watch.deadline).await?;
                 }
             }).await.ok_or_else(interrupted)?
@@ -524,23 +454,7 @@ impl MultiServing {
             heads: view_cache::FreshViewCoalescer::default(),
             exact_mirror,
             quorum_head: view_cache::FreshViewCoalescer::default(),
-            root_leases: None,
-            root_lease_length: DEFAULT_ROOT_LEASE,
         }
-    }
-
-    /// Guards the root and key generation each read uses; a read still holding them past its unleased window
-    /// leases them through this node's shared session.
-    pub fn with_root_leases(mut self, leases: Arc<dyn RootLeases>) -> Self {
-        self.root_leases = Some(Arc::new(NodeRootLeases::new(leases, self.root_lease_length)));
-        self
-    }
-
-    /// Renewed at half this length.
-    pub fn with_root_lease_length(mut self, length: Duration) -> Self {
-        self.root_lease_length = length;
-        self.root_leases = self.root_leases.map(|leases| Arc::new(NodeRootLeases::new(Arc::clone(leases.port()), length)));
-        self
     }
 
     pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
@@ -574,25 +488,20 @@ impl MultiServing {
     async fn current_head(&self) -> Result<HeadReply> {
         match self.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
-                let known_current = Instant::now();
                 let mut database = self.database.lock().await;
                 // `head_at` replays the journal before it answers; the uncapped head is what is wanted.
                 let applied = database.head().cut();
                 database.head_at(applied).await?;
                 let generation = database.generation().ok_or_else(not_open)?;
-                Ok(HeadReply { head: database.head(), generation, root: self.leased_root(&database), known_current })
+                Ok(HeadReply { head: database.head(), generation })
             }
             reply => reply,
         }
     }
 
     async fn confirmed_head(&self) -> Result<HeadReply> {
-        let known_current = Instant::now();
-        let (head, generation, root) = self.writes.confirmed_head_with_root().await?;
-        let root = self.root_leases.as_ref()
-            .and(root)
-            .map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest });
-        Ok(HeadReply { head, generation, root, known_current })
+        let (head, generation) = self.writes.confirmed_head().await?;
+        Ok(HeadReply { head, generation })
     }
 
     async fn head_for(&self, at: At) -> Result<HeadReply> {
@@ -605,27 +514,6 @@ impl MultiServing {
     /// Flushed files keep every batch, so a change feed reads from position zero.
     fn change_source<'a>(&'a self, head: &'a HeadState, generation: u64) -> crate::serving::ChangeSource<'a> {
         crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation), recent: crate::serving::batches::Recent::none() }
-    }
-
-    fn leased_root(&self, database: &MultiDatabase) -> Option<LeasedRoot> {
-        self.root_leases.as_ref()?;
-        database.generation()?;
-        database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
-    }
-
-    /// `head` with a guard on its root, for a read that finishes within the call.
-    async fn leased(&self, head: impl Future<Output = Result<HeadReply>>) -> Result<(HeadState, u64, Option<RootLease>)> {
-        let reply = head.await?;
-        let lease = self.lease(&reply);
-        Ok((reply.head, reply.generation, lease))
-    }
-
-    /// Every holder and follower read is guarded through here, before it reads a file of `reply`'s head. The guard
-    /// writes nothing to the ledger unless its holder is still reading past its unleased window.
-    fn lease(&self, reply: &HeadReply) -> Option<RootLease> {
-        let leases = self.root_leases.as_ref()?;
-        let key = KeyName { domain: reply.head.catalog.incarnation(), generation: reply.generation };
-        Some(leases.guard(Claim { root: reply.root, key }, reply.known_current))
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {
@@ -663,7 +551,6 @@ impl MultiServing {
     /// confirmed path however old its basis.
     async fn mirrored_head(&self, at: At) -> Result<Option<HeadReply>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
-        let known_current = Instant::now();
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
             let probe = mirrored.probe.clone();
@@ -672,32 +559,27 @@ impl MultiServing {
         if !live.agrees_through(mirrored.committed_head)? {
             return Ok(None);
         }
-        let root = self.root_leases.as_ref()
-            .and(mirrored.root)
-            .map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest });
-        Ok(Some(HeadReply { head: mirrored.head, generation: mirrored.generation, root, known_current }))
+        Ok(Some(HeadReply { head: mirrored.head, generation: mirrored.generation }))
     }
 
     /// The gates of an unscoped read, whichever path produced `reply`.
     async fn admit_read(&self, reply: &HeadReply, source: &QuerySource) -> Result<AdmittedRead> {
         reply.head.meta.require_local_custody()?;
-        let root_lease = self.lease(reply);
         let selected = cut::resolve(&reply.head, &self.storage, source.at).await?;
         require_history(&reply.head, selected, source)?;
         cut::require_erasures_rewritten(&reply.head, selected, &source.reads).await?;
-        Ok(AdmittedRead { selected, root_lease, custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()) })
+        Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()) })
     }
 
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (reply, AdmittedRead { selected, root_lease, custody_scan }) =
+                let (reply, AdmittedRead { selected, custody_scan }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
                     custody_scan, key_generation: Some(reply.generation),
-                    root_lease,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -721,7 +603,7 @@ impl MultiServing {
     }
 
     async fn open_admitted(&self, reply: Arc<HeadReply>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
-        let AdmittedRead { selected, root_lease, custody_scan } = admitted;
+        let AdmittedRead { selected, custody_scan } = admitted;
         let generation = reply.generation;
         let snapshot = cut::snapshot(&reply.head, selected, &source.reads).await?;
         drop(reply);
@@ -738,7 +620,6 @@ impl MultiServing {
             snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
             key_generation: Some(generation),
-            root_lease,
         })
     }
 
@@ -928,7 +809,7 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (head, generation, root_lease) = self.leased(self.current_head()).await?;
+                    let HeadReply { head, generation } = self.current_head().await?;
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
@@ -938,11 +819,10 @@ impl ServingDriver for MultiServing {
                             }
                             self.database.lock().await.check_generation(generation).await?;
                             view.key_generation = Some(generation);
-                            view.root_lease = root_lease;
                             return Ok(view);
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
-                            drop((head, root_lease));
+                            drop(head);
                             applied.changed(deadline).await?;
                         }
                         Err(error) => return Err(error),
@@ -1003,13 +883,13 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (head, generation, lease) = self.leased(self.current_head()).await?;
+                    let HeadReply { head, generation } = self.current_head().await?;
                     head.meta.require_local_custody()?;
                     let mut page = scope.changes(self.change_source(&head, generation), &request).await?;
                     if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
                         scan.open_changes(&mut page).await?;
                     }
-                    drop((head, lease));
+                    drop(head);
                     let remaining = request.wait.saturating_sub(start.elapsed());
                     if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
                         self.database.lock().await.check_generation(generation).await?;
@@ -1037,7 +917,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<StorePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, generation, _lease) = self.leased(self.head_for(at)).await?;
+                let HeadReply { head, generation } = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
                 let page = crate::serving::store_page(&head, &self.storage, selected, &read).await?;
@@ -1125,7 +1005,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, generation, root_lease) = self.leased(self.current_head()).await?;
+                let HeadReply { head, generation } = self.current_head().await?;
                 head.meta.require_local_custody()?;
                 if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
                     return Err(workload::denied());
@@ -1150,7 +1030,6 @@ impl ServingDriver for MultiServing {
                     scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()),
                     key_generation: Some(generation),
-                    root_lease,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1165,7 +1044,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<ChangePage> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, generation, _lease) = self.leased(self.current_head()).await?;
+                let HeadReply { head, generation } = self.current_head().await?;
                 let meta = &head.meta;
                 meta.require_local_custody()?;
                 if meta.has_visibility_history() || cut.incarnation() != self.incarnation
@@ -1224,7 +1103,6 @@ impl ServingDriver for MultiServing {
             let residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
             let started = std::time::Instant::now();
             if !groups.is_empty() {
-                // Unleased: custody delivery checks only the head's fold metadata against the vault.
                 let head = self.current_head().await?.head;
                 head.meta.require_local_custody()?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
@@ -1238,15 +1116,8 @@ impl ServingDriver for MultiServing {
         }).await.ok_or_else(interrupted)?
     }
 
-    /// Unleased: its callers read only the head's fold metadata; one that reads files uses `leased_custody`.
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
         self.custody_head(cancellation).await.map(|reply| reply.head)
-    }
-
-    async fn leased_custody(&self, cancellation: &CancellationToken) -> Result<LeasedHead> {
-        let reply = self.custody_head(cancellation).await?;
-        let root_lease = self.lease(&reply);
-        Ok(LeasedHead { head: reply.head, root_lease })
     }
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
@@ -1269,7 +1140,6 @@ impl ServingDriver for MultiServing {
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                // Unleased: the release cut is checked against the head's fold metadata alone.
                 let HeadReply { head, generation: current_generation, .. } = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
                 for &group in groups { vault.check_readable(group).await?; }
@@ -1351,13 +1221,13 @@ impl ServingDriver for MultiServing {
                     let mut applied = self.database.lock().await.watch_applied();
                     loop {
                         applied.mark_seen();
-                        let (head, generation, lease) = self.leased(self.current_head()).await?;
+                        let HeadReply { head, generation } = self.current_head().await?;
                         head.meta.require_local_custody()?;
                         let mut page = change_page(self.change_source(&head, generation), &request).await?;
                         if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
                             scan.open_changes(&mut page).await?;
                         }
-                        drop((head, lease));
+                        drop(head);
                         let remaining = request.wait.saturating_sub(start.elapsed());
                         if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
                             return Ok(page);
@@ -1446,60 +1316,6 @@ mod tests {
         }
     }
 
-    #[derive(Clone, Debug, PartialEq)]
-    enum Recorded { Lease([u8; 16], SessionLease), End([u8; 16]) }
-
-    /// A ledger that records its writes, over a registry that holds every root or has collected every root.
-    struct Recording {
-        writes: std::sync::Mutex<Vec<Recorded>>,
-        checks: std::sync::atomic::AtomicUsize,
-        registered: bool,
-        window: Duration,
-    }
-
-    impl Recording {
-        fn new(window: Duration) -> Arc<Self> {
-            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: true, window })
-        }
-
-        fn collected(window: Duration) -> Arc<Self> {
-            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: false, window })
-        }
-
-        fn writes(&self) -> Vec<Recorded> {
-            self.writes.lock().unwrap().clone()
-        }
-
-        fn checks(&self) -> usize {
-            self.checks.load(Ordering::Relaxed)
-        }
-
-        async fn ended(&self, session: [u8; 16]) -> bool {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while !self.writes().contains(&Recorded::End(session)) { tokio::task::yield_now().await }
-            }).await.is_ok()
-        }
-    }
-
-    #[async_trait]
-    impl RootLeases for Recording {
-        async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
-            self.writes.lock().unwrap().push(Recorded::Lease(session, lease));
-            Ok(())
-        }
-        async fn end(&self, session: [u8; 16]) -> Result<()> {
-            self.writes.lock().unwrap().push(Recorded::End(session));
-            Ok(())
-        }
-        async fn registered(&self, _root: &LeasedRoot) -> Result<bool> {
-            self.checks.fetch_add(1, Ordering::Relaxed);
-            Ok(self.registered)
-        }
-        fn unleased_read(&self) -> Duration {
-            self.window
-        }
-    }
-
     fn latest() -> QuerySource {
         QuerySource::new(At::Latest, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
@@ -1520,184 +1336,6 @@ mod tests {
             }
         }
         values
-    }
-
-    #[tokio::test]
-    async fn a_short_read_takes_no_lease_and_survives_a_concurrent_collection() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_secs(60));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let view = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        for (key, title) in [(2, "two"), (3, "three")] {
-            writer.transact(write(key, title, None), &cancellation).await.unwrap();
-            writer.database().lock().await.retained_root(None).await.unwrap();
-        }
-        cell.storage().collect().await.unwrap();
-        let (collected, read) = tokio::join!(cell.storage().collect(), titles(view, &cell));
-        collected.unwrap();
-
-        assert_eq!(read, vec![Value::Utf8("one".into())], "the newer roots still reach the files the read uses");
-        assert!(leases.writes().is_empty(), "a read within its unleased window writes nothing to the ledger");
-    }
-
-    #[tokio::test]
-    async fn many_concurrent_short_reads_make_no_ledger_writes() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_secs(300));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let views = futures::future::join_all((0..32).map(|_| writer.query(latest(), false, Timestamp(10), &cancellation))).await;
-        let custody = writer.leased_custody(&cancellation).await.unwrap();
-        for view in &views {
-            view.as_ref().unwrap().root_lease.as_ref().expect("every read is guarded").check().await.unwrap();
-        }
-        custody.check().await.unwrap();
-
-        assert!(leases.writes().is_empty());
-        assert_eq!(leases.checks(), 0, "a holder's head is current by construction");
-    }
-
-    #[tokio::test]
-    async fn a_read_still_running_past_its_unleased_window_leases_its_root_rechecks_it_and_renews_it() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_millis(100));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>)
-            .with_root_lease_length(Duration::from_millis(200));
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        let (through, digest) = writer.database().lock().await.retained_root(None).await.unwrap();
-        let domain = writer.database().lock().await.head().catalog.incarnation();
-
-        let view = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        let lease = view.root_lease.clone().unwrap();
-        lease.check().await.unwrap();
-        assert_eq!(lease.session(), None);
-
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        lease.check().await.unwrap();
-        let session = lease.session().expect("past its unleased window the read leases");
-        let landed = leases.writes();
-        let [Recorded::Lease(leased, first)] = landed.as_slice() else { panic!("expected one lease: {landed:?}") };
-        assert_eq!(*leased, session);
-        assert_eq!(first.roots, BTreeSet::from([LeasedRoot { inc: id, through, digest }]));
-        assert_eq!(first.keys, BTreeSet::from([KeyName { domain, generation: view.key_generation.unwrap() }]));
-        assert_eq!(leases.checks(), 1, "the lease is followed by a registry check");
-
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        let renewed = leases.writes();
-        assert!(renewed.len() >= 2, "the lease renews at half its length: {renewed:?}");
-        assert!(renewed.iter().all(|entry| matches!(entry, Recorded::Lease(renewal, lease) if *renewal == session && lease.roots == first.roots)));
-
-        drop((view, lease));
-        assert!(leases.ended(session).await);
-        let ended = leases.writes();
-        assert_eq!(ended.last(), Some(&Recorded::End(session)));
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        assert_eq!(leases.writes().len(), ended.len(), "nothing renews a lease once its last reader drops");
-    }
-
-    #[tokio::test]
-    async fn a_root_collected_before_a_long_read_leases_it_is_refused_retryably_and_its_lease_ended() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::collected(Duration::from_millis(50));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let view = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        let error = view.root_lease.as_ref().unwrap().check().await.unwrap_err();
-        assert_eq!(error.code, "rtdb/root-collected");
-        assert_eq!(error.category, AnomalyCategory::Unavailable);
-        let session = match leases.writes().first() {
-            Some(Recorded::Lease(session, _)) => *session,
-            other => panic!("expected a lease first: {other:?}"),
-        };
-        assert!(leases.ended(session).await, "the refused read's lease ends");
-    }
-
-    #[tokio::test]
-    async fn two_long_reads_of_one_root_share_one_session_that_ends_when_both_drop() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_millis(50));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        let first = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap().root_lease.unwrap();
-        let second = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap().root_lease.unwrap();
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        let (a, b) = tokio::join!(first.check(), second.check());
-        a.unwrap();
-        b.unwrap();
-        let session = first.session().unwrap();
-        assert_eq!(second.session(), Some(session));
-        assert!(matches!(leases.writes().as_slice(), [Recorded::Lease(leased, _)] if *leased == session));
-
-        drop(first);
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(!leases.writes().contains(&Recorded::End(session)), "the second read still holds the session");
-
-        drop(second);
-        assert!(leases.ended(session).await);
-    }
-
-    #[tokio::test]
-    async fn a_follower_read_confirms_its_root_is_registered_without_writing_the_ledger() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let mut writer = cell.writer(id, &log, 1).await;
-        let first = writer.transact(&write(1, "one", None)).await.unwrap();
-        writer.retained_root(None).await.unwrap();
-        let follower = |leases: &Arc<Recording>| {
-            let leases = Arc::clone(leases) as Arc<dyn RootLeases>;
-            let cell = &cell;
-            let log = &log;
-            async move {
-                Arc::new(MultiServing::new(cell.reader(id, log).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-                    .with_root_leases(leases)).assign_follower().await.unwrap()
-            }
-        };
-
-        let leases = Recording::new(Duration::from_secs(300));
-        let reader = follower(&leases).await;
-        let (view, _) = reader.query(latest(), Timestamp(10), false, &cancellation).await.unwrap();
-        let retained = reader.retained_head(first.basis, Timestamp(10), &cancellation).await.unwrap();
-        assert!(view.root_lease.is_some() && retained.root_lease.is_some());
-        assert!(leases.writes().is_empty());
-        assert_eq!(leases.checks(), 1, "a recent confirmation serves the next read");
-
-        let collected = Recording::collected(Duration::from_secs(300));
-        let reader = follower(&collected).await;
-        let error = reader.query(latest(), Timestamp(10), false, &cancellation).await.err().expect("an unregistered root is not read");
-        assert_eq!(error.code, "rtdb/root-collected");
-        assert!(collected.writes().is_empty());
     }
 
     #[tokio::test]
@@ -2392,7 +2030,6 @@ mod tests {
         let [mirrored, confirmed] = both_heads(&writer, At::AtLeast(first.basis)).await;
         assert_eq!(mirrored.head.cut(), confirmed.head.cut());
         assert_eq!(mirrored.generation, confirmed.generation);
-        assert_eq!(mirrored.root, confirmed.root);
     }
 
     #[tokio::test]
@@ -2633,28 +2270,6 @@ mod tests {
             filters.push(format!("{:?}", view.label_filter.expect("a scoped read is label-filtered")));
         }
         assert_eq!(filters[0], filters[1]);
-    }
-
-    #[tokio::test]
-    async fn both_heads_refuse_a_long_read_of_a_collected_root() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let cancellation = CancellationToken::new();
-        let leases = Recording::collected(Duration::from_millis(50));
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
-            .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
-        let written = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        writer.database().lock().await.retained_root(None).await.unwrap();
-
-        for path in 0..2 {
-            let reply = both_heads(&writer, At::Exactly(written.basis)).await.into_iter().nth(path).unwrap();
-            assert!(reply.root.is_some());
-            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            let error = view.root_lease.as_ref().unwrap().check().await.unwrap_err();
-            assert_eq!(error.code, "rtdb/root-collected");
-        }
     }
 
     /// A writer that committed row 1 ("one") and was then superseded by a successor at epoch 2, which writes on while

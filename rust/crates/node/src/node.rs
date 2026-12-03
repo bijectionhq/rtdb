@@ -63,28 +63,12 @@ pub struct NodeServices {
     /// Absent, a read-only database runs no compactor.
     pub compaction_relay: Option<Arc<dyn crate::database::CompactionRelay>>,
     pub world_constraints: Option<Arc<dyn rtdb_tx::WorldConstraintArchive>>,
-    /// Asked before every query whether this node may still serve its database: a linearizable read waits on it, and a deposed holder is refused.
-    pub read_fence: Option<Arc<dyn ReadFence>>,
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
     pub scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
     /// The kinds of derived artefact this node builds; empty disables the artefact lane.
     pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
-}
-
-#[async_trait::async_trait]
-pub trait ReadFence: Send + Sync {
-    async fn confirm(&self, database: &str) -> Result<()>;
-    async fn confirm_attachment(&self, database: &Database) -> Result<()> {
-        self.confirm(database.name()).await
-    }
-    fn archive_history(&self, _database: &str) -> bool { false }
-    fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> { None }
-    async fn hold_transaction_custody(&self, _database: &Database) -> Result<Option<Arc<dyn Send + Sync>>> { Ok(None) }
-    async fn confirm_hosted(&self, _database: &Database) -> Result<String> {
-        Err(hosted_source_unavailable())
-    }
 }
 
 pub(crate) struct HostedSourceReceipt {
@@ -136,7 +120,7 @@ impl NodeServices {
         users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat) -> Self {
         let search = default_search(format);
         Self { resources: Arc::new(NativeResources::default()), transaction_authorization: authorization, collection_observer: observer, external_sources: BTreeMap::new(), clock: Arc::new(SystemClock), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
-            decision_clock: None, compaction_relay: None, world_constraints: None, read_fence: None, scan_fragmenter: None,
+            decision_clock: None, compaction_relay: None, world_constraints: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
                 Arc::new(rtdb_spatial::SpatialArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
                 Arc::new(rtdb_vector::VectorArtefacts) as Arc<dyn rtdb_maintenance::ArtefactKind>,
@@ -230,7 +214,6 @@ pub struct Node {
     commands: mpsc::Sender<CatalogCommand>,
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<crate::runtime::RuntimeProviders>,
-    read_fence: Option<Arc<dyn ReadFence>>,
     scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
     placement_slots: Option<Arc<Semaphore>>,
     outcome_queries: Arc<[std::sync::Mutex<Option<PreparedSql>>; 4]>,
@@ -310,7 +293,6 @@ impl Node {
         options.default_timezone = rtdb_expr::normalize_timezone(&options.default_timezone)?;
         rtdb_expr::host_defaults();
         let catalog = DatabaseCatalog::new(options.membership.clone());
-        let read_fence = services.read_fence.clone();
         let scan_fragmenter = services.scan_fragmenter.clone();
         let compaction_slots = (matches!(options.membership, Membership::Placed) && options.compaction_threads > 0)
             .then(|| Arc::new(Semaphore::new(options.compaction_threads.min(Semaphore::MAX_PERMITS))));
@@ -325,7 +307,7 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(crate::runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { catalog, factory, commands, run, runtime, read_fence, scan_fragmenter, placement_slots,
+        let node = Self { catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots,
             outcome_queries: Default::default(), shared_plans };
         let mut initial = Vec::new();
         match node.factory.options.membership.clone() {
@@ -368,8 +350,8 @@ impl Node {
     /// databases open from, so the passes after a flush are counted as well as admin ones.
     #[cfg(feature = "multi")]
     pub fn erasure_observer(&self) -> Arc<dyn rtdb_db::ErasureObserver> { self.factory.forced_unreadable.clone() }
-    pub fn hold_active_call(&self, database: &Database) -> Option<Box<dyn Send + Sync>> {
-        self.read_fence.as_ref()?.hold_active_call(database)
+    pub fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> {
+        None
     }
     pub async fn receiver_time(&self) -> Result<Timestamp> {
         match &self.factory.decision_clock {
@@ -452,17 +434,8 @@ impl Node {
     ) -> Result<String> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         self.ensure_indexing()?;
-        let database = self.attached_database(database, placement)?;
-        let fence = self.read_fence.as_ref().ok_or_else(hosted_source_unavailable)?;
-        let confirmation = cancellation.run_until_cancelled(async {
-            let history = fence.confirm_hosted(&database).await?;
-            if !Arc::ptr_eq(&database, &self.catalog.database(database.name())?) {
-                return Err(hosted_source_unavailable());
-            }
-            Ok(history)
-        });
-        tokio::time::timeout(Duration::from_secs(60), confirmation)
-            .await.map_err(|_| timeout_error())?.ok_or_else(cancelled)?
+        self.attached_database(database, placement)?;
+        Err(hosted_source_unavailable())
     }
 
     async fn await_durable_source(
@@ -472,12 +445,10 @@ impl Node {
         self.ensure_indexing()?;
         let database = self.attached_database(database, placement)?;
         let barrier = cancellation.run_until_cancelled(async {
-            let history = if hosted {
-                let fence = self.read_fence.as_ref().ok_or_else(hosted_source_unavailable)?;
-                Some(fence.confirm_hosted(&database).await?)
-            } else {
-                None
-            };
+            if hosted {
+                return Err(hosted_source_unavailable());
+            }
+            let history: Option<String> = None;
             let applied = database.await_durable_source(cancellation).await?;
             let Some(history) = history else { return Ok(None); };
             if !Arc::ptr_eq(&database, &self.catalog.database(database.name())?) {
@@ -554,9 +525,6 @@ impl Node {
     ) -> Result<()> {
         for name in catalog.database_names() {
             self.admit(name, DatabaseAccess::Read, identity, cancellation).await?;
-            if let Some(fence) = &self.read_fence {
-                fence.confirm(name).await?;
-            }
             let current = self.catalog.database(name)?;
             if !catalog.belongs_to_storage(name, &current.storage)? {
                 return Err(lost_placement(name));
@@ -636,32 +604,9 @@ impl Node {
             });
             if !same_attachment { return Err(lost_placement(database)); }
         }
-        let mut confirmed = false;
-        let hosted_fence = match cut {
-            CatalogReadCut::HostedApplied { history, .. } => {
-                self.ensure_indexing()?;
-                if !placed || placement.is_none() { return Err(hosted_source_unavailable()); }
-                Some((self.read_fence.as_ref().ok_or_else(hosted_source_unavailable)?, history))
-            }
-            CatalogReadCut::Current | CatalogReadCut::CurrentWriter | CatalogReadCut::Single | CatalogReadCut::Reserved(_) => {
-                if replica_capture.is_none() && let Some(fence) = &self.read_fence {
-                    #[cfg(feature = "multi")]
-                    if journal_capture.is_some() {
-                        fence.confirm_attachment(held.as_deref().ok_or_else(|| lost_placement(database))?).await?;
-                    } else {
-                        fence.confirm(database).await?;
-                    }
-                    #[cfg(not(feature = "multi"))]
-                    fence.confirm(database).await?;
-                    confirmed = true;
-                }
-                None
-            }
-        };
-        // Only a suspension since admission can have changed the attachment.
-        if confirmed && let Some(previous) = &held {
-            let current = self.catalog.database(database).map_err(|_| lost_placement(database))?;
-            if !Arc::ptr_eq(previous, &current) { return Err(lost_placement(database)); }
+        if let CatalogReadCut::HostedApplied { .. } = cut {
+            self.ensure_indexing()?;
+            return Err(hosted_source_unavailable());
         }
 
         let query_cpu = held.as_ref().and_then(|database| database.query_cpu_tracker());
@@ -715,28 +660,7 @@ impl Node {
             let cap = match (cap, upper) { (Some(time), Some(upper)) => Some(time.min(upper)), (time, _) => time };
             let snapshot = snapshot.with_system_time_cap(cap)?;
             let storage = Arc::clone(&database.storage);
-            let snapshot = if let Some((fence, expected_history)) = hosted_fence {
-                let cut = snapshot.catalog_cut().ok_or_else(applied_catalog_unretained)?;
-                // An anchored catalog is a hosted journal's protected snapshot, which must grant custody. Any other store
-                // keeps no reader state: the GC window keeps the captured catalog readable.
-                let permit = if database.requires_anchored_catalog() {
-                    let checkpoint = snapshot.catalog_checkpoint().ok_or_else(applied_catalog_unretained)?;
-                    Some(storage.admit_catalog(Some(cut), Some(checkpoint)).await?.ok_or_else(applied_catalog_unretained)?)
-                } else {
-                    storage.admit_catalog(Some(cut), None).await?
-                };
-                let history = fence.confirm_hosted(&database).await?;
-                if uuid::Uuid::parse_str(&history).ok() != Some(expected_history) {
-                    return Err(hosted_source_unavailable());
-                }
-                self.attached_database(&name, placement)?;
-                match permit {
-                    Some(permit) => snapshot.with_catalog_read(permit),
-                    None => snapshot,
-                }
-            } else if matches!(cut, CatalogReadCut::CurrentWriter)
-                && !self.read_fence.as_ref().is_some_and(|fence| fence.archive_history(&name))
-            {
+            let snapshot = if matches!(cut, CatalogReadCut::CurrentWriter) {
                 database.hold_current_writer_catalog(snapshot).await?
             } else {
                 snapshot
@@ -758,9 +682,7 @@ impl Node {
         if !matches!(cut, CatalogReadCut::Single) {
             catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
-        let archive_history = self.read_fence.as_ref().is_some_and(|fence| fence.archive_history(database));
-        if archive_history { catalog = catalog.with_archive_history(); }
-        if !archive_history { catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), fragment_residence); }
+        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), fragment_residence);
         if let Some(lease) = lease { catalog = catalog.with_read_lease(lease); }
         let memory = match cut {
             CatalogReadCut::HostedApplied { memory, .. } => Arc::clone(memory),
@@ -836,10 +758,6 @@ impl Node {
         } else { None };
         // Enter broker custody while holding the local submission gate. After
         // the broker closes, pausing this gate drains every admitted submit.
-        let _custody = match &self.read_fence {
-            Some(fence) => fence.hold_transaction_custody(&database).await?,
-            None => None,
-        };
         let replay = permit.map(|permit| {
             let key = options.user_metadata.as_ref().and_then(|metadata| idempotency_key(metadata.value()));
             if key.is_some_and(|key| key != permit.key) {
@@ -1309,7 +1227,7 @@ impl Node {
         self.catalog.with_current_attachment(&attachment, || {
             PlaintextView::track_release_check(key.finalize().into(), Arc::new(crate::multi_serving::MultiSqlDelivery {
                 catalog: Arc::clone(&self.catalog), attachment: Arc::downgrade(&attachment),
-                generation: Some(generation), groups: BTreeSet::new(), root_lease: None,
+                generation: Some(generation), groups: BTreeSet::new(),
             }))
         })
     }
@@ -4614,7 +4532,7 @@ impl NativeSessionService {
                 let read = &capture.read;
                 let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
-                    generation: read.key_generation, groups: read.custody_groups.clone(), root_lease: read.root_lease.clone(),
+                    generation: read.key_generation, groups: read.custody_groups.clone(),
                 });
                 let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
@@ -4721,12 +4639,8 @@ impl SessionService for NativeSessionService {
             return Ok((TimeBasis::default(), Some(crate::QueryCapture::Journal(Arc::new(capture)))));
         }
         if !database.has_replica_read_index() { return Ok((self.snapshot_basis()?, None)); }
-        let snapshot = if self.node.read_fence.as_ref().is_some_and(|fence| fence.archive_history(&self.database)) {
-            database.capture_replica_snapshot(cancellation).await?
-        } else {
-            let snapshot = database.capture_current_writer_snapshot(cancellation).await?;
-            database.hold_current_writer_catalog(snapshot).await?
-        };
+        let snapshot = database.capture_current_writer_snapshot(cancellation).await?;
+        let snapshot = database.hold_current_writer_catalog(snapshot).await?;
         if !Arc::ptr_eq(&database, &self.database()?) {
             return Err(hosted_source_unavailable());
         }

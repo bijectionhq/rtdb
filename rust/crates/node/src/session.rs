@@ -1090,7 +1090,7 @@ mod capture_tests {
         let cut = head.cut();
         let capture = Arc::new(JournalQueryCapture {
             attachment: std::sync::Weak::new(),
-            read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None, root_lease: None },
+            read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
         });
         let residency = CaptureResidency { capture, database: "xtdb".into(), others: BTreeMap::new() };
 
@@ -1104,7 +1104,7 @@ mod capture_tests {
     async fn an_exact_read_statement_makes_only_the_tables_it_scans_resident() {
         let head = installed_head().await;
         let cut = head.cut();
-        let read = QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: Some(1), root_lease: None };
+        let read = QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: Some(1) };
         let residency = HeadResidency::new(read, "xtdb");
 
         let partitions = residency.resident("xtdb", &[other()]).await.unwrap();

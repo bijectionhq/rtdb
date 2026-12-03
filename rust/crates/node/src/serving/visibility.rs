@@ -68,7 +68,6 @@ impl ServingScope {
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: Some(raw.basis),
             label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), custody_scan: None, key_generation: None,
-            root_lease: None,
         };
         Ok((view, raw.basis))
     }

@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, RootLease, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, restarts_exhausted}}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -169,7 +169,6 @@ struct OpenedQuery {
     key_generation: Option<u64>,
     scoped_hold_until: Option<Timestamp>,
     exact_read: Option<Arc<super::exact_read::ExactRead>>,
-    root_lease: Option<RootLease>,
 }
 
 struct SelectedQuery {
@@ -229,7 +228,7 @@ impl Service {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| call.error(status))?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read, root_lease } = opened;
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
@@ -253,7 +252,6 @@ impl Service {
             let mut first = Some(first);
             loop {
                 service.check_target_attachment(&call, &target)?;
-                if let Some(lease) = &root_lease { lease.check().await.map_err(error::anomaly)?; }
                 let encode = |batch: &OwnedBatch| -> Result<_, Status> {
                     let rows = batch.batch().num_rows() as u64;
                     let discard = rows.min(skip);
@@ -315,7 +313,6 @@ impl Service {
         loop {
             let attempt = async {
                 let mut opened = self.open_v1_query(call, request.clone()).await?;
-                if let Some(lease) = &opened.root_lease { lease.check().await.map_err(error::anomaly)?; }
                 let first = opened.cursor.next_batch().await.map_err(error::anomaly)?;
                 Ok::<_, Status>((opened, first))
             }.await;
@@ -522,7 +519,6 @@ impl Service {
             key_generation: view.key_generation,
             scoped_hold_until: None,
             exact_read: None,
-            root_lease: view.root_lease,
         })
     }
 
@@ -715,7 +711,7 @@ impl Service {
             None => (None, None),
         };
         let mut ranked_catalog = None;
-        let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence, root_lease) = if let Some(read) = &exact_read {
+        let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
             let At::Exactly(basis) = at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
@@ -723,7 +719,7 @@ impl Service {
             let context = read.page_context(basis, request.track, &call.cancellation)?;
             let page = PageToken { basis, clock: read.time, offset, request: request_hash };
             let progress = request.observe_applied_position.then(|| (basis.position(), read.assignment.clone()));
-            (context, page, read.time, None, BTreeSet::new(), Some(read.generation), None, None, progress, None)
+            (context, page, read.time, None, BTreeSet::new(), Some(read.generation), None, None, progress)
         } else if let Some(driver) = driver {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
@@ -760,7 +756,7 @@ impl Service {
             };
             let context = install_view_scans(context, &call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())?;
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
-            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, view.root_lease)
+            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower)
         } else {
             let minimum = match (continuation, selection) {
                 (Some(page), _) => Some(tokens::read_basis(scope, &page.basis.into())?),
@@ -811,7 +807,7 @@ impl Service {
             let context = context
                 .with_wire_cut(cut, page.clock.into())
                 .map_err(error::anomaly)?;
-            (context, page, cut, None, BTreeSet::new(), None, None, None, None, None)
+            (context, page, cut, None, BTreeSet::new(), None, None, None, None)
         };
         if request.require_clear_rank_input && (
             !custody_groups.is_empty() || !custody_contributors.as_ref().is_some_and(BTreeSet::is_empty)
@@ -883,7 +879,7 @@ impl Service {
             follower_progress,
             ranked_ivf: ranked_result,
         };
-        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, root_lease })
+        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read })
     }
 }
 

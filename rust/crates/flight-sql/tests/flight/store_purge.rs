@@ -23,7 +23,7 @@ fn request(incarnation: [u8; 16]) -> Bytes {
 #[tokio::test]
 async fn trust_only_flight_cannot_purge_store_history() {
     let running = Running::start_with_clocked_resources(
-        None, FlightConfig::default(), &[], None, Default::default(), None, Some(resources()),
+        None, FlightConfig::default(), &[], None, Default::default(), Some(resources()),
     ).await;
     let mut client = Client::connect(&running.server, Some("xtdb:unverified")).await;
     let refusal = client.action(ACTION, request(INCARNATION)).await.unwrap_err();
@@ -42,7 +42,7 @@ async fn trust_only_flight_cannot_purge_store_history() {
 async fn the_default_store_refuses_a_purge_and_a_foreign_incarnation() {
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
-        Some("secret"), config, &[], None, Default::default(), None, Some(resources()),
+        Some("secret"), config, &[], None, Default::default(), Some(resources()),
     ).await;
     let mut client = connect_linked_store(&running.server).await;
     let refusal = client.action(ACTION, request([0; 16])).await.unwrap_err();

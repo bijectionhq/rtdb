@@ -49,23 +49,20 @@ impl Running {
         Self::start_with_options(password, config, placements, tracer, NodeOptions::default())
     }
     fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
-        Self::start_with_fence(password, config, placements, tracer, options, None)
+        Self::start_with_resources(password, config, placements, tracer, options, None)
     }
-    fn start_with_fence<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, read_fence: Option<Arc<dyn rtdb_node::ReadFence>>) -> StartFuture<'a> {
-        Self::start_with_resources(password, config, placements, tracer, options, read_fence, None)
-    }
-    fn start_with_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, read_fence: Option<Arc<dyn rtdb_node::ReadFence>>, resources: Option<Arc<dyn rtdb_node::ResourceFactory>>) -> StartFuture<'a> {
+    fn start_with_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, resources: Option<Arc<dyn rtdb_node::ResourceFactory>>) -> StartFuture<'a> {
         let resources = resources.map(|resources| Box::new(move |_: Arc<dyn Clock>| resources) as FixtureResources);
-        Self::start_with_clocked_resources(password, config, placements, tracer, options, read_fence, resources)
+        Self::start_with_clocked_resources(password, config, placements, tracer, options, resources)
     }
     /// `resources` receives the node clock so that a local log stamps transactions on the same clock the node reads at.
-    fn start_with_clocked_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, read_fence: Option<Arc<dyn rtdb_node::ReadFence>>, resources: Option<FixtureResources>) -> StartFuture<'a> {
-        Box::pin(Self::open(password, config, placements, tracer, options, read_fence, resources))
+    fn start_with_clocked_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, resources: Option<FixtureResources>) -> StartFuture<'a> {
+        Box::pin(Self::open(password, config, placements, tracer, options, resources))
     }
-    async fn open(password: Option<&str>, mut config: FlightConfig, placements: &[&str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, mut options: NodeOptions, read_fence: Option<Arc<dyn rtdb_node::ReadFence>>, resources: Option<FixtureResources>) -> Self {
+    async fn open(password: Option<&str>, mut config: FlightConfig, placements: &[&str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, mut options: NodeOptions, resources: Option<FixtureResources>) -> Self {
         let node_clock: Arc<dyn Clock> = Arc::new(TickClock(AtomicI64::new(1_000_000)));
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: password.map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock: node_clock.clone(), tracer, read_fence, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
+        let mut services = NodeServices { clock: node_clock.clone(), tracer, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
         if let Some(resources) = resources {
             services.resources = resources(node_clock.clone());
         } else {

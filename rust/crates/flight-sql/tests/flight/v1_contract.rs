@@ -10,7 +10,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
-        &[], None, Default::default(), None, Some(resources),
+        &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -70,7 +70,7 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
-        &[], None, Default::default(), None, Some(resources),
+        &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -470,7 +470,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         ..Default::default()
     };
     let running = Running::start_with_resources(
-        Some("secret"), config, &["writer-db"], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &["writer-db"], None, Default::default(), Some(resources),
     ).await;
     assert!(running.node.catalog().database("replica-only").is_err());
 
@@ -770,7 +770,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         ..Default::default()
     };
     let running = Running::start_with_resources(
-        Some("secret"), config, &["writer-db"], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &["writer-db"], None, Default::default(), Some(resources),
     ).await;
 
     let mut writer = Client::connect_with_peer(
@@ -907,7 +907,7 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
         .with_native_serving_authority("catalog", NativeServingAuthority { incarnation, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
-        None, FlightConfig::default(), &["catalog"], None, Default::default(), None, Some(resources),
+        None, FlightConfig::default(), &["catalog"], None, Default::default(), Some(resources),
     ).await;
     let password = PasswordHash::bcrypt("secret").unwrap();
     let auth_config = AuthConfig::UserList {
@@ -964,7 +964,7 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
-        None, FlightConfig::default(), &["xtdb"], None, Default::default(), None, Some(resources),
+        None, FlightConfig::default(), &["xtdb"], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -1034,7 +1034,7 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
-        Some("secret"), config, &[], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -1369,7 +1369,7 @@ async fn linked_store() -> (Running, Client, [u8; 16]) {
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
-        Some("secret"), config, &[], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -1546,7 +1546,7 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
-        Some("secret"), config, &[], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -1600,7 +1600,7 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
-        Some("secret"), config, &[], None, Default::default(), None, Some(resources),
+        Some("secret"), config, &[], None, Default::default(), Some(resources),
     ).await;
     let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
@@ -2590,7 +2590,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
     let first = {
-        let running = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), None, resources()).await;
+        let running = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), resources()).await;
         let mut client = Client::connect(&running.server, None).await;
         client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
         let (rows, first) = query(&mut client, request.clone()).await;
@@ -2613,7 +2613,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     };
 
     request.page.as_mut().unwrap().after = first.next.clone().unwrap();
-    let rerouted = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), None, resources()).await;
+    let rerouted = Running::start_with_clocked_resources(None, FlightConfig::default(), &[], None, options(), resources()).await;
     let mut client = Client::connect(&rerouted.server, None).await;
     let (rows, second) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [20]);
@@ -3083,7 +3083,6 @@ async fn rtdb_v1_placed_attachment_uses_the_replica_read_index() {
         &["wire-tenant"],
         None,
         options,
-        None,
         Some(Arc::new(resources)),
     )
     .await;
@@ -3223,7 +3222,6 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             custody_contributors: None,
             scoped_source_basis: None, label_filter: None, custody_scan: None,
             key_generation: None,
-            root_lease: None,
             snapshot: rtdb_node::serving::cut::snapshot(&head, cut, &source.reads).await?,
             cut,
             claim: None,
@@ -3347,7 +3345,7 @@ async fn rtdb_v1_changes_report_a_restore_ahead_of_the_group_above_it_and_refuse
         restore: Some(mark),
     });
     let resources = Arc::new(AppliedFixtureResources { native: Default::default(), driver, provisioned: None });
-    let running = Running::start_with_resources(None, FlightConfig::default(), &[], None, Default::default(), None, Some(resources)).await;
+    let running = Running::start_with_resources(None, FlightConfig::default(), &[], None, Default::default(), Some(resources)).await;
     let mut client = Client::connect(&running.server, None).await;
     let basis = |position| Some(v1::Basis {
         value: rtdb_types::rtdb_v1::Basis::new(FIXTURE_INCARNATION, position).to_bytes().to_vec(),
@@ -3459,7 +3457,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         "xtdb", rtdb_node::serving::NativeServingAuthority { incarnation: [32; 16], checkpoints: None },
     );
     let running = Running::start_with_resources(
-        None, FlightConfig::default(), &[], None, Default::default(), None, Some(Arc::new(resources)),
+        None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
     ).await;
     let database = running.node.catalog().database("xtdb").unwrap();
     let mut status = database.watch_status();
@@ -3605,7 +3603,7 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
     );
     let options = NodeOptions { file_size_target: 1, automatic_artefacts: false, ..Default::default() };
     let running = Running::start_with_resources(
-        None, FlightConfig::default(), &[], None, options, None, Some(Arc::new(resources)),
+        None, FlightConfig::default(), &[], None, options, Some(Arc::new(resources)),
     ).await;
     let database = running.node.catalog().database("xtdb").unwrap();
     let mut status = database.watch_status();
@@ -3729,7 +3727,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
-        None, FlightConfig::default(), &[], None, Default::default(), None, Some(resources),
+        None, FlightConfig::default(), &[], None, Default::default(), Some(resources),
     ).await;
     let database = running.node.catalog().database("xtdb").unwrap();
     let mut status = database.watch_status();
@@ -3884,7 +3882,6 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
         &[],
         None,
         Default::default(),
-        None,
         Some(resources),
     )
     .await;
@@ -4209,7 +4206,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
         }) },
     );
     let running = Running::start_with_resources(
-        None, FlightConfig::default(), &[], None, Default::default(), None, Some(Arc::new(resources)),
+        None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
     ).await;
     let catalog = running.node.catalog();
     let database = catalog.database("xtdb").unwrap();
@@ -4301,14 +4298,14 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     let mut evidence_query = input("SELECT 42 AS n");
     evidence_query.custody_release_evidence = true;
 
-    let trusted = Running::start_with_resources(None, config(), &[], None, Default::default(), None, Some(resources())).await;
+    let trusted = Running::start_with_resources(None, config(), &[], None, Default::default(), Some(resources())).await;
     let mut client = Client::connect(&trusted.server, Some("xtdb:secret")).await;
     let denied = get::<_, v1::QueryTrailer>(&mut client, evidence_query.clone()).await.unwrap_err();
     assert_eq!(denied.code(), tonic::Code::PermissionDenied);
     assert!(trusted.node.catalog().original_custody_response_owner("xtdb").is_err());
     trusted.stop().await;
 
-    let running = Running::start_with_resources(Some("secret"), config(), &[], None, Default::default(), None, Some(resources())).await;
+    let running = Running::start_with_resources(Some("secret"), config(), &[], None, Default::default(), Some(resources())).await;
     let catalog = running.node.catalog();
     let mut status = catalog.database("xtdb").unwrap().watch_status();
     tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {

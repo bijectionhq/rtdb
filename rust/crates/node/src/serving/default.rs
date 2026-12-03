@@ -119,7 +119,7 @@ impl DefaultServing {
         };
         Ok(QueryView {
             snapshot, cut, claim, custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
-            scoped_source_basis: None, label_filter: None, custody_scan, key_generation: selected.key_generation, root_lease: None,
+            scoped_source_basis: None, label_filter: None, custody_scan, key_generation: selected.key_generation,
         })
     }
 }
@@ -146,7 +146,7 @@ impl ServingDriver for DefaultServing {
         let custody_scan = self.custody_scan(&selected.head.meta).await?;
         let cut = cut::resolve(&selected.head, &self.storage, at).await?;
         Ok(QueryHead {
-            head: selected.head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: selected.key_generation, root_lease: None,
+            head: selected.head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: selected.key_generation,
         })
     }
 
@@ -218,7 +218,7 @@ impl ServingDriver for DefaultServing {
         let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
         let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan: None,
-            key_generation: selected.key_generation, root_lease: None };
+            key_generation: selected.key_generation };
         let catalog = ranked_ivf::Catalog { target: target.clone(), declaration: declaration.clone(),
             physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
         Ok((view, catalog))

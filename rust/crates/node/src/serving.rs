@@ -34,15 +34,11 @@ mod sizes;
 pub(crate) use sizes::store_size_snapshot;
 pub(crate) mod default;
 pub mod ranked_ivf;
-mod root_lease;
 mod store_changes;
 mod store_watch_window;
 mod visibility;
 pub use custody::CustodyScan;
 pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
-pub use root_lease::{DEFAULT_ROOT_LEASE, RootLease, RootLeases};
-#[cfg(feature = "multi")]
-pub(crate) use root_lease::{Claim, NodeRootLeases};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 
@@ -85,23 +81,6 @@ pub struct QueryHead {
     /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
     pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
-    pub root_lease: Option<RootLease>,
-}
-
-/// A head whose files the caller reads, with the lease that keeps them until it drops.
-pub struct LeasedHead {
-    pub head: HeadState,
-    pub root_lease: Option<RootLease>,
-}
-
-impl LeasedHead {
-    /// See [`RootLease::check`]: called before each read of the head's files.
-    pub async fn check(&self) -> Result<()> {
-        match &self.root_lease {
-            Some(lease) => lease.check().await,
-            None => Ok(()),
-        }
-    }
 }
 
 pub struct QueryView {
@@ -116,8 +95,6 @@ pub struct QueryView {
     /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
     pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
-    /// A consumer that moves `snapshot` out of the view takes this with it: the lease ends when its last clone drops.
-    pub root_lease: Option<RootLease>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -541,11 +518,6 @@ pub trait ServingDriver: Send + Sync {
 
     async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<HeadState> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
-    }
-
-    /// `current_custody` for a caller that reads the head's files; a route that takes no root leases holds none.
-    async fn leased_custody(&self, cancellation: &CancellationToken) -> Result<LeasedHead> {
-        Ok(LeasedHead { head: self.current_custody(cancellation).await?, root_lease: None })
     }
 
     async fn original_custody_receipt(&self, _key: &[u8], _basis: Basis, _cancellation: &CancellationToken) -> Result<Receipt> {
