@@ -114,6 +114,17 @@ impl Log for MemoryLogHandle {
         }))
     }
 
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
+        ready(self.log.locked(|state| {
+            if state.heads.contains_key(&db) {
+                return Err(LogError::Exists);
+            }
+            let head = Versioned { version: HeadVersion(1), head: Head::Cold { root, through } };
+            state.heads.insert(db, head.clone());
+            Ok(head)
+        }))
+    }
+
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         ready(self.log.locked(|state| {
             let current = state.heads.get(&db).cloned().ok_or(LogError::Unknown)?;
@@ -147,7 +158,7 @@ impl Log for MemoryLogHandle {
                     }
                     Head::Cold { root, through }
                 }
-                Next::End { successor, lost } => Head::End { successor, lost },
+                Next::End { root, successor, lost } => Head::End { end: Lsn(end), root, successor, lost },
             };
             let sealed = Versioned { version: HeadVersion(expected.0 + 1), head };
             state.heads.insert(db, sealed.clone());

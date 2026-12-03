@@ -32,7 +32,12 @@ pub enum Head {
     /// Parked: no keeper holds anything for the database; its image is `root`, exact at `through`.
     Cold { root: Bytes, through: Lsn },
     /// Dropped (`successor: None`), moved to another pool, or declared lost.
-    End { successor: Option<(PoolId, DbId)>, lost: bool },
+    ///
+    /// `end` is the recovered end `E` (SPEC r4 §3.2 S7). `root`, when present, is the database's image exact at `end`:
+    /// a pool move's successor pool rebuilds its own head `Cold{root, through: end}` from this value alone, since
+    /// IAM lets it read but not write the old pool's head (§9 Q10). A declared loss names its successor `D′` here, and
+    /// erasure scope follows that link.
+    End { end: Lsn, root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool },
 }
 
 /// A head as read, with the version a seal over it expects.
@@ -49,7 +54,8 @@ pub enum Next {
     Hot { writer: WriterKey },
     /// Park or restore: `through` must equal the recovered end of the segment being fenced.
     Cold { root: Bytes, through: Lsn },
-    End { successor: Option<(PoolId, DbId)>, lost: bool },
+    /// `root`, when given, must be exact at the recovered end (a pool move flushes first, as a park does).
+    End { root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool },
 }
 
 /// A quorum's answer about one segment (IDEAL §2.1).
@@ -100,6 +106,10 @@ pub trait Log: Send + Sync {
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Creates the head as `Cold { root, through: 0 }`: a database is born parked.
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Creates the head as `Cold { root, through }`, create-only: a pool move's successor pool rebuilding its head
+    /// from the old pool's `End{root}` (SPEC r4 §3.3 pool move step 3), where `through` is that `End`'s `end`.
+    /// `Exists` when the head is already there, which a repair forward treats as done.
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Fence the current segment and recover its end, prepare `next`, then CAS the head from `expected`.
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
