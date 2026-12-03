@@ -42,6 +42,23 @@
       ],
       "min_verified_functions": 9
     },
+    "ignore_admitted_writer_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "find": "    basis_matches && epoch == admitted_epoch\n        && fence == admitted_fence && ordered && registered\n}",
+          "replace": "    basis_matches && fence == admitted_fence && ordered && registered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "function": "admits_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 9
+    },
     "ignore_application_writer_fence": {
       "mutate": [
         {
