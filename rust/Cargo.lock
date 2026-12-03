@@ -3109,6 +3109,7 @@ source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec
 dependencies = [
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9)",
  "ring",
+ "serde",
  "sha2 0.10.9",
 ]
 
@@ -3297,6 +3298,33 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "logkeeper"
+version = "0.2.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9#4b689e215e992d3ec5045c77122c0951ebee06a9"
+dependencies = [
+ "bytes",
+ "crc32fast",
+ "fs2",
+ "futures",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9)",
+ "libc",
+ "parking_lot",
+ "prost",
+ "rcgen",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tokio-util",
+ "uuid",
+ "x509-parser",
+]
 
 [[package]]
 name = "logkeeper"
@@ -5159,7 +5187,12 @@ dependencies = [
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
  "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9)",
  "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "logkeeper",
+ "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=4b689e215e992d3ec5045c77122c0951ebee06a9)",
+ "logkeeper 0.2.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
+ "rtdb-fold",
+ "rtdb-reclaim",
+ "rtdb-tenure",
+ "rtdb-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",

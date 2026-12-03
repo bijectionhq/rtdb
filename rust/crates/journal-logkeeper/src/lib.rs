@@ -18,6 +18,7 @@ pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark,
 pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_BYTES as u64;
 
 pub mod history;
+pub mod next;
 #[cfg(feature = "system-trace")]
 pub mod system_trace;
 pub mod text;

@@ -12,29 +12,35 @@ journal-contract.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, optional = true }
 journal-history.workspace = true
-kernel-contract = { package = "journal-contract", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b689e215e992d3ec5045c77122c0951ebee06a9", optional = true }
-kernel-history = { package = "journal-history", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b689e215e992d3ec5045c77122c0951ebee06a9", optional = true }
+kernel-contract = { package = "journal-contract", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b689e215e992d3ec5045c77122c0951ebee06a9" }
+kernel-history = { package = "journal-history", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b689e215e992d3ec5045c77122c0951ebee06a9" }
+kernel-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4b689e215e992d3ec5045c77122c0951ebee06a9", features = ["stream"] }
+rtdb-tenure = { path = "../tenure" }
+sha2.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", features = ["stream"] }
 uuid.workspace = true
 
 [features]
 # Test constructors that wrap a testing cluster's writers.
 testing = ["signed-logkeeper/testing"]
-dst = ["testing"]
+dst = ["testing", "kernel-logkeeper/testing"]
 system-trace = [
+    "testing",
     "journal-contract/serde",
     "kernel-contract/conformance",
     "kernel-contract/serde",
-    "dep:kernel-history",
+    "kernel-logkeeper/testing",
     "dep:serde_json",
 ]
 
 [dev-dependencies]
 journal-contract = { workspace = true, features = ["conformance"] }
+rtdb-fold = { path = "../fold" }
+rtdb-reclaim = { path = "../reclaim" }
+rtdb-types.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", features = ["testing"] }
 serde_json.workspace = true
-sha2.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [[example]]
 name = "recovery-keeper-fixture"
