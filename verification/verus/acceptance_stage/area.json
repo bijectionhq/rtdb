@@ -104,8 +104,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "find": "            && attempt_source == self.source",
-          "replace": "            && attempt_source >= self.source"
+          "find": "            && attempt_source == self.source\n            && !has_control\n            && self.upper > 0",
+          "replace": "            && attempt_source >= self.source\n            && !has_control\n            && self.upper > 0"
         }
       ],
       "expect": [
