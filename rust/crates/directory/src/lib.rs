@@ -19,7 +19,8 @@ pub mod store;
 pub mod s3;
 
 pub use registers::{
-    Db, DueKind, DueMarker, MemberKey, MemberRecord, MemberRole, NameRecord, Registers, RouteRecord, Tagged, records_format_gate,
+    Db, DueKind, DueMarker, MemberKey, MemberRecord, MemberRole, NameRecord, Registers, RouteRecord, SegmentSubject, SubjectMember, Tagged,
+    records_format_gate,
 };
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]

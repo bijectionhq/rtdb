@@ -21,7 +21,7 @@ use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versio
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{RestorePoints, Rooted, Storage, Writer};
-use super::timers::{arm_owed, awake_marker};
+use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
 
@@ -276,12 +276,15 @@ impl CellLifecycle {
             if let Head::Cold { root, .. } = &current.head
                 && !self.storage.may_serve(db, root).await?
             {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Unavailable, "rtdb.multi/loss-undeclared",
-                    format!("{db} succeeds a declared loss that is not recorded yet; it serves once lost/ names it"),
-                ));
+                return Err(loss_undeclared(db));
             }
-            // Timer before decision.
+            // Timers before decision. A seal over a `Hot` head (a failover, a takeover, a self-seal) fences its segment:
+            // the `orphan` timer carries the segment's members, so if this node dies between its fence and its CAS, the
+            // timer fences the segment again and a head that still names it fails over.
+            if let Head::Hot { genesis, .. } = &current.head {
+                let orphan = orphan_marker(&self.options.pool, genesis, now_ms(), self.options.timing.awake);
+                self.registers.arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
+            }
             let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
             self.arm(&awake, None).await?;
             match self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me }).await {
@@ -307,7 +310,14 @@ impl CellLifecycle {
         let Head::Hot { .. } = won.head else {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
-        let writer = self.storage.open_writer(db, Arc::clone(&self.own), won.clone(), previous).await?;
+        let version = won.version;
+        let writer = self.storage.open_writer(db, Arc::clone(&self.own), won, previous).await?;
+        self.adopt_writer(db, version, writer).await
+    }
+
+    /// Re-arms every obligation `writer`'s fold holds, then records it as this node's writer of `db` at `version`. A
+    /// failed arm closes the writer.
+    async fn adopt_writer(&self, db: Db, version: HeadVersion, writer: Arc<dyn Writer>) -> Result<Outcome> {
         let owed = match writer.owed().await {
             Ok(owed) => owed,
             Err(error) => {
@@ -319,8 +329,35 @@ impl CellLifecycle {
             let _ = writer.close().await;
             return Err(error);
         }
-        self.held.lock().insert(db, Held { version: won.version, writer });
+        self.held.lock().insert(db, Held { version, writer });
         Ok(Outcome::Writing { db })
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Self-seal (keeper loss)
+
+    /// Self-seal (SPEC r4 §3.3, keeper loss; storage's `MultiDatabase::needs_reseal`): when a member fenced this node's
+    /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`) or was lost, the writer seals onto
+    /// fresh members with itself as writer and keeps serving:
+    /// 1. withdraw the residence writing the old segment;
+    /// 2. `Won::reseal(log, store, db)`: fence the segment as its writer, recover, and CAS `Hot{S, me} → Hot{S′, me}`;
+    /// 3. open a fresh residence on the returned `Won` (`open_writer`), and re-arm what its fold owes.
+    ///
+    /// Checked on every writer tick and after an append error. Returns whether it resealed. A failure after step 1
+    /// leaves the head `Hot{me}` with no writer here, which the next request self-seals through a wake, or the `awake`
+    /// timer fails over.
+    pub async fn reseal(&self, db: Db) -> Result<bool> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let Some(writer) = self.writer(db) else { return Ok(false) };
+        if !writer.needs_reseal() { return Ok(false); }
+        // Timer before decision: the reseal's CAS installs a segment of this node.
+        let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
+        self.arm(&awake, None).await?;
+        self.release(db).await;
+        let (version, writer) = self.storage.reseal_writer(db, Arc::clone(&self.own)).await?;
+        self.adopt_writer(db, version, writer).await?;
+        Ok(true)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -376,23 +413,30 @@ impl CellLifecycle {
         }
     }
 
-    /// Planned move, the old writer's half: stop and drain, then fence this writer's own segment (the writer may fence
-    /// it at any time, S1) and close. The head stays `Hot{me}` over a fenced segment. A seal installs only the
-    /// sealer's own key (`Next::Hot{writer}` must be the caller's), so `to` performs the CAS itself: the caller asks
-    /// it to take over ([`CellLifecycle::wake`] with `failover`), and if that never comes, the `awake` timer fails
-    /// the database over to a ranked node.
+    /// Planned move, the old writer's half: storage's `MultiDatabase::fence_for_move` stops and drains, fences this
+    /// writer's own segment (the writer may fence it at any time, S1) and withdraws; then the writer closes. The head
+    /// stays `Hot{me}` over a fenced segment. A seal installs only the sealer's own key (`Next::Hot{writer}` must be
+    /// the caller's), so `to` performs the CAS itself: the caller sends it the `Takeover` peer request, and `to` seals
+    /// `Hot{itself}` ([`CellLifecycle::wake`] with `failover`; keepers let anyone fence a fenced segment, so it need
+    /// not wait out `q`). If that never comes, the `awake` timer fails the database over to a ranked node.
     pub async fn move_writer(&self, db: Db, to: WriterKey) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
-        writer.stop().await?;
-        let fenced = match self.head(db).await? {
-            Some(Versioned { head: head @ Head::Hot { .. }, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
-                let segment = head.segment().expect("a Hot head names a segment");
-                self.own.fence(&segment).await.map(drop).map_err(log_error)
-            }
-            // The head moved away already: nothing of this node's is left to fence.
-            _ => Ok(()),
+        let fenced = match writer.fence_for_move().await {
+            Ok(_) => Ok(()),
+            // Storage withdrew already (an append failed): fence through the head, if it still names this node.
+            Err(error) => match self.head(db).await? {
+                Some(Versioned { head, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
+                    let segment = head.segment().expect("a Hot head names a segment");
+                    self.own.fence(&segment).await.map(drop).map_err(|fenced| {
+                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
+                        log_error(fenced)
+                    })
+                }
+                // The head moved away already: nothing of this node's is left to fence.
+                _ => Ok(()),
+            },
         };
         self.release(db).await;
         fenced?;
@@ -675,7 +719,7 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let Head::Hot { segment, .. } = current.head else {
+        let Head::Hot { segment, genesis, .. } = current.head else {
             return Err(Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: a parked database has no keeper state to lose")));
         };
         let successor = Db(uuid::Uuid::new_v4());
@@ -689,8 +733,9 @@ impl CellLifecycle {
         // Step 3: never seal without it.
         self.storage.declare_lost(db, successor).await?;
         // Step 4: the fence timer, then the decision.
+        // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
-        self.arm(&fence, None).await?;
+        self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let lost = Next::End {
             root: None,
             successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
@@ -752,6 +797,16 @@ pub fn check_history_window(window: Duration) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// The code a declared-loss successor answers until `lost/<parent>` names it.
+pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
+
+pub(crate) fn loss_undeclared(db: Db) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable, LOSS_UNDECLARED,
+        format!("{db} succeeds a declared loss that is not recorded yet; it serves once lost/ names it"),
+    )
 }
 
 fn not_writing() -> Anomaly {

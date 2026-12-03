@@ -10,7 +10,8 @@
 //! | create | `Log::create` → `Cold{empty}` | `unbound` timer before; bind the name after; re-check the head |
 //! | wake | `Cold → Hot{me}` | `awake` timer before the CAS; install and append only after it |
 //! | park | `Hot → Cold{root, through = E}` | folded obligations armed before the CAS |
-//! | planned move, failover | `Hot → Hot{other}` | `awake` timer before a failover's CAS |
+//! | planned move, failover | `Hot → Hot{other}` | the old writer fences first (move); `orphan` timer with the fenced segment's members and `awake` timer before the CAS |
+//! | self-seal | `Hot{S, me} → Hot{S′, me}` | the writer saw `Fenced` or lost a member; withdraw, `Won::reseal`, fresh residence |
 //! | drop | `→ End{}` | `dispose` timer before; name `Dropped` after |
 //! | pool move | `→ End{root, successor: B}` | B adopts the head from the `End`, binds the name; control updates the route |
 //! | fork | (parent's edge and root by storage) | `fork` timer before; child `Cold{ForkRoot}`; name; close the edge |

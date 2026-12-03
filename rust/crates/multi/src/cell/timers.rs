@@ -24,8 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
-use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers};
-use rtdb_journal_logkeeper::log::{Head, Log, LogError, SegmentId};
+use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers, SegmentSubject, SubjectMember};
+use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -52,6 +52,31 @@ pub fn awake_marker(pool: &Pool, db: Db, now: Millis, cover: Duration) -> DueMar
     let cover = millis(cover).max(1);
     let at = now.saturating_add(cover).div_euclid(cover).saturating_add(1).saturating_mul(cover);
     DueMarker::of_db(pool.clone(), at, DueKind::Awake, db)
+}
+
+/// The subject a segment timer of `db`'s segment `genesis` carries: the members a runner asks for the genesis.
+pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
+    SegmentSubject {
+        db,
+        members: genesis.members.iter().map(|member| SubjectMember { keeper: format!("{:x}", member.keeper.0), zone: member.zone.clone() }).collect(),
+    }
+}
+
+/// A segment timer's members, as `Log::genesis` takes them.
+fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<Member>> {
+    subject.members.iter().map(|member| {
+        let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper", marker.key()))
+        })?;
+        Ok(Member { keeper: KeeperId(keeper), zone: member.zone.clone() })
+    }).collect()
+}
+
+/// An `orphan` timer for the segment `genesis` names, due one `after` from `now`. Armed before a CAS that fences the
+/// segment (a failover, a planned move's takeover): if the sealer dies before its CAS, the timer fences the segment,
+/// and a head that still names it fails over.
+pub fn orphan_marker(pool: &Pool, genesis: &SegmentGenesis, now: Millis, after: Duration) -> DueMarker {
+    DueMarker::of_segment(pool.clone(), now.saturating_add(millis(after)), DueKind::Orphan, genesis.id().0)
 }
 
 /// Storage's commit-time hook (route 1 above): arms a commit's obligations before the commit is acknowledged.
@@ -102,6 +127,9 @@ pub trait Requests: Send + Sync {
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+    /// Whether this node is `writer` and writes `db` now: its own live segment, which a segment timer must not fence
+    /// (a writer's own fence always passes, S1).
+    fn writes(&self, _db: Db, _writer: WriterKey) -> bool { false }
 }
 
 /// The node's own lifecycle as the act's executor: the runner is a node of the pool, and the act re-reads the head.
@@ -118,6 +146,8 @@ impl Requests for LocalRequests {
     }
 
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> { self.storage.dispose(db) }
+
+    fn writes(&self, db: Db, writer: WriterKey) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
     /// A parent that holds the edge's root releases it under its writer, so a parent with no writer here is woken first.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -250,15 +280,47 @@ impl Runner {
                 // Ended: its disposal timer owns what is left.
                 _ => {}
             },
-            DueKind::Orphan | DueKind::Fence => {
-                let segment = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
-                    rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
-                })?;
-                // TODO(r4-api): an r4 fence addresses a segment by its genesis (`SegmentRef`), and the marker carries
-                // only the id. Until the marker carries the genesis, the timer settles without fencing.
-                tracing::debug!(target: "rtdb_multi::timers", segment = segment.0, "A segment timer settles without its genesis");
-            }
+            DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
         self.registers.clear(marker).await
+    }
+
+    /// A segment timer: fence the segment through the log, addressed by the genesis its members return, then re-read
+    /// the head. A head that still names the segment has a writer the keepers found silent (the fence passed) that can
+    /// append nothing more: ask a pool node to fail it over, whose open goes through `Won::failover`.
+    ///
+    /// - `orphan`: a fence refused `NotSilent` means the writer is alive, so the segment is not orphaned: settle.
+    /// - `fence` (a declared loss): any refusal retries next pass, until the fence lands.
+    async fn fire_segment(&self, marker: &DueMarker) -> Result<()> {
+        let id = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
+        })?;
+        let Some(subject) = self.registers.marker_segment(marker).await? else {
+            // Only a marker armed before segment subjects existed has none: nothing addresses its fence.
+            tracing::warn!(target: "rtdb_multi::timers", key = %marker.key(), "A segment timer without its subject settles unfenced");
+            return Ok(());
+        };
+        let members = subject_members(marker, &subject)?;
+        let segment = match self.log.genesis(id, &members).await {
+            Ok(segment) => segment,
+            // Dropped: its keepers keep a fenced tombstone, so nothing is left to fence.
+            Err(LogError::NotFound) => return Ok(()),
+            Err(error) => return Err(log_error(error)),
+        };
+        // This node writing the segment is alive: its own key's fence would pass, so never fence it from here.
+        if marker.kind == DueKind::Orphan && self.requests.writes(subject.db, segment.genesis.writer) {
+            return Ok(());
+        }
+        match self.log.fence(&segment).await {
+            Ok(_) | Err(LogError::NotFound) => {}
+            Err(LogError::NotSilent { .. } | LogError::NotWriter) if marker.kind == DueKind::Orphan => return Ok(()),
+            Err(error) => return Err(log_error(error)),
+        }
+        if let Some(Head::Hot { segment: named, .. }) = self.head(subject.db).await?
+            && named == id
+        {
+            self.requests.wake(subject.db, true).await?;
+        }
+        Ok(())
     }
 }

@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_journal_logkeeper::Keepers;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
@@ -32,7 +31,6 @@ pub struct NodeSettings {
     pub registers: rtdb_directory::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn crate::cell::Logs>,
-    pub keepers: Keepers,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`residence::residences`), once the serving node exists: its holders

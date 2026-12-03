@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
-use rtdb_journal_logkeeper::{CellLimits, JournalId, Keepers};
 use rtdb_multi::agent::AgentOptions;
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
@@ -30,8 +29,8 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --registers REGISTERS --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
-                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
+       rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+                  [--journal HEX --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N (unread)]\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT]\n\
@@ -106,24 +105,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
-    let (identity, standing, renewal) = identity(arguments).await?;
+    // The renewal runs for the process's life. No writer holds a keepers claim (draft 4): a writer appends through
+    // the head register's `Log` (`logs`), so the keepers journal connection and its renewal hook are gone.
+    // `--journal` and the cell limits are accepted and unread until the r4 `Log` adapter takes them (TODO(r4-api)).
+    let (identity, standing, _renewal) = identity(arguments).await?;
     let registers = registers(arguments.required("registers")?).await?;
     let configuration = configuration(arguments)?;
-    let limits = CellLimits {
-        q_cell_ms: arguments.required_number("q-cell-ms")?,
-        quota_bytes: arguments.required_number("quota-bytes")?,
-        max_record_bytes: arguments.required_number("max-record-bytes")?,
-        max_batch_bytes: arguments.required_number("max-batch-bytes")?,
-    };
-    let journal = journal(arguments.required("journal")?)?;
-    let keepers = Keepers::connect(journal, &identity, limits).await.map_err(io)?;
-    // SPEC P6: a renewal installs the new chain into the keepers' transport in
-    // place, so holders keep their tenures across it. The standing's release
-    // before expiry remains only for a renewal that keeps failing.
-    if let Some(renewal) = &renewal {
-        let keepers = keepers.clone();
-        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| keepers.renew(renewed).map_err(io)));
-    }
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();
@@ -143,7 +130,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
-        identity, registers, logs: rtdb_multi::cell::logkeeper_logs(), keepers, standing, configuration,
+        identity, registers, logs: rtdb_multi::cell::logkeeper_logs(), standing, configuration,
         allocation_limit_bytes, memory,
         peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -339,10 +326,6 @@ async fn s3_registers(bucket: &str, root: &str) -> Result<rtdb_directory::Regist
 #[cfg(not(feature = "s3"))]
 async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
-}
-
-fn journal(hex: &str) -> Result<JournalId> {
-    u128::from_str_radix(hex, 16).map(JournalId).map_err(|_| usage("--journal must be the journal id in hex".into()))
 }
 
 /// The process's execution memory budget, from the configuration and `--memory-limit`.

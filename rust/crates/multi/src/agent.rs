@@ -25,7 +25,7 @@ use parking_lot::Mutex;
 use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_journal_logkeeper::log::{DbId, Head, Log, Versioned, WriterKey};
+use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, Lsn, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch;
@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
-use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing};
+use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, loss_undeclared};
 use crate::cell::seam::{ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
@@ -68,6 +68,8 @@ pub struct AgentOptions {
     pub job_every: Duration,
     /// How often the node runs its share of the pool's `due/` timers.
     pub timers_every: Duration,
+    /// The writer tick: how often each written database is checked for a self-seal (`MultiDatabase::needs_reseal`).
+    pub reseal_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// The member record's `cache` and `peer_cache` (`process::start_node` fills both).
@@ -88,6 +90,7 @@ impl Default for AgentOptions {
             collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
             timers_every: Duration::from_secs(5),
+            reseal_every: Duration::from_secs(1),
             timing: Timing::default(),
             cache: None,
             peer_cache: None,
@@ -143,9 +146,21 @@ pub struct InUse { agent: Weak<Agent>, inc: Inc, version: u64 }
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(agent) = self.agent.upgrade() else { return };
-        if let Some(tenancy) = agent.holdings.lock().get_mut(&self.inc).filter(|tenancy| tenancy.version == self.version) {
-            tenancy.in_use -= 1;
-            tenancy.last_used = Instant::now();
+        let serving = match agent.holdings.lock().get_mut(&self.inc).filter(|tenancy| tenancy.version == self.version) {
+            Some(tenancy) => {
+                tenancy.in_use -= 1;
+                tenancy.last_used = Instant::now();
+                Arc::clone(&tenancy.serving)
+            }
+            None => return,
+        };
+        // After an append error: a splice or call that ends on a writer whose segment a member fenced, or whose member
+        // was lost, reseals now rather than at the next tick.
+        if serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let db = Db(self.inc.0);
+            runtime.spawn(async move { agent.reseal(db).await });
         }
     }
 }
@@ -234,13 +249,14 @@ impl Agent {
     pub fn held(&self) -> BTreeMap<Inc, u64> { self.holdings.lock().iter().map(|(inc, tenancy)| (*inc, tenancy.version)).collect() }
 
     /// Runs the node's background duties until cancelled: the member record, idle parking, the certificate standing,
-    /// the storage domain's collection and the node's share of the pool's `due/` timers.
+    /// the storage domain's collection, the node's share of the pool's `due/` timers and the writer tick's self-seal.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             Arc::clone(&self).run_member(cancellation.clone()),
             Arc::clone(&self).run_idle(cancellation.clone()),
             Arc::clone(&self).run_standing(cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
+            Arc::clone(&self).run_reseal(cancellation.clone()),
             Arc::clone(&self).run_collect(cancellation),
         );
     }
@@ -344,12 +360,28 @@ impl Agent {
         Ok(Admitted { agent: self, kind: takeover })
     }
 
+    /// Self-seals `db` if its writer must (`CellLifecycle::reseal`), logging a failure: the writer tick's and an
+    /// append error's check.
+    pub(crate) async fn reseal(&self, db: Db) {
+        match self.cell.reseal(db).await {
+            Ok(true) => tracing::info!(%db, "The writer resealed onto fresh members"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%db, code = %error.code, "A self-seal failed; the next request or the awake timer seals onward"),
+        }
+    }
+
+    /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
+    /// `MultiDatabase::lost_parent`): only once `lost/<parent>` names it (`DomainStorage::lost_successor`).
+    async fn loss_declared(&self, db: Db, lost_parent: Option<uuid::Uuid>) -> Result<bool> {
+        let Some(parent) = lost_parent else { return Ok(true) };
+        Ok(self.residences.storage().lost_successor(parent).await? == Some(db.0))
+    }
+
     /// Opens a writer on the `Hot` head `won` this node's CAS installed, and attaches it to the serving node.
     ///
     /// - A wake opens from the `Cold` head it sealed, with no tail.
     /// - A failover or planned move opens from the newest root object, with the fenced segments above it.
     async fn open(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Result<Arc<dyn Writer>> {
-        let inc = Inc(db.0);
         let Some(segment) = won.head.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
@@ -365,12 +397,23 @@ impl Agent {
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
         };
+        self.open_won(db, won).await
+    }
+
+    /// Opens a fresh residence of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
+    /// `lost/<parent>` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
+    /// `ForkRoot`, so this holds after the successor cut roots of its own).
+    async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
+        let inc = Inc(db.0);
         let version = won.version;
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc).await?;
         database.open_writer(won).await?;
+        if !self.loss_declared(db, database.lost_parent()).await? {
+            return Err(loss_undeclared(db));
+        }
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory()), self.residences.storage().buffers()));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: version.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
@@ -545,11 +588,26 @@ impl Storage for NodeStorage {
         Box::pin(async move { self.agent()?.open(db, log, won, previous).await })
     }
 
+    fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let buffers = agent.residences.storage().buffers();
+            let won = Won::reseal(log, buffers.object_store().as_ref(), DbId(db.0)).await?;
+            let version = won.version;
+            Ok((version, agent.open_won(db, won).await?))
+        })
+    }
+
+    /// The parent a `Cold` root's fold would name (`MultiDatabase::lost_parent`) is its `ForkRoot`'s, when the cut is
+    /// a declared loss; [`Agent::open_won`] checks the opened fold again.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
         let root = ColdRoot::decode(root);
         Box::pin(async move {
-            let root = root?;
-            self.agent()?.residences.storage().admits_cold_root(db.0, &root).await
+            let lost_parent = match root? {
+                ColdRoot::Fork(fork) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => Some(fork.parent),
+                _ => None,
+            };
+            self.agent()?.loss_declared(db, lost_parent).await
         })
     }
 
@@ -623,6 +681,19 @@ impl Writer for NodeWriter {
             self.agent()?.close_view(self.inc).await;
             self.serving.shutdown_writer().await
         })
+    }
+
+    fn fence_for_move(&self) -> Fut<'_, Lsn> {
+        Box::pin(async move {
+            self.agent()?.close_view(self.inc).await;
+            self.serving.shutdown_writer().await?;
+            self.serving.database().lock().await.fence_for_move().await
+        })
+    }
+
+    /// A database busy under its lock reads as not needing it; the next tick looks again.
+    fn needs_reseal(&self) -> bool {
+        self.serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
     }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {

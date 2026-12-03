@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
-use rtdb_journal_logkeeper::log::{Head, Log, Lsn, Versioned};
+use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, Lsn, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
@@ -72,8 +72,14 @@ pub struct RestorableRange {
 
 /// One database this node writes: installed on a `Hot` head it won (storage's `MultiDatabase::open_writer(Won)`).
 pub trait Writer: Send + Sync {
-    /// Stops admitting writes and waits until every append in flight is acknowledged or refused (move and drop step 1).
+    /// Stops admitting writes and waits until every append in flight is acknowledged or refused (drop step 1).
     fn stop(&self) -> Fut<'_, ()>;
+    /// A planned move's old-writer half (storage's `MultiDatabase::fence_for_move`): stop and drain, fence this
+    /// writer's own segment, recover its end, and withdraw. The head still names the fenced segment; the new writer
+    /// seals `Hot{itself}` over it and takes the segment as the tail above its root (`Won::failover`).
+    fn fence_for_move(&self) -> Fut<'_, Lsn>;
+    /// The writer must self-seal (storage's `MultiDatabase::needs_reseal`): a member fenced its segment, or was lost.
+    fn needs_reseal(&self) -> bool;
     /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
     /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
     fn park_cold(&self) -> Fut<'_, Vec<Owed>>;
@@ -111,8 +117,15 @@ pub trait Storage: Send + Sync {
     /// Storage builds `Won{log, db, version, segment, root, tail}` from these: on a wake `root` is `previous`'s, on a
     /// failover or move the newest root object and the fenced segments above it.
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>>;
-    /// Whether `db`, whose head root is `root`, may serve. False only for a declared-loss successor whose
-    /// `lost/<parent>` record does not name it yet.
+    /// The self-seal's storage half, after the lifecycle withdrew the residence writing the old segment: storage's
+    /// `Won::reseal(log, store, db)` seals the head, which names this node's segment, onto fresh members with this node
+    /// as writer, and a fresh residence opens on the returned `Won` (`open_writer`). Returns the head version the
+    /// reseal installed and the new writer.
+    fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
+    /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
+    /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once
+    /// `lost/<parent>` names it (`DomainStorage::lost_successor(parent) == Some(db)`). A wake refuses
+    /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     /// Cold restore (step 1c, storage's `restore_cold`): on a residence with no writer, fold `Restored{cap: as_of}`
     /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
