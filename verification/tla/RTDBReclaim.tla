@@ -83,11 +83,37 @@ handoff == state.handoff
 HandoffProfile == Profile \in {"handoff-exact", "handoff-residence"}
 
 RecoveryProfile == Profile = "recovery"
-Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
-    \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
-    \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
-    \cup (IF HandoffProfile THEN {"inherited-pack", "relocated-pack"} ELSE {})
-    \cup (IF RecoveryProfile THEN {"new-root"} ELSE {})
+
+catalog == state.catalog
+CatalogCutProfile == Profile = "catalog-cut"
+CatalogAdmitted == catalog.readState = "admitted"
+
+catalogFloor == state.catalogFloor
+CatalogFloorProfile == Profile = "catalog-floor"
+CatalogCuts == 0..2
+OpaqueView == 3
+MaxFloorRevision == 6
+
+metadata == state.metadata
+MetadataProfile == Profile = "checkpoint-metadata"
+
+MetadataNames == <<"initial-metadata", "middle-metadata", "current-metadata">>
+MetadataReaders == 1..2
+MetadataIdle == 0
+Names == IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
+    ELSE {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
+        \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
+        \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
+        \cup (IF HandoffProfile THEN {"inherited-pack", "relocated-pack"} ELSE {})
+        \cup (IF RecoveryProfile THEN {"new-root"} ELSE {})
+MetadataCuts == {metadata.held[r] : r \in
+    {readerId \in MetadataReaders : metadata.held[readerId] \in 1..3}}
+HeldMetadata == {MetadataNames[g] : g \in UNION {first..3 : first \in MetadataCuts}}
+CurrentAndFutureMetadata == {MetadataNames[g] : g \in metadata.published..3}
+MetadataReach == CurrentAndFutureMetadata \cup
+    (CASE Mutation = "ignore-metadata-readers" -> {}
+          [] Mutation = "retain-selected-metadata-only" -> {MetadataNames[c] : c \in MetadataCuts}
+          [] OTHER -> HeldMetadata)
 Needs(c) == (IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"})
     \cup (IF HandoffProfile THEN {IF c = 0 THEN "inherited-pack" ELSE "relocated-pack"} ELSE {})
     \cup (IF c = 1 /\ RecoveryProfile THEN {"new-root"} ELSE {})
@@ -100,10 +126,14 @@ DurableRecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery}
 AdmittedRecoveryNeeds == IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {}
 RecoveryNeeds == DurableRecoveryNeeds \cup AdmittedRecoveryNeeds
 RecoveryNeedsBody == 0 \in ledger.recovery \/ state.activeRecovery = 0
+CatalogReadAllowed(c, floor) == floor = 0 \/ (c \in CatalogCuts /\ floor <= c)
+CatalogFloorHold == IF catalogFloor.readPhase = "held" THEN
+    IF catalogFloor.cut = OpaqueView THEN Names ELSE Needs(catalogFloor.cut)
+    ELSE {}
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
 SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 
-ReachWithoutFork ==
+ReachWithoutFork == IF MetadataProfile THEN MetadataReach ELSE
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN ReplacementObjects ELSE {}) ELSE {})
     \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
@@ -122,14 +152,18 @@ ReachWithoutFork ==
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
     \cup HandoffRetirementCover
+    \cup CatalogFloorHold
+    \cup (IF CatalogAdmitted THEN Needs(catalog.stamp) ELSE {})
 
 Reach == ReachWithoutFork \cup
     (IF ForkNeedsSource \/ state.forkPreparation \in {"selected", "verified"}
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
-ActualReach == Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds
+ActualReach == IF MetadataProfile THEN Reach \cup HeldMetadata
+    ELSE Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {})
 Candidates == Names \ (ledger.granted \cup
+    (IF CatalogCutProfile /\ catalog.floor = 0 THEN {"old"} ELSE {}) \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
 Init ==
@@ -154,6 +188,13 @@ Init ==
              handoff |-> [phase |-> "idle", selected |-> 2, hold |-> 2, reading |-> FALSE,
                           copied |-> FALSE, durable |-> FALSE, cancelledWithRead |-> FALSE,
                           orphanRemovedDuringRead |-> FALSE],
+             catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
+                          capture |-> 0, stamp |-> 0, readState |-> "idle"],
+             catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
+                               readRevision |-> 0, proposedFloor |-> OpaqueView,
+                               floorRevision |-> 0, floorEpoch |-> 0],
+             metadata |-> [published |-> 1, held |-> [r \in MetadataReaders |-> MetadataIdle],
+                           republished |-> FALSE],
              residence |-> "live",
              forkPreparation |-> "none",
              forkCut |-> 0,
@@ -202,7 +243,7 @@ Init ==
                         loading |-> FALSE, freshLease |-> FALSE]]
 
 Seal ==
-    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix", "retry"}
+    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix", "retry", "catalog-floor"}
     /\ term = 1
     /\ state' = [state EXCEPT !.term = 2]
 
@@ -255,6 +296,7 @@ Publish ==
     /\ Serving
     /\ ledger.epoch = term
     /\ head = 0
+    /\ (~CatalogCutProfile \/ catalog.received = 1)
     /\ Needs(1) \cap ledger.granted = {}
     /\ (~RecoveryProfile \/ Needs(1) \subseteq present
         \/ (Mutation = "publish-incomplete-checkpoint" /\ "new-root" \in present))
@@ -583,11 +625,111 @@ HandoffFair ==
     /\ WF_Vars(BeginHandoffRead) /\ WF_Vars(FinishHandoffRead) /\ WF_Vars(AcceptHandoffDestination)
     /\ WF_Vars(PublishHandoff) /\ WF_Vars(DrainHandoff)
 
+ReceiveCatalog ==
+    /\ CatalogCutProfile
+    /\ catalog.received = 0
+    /\ state' = [state EXCEPT !.catalog.received = 1]
+
+CompleteCatalogTransaction ==
+    /\ CatalogCutProfile
+    /\ catalog.transactionHead = 0
+    /\ state' = [state EXCEPT !.catalog.transactionHead = 1]
+
+PublishCatalogFloor ==
+    /\ CatalogCutProfile
+    /\ head = 1
+    /\ catalog.floor = 0
+    /\ state' = [state EXCEPT !.catalog.floor = 1,
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+CaptureCatalog ==
+    /\ CatalogCutProfile
+    /\ catalog.readState = "idle"
+    /\ LET recorded == CASE Mutation = "catalog-uses-receipt" -> catalog.received
+                          [] Mutation = "catalog-uses-transaction" -> catalog.transactionHead
+                          [] OTHER -> head
+       IN state' = [state EXCEPT !.catalog = [catalog EXCEPT !.readState = "captured",
+                                        !.capture = head, !.stamp = recorded]]
+
+CandidateStamp == IF Mutation = "catalog-samples-late" THEN head ELSE catalog.stamp
+
+AdmitCatalog ==
+    /\ catalog.readState = "captured"
+    /\ catalog.floor <= CandidateStamp
+    /\ state' = [state EXCEPT !.catalog = [catalog EXCEPT !.readState = "admitted", !.stamp = CandidateStamp],
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+RefuseCatalog ==
+    /\ catalog.readState = "captured"
+    /\ CandidateStamp < catalog.floor
+    /\ state' = [state EXCEPT !.catalog.readState = "refused"]
+
+FinishCatalog ==
+    /\ CatalogAdmitted
+    /\ state' = [state EXCEPT !.catalog.readState = "finished",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+InstallCatalogCut ==
+    /\ catalogFloor.head < 2
+    /\ state' = [state EXCEPT !.catalogFloor.head = @ + 1]
+
+RecordCatalogReceipt(c) ==
+    /\ catalogFloor.receipt < c /\ c <= catalogFloor.head
+    /\ state' = [state EXCEPT !.catalogFloor.receipt = c]
+
+PrepareCatalogRead(c) ==
+    /\ catalogFloor.readPhase = "idle"
+    /\ (c = OpaqueView \/ c <= catalogFloor.head)
+    /\ (CatalogReadAllowed(c, catalogFloor.floor) \/ Mutation = "catalog-floor-ignores-admission")
+    /\ state' = [state EXCEPT !.catalogFloor = [catalogFloor EXCEPT
+        !.readPhase = "prepared", !.cut = c, !.readRevision = ledger.version]]
+
+CommitCatalogRead ==
+    /\ catalogFloor.readPhase = "prepared"
+    /\ ledger.epoch = term /\ ledger.version < MaxFloorRevision
+    /\ (catalogFloor.readRevision = ledger.version \/ Mutation = "catalog-read-skips-cas")
+    /\ state' = [state EXCEPT !.catalogFloor.readPhase = "held", !.ledger.version = @ + 1]
+
+ReleaseCatalogRead ==
+    /\ catalogFloor.readPhase = "held"
+    /\ ledger.version < MaxFloorRevision
+    /\ state' = [state EXCEPT !.catalogFloor.readPhase = "idle", !.ledger.version = @ + 1]
+
+PrepareCatalogFloor(c) ==
+    /\ catalogFloor.floor < c /\ c <= catalogFloor.receipt
+    /\ catalogFloor.proposedFloor = OpaqueView
+    /\ \/ catalogFloor.readPhase # "held"
+       \/ CatalogReadAllowed(catalogFloor.cut, c)
+       \/ Mutation = "catalog-floor-ignores-opaque" /\ catalogFloor.cut = OpaqueView
+    /\ state' = [state EXCEPT !.catalogFloor = [catalogFloor EXCEPT
+        !.proposedFloor = c, !.floorRevision = ledger.version, !.floorEpoch = ledger.epoch]]
+
+CommitCatalogFloor ==
+    /\ catalogFloor.proposedFloor \in CatalogCuts
+    /\ ledger.epoch = term /\ ledger.version < MaxFloorRevision
+    /\ catalogFloor.floorEpoch = ledger.epoch
+    /\ (catalogFloor.floorRevision = ledger.version \/ Mutation = "catalog-floor-skips-cas")
+    /\ state' = [state EXCEPT !.catalogFloor.floor = catalogFloor.proposedFloor,
+        !.catalogFloor.proposedFloor = OpaqueView, !.ledger.version = @ + 1]
+
+CancelCatalogProposal ==
+    /\ catalogFloor.readPhase = "prepared" \/ catalogFloor.proposedFloor \in CatalogCuts
+    /\ state' = [state EXCEPT !.catalogFloor = [catalogFloor EXCEPT !.proposedFloor = OpaqueView,
+        !.readPhase = IF @ = "prepared" THEN "idle" ELSE @]]
+
+CatalogFloorNext ==
+    \/ InstallCatalogCut \/ Seal \/ (ledger.version < MaxFloorRevision /\ Install)
+    \/ CommitCatalogRead \/ ReleaseCatalogRead \/ CommitCatalogFloor \/ CancelCatalogProposal
+    \/ \E c \in CatalogCuts : RecordCatalogReceipt(c) \/ PrepareCatalogFloor(c)
+    \/ \E c \in CatalogCuts \cup {OpaqueView} : PrepareCatalogRead(c)
+
 NextAt(applied) ==
     \/ Seal \/ Install \/ AppendHold \/ ReleaseHold \/ CommitGrant \/ DiscardGrant
     \/ (head < applied /\ Publish) \/ ReleaseRecovery \/ Trim \/ OpenReader \/ BeginIO \/ CloseReader \/ DrainIO
     \/ OpenSecondReader \/ BeginSecondIO \/ CloseSecondReader \/ DrainSecondIO
     \/ RetainFork \/ EndFork \/ EndSession \/ LatePut
+    \/ ReceiveCatalog \/ CompleteCatalogTransaction \/ PublishCatalogFloor \/ CaptureCatalog
+    \/ AdmitCatalog \/ RefuseCatalog \/ FinishCatalog
     \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
     \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
     \/ \E cut \in 0..1 : AdmitRecovery(cut)
@@ -1165,8 +1307,36 @@ OffloadedFair ==
     /\ WF_Vars(Collect(OffloadedSource)) /\ WF_Vars(WithdrawOffloadedKey)
     /\ WF_Vars(Delete(OffloadedSource)) /\ WF_Vars(Settle(OffloadedSource))
 
+AdvancePublishedMetadata(g) ==
+    /\ metadata.published < g /\ g <= 3
+    /\ MetadataNames[g] \in present \ ledger.granted
+    /\ state' = [state EXCEPT !.metadata.published = g]
+
+RepublishMetadata ==
+    /\ Mutation = "publish-metadata-backwards"
+    /\ metadata.published > 1
+    /\ ~metadata.republished
+    /\ state' = [state EXCEPT !.metadata = [metadata EXCEPT !.published = 1, !.republished = TRUE],
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+AdmitMetadataReader(r, generation) ==
+    /\ metadata.held[r] = MetadataIdle
+    /\ (generation = metadata.published \/ Mutation = "admit-stale-metadata")
+    /\ state' = [state EXCEPT !.metadata.held[r] = generation]
+
+CloseMetadataReader(r) ==
+    /\ metadata.held[r] \in 1..3
+    /\ state' = [state EXCEPT !.metadata.held[r] = MetadataIdle]
+
+MetadataNext ==
+    \/ (\E g \in 2..3 : AdvancePublishedMetadata(g)) \/ RepublishMetadata
+    \/ \E r \in MetadataReaders : CloseMetadataReader(r) \/ (\E g \in 1..3 : AdmitMetadataReader(r, g))
+    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] RetryProfile -> RetryNext
+          [] MetadataProfile -> MetadataNext
+          [] CatalogFloorProfile -> CatalogFloorNext
           [] Profile = "dependencies" -> DependencyNext
           [] PrefixProfile -> PrefixNext
           [] Profile = "receipt-clock" -> ClockNext
@@ -1181,7 +1351,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] OTHER -> NextAt(1)
 
 Fair ==
-    /\ WF_Vars(EndSession)
+    /\ (~MetadataProfile => WF_Vars(EndSession))
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
 Spec ==
@@ -1190,7 +1360,7 @@ Spec ==
     /\ (HandoffProfile => HandoffFair)
     /\ (OffloadedProfile => OffloadedFair)
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
-                            "ordered-reader", "retry", "replica-reader", "replica-archive", "reference-manifest",
+                            "ordered-reader", "retry", "catalog-floor", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica"} => Fair)
 
 TypeOK ==
@@ -1219,6 +1389,24 @@ TypeOK ==
     /\ grantEpoch \in 0..term
     /\ grantUnder \in 0..term
     /\ orphanGrantEpoch \in 0..term
+    /\ catalogFloor.head \in CatalogCuts
+    /\ catalogFloor.receipt \in 0..catalogFloor.head
+    /\ catalogFloor.floor \in 0..catalogFloor.head
+    /\ catalogFloor.readPhase \in {"idle", "prepared", "held"}
+    /\ catalogFloor.cut \in (0..catalogFloor.head) \cup {OpaqueView}
+    /\ catalogFloor.readRevision \in 0..ledger.version
+    /\ catalogFloor.proposedFloor \in CatalogCuts \cup {OpaqueView}
+    /\ catalogFloor.floorRevision \in 0..ledger.version
+    /\ catalogFloor.floorEpoch \in 0..term
+    /\ metadata.published \in 1..3
+    /\ metadata.held \in [MetadataReaders -> MetadataIdle..3]
+    /\ metadata.republished \in BOOLEAN
+    /\ catalog.received \in 0..1
+    /\ catalog.transactionHead \in 0..1
+    /\ catalog.floor \in 0..head
+    /\ catalog.capture \in 0..head
+    /\ catalog.stamp \in 0..1
+    /\ catalog.readState \in {"idle", "captured", "admitted", "refused", "finished"}
     /\ state.residence \in {"live", "disposing", "settled"}
     /\ state.forkPreparation \in {"none", "selected", "verified", "used", "cancelled"}
     /\ ForkCut \in 0..head
@@ -1384,6 +1572,17 @@ NeverDisposesAfterTrimAndForkCopy ==
     ~(state.residence = "settled" /\ head = 1 /\ ledger.floor = 1
       /\ fork = "live" /\ ForkCut = 1 /\ state.forkCopy = Needs(ForkCut))
 NeverReclaimsWhileCurrentQueryOpen == ~(Serving /\ state.currentQuery = "open" /\ "old" \notin present)
+CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
+NoRefusedStale == catalog.readState # "refused"
+NoNewReaderAfterDeletion == ~(CatalogAdmitted /\ catalog.capture = 1 /\ "old" \notin present)
+CoveredByReceipt == catalogFloor.floor <= catalogFloor.receipt /\ catalogFloor.receipt <= catalogFloor.head
+HeldViewAdmissible == catalogFloor.readPhase = "held" => CatalogReadAllowed(catalogFloor.cut, catalogFloor.floor)
+FreshReadAfterFailoverWitness == ~(ledger.epoch = 2 /\ catalogFloor.floor = 2 /\
+    catalogFloor.readPhase = "held" /\ catalogFloor.cut = 2)
+PublishedMetadataPresent == CurrentAndFutureMetadata \subseteq present
+AdmittedMetadataPresent == HeldMetadata \subseteq present
+NeverCollectsSupersededMetadata == ~({MetadataNames[1], MetadataNames[2]} \cap present = {} /\
+    \E r \in MetadataReaders : metadata.held[r] = 3)
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
 

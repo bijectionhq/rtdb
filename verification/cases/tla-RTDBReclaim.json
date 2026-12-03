@@ -668,6 +668,93 @@
       "name": "tlc-rtdb-reclaim-handoff-stuck-copy",
       "config": "verification/tla/RTDBReclaim-handoff-stuck-copy.cfg",
       "violation": "temporal:CopyEventuallyFinishes"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut",
+      "config": "verification/tla/RTDBReclaim-catalog-cut.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-read-status",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-read-status.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-sample-late",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-sample-late.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-transaction-basis",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-transaction-basis.cfg",
+      "violation": "CatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-stale-refusal-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-stale-refusal-witness.cfg",
+      "violation": "NoRefusedStale"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-cut-post-collection-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-post-collection-witness.cfg",
+      "violation": "NoNewReaderAfterDeletion"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor",
+      "config": "verification/tla/RTDBReclaim-catalog-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-admit-older",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-admit-older.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-ignore-opaque",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-ignore-opaque.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-read-without-cas",
+      "config": "verification/tla/RTDBReclaim-catalog-read-without-cas.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-without-cas",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-without-cas.cfg",
+      "violation": "HeldViewAdmissible"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-catalog-floor-failover-witness",
+      "config": "verification/tla/RTDBReclaim-catalog-floor-failover-witness.cfg",
+      "violation": "FreshReadAfterFailoverWitness"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-stale-admission",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-stale-admission.cfg",
+      "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-ignores-holds",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-ignores-holds.cfg",
+      "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-publishes-backwards",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-publishes-backwards.cfg",
+      "violation": "PublishedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-collection-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-collection-witness.cfg",
+      "violation": "NeverCollectsSupersededMetadata"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-metadata-truncated-hold",
+      "config": "verification/tla/RTDBReclaim-checkpoint-metadata-truncated-hold.cfg",
+      "violation": "AdmittedMetadataPresent"
     }
   ]
 }
