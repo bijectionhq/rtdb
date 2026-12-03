@@ -12,7 +12,7 @@ macro_rules! position {
     )+ };
 }
 
-position!(SourcePosition: i64, ReplicaPosition: i64, TxId: i64, BlockIndex: i64,
+position!(SourcePosition: i64, ReplicaPosition: i64, TxId: i64,
     StorageEpoch: i32, StorageVersion: i32);
 
 /// The installed replica prefix captured with a physical catalog.

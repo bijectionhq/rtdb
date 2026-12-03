@@ -1,4 +1,4 @@
-use crate::{Anomaly, BlockIndex, Iid, Result, Timestamp, interval_step};
+use crate::{Anomaly, Iid, Result, Timestamp, interval_step, kernel::Pos};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -304,11 +304,12 @@ impl EventOrigin {
 
     pub const WIDTH: i32 = 32;
 
-    pub fn at(commit: [u8; 16], ordinal: u64, block: BlockIndex) -> Self {
+    /// The event `ordinal` of the commit `commit`, whose rows the L0 trie of the tail ending at `source` holds.
+    pub fn at(commit: [u8; 16], ordinal: u64, source: Pos) -> Self {
         let mut value = [0; 32];
         value[..16].copy_from_slice(&commit);
         value[16..24].copy_from_slice(&ordinal.to_be_bytes());
-        value[24..].copy_from_slice(&block.0.to_be_bytes());
+        value[24..].copy_from_slice(&source.0.to_be_bytes());
         Self(value)
     }
 
@@ -316,8 +317,9 @@ impl EventOrigin {
         u64::from_be_bytes(self.0[16..24].try_into().expect("event ordinal width"))
     }
 
-    pub fn source_block(self) -> BlockIndex {
-        BlockIndex(i64::from_be_bytes(self.0[24..].try_into().expect("event block width")))
+    /// The tail position of the L0 trie the event was first flushed into.
+    pub fn source(self) -> Pos {
+        Pos(u64::from_be_bytes(self.0[24..].try_into().expect("event source width")))
     }
 }
 
