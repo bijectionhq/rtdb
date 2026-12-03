@@ -24,6 +24,32 @@
 #
 # Key ledgers (`<data root>/ledger/*`): workers and the reconciler's drill write lease revisions there, create-only
 # (`s3:if-none-match = "*"`) and never delete.
+#
+# Domain keys and key buckets (SPEC P5, rust/crates/crypt/src/bucket.rs and bucket/aws.rs). Every data file and catalog
+# page is sealed under the domain's current key generation. A generation's 32-byte master key is stored only as KMS
+# ciphertext (direct `kms:Encrypt` under the context {domain, incarnation, generation}), one object per generation
+# `keys/<domain>/<incarnation>/<generation>` in each key bucket. A process unwraps a generation once (`GetObject` on
+# its region's bucket and `kms:Decrypt` on its region's key replica) and caches the master for its life; sealing and
+# opening a unit then wrap and unwrap the unit's data key locally under that master, with no KMS call. Nothing in RTDB
+# calls `kms:GenerateDataKey` directly; it appears below only through S3 (SSE-KMS on object writes).
+#   operation                      KMS (direct)                      key-bucket S3
+#   open the service (qualify)     DescribeKey, both keys            GetBucketLocation, GetBucketVersioning,
+#                                                                    GetReplicationConfiguration,
+#                                                                    GetBucketObjectLockConfiguration, both buckets
+#   create a generation            Encrypt, own region's key         GetObject (own bucket, expects 404: ListBucket),
+#                                                                    PutObject if-none-match both, GetObject replica
+#   unwrap a generation            Decrypt, own region's key         GetObject, own region's bucket
+#   seal or open a unit            none after the unwrap above       none after the unwrap above
+#   destroy a generation           none                              PutObject (tombstone overwrite), both buckets
+# Who runs what (rust/crates/db domain.rs, multi/rotation.rs, domain/ledger_key.rs; rust/crates/multi main.rs):
+#   node      writer residences create generation 1, token and custody generations and the ledger key generation,
+#             seal and open units, rotate (create) and destroy generations; collection runs here too.
+#   worker    `application::jobs`: opens compaction inputs and seals outputs under existing generations; opens the
+#             ledger key as a Reader. It never creates or destroys a generation, so no Encrypt and no key PutObject.
+#   reconcile the drill's scratch residence (`DomainStorage::scratch`): opens only.
+#   ingress   no domain storage and no keys.
+# Each process opens the service with the bucket and key of the region it runs in as `primary`, so every grant names
+# both regions' buckets and keys (`multi_key_buckets`, `multi_domain_keys`).
 
 locals {
   multi_partition   = data.aws_partition.current.partition
@@ -94,13 +120,25 @@ locals {
     Condition = { StringEquals = { "s3:if-none-match" = "*" } }
   }
 
-  # `BucketKeyService::qualification` reads each key bucket's posture (P5).
+  # Opening the service (`BucketKeyService::open`, `requalify`) reads both key buckets' posture and refuses on drift
+  # (P5): every process that opens domain storage needs it.
   multi_key_posture = {
     Sid      = "KeyBucketPosture"
     Effect   = "Allow"
     Action   = ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"]
     Resource = local.multi_key_buckets
   }
+  # A `GetObject` of a generation that was never created must answer 404 (`NoSuchKey`, read as "unknown"), which S3
+  # gives only to a caller with `s3:ListBucket`; without it the answer is 403, read as "unavailable", and a holder's
+  # `create`, which reads its bucket first and expects nothing there, never succeeds. The key buckets hold only this
+  # cell's domain, so the grant is not narrowed by prefix (S3 evaluates this check without an `s3:prefix`).
+  multi_key_list = {
+    Sid      = "KeyBucketList"
+    Effect   = "Allow"
+    Action   = "s3:ListBucket"
+    Resource = local.multi_key_buckets
+  }
+  # The posture check also describes both regions' replicas of the domain key (multi-Region, enabled, symmetric).
   multi_key_describe = {
     Sid      = "DomainKeyDescribe"
     Effect   = "Allow"
@@ -110,7 +148,9 @@ locals {
   multi_key_context = { StringEquals = { "kms:EncryptionContext:domain" = local.multi_domain } }
 
   # storage.tf encrypts the data and key buckets with the domain key (SSE-KMS, bucket keys), so object reads and
-  # writes also use the key through S3, under S3's own encryption context.
+  # writes also use the key through S3, under S3's own encryption context: `GenerateDataKey` for any object write
+  # (data files, catalog pages, ledger revisions, key objects), `Decrypt` for any object read. This is S3's use of the
+  # key on the caller's behalf, not key generation: `kms:ViaService` confines both to S3.
   multi_data_sse = [{
     Sid      = "BucketEncryption"
     Effect   = "Allow"
@@ -161,13 +201,19 @@ locals {
       local.multi_data_read,
       local.multi_data_write,
       local.multi_key_posture,
+      local.multi_key_list,
+      # GetObject: unwrap a generation, and `create`'s read of both buckets. PutObject: `create` binds a generation
+      # if-none-match in both buckets; `destroy` overwrites it with a tombstone in both (an overwrite, so no condition).
       { Sid = "KeyObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = local.multi_key_objects },
       local.multi_key_describe,
+      # Encrypt: `create` wraps a new generation's master under the key. Decrypt: unwrapping a generation to seal or
+      # open units, ledgers and token keys.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse, local.multi_archive_read, [local.multi_archive_root_create])
 
-    # Worker: reads and creates its domain's objects; creates key generations but can never overwrite one (a
-    # destroy is a tombstone overwrite, P5); creates key-ledger lease revisions but never overwrites one; writes its
+    # Worker: reads and creates its domain's objects; reads key generations and never creates or destroys one (it
+    # seals compaction outputs and opens inputs under generations a holder created); creates key-ledger lease
+    # revisions but never overwrites one; writes its
     # member and domain-roster items (`worker#<domain>`, which holders dispatch jobs over). It may NOT delete
     # (OD-SP14) and does not collect: nodes do (SPEC R5).
     worker = concat([
@@ -192,16 +238,13 @@ locals {
         Condition = { StringNotEquals = { "s3:if-none-match" = "*" } }
       },
       local.multi_key_posture,
+      local.multi_key_list,
+      # GetObject: unwrap the generations its job's inputs and outputs are sealed under, and the ledger key's.
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
-      {
-        Sid       = "KeyObjectsCreateOnly"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = local.multi_key_objects
-        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
-      },
       local.multi_key_describe,
-      { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
+      # Decrypt: unwrap those generations. Sealing an output under an existing generation needs only its unwrapped
+      # master, so no Encrypt and no GenerateDataKey.
+      { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
     # Ingress: reads names, route hints and members, and nothing else (A1, A2).
@@ -222,6 +265,8 @@ locals {
       local.multi_data_read,
       local.multi_ledger_create,
       local.multi_key_posture,
+      local.multi_key_list,
+      # GetObject and Decrypt: the drill's scratch install unwraps the generations of what it restores.
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
       local.multi_key_describe,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
@@ -257,8 +302,9 @@ resource "aws_iam_role_policy" "multi" {
 }
 
 # The node's removals: disposal of ended incarnations, the destroy-delay re-check (§5.8 step 5, P5), the domain's
-# collection and key-ledger pruning, scoped to the domain's objects and key generations. Workers, ingress and the
-# reconciler have no delete (R5, OD-SP14).
+# collection and key-ledger pruning, scoped to the domain's data objects. Workers, ingress and the reconciler have no
+# delete (R5, OD-SP14). No process deletes a key object: `destroy` overwrites it with a tombstone, which must stay so
+# that a later `create` of the same generation refuses (`KeyBucket` has no delete).
 resource "aws_iam_role_policy" "multi_node_disposal" {
   for_each = local.multi_node_units
   name     = "rtdb-node-disposal"
@@ -269,7 +315,7 @@ resource "aws_iam_role_policy" "multi_node_disposal" {
       Sid      = "DisposalAndDestroy"
       Effect   = "Allow"
       Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-      Resource = concat(["${local.multi_data}/${local.multi_data_root}/*"], local.multi_key_objects)
+      Resource = "${local.multi_data}/${local.multi_data_root}/*"
     }]
   })
 }

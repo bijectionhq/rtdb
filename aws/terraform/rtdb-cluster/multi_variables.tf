@@ -204,3 +204,13 @@ variable "multi" {
     error_message = "Run at least two reconcilers (SPEC §6.1) and at least one task of every scaled tier, with max >= min."
   }
 }
+
+variable "issuer_log_retention_days" {
+  description = "Retention, in days, of the issuance function's log group (multi_identity.tf), when this module creates the function."
+  type        = number
+  default     = 30
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.issuer_log_retention_days)
+    error_message = "Use a CloudWatch Logs retention value: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653 days."
+  }
+}

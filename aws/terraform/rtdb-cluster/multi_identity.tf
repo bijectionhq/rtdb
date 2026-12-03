@@ -20,6 +20,10 @@ locals {
   multi_pca_template = "arn:${data.aws_partition.current.partition}:acm-pca:::template"
 }
 
+# SHORT_LIVED_CERTIFICATE caps what this CA issues at seven days (T_cert = 24 h fits) and makes it the last CA of its
+# hierarchy (hence the PathLen0 subordinate template). It does not cap the CA's own certificate: AWS Private CA does
+# not check the validity of root CA certificates, and a subordinate's certificate is issued by its parent under the
+# parent's mode ("Understand AWS Private CA CA modes", privateca user guide). `ca.validity_years` (default 10) stands.
 resource "aws_acmpca_certificate_authority" "multi_cell" {
   count      = local.multi_own_identity ? 1 : 0
   type       = local.multi_ca.type
@@ -58,7 +62,7 @@ resource "aws_acmpca_certificate_authority_certificate" "multi_cell" {
 }
 
 # The function's own role: it may issue and fetch certificates from this CA, with the passthrough template only, and
-# nothing else (no logs, no other CA).
+# write to its own log group; nothing else (no other CA, no other log group, no log group creation).
 resource "aws_iam_role" "multi_issuer" {
   count = local.multi_own_identity ? 1 : 0
   name  = "${var.name}-issuer"
@@ -93,8 +97,22 @@ resource "aws_iam_role_policy" "multi_issuer" {
         Action   = "acm-pca:GetCertificate"
         Resource = aws_acmpca_certificate_authority.multi_cell[0].arn
       },
+      {
+        Sid      = "WriteOwnLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.multi_issuer[0].arn}:*"
+      },
     ]
   })
+}
+
+# The function's log group, created here so the role needs no `logs:CreateLogGroup` and the retention is ours.
+resource "aws_cloudwatch_log_group" "multi_issuer" {
+  count             = local.multi_own_identity ? 1 : 0
+  name              = "/aws/lambda/${var.name}-issuer"
+  retention_in_days = var.issuer_log_retention_days
+  tags              = var.tags
 }
 
 # The package is a zip whose root holds `bootstrap`, the `rtdb-identity-issuer` binary built for Linux arm64.
@@ -116,6 +134,10 @@ resource "aws_lambda_function" "multi_issuer" {
       RTDB_ISSUER_CELL    = local.multi_config.cell
       RTDB_ISSUER_CA_ARN  = aws_acmpca_certificate_authority.multi_cell[0].arn
     }
+  }
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.multi_issuer[0].name
   }
   # The CA issues only once its own certificate is installed.
   depends_on = [aws_iam_role_policy.multi_issuer, aws_acmpca_certificate_authority_certificate.multi_cell]
