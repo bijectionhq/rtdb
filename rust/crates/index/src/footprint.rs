@@ -32,6 +32,8 @@ pub enum PageKind {
     Metadata,
     /// A derived file over a trie: search, accelerator and write-history artefacts.
     Artefact,
+    /// A search run a file carries over blocks beyond its own rows: a merged run's tokens come from every block it lists.
+    SearchRun,
     /// A catalog page: positions, times, counts and `iid` prefixes only.
     CatalogPage,
     /// A root object: positions and a catalog top-page reference.
@@ -115,6 +117,28 @@ impl Locator for ArtefactLocator {
     }
 }
 
+/// A search run held on a file but built over blocks other than the file's own: the file's summary bounds none of
+/// those blocks' rows, so any subject of the run's table may be among them, and the run is reached whole.
+/// A run over only its holder's own block is the [`ArtefactLocator`]'s.
+pub struct SearchRunLocator;
+
+impl Locator for SearchRunLocator {
+    fn kind(&self) -> PageKind { PageKind::SearchRun }
+    fn reach(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Reach> {
+        if erased.tables.get(table).is_none_or(BTreeSet::is_empty) { return Ok(Reach::Untouched) }
+        let own = file.trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
+            .filter(|key| key.level() == 0).map(|key| key.through().0 as i64);
+        for record in file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()) {
+            if record.kind() != rtdb_format::search_manifest::RECORD_KIND { continue }
+            let change = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?;
+            if change.run.is_some_and(|run| run.blocks.iter().any(|block| Some(*block) != own)) {
+                return Ok(Reach::Whole);
+            }
+        }
+        Ok(Reach::Untouched)
+    }
+}
+
 /// Catalog pages hold no value, so no version reaches one.
 pub struct CatalogPageLocator;
 
@@ -132,8 +156,8 @@ impl Locator for RootLocator {
 }
 
 /// Every page kind's locator; the footprint is the union of their answers.
-pub fn locators() -> [&'static (dyn Locator + Sync); 5] {
-    [&DataLocator, &MetadataLocator, &ArtefactLocator, &CatalogPageLocator, &RootLocator]
+pub fn locators() -> [&'static (dyn Locator + Sync); 6] {
+    [&DataLocator, &MetadataLocator, &ArtefactLocator, &SearchRunLocator, &CatalogPageLocator, &RootLocator]
 }
 
 /// One file an erase reached, as the database reads it: the descriptor its successors lead to.
@@ -196,5 +220,29 @@ mod tests {
         assert_eq!(DataLocator.reach(&table, &file(100), &erased).unwrap(), Reach::Whole, "a version at t_e is erased");
         assert_eq!(DataLocator.reach(&table, &file(101), &erased).unwrap(), Reach::Untouched, "a later version is new data");
         assert_eq!(CatalogPageLocator.reach(&table, &file(100), &erased).unwrap(), Reach::Untouched);
+    }
+
+    #[test]
+    fn a_search_run_over_blocks_beyond_its_holders_own_reaches_the_holder_whole() {
+        let table = TableRef::new("public", "docs");
+        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [Iid([7; 16])].into())].into() };
+        let holder = |through: i64, blocks: Vec<i64>| {
+            let run = rtdb_format::log::proto::SearchRun {
+                definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks,
+                digest: Some(vec![1; 32]), locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
+            };
+            let record = rtdb_format::log::proto::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();
+            publication::File {
+                trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(through as u64)).unwrap().to_string()),
+                artefacts: vec![publication::DerivedFile { object: None, metadata: Some(record) }],
+                ..Default::default()
+            }
+        };
+        assert_eq!(SearchRunLocator.reach(&table, &holder(4, vec![4]), &erased).unwrap(), Reach::Untouched,
+            "a run over its holder's own block is bounded by the holder's summary");
+        assert_eq!(SearchRunLocator.reach(&table, &holder(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Whole);
+        let other = TableRef::new("public", "other");
+        assert_eq!(SearchRunLocator.reach(&other, &holder(4, vec![2, 3, 4]), &erased).unwrap(), Reach::Untouched,
+            "a table the erase names no subject of is untouched");
     }
 }

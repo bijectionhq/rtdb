@@ -129,6 +129,7 @@ contract DomainCollection {
         -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
         -- An older retained root counts because it still holds live what the newest no longer does: a dropped table's generation, whose files a drop retires from the newest root's slot, or a compaction's inputs.
         -- A file without a summary is treated as reached, since nothing says which iids it holds.
+        -- A file that holds a search run built over blocks beyond its own is reached whole, since its summary bounds none of those blocks' rows: its replacement drops the run and the job punctures the run's object as any other of the file's, so no reachable run holds an erased token.
         -- A replacement is exactly one file or none, and names no derived file: a query reads it by exact scan until an artefact job builds its own.
         -- It records successor[page 0 of the file's data object] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, the tenure being the issuer's that the pass ran under, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
         -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
