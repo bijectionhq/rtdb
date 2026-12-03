@@ -258,3 +258,16 @@ Every lane uses these paths; the catalog lane creates them.
 | `BranchEffect::{Write, Erase, Declare}` | `TransactionBuffer::{put, delete, erase, declare_table}` |
 | other `BranchEffect` variants | `FoldMetaEffect` in `rtdb_index::fold_meta`, applied by `FoldMeta::apply` |
 | `rtdb_types::rtdb_v1::{Basis, MAIN_BRANCH}` | `Basis` stays; `MAIN_BRANCH` is deleted |
+
+## 6. Entry points for park and wake
+
+Other lanes call storage only through these names on `MultiDatabase` (`rust/crates/db`).
+
+```rust
+/// Runs flush cuts until image_complete holds at the head, then appends a second Announce at the same `through`.
+/// Admission refuses new batches with `Busy rtdb/parking` while it runs.
+pub async fn park(&mut self) -> Result<Parked>;
+pub struct Parked { pub through: Pos, pub root: ObjectRef, pub announce_at: Pos }
+/// Wake and every open: newest Announce at or below the head, `BoundedCatalog::install(root)`, then replay from `through + 1`.
+pub async fn open_from_root(&mut self) -> Result<Pos>;
+```
