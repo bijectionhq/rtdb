@@ -14,12 +14,7 @@
 //! Entries evicted for space may spill to a local directory, sealed under a key held only in this process's memory:
 //! a restart loses the key, which leaves every spilled file unreadable. Nothing here is offered to zone peers.
 
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Instant,
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 
 use bytes::Bytes;
 use ring::{
@@ -284,6 +279,7 @@ impl PlaintextCache {
         if !Arc::ptr_eq(&state.revocation, &insertion.0) {
             return;
         }
+        Self::unspill(&mut state, key);
         if let Some(previous) = state.entries.remove(key) { state.resident -= previous.plaintext.len(); }
         while state.resident + plaintext.len() > self.capacity {
             let Some(coldest) = state.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| key.clone()) else { break };
@@ -366,16 +362,17 @@ impl PlaintextCache {
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
         let Some(spill) = &self.spill else { return };
-        let length = entry.plaintext.len() as u64;
+        let length = entry.plaintext.len() as u64 + AES_256_GCM.tag_len() as u64;
         if length > spill.capacity { return; }
-        while state.on_disk + length > spill.capacity {
-            let Some(coldest) = state.spilled.iter().min_by_key(|(_, spilled)| spilled.used).map(|(key, _)| key.clone()) else { break };
+        while length > spill.capacity.saturating_sub(state.on_disk) {
+            let Some(coldest) = state.spilled.iter().min_by_key(|(_, spilled)| spilled.used).map(|(key, _)| key.clone()) else { return };
             Self::unspill(state, &coldest);
         }
         let mut nonce = [0; 12];
         if self.random.fill(&mut nonce).is_err() { return; }
-        let file = spill.directory.join(format!("{:016x}", state.clock));
-        if spill.write(&key, &entry.plaintext, nonce, &file).is_err() { return; }
+        let Ok(file) = spill.write(&key, &entry.plaintext, nonce) else {
+            return;
+        };
         state.on_disk += length;
         state.spilled.insert(
             key,
@@ -393,8 +390,13 @@ impl PlaintextCache {
 
     fn unspill(state: &mut State, key: &ObjectKey) {
         if let Some(spilled) = state.spilled.remove(key) {
+            if let Err(error) = std::fs::remove_file(&spilled.file)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %spilled.file.display(), %error, "The detached plaintext spill remains charged");
+                return;
+            }
             state.on_disk -= spilled.length;
-            let _ = std::fs::remove_file(&spilled.file);
         }
     }
 }
@@ -413,11 +415,18 @@ impl Spill {
         Ok(Self { directory, capacity: config.bytes, key: LessSafeKey::new(key) })
     }
 
-    fn write(&self, key: &ObjectKey, plaintext: &[u8], nonce: [u8; 12], file: &Path) -> Result<()> {
+    fn write(&self, key: &ObjectKey, plaintext: &[u8], nonce: [u8; 12]) -> Result<PathBuf> {
         let mut sealed = plaintext.to_vec();
         self.key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(key.as_str().as_bytes()), &mut sealed)
             .map_err(|_| Error::Task("The plaintext spill could not be sealed".into()))?;
-        std::fs::write(file, &sealed).map_err(|error| Error::io(file, error))
+        let mut file = tempfile::NamedTempFile::new_in(&self.directory)
+            .map_err(|error| Error::io(&self.directory, error))?;
+        std::io::Write::write_all(&mut file, &sealed)
+            .map_err(|error| Error::io(file.path(), error))?;
+        let (_, path) = file
+            .keep()
+            .map_err(|error| Error::io(&self.directory, error.error))?;
+        Ok(path)
     }
 
     /// The plaintext of `spilled`, or `None` where the file is gone or does not open under this process's key.
@@ -478,6 +487,126 @@ mod tests {
         }
         cache.evict_generation(tag().generation);
         assert_eq!((cache.resident_bytes(), memory.used_bytes()), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn evicted_units_keep_distinct_spills_and_reinsertion_removes_the_old_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let spill = SpillConfig {
+            directory: directory.path().join("spill"),
+            bytes: 2048,
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = PlaintextCache::enable(
+            &config(600, Some(spill.clone()), false),
+            Arc::clone(&memory),
+            Arc::new(Granted),
+        )
+        .unwrap()
+        .unwrap();
+        let now = Instant::now();
+        let keys = UnitKeys::new(
+            Arc::new(crate::MemoryStore::default()),
+            Arc::new(rtdb_crypt::LocalKeyService::default()),
+            memory,
+        )
+        .with_clock(Arc::new(move || now));
+        let until = now + Duration::from_secs(30);
+        let first = ObjectKey::new("~objects/a/0").unwrap();
+        let second = ObjectKey::new("~objects/a/1").unwrap();
+        let large = ObjectKey::new("~objects/a/2").unwrap();
+        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), until);
+        cache.insert(
+            &cache.insertion(),
+            &second,
+            &[2; 250],
+            [2; 32],
+            tag(),
+            until,
+        );
+        cache.insert(&cache.insertion(), &large, &[3; 600], [3; 32], tag(), until);
+
+        let first_file = {
+            let state = cache.state.lock();
+            assert_ne!(state.spilled[&first].file, state.spilled[&second].file);
+            state.spilled[&first].file.clone()
+        };
+        for (key, byte) in [(&first, 1), (&second, 2)] {
+            let digest = [byte; 32];
+            let plaintext = cache
+                .get(key, &keys, Some(ExpectedDigest::Sealed(&digest)))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(plaintext.as_ref(), &[byte; 250]);
+        }
+        assert!(
+            cache
+                .get(&first, &keys, Some(ExpectedDigest::Sealed(&[0; 32])))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        cache.insert(&cache.insertion(), &first, &[1; 250], [1; 32], tag(), until);
+        assert!(!first_file.exists());
+        let state = cache.state.lock();
+        assert!(!state.spilled.contains_key(&first));
+        let on_disk: u64 = std::fs::read_dir(&spill.directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().metadata().unwrap().len())
+            .sum();
+        assert_eq!(state.on_disk, on_disk);
+    }
+
+    #[test]
+    fn a_spill_that_cannot_be_unlinked_stays_charged_and_cannot_be_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let spill = SpillConfig {
+            directory: directory.path().join("spill"),
+            bytes: 130,
+        };
+        let cache = PlaintextCache::enable(
+            &config(400, Some(spill), false),
+            MemoryBudget::new(1 << 20),
+            Arc::new(Granted),
+        )
+        .unwrap()
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(30);
+        let first = ObjectKey::new("~objects/a/0").unwrap();
+        let second = ObjectKey::new("~objects/a/1").unwrap();
+        cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
+        cache.insert(
+            &cache.insertion(),
+            &second,
+            &[2; 400],
+            [2; 32],
+            tag(),
+            until,
+        );
+        let (file, charged) = {
+            let state = cache.state.lock();
+            (state.spilled[&first].file.clone(), state.on_disk)
+        };
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+
+        cache.evict_generation(tag().generation);
+        assert!(cache.lookup(&first).unwrap().is_none());
+        assert_eq!(cache.state.lock().on_disk, charged);
+        cache.insert(&cache.insertion(), &first, &[1; 100], [1; 32], tag(), until);
+        cache.insert(
+            &cache.insertion(),
+            &second,
+            &[2; 400],
+            [2; 32],
+            tag(),
+            until,
+        );
+        let state = cache.state.lock();
+        assert!(state.spilled.is_empty());
+        assert_eq!(state.on_disk, charged);
     }
 
     #[test]

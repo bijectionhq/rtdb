@@ -181,6 +181,11 @@ contract UnitCacheRead {
     @invariant ExpectedDigest
         -- A cache hit for a read with an expected digest matches the requested representation.
         -- A plaintext request checks the cached bytes and a sealed request checks the digest of the bytes originally opened.
+
+    @invariant SpillOwnership
+        -- Each spilled unit owns a distinct file and charges its sealed length to the spill budget.
+        -- Installing a resident copy detaches the previous spill from cache reads.
+        -- A failed unlink keeps the file's byte charge until the spill directory is cleared.
 }
 
 ------------------------------------------------------------
