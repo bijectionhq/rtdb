@@ -25,7 +25,7 @@ use rtdb_storage::{
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
-    kernel::{Announce, Incarnation, ObjectRef, Pos},
+    kernel::{Announce, Digest, Header, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -58,6 +58,7 @@ pub struct RecoveredPartition {
     pub progress: AppliedProgress,
     pub fence: TermFence,
     replay_after: ReplicaPosition,
+    replay_header: Option<Header>,
     replay_tail: Option<PreparedReplay>,
     replay_through: Option<ReplicaPosition>,
 }
@@ -98,6 +99,10 @@ impl RecoveredPartition {
         self.replay_after
     }
 
+    pub(crate) fn replica_header(&self) -> Option<Header> {
+        self.replay_header
+    }
+
     /// The last replica position a `Replay::Through` open folds; `None` when it replays everything.
     pub(crate) fn replay_through(&self) -> Option<ReplicaPosition> {
         self.replay_through
@@ -132,8 +137,12 @@ pub async fn open_from_root(
         };
         let observed = recovery_head_at(after, logs.latest_replica_position()?, replay_through)?;
         let trimmed = after > logs.replica_floor()?;
+        let replay_header = (!trimmed).then(|| Header {
+            prev: rtdb_fold::digest::chain_seed(kernel),
+            replay_from: None,
+        });
         let (announced, fence) = if after < observed {
-            newest_announce(logs, after, observed, trimmed, logs.memory()).await?
+            newest_announce(logs, after, observed, replay_header, logs.memory()).await?
         } else if trimmed {
             return Err(missing_retained_announcement());
         } else {
@@ -207,6 +216,7 @@ pub async fn open_from_root(
             progress,
             fence,
             replay_after: after,
+            replay_header,
             replay_tail: None,
             replay_through,
         };
@@ -306,7 +316,7 @@ async fn newest_announce(
     logs: &PartitionLogs,
     after: ReplicaPosition,
     head: ReplicaPosition,
-    trimmed: bool,
+    start: Option<Header>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Option<Announced>, TermFence)> {
     let mut replay = logs.replica_replay(after).await?;
@@ -314,8 +324,9 @@ async fn newest_announce(
     let mut read = after;
     let mut fence = TermFence::from_boundary(Term(0), None)?;
     let mut scan_fence = fence.clone();
+    let mut previous_header = start;
     while read < head {
-        let needs_anchor = trimmed && read == after;
+        let needs_anchor = start.is_none() && read == after;
         let previous = read;
         let next = recovery_head(replay.as_mut()).await?;
 
@@ -390,6 +401,7 @@ async fn newest_announce(
         if scan_fence.admit(frame.term, Some(frame.sequence))?.verdict != Verdict::Apply {
             continue;
         }
+        previous_header = Some(link_header(previous_header, &frame, kernel_position(read, logs)?, stored.digest)?);
         match frame.body {
             ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
             ChainedBody::FormatFloor { version } => rtdb_format::require_format(version)?,
@@ -397,6 +409,21 @@ async fn newest_announce(
         }
     }
     Ok((newest, fence))
+}
+
+pub(crate) fn link_header(previous: Option<Header>, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<Header> {
+    if previous.is_some_and(|header| header != frame.header) {
+        return Err(Anomaly::fault(
+            "rtdb/journal-regressed",
+            "The kernel frame disagrees with the stored predecessor or replay pointer",
+        ));
+    }
+    let replay_from = if matches!(&frame.body, ChainedBody::Announce(_)) {
+        Some(at)
+    } else {
+        frame.header.replay_from
+    };
+    Ok(Header { prev: rtdb_fold::digest::chain_link(frame.header.prev, stored), replay_from })
 }
 
 fn missing_retained_announcement() -> Anomaly {
@@ -555,11 +582,8 @@ mod tests {
         use rtdb_types::{StorageEpoch, kernel::Header};
 
         let replica = Arc::new(MemoryLog::new(1 << 20));
-        let frame = |through, term, sequence| ChainedReplicaFrame {
-            header: Header {
-                prev: [0; 32],
-                replay_from: None,
-            },
+        let frame = |header, through, term, sequence| ChainedReplicaFrame {
+            header,
             term,
             sequence,
             body: ChainedBody::Announce(Announce {
@@ -571,22 +595,29 @@ mod tests {
                 fold: [3; 32],
                 t_through: Timestamp(42),
             }),
-        }.encode().unwrap().into();
+        }.encode().unwrap();
+        let first = Header { prev: [0; 32], replay_from: None };
+        let anchor = frame(first, Pos(1), Term(2), TermSequence(3));
+        let after_anchor = Header {
+            prev: rtdb_fold::digest::chain_link(first.prev, rtdb_fold::digest::stored_frame_digest(&anchor)),
+            replay_from: Some(Pos(2)),
+        };
         let claim = ChainedReplicaFrame {
-            header: Header {
-                prev: [0; 32],
-                replay_from: Some(Pos(2)),
-            },
+            header: after_anchor,
             term: Term(3),
             sequence: TermSequence(0),
             body: ChainedBody::Claim([4; 16]),
+        }.encode().unwrap();
+        let after_claim = Header {
+            prev: rtdb_fold::digest::chain_link(after_anchor.prev, rtdb_fold::digest::stored_frame_digest(&claim)),
+            replay_from: Some(Pos(2)),
         };
         for bytes in [
             bytes::Bytes::from_static(b"trimmed"),
-            frame(Pos(1), Term(2), TermSequence(3)),
-            claim.encode().unwrap().into(),
-            frame(Pos(1), Term(3), TermSequence(1)),
-            frame(Pos(2), Term(2), TermSequence(4)),
+            anchor.into(),
+            claim.into(),
+            frame(after_claim, Pos(1), Term(3), TermSequence(1)).into(),
+            frame(first, Pos(2), Term(2), TermSequence(4)).into(),
         ] {
             replica.enqueue(bytes, Timestamp(42)).await.unwrap().durable().await.unwrap();
         }
@@ -595,7 +626,7 @@ mod tests {
         let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
         let logs = PartitionLogs::new(
             Arc::new(MemoryLog::new(1 << 20)),
-            replica,
+            replica.clone(),
             StorageEpoch(0),
             StorageEpoch(0),
             rtdb_format::keys::CURRENT_STORAGE_VERSION,
@@ -608,7 +639,7 @@ mod tests {
             &logs,
             logs.retained_replica_start().await.unwrap(),
             logs.latest_replica_position().unwrap(),
-            true,
+            None,
             logs.memory(),
         ).await.unwrap();
         let newest = newest.unwrap();
@@ -617,6 +648,17 @@ mod tests {
         assert_eq!(admission.highest_term(), Term(2));
         assert_eq!(admission.position(), crate::TermPosition::Expecting(TermSequence(3)));
         assert_eq!(admission.admit(Term(2), Some(TermSequence(3))).unwrap().verdict, crate::Verdict::Apply);
+
+        replica.enqueue(frame(first, Pos(2), Term(3), TermSequence(2)).into(), Timestamp(43))
+            .await.unwrap().durable().await.unwrap();
+        let refused = newest_announce(
+            &logs,
+            logs.retained_replica_start().await.unwrap(),
+            logs.latest_replica_position().unwrap(),
+            None,
+            logs.memory(),
+        ).await.err().unwrap();
+        assert_eq!(refused.code, "rtdb/journal-regressed");
     }
 
     #[test]

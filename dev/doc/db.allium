@@ -55,6 +55,7 @@
 -- The first retained record can carry the announcement for the preceding cut.
 -- Opening a trimmed replica starts with the recovery announcement at the provider's retained floor and uses its term and sequence to seed admission.
 -- The recovery scan selects announcements and format floor records from the admitted writer sequence.
+-- The scan verifies each admitted chained frame against the preceding admitted chained frame's stored digest and replay pointer.
 -- Opening through an exact replica position reports journal regression when the observed head is behind that position.
 -- A default writer term opens through an admitted claim at sequence zero.
 -- Replica replay consumes an authenticated Kafka barrier as an ordered slot without changing the writer term or transaction state.

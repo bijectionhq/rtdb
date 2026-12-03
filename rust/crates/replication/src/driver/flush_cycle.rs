@@ -20,7 +20,7 @@ use super::{LeaderState, ReplicationDriver, invalid, term_ended};
 use crate::appender::{Applied, PendingWrite, WriteBody};
 use crate::flush::{flush_cut, write_root};
 use crate::logs::KernelRecord;
-use crate::open::{Announced, RecoveredPartition, kernel_position};
+use crate::open::{Announced, RecoveredPartition, kernel_position, link_header};
 
 /// The codec an `Announce` names for the catalog's paged image.
 const CATALOG_CODEC: u64 = 1;
@@ -46,15 +46,11 @@ struct LiveTransaction { key: TransactionKey, source: SourcePosition }
 
 impl CatalogFold {
     pub(super) fn open(recovered: &RecoveredPartition) -> Result<Self> {
-        let header = recovered.announced.is_none().then(|| Header {
-            prev: rtdb_fold::digest::chain_seed(recovered.catalog.incarnation()),
-            replay_from: None,
-        });
         Ok(Self {
             head: recovered.partition.value().head()?,
             announced: recovered.announced.clone(),
             root: Arc::clone(&recovered.catalog),
-            header,
+            header: recovered.replica_header(),
             live: BTreeMap::new(),
         })
     }
@@ -93,18 +89,7 @@ impl CatalogFold {
     fn head(&self) -> Option<(Pos, TransactionKey)> { self.live.last_key_value().map(|(at, tx)| (*at, tx.key)) }
 
     fn link(&mut self, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<()> {
-        if self.header.is_some_and(|header| header != frame.header) {
-            return Err(invalid("The kernel frame disagrees with the stored predecessor or replay pointer"));
-        }
-        let replay_from = if matches!(&frame.body, ChainedBody::Announce(_)) {
-            Some(at)
-        } else {
-            frame.header.replay_from
-        };
-        self.header = Some(Header {
-            prev: rtdb_fold::digest::chain_link(frame.header.prev, stored),
-            replay_from,
-        });
+        self.header = Some(link_header(self.header, frame, at, stored)?);
         Ok(())
     }
 
@@ -409,6 +394,7 @@ impl ReplicationDriver {
             Ok(Applied::Control)
         } else {
             match body {
+                ChainedBody::Claim(_) => Ok(Applied::Control),
                 ChainedBody::FormatFloor { version } => {
                     rtdb_format::require_format(version)?;
                     self.fold.raise_format_floor(version);

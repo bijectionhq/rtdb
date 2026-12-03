@@ -197,6 +197,37 @@ async fn admission_checks_the_ordinary_selector_even_on_the_prepared_transaction
 }
 
 #[tokio::test]
+async fn admission_consumes_a_chained_claim_before_the_following_record() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_types::kernel::Header;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    let header = fixture.driver.fold.header();
+    let frame = |header, sequence, body| ChainedReplicaFrame {
+        header, term: Term(2), sequence: TermSequence(sequence), body,
+    }.encode().unwrap();
+    let claim = frame(header, 0, ChainedBody::Claim([0x21; 16]));
+    let stored_claim = rtdb_fold::digest::stored_frame_digest(&claim);
+    let floor = frame(Header {
+        prev: rtdb_fold::digest::chain_link(header.prev, stored_claim),
+        replay_from: None,
+    }, 1, ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION });
+    for (offset, payload) in [(0, claim), (1, floor)] {
+        let attestation = ReplicaFrameAttestation {
+            digest: rtdb_fold::digest::stored_frame_digest(&payload),
+            authenticated: None,
+        };
+        let record = LogRecord::new(LogMetadata { offset: LogOffset(offset), timestamp: Timestamp(10) }, payload.into());
+        fixture.driver.consume_record(record, Some(attestation), None).await.unwrap();
+    }
+    assert_eq!(fixture.driver.fence.highest_term(), Term(2));
+    assert_eq!(fixture.driver.fence.position(), crate::TermPosition::Expecting(TermSequence(2)));
+    assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(1));
+    assert!(fixture.driver.partition.value().live().latest_completed_tx().is_none());
+}
+
+#[tokio::test]
 async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
     use crate::logs::ReplicaFrameAttestation;
     use rtdb_format::envelope::{
