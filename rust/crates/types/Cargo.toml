@@ -10,6 +10,8 @@ publish = false
 default = ["arrow"]
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 checkpoint-bench = []
+# A fixed iid key for tests; enable it only from dev-dependencies.
+test-key = []
 dst = []
 
 [dependencies]

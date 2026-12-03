@@ -55,6 +55,93 @@ impl FromStr for Iid {
     }
 }
 
+/// The key behind every iid of one lineage, derived from the lineage secret that every database of the fork family shares.
+#[derive(Clone)]
+pub struct IidKey(std::sync::Arc<IidKeyMaterial>);
+
+struct IidKeyMaterial {
+    bytes: [u8; 32],
+    hmac: ring::hmac::Key,
+}
+
+struct IidKeyLength;
+
+impl ring::hkdf::KeyType for IidKeyLength {
+    fn len(&self) -> usize { 32 }
+}
+
+impl IidKey {
+    const INFO: &'static [u8] = b"rtdb/iid/v1";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        let failed = |_| Anomaly::fault("rtdb.iid/key-derivation", "Could not derive the iid key");
+        let mut bytes = [0; 32];
+        ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(lineage_secret)
+            .expand(&[Self::INFO], IidKeyLength).map_err(failed)?
+            .fill(&mut bytes).map_err(failed)?;
+        let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes);
+        Ok(Self(std::sync::Arc::new(IidKeyMaterial { bytes, hmac })))
+    }
+
+    #[cfg(any(test, feature = "test-key"))]
+    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a key") }
+
+    pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
+}
+
+impl PartialEq for IidKey {
+    fn eq(&self, other: &Self) -> bool { self.0.bytes == other.0.bytes }
+}
+impl Eq for IidKey {}
+
+impl fmt::Debug for IidKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("IidKey(..)") }
+}
+
+/// The lineage secret of one database, which the engine reads from its key home when the database opens.
+pub trait LineageSecret: Send + Sync {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>>;
+}
+
+/// The iids of one table of a lineage:
+/// `HMAC-SHA256(iid key, domain ‖ len(schema) ‖ schema ‖ len(table) ‖ table ‖ len(handle) ‖ typed handle)[..16]`,
+/// every length a big-endian `u64`.
+/// The table is named by its `TableRef`, whose spelling the catalog keys by, so the same entity keeps its iid in every
+/// database of the lineage whatever oid each catalog gave the table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableIids {
+    key: IidKey,
+    table: TableRef,
+}
+
+impl TableIids {
+    const DOMAIN: &'static [u8; 12] = b"rtdb/iid/v1\0";
+
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn of(&self, id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.of_handle(tag, payload)
+    }
+
+    /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
+    pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
+        let mut context = ring::hmac::Context::with_key(&self.key.0.hmac);
+        context.update(Self::DOMAIN);
+        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        context.update(&(payload.len() as u64 + 1).to_be_bytes());
+        context.update(&[tag]);
+        context.update(payload);
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&context.sign().as_ref()[..16]);
+        Iid(iid)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub struct Keyword(String);
@@ -133,20 +220,25 @@ impl EntityId {
         Iid(iid)
     }
 
-    /// Complete typed handle bytes. The enclosing value frames its length.
-    /// No logical identifier equality depends on the IID digest.
-    pub fn handle_bytes(&self) -> Vec<u8> {
-        let (tag, payload): (u8, &[u8]) = match self {
+    /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.
+    pub fn handle_parts<'a>(&'a self, integer: &'a mut [u8; 8]) -> (u8, &'a [u8]) {
+        match self {
             Self::String(value) => (0, value.as_bytes()),
             Self::Keyword(value) => (1, value.as_str().as_bytes()),
             Self::Integer(value) => {
-                let mut handle = vec![2];
-                handle.extend_from_slice(&((*value as u64) ^ (1 << 63)).to_be_bytes());
-                return handle;
+                *integer = ((*value as u64) ^ (1 << 63)).to_be_bytes();
+                (2, integer)
             }
             Self::Uuid(value) => (3, value),
             Self::Binary(value) => (4, value),
-        };
+        }
+    }
+
+    /// Complete typed handle bytes. The enclosing value frames its length.
+    /// No logical identifier equality depends on the IID digest.
+    pub fn handle_bytes(&self) -> Vec<u8> {
+        let mut integer = [0; 8];
+        let (tag, payload) = self.handle_parts(&mut integer);
         let mut handle = Vec::with_capacity(payload.len() + 1);
         handle.push(tag);
         handle.extend_from_slice(payload);
@@ -763,4 +855,70 @@ impl TableRef {
 
 impl fmt::Display for TableRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}.{}", self.schema, self.table) }
+}
+
+#[cfg(test)]
+mod iid_tests {
+    use super::*;
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[test]
+    fn the_same_id_in_two_tables_has_two_iids() {
+        let key = IidKey::for_tests();
+        let id = EntityId::String("foo".into());
+        assert_ne!(key.table(&docs()).of(&id), key.table(&TableRef::new("public", "orders")).of(&id));
+    }
+
+    #[test]
+    fn the_schema_and_table_boundary_is_part_of_the_name() {
+        let key = IidKey::for_tests();
+        let id = EntityId::Integer(1);
+        assert_ne!(key.table(&TableRef::new("a.b", "c")).of(&id), key.table(&TableRef::new("a", "b.c")).of(&id));
+    }
+
+    #[test]
+    fn two_lineage_secrets_give_two_iids() {
+        let id = EntityId::Integer(5);
+        let one = IidKey::derive(&[1; 32]).unwrap();
+        let two = IidKey::derive(&[2; 32]).unwrap();
+        assert_ne!(one, two);
+        assert_ne!(one.table(&docs()).of(&id), two.table(&docs()).of(&id));
+    }
+
+    #[test]
+    fn an_iid_is_stable_for_its_secret_table_and_id() {
+        let derived = IidKey::derive(&[0x5a; 32]).unwrap();
+        assert_eq!(derived, IidKey::for_tests());
+        for (id, expected) in [
+            (EntityId::String("foo".into()), "4555b782ce52fd5fa99e9871671f6b21"),
+            (EntityId::Integer(5), "56af769f2a7a673d56dc735e05741d24"),
+        ] {
+            assert_eq!(derived.table(&docs()).of(&id).to_string(), expected, "{id:?}");
+            assert_eq!(IidKey::for_tests().table(&docs()).of(&id), derived.table(&docs()).of(&id));
+        }
+    }
+
+    #[test]
+    fn id_types_with_the_same_payload_have_distinct_iids() {
+        let table = IidKey::for_tests().table(&docs());
+        let uuid = [7; 16];
+        let iids = [
+            table.of(&EntityId::String("solo".into())),
+            table.of(&EntityId::Keyword(Keyword::from_name("solo"))),
+            table.of(&EntityId::Binary(b"solo".to_vec())),
+            table.of(&EntityId::Uuid(uuid)),
+            table.of(&EntityId::Binary(uuid.to_vec())),
+            table.of(&EntityId::Integer(1)),
+            table.of(&EntityId::Binary(1_u64.wrapping_add(1 << 63).to_be_bytes().to_vec())),
+        ];
+        let distinct: std::collections::BTreeSet<_> = iids.iter().collect();
+        assert_eq!(distinct.len(), iids.len());
+        assert_ne!(Iid(uuid), table.of(&EntityId::Uuid(uuid)), "a UUID is not its own iid");
+    }
+
+    #[test]
+    fn an_iid_key_does_not_print_its_material() {
+        assert_eq!(format!("{:?}", IidKey::for_tests()), "IidKey(..)");
+    }
 }
