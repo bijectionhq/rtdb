@@ -155,6 +155,8 @@ contract DomainCollection {
         -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
         -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
         -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the writer refuses the result once any ledger holds a newer entry.
+        -- The writer reads the ledgers for that refusal inside its publish, after it has refreshed and before it appends the `Publish`, on every route a job's output takes to the log.
+        -- An entry that lands after that read is covered by the writer's next root, since an applied job's planned mark is kept as unrooted.
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is published.
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.

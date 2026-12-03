@@ -260,6 +260,25 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
 }
 
 #[tokio::test]
+async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it_came_back() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    cell.at(5_000);
+    child.transact(&put(5, 7, "another flush")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
+        .expect("the child's files offer a compaction");
+    let Some(JobReply::Built(built)) = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
+    assert!(!cell.storage.ledger_overtaken(CHILD, vec![DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
+
+    cell.at(6_000);
+    parent.transact(&erase(6, 2)).await.unwrap();
+    let refused = child.publish_derived(built, Some(request.ledger.clone())).await.unwrap_err();
+    assert_eq!(refused.code, crate::domain::erase_ledger::OVERTAKEN, "the publish itself reads the ledgers again");
+}
+
+#[tokio::test]
 async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_successor_scopes_to_it() {
     let cell = Cell::new();
     cell.at(1_000);

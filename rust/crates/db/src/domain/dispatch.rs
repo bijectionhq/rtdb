@@ -7,7 +7,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_identity::NodeId;
-use rtdb_index::{DerivedPublisher, catalog::Decision};
+use rtdb_index::catalog::Decision;
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
@@ -83,9 +83,11 @@ impl JobDispatcher {
         for request in requests {
             if cancellation.is_cancelled() { break; }
             match self.dispatch(request.clone()).await {
-                // A job planned before an entry some erase ledger of the chain now holds is planned again.
-                Ok(Some(JobReply::Built(_))) if self.storage.ledger_overtook(&request).await? => {}
-                Ok(Some(JobReply::Built(record))) => decisions.push(db_writer.publish_derived(record).await?),
+                // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
+                Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(record, request.ledger.clone()).await {
+                    Err(error) if error.code == super::erase_ledger::OVERTAKEN => {}
+                    decided => decisions.push(decided?),
+                },
                 Ok(Some(JobReply::NotOffered) | None) => {}
                 Err(error) => tracing::warn!(code = %error.code, "A job failed; the next pass plans it again"),
             }

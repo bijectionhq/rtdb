@@ -99,7 +99,7 @@ enum Command {
     Flush(Reply<Option<JournalPosition>>),
     Park(Reply<Parked>),
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
-    PublishDerived(Box<PublishRecord>, Reply<CatalogDecision>),
+    PublishDerived(Box<Derived>, Reply<CatalogDecision>),
     ReleaseHold { id: [u8; 16], reply: Reply<bool> },
 }
 
@@ -383,11 +383,25 @@ impl WritePipeline {
     }
 }
 
+/// A derived publication on its way to the log, with the erase ledgers of the lineage chain as its job was planned
+/// against them, where it was planned as a job: the writer refuses it once a ledger holds a newer entry.
+pub(crate) struct Derived {
+    pub(crate) record: PublishRecord,
+    pub(crate) planned: Option<rtdb_maintenance::jobs::LedgerMark>,
+}
+
+impl WritePipeline {
+    /// Publishes a job's output, planned against the chain's ledgers as `planned` records them.
+    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<CatalogDecision> {
+        self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned: Some(planned) }), reply)).await
+    }
+}
+
 /// Multi's derived publisher: a builder's publication is ordered between writes like a flush cut.
 #[async_trait::async_trait]
 impl DerivedPublisher for WritePipeline {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
-        self.request(|reply| Command::PublishDerived(Box::new(record), reply)).await
+        self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned: None }), reply)).await
     }
 }
 
@@ -728,18 +742,19 @@ async fn run(
                     let class = {
                         let database = database.lock().await;
                         let head = database.head();
-                        let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record).await.unwrap_or_else(|error| {
+                        let rewrite = rtdb_maintenance::cap_rewrite(&head.catalog, &head.meta, &record.record).await.unwrap_or_else(|error| {
                             tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
                             None
                         });
-                        DerivedClass::of(&record, |erase| database.erasure_deadline(erase), rewrite)
+                        DerivedClass::of(&record.record, |erase| database.erasure_deadline(erase), rewrite)
                     };
                     if let Err((_, reply)) = waiting.offer(class, record, reply) {
                         let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
                             "Derived publications are waiting for the flush cut in progress")));
                     }
                 } else {
-                    let result = Box::pin(async { database.lock().await.publish_derived(*record).await }).await;
+                    let Derived { record, planned } = *record;
+                    let result = Box::pin(async { database.lock().await.publish_derived(record, planned).await }).await;
                     let _ = reply.send(result);
                 }
             }
@@ -794,7 +809,8 @@ async fn finish_cut(
         {
             tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
-        let result = Box::pin(database.publish_derived(*record)).await;
+        let Derived { record, planned } = *record;
+        let result = Box::pin(database.publish_derived(record, planned)).await;
         let _ = reply.send(result);
     }
     if !resealed
@@ -854,7 +870,7 @@ const WAITING_CAPACITY: usize = 16;
 /// Passive: the bounded slot of derived publications a flush cut in progress holds back.
 #[derive(Default)]
 pub(super) struct Waiting {
-    entries: Vec<(DerivedClass, u64, Box<PublishRecord>, Reply<CatalogDecision>)>,
+    entries: Vec<(DerivedClass, u64, Box<Derived>, Reply<CatalogDecision>)>,
     arrivals: u64,
     #[cfg(test)]
     held: Arc<std::sync::atomic::AtomicUsize>,
@@ -862,8 +878,8 @@ pub(super) struct Waiting {
 
 impl Waiting {
     /// Holds `record` until the cut is published, or hands it back when the slot is full.
-    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<PublishRecord>, reply: Reply<CatalogDecision>)
-        -> std::result::Result<(), (Box<PublishRecord>, Reply<CatalogDecision>)>
+    pub(super) fn offer(&mut self, class: DerivedClass, record: Box<Derived>, reply: Reply<CatalogDecision>)
+        -> std::result::Result<(), (Box<Derived>, Reply<CatalogDecision>)>
     {
         if self.entries.len() >= WAITING_CAPACITY {
             return Err((record, reply));
@@ -876,7 +892,7 @@ impl Waiting {
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
-    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublishRecord>, Reply<CatalogDecision>)> {
+    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<Derived>, Reply<CatalogDecision>)> {
         let mut entries = std::mem::take(&mut self.entries);
         #[cfg(test)]
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
@@ -1905,7 +1921,7 @@ mod waiting_tests {
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
-        assert!(waiting.offer(class, record, oneshot::channel().0).is_ok());
+        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: None }), oneshot::channel().0).is_ok());
     }
 
     #[test]
@@ -1926,7 +1942,7 @@ mod waiting_tests {
         offer(&mut waiting, record(0, Some(Pos(3))), None);
         offer(&mut waiting, record(0, Some(Pos(4))), Some(Timestamp(10)));
         let admitted = waiting.drain().into_iter()
-            .map(|(class, record, _)| (class, record.publication().absorbs_erase))
+            .map(|(class, derived, _)| (class, derived.record.publication().absorbs_erase))
             .collect::<Vec<_>>();
         assert_eq!(admitted, [
             (DerivedClass::Erasure { deadline: Timestamp::MIN }, Some(Pos(3))),

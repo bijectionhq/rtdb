@@ -119,13 +119,11 @@ impl DomainStorage {
         super::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &self.lineage_chain(inc, catalog).await?).await
     }
 
-    /// Whether some erase ledger of `inc`'s lineage chain holds an entry newer than `request` was planned with, so that
-    /// its result may carry versions that entry erases into a new object.
-    pub(crate) async fn ledger_overtook(&self, request: &JobRequest) -> Result<bool> {
-        let inc = Uuid::from_bytes(request.incarnation);
-        let Some(catalog) = self.root_catalog(inc, request.root).await? else { return Ok(false) };
-        let chain = self.lineage_chain(inc, &catalog).await?;
-        super::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, &request.ledger).await
+    /// Whether some erase ledger of `inc`'s lineage chain through `ancestors` holds an entry newer than `planned`, so
+    /// that a job planned against `planned` may carry versions that entry erases into a new object.
+    pub(crate) async fn ledger_overtaken(&self, inc: Uuid, ancestors: Vec<Uuid>, planned: &LedgerMark) -> Result<bool> {
+        let chain = self.chain_of(inc, ancestors).await?;
+        super::erase_ledger::overtaken(self.store.as_ref(), self.domain.as_str(), &chain, planned).await
     }
 
     /// Every erase of `inc`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
@@ -346,12 +344,11 @@ impl MultiDatabase {
     /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
     pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
         match reply {
-            JobReply::Built(_) if self.options.domain_storage.ledger_overtook(request).await? => Ok(None),
             JobReply::Built(record) => {
-                let decision = self.publish_derived(record).await?;
-                if decision == Decision::Applied {
-                    self.masked_under(&request.ledger);
-                }
+                let decision = match self.publish_derived(record, Some(request.ledger.clone())).await {
+                    Err(error) if error.code == super::erase_ledger::OVERTAKEN => return Ok(None),
+                    decided => decided?,
+                };
                 // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
                 // leaves that to the next job or reclaim pass, and does not undo the publication.
                 if decision == Decision::Applied

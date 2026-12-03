@@ -21,6 +21,15 @@ pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;
 /// What one erased iid costs a database's read of its chain's ledgers: the iid, its `t_e` and the map's node share.
 pub const SUBJECT_BYTES: u64 = 64;
 
+/// The code a writer refuses a job's output with once a ledger of its chain holds an entry newer than the job was
+/// planned against.
+pub(crate) const OVERTAKEN: &str = "rtdb/publish-ledger-overtaken";
+
+pub(crate) fn overtaken_refusal() -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Conflict, OVERTAKEN,
+        "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
+}
+
 /// Refuses `Overloaded{erase}` once `subjects` erased iids cost more than `limit` bytes.
 fn within(subjects: usize, limit: u64) -> Result<()> {
     let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);

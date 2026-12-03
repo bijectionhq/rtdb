@@ -1693,10 +1693,10 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     let tenure = writer.authority().unwrap();
     let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let JobReply::Built(record) = built else { panic!("a built job") };
-    assert_eq!(writer.publish_derived(record.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
+    assert_eq!(writer.publish_derived(record.clone(), None).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.publish_derived(record).await.unwrap(), rtdb_index::catalog::Decision::Applied);
+    assert_eq!(writer.publish_derived(record, None).await.unwrap(), rtdb_index::catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());

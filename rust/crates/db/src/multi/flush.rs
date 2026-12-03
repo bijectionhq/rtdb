@@ -456,9 +456,20 @@ impl MultiDatabase {
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
     /// publishes the catalog alone if no rows wait to flush.
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
-    pub async fn publish_derived(&mut self, record: PublishRecord) -> Result<Decision> {
+    ///
+    /// A job's output, `planned` against the lineage chain's erase ledgers, is refused `rtdb/publish-ledger-overtaken`
+    /// when a ledger holds a newer entry, read here after the refresh rather than only when the job came back. An entry
+    /// that lands after this read is covered by this writer's next root, since an applied job's mark is kept unrooted.
+    pub async fn publish_derived(&mut self, record: PublishRecord, planned: Option<rtdb_maintenance::jobs::LedgerMark>) -> Result<Decision> {
         self.refresh().await?;
         let tenure = self.authority()?;
+        if let Some(planned) = &planned {
+            let ancestors = self.state().transactions.head().meta.ancestors().iter()
+                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+            if self.options.domain_storage.ledger_overtaken(self.options.database, ancestors, planned).await? {
+                return Err(crate::domain::erase_ledger::overtaken_refusal());
+            }
+        }
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
                 "A derived publication waits for the in-flight writes to apply"));
@@ -481,6 +492,9 @@ impl MultiDatabase {
         if decision == Decision::Applied {
             crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
+            if let Some(planned) = &planned {
+                self.masked_under(planned);
+            }
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(tenure).await {
                 tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");
