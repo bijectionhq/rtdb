@@ -378,9 +378,35 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - A writer opens with storage's `open_writer(Won)`.
 - Park is `park_cold`, then the due timers it returns, then `seal_parked`. `rtdb/park-unsettled` fails over to a new
   segment of the same node.
-- A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7).
+- A planned move (`release --to`, a drain) is two halves, because a seal installs only the sealer's own key: the old
+  writer stops, drains and fences its own segment (`CellLifecycle::move_writer`), then asks the target with the
+  `Takeover` peer request, and the target seals `Hot{old} → Hot{itself}`. Keepers let anyone fence a segment its
+  writer already fenced, so the target need not wait out `q`. If the target never takes over, the `awake` timer fails
+  the database over to a ranked node.
+- A failover opens through `Won::failover`, which walks the genesis predecessors to the newest root object.
+- A fork child's birth root is put (`rtdb_db::put_birth_root`) before its `Log::create`, on the hot path, the cold
+  path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
+- A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7,
+  `MultiDatabase::unflushed_bytes`).
 - The member record goes to `member/` with the node's writer key digest, which maps a `Hot` head's writer to an
   address.
+
+**The control process** (`multi/src/control.rs`, `rtdb-multi control`, role `control`). It serves the admin API over
+the peer protocol (`rtdb-multi admin --control ADDR --request JSON`): `create`, `drop`, `fork`, `restore` with
+`keep_undone`, `move` (pool move), `declare_loss` and `route`. It writes only `route/` (`cell::edge::Control`); every
+other step is a `cell::wire::Act` sent to a ranked node of the database's pool, which runs it on its own
+`CellLifecycle` under the pool's IAM grants and answers `Redirect` to the writer or `Elsewhere`. A declared loss is
+operator-only and carries termination evidence: at least two distinct segment keepers by id, the terminated
+instances, a statement and `confirmed`.
+
+**Readers moved onto the registers.**
+- Ingress resolves through `cell::edge::Edge` (`route/` → `name/` → ranked ring) and moves a redirect target to the
+  front of the cached ring.
+- Workers advertise `member/<pool>/` records with `role: worker`; writers dispatch jobs over them
+  (`residence::MemberWorkers`) and `rank` skips them.
+- `PoolFormatGate` reads `reads_up_to` from `member/<pool>/` through `records_format_gate`.
+- The waker arms a `due/` `erasure` timer in the node's pool.
+- Zone peers and the domain's collector read `member/<pool>/`.
 
 **Deleted in this phase.**
 - The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), tenure
@@ -389,30 +415,36 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - The old obligation machinery: `agent/owed.rs` (`OwedSink`, owed items, `owed_rank`, `tend`).
 - `--fork-depth` and every control-plane copy of the fork depth. Storage's root encoding and `fork_cold`
   (`rtdb/fork-depth`) own it.
-- `Role::Reconcile`, replaced by `Role::Control`.
+- `Role::Reconcile`, replaced by `Role::Control`; then `Role::Steward`.
+- The intent-state lifecycle: `multi/src/application.rs`, `application/{lifecycle,port}.rs`, `install.rs`,
+  `directory/src/names.rs` and `rtdb_lineage`'s name states, plans and nonces (`rtdb-lineage` keeps `Inc`, `Digest`
+  and `validate_deployment_name`).
+- The reconciler (`reconcile.rs`, `rtdb-multi reconcile`, `Forward`) and the `Lifecycle`, `Dispose` and `Destroy`
+  peer requests.
+- The old ingress walk and `candidates.rs`; `RosterWorkers`; the table-backed format gate, waker and zone peers.
+- The P4 `Table` trait, `FileTable` (`directory/src/file.rs`), the DynamoDB backend (`dynamo.rs`, feature `dynamodb`,
+  in `rtdb-directory` and `rtdb-multi`), `--table`, `--domain`, `--history-window` and the P4 member item writes.
+- In `journal-logkeeper`: the `FencedLog`/`TerminalLog` port (`port.rs`), `LogHandle::claim_serving`,
+  `HeadLin::{view, classify}` and the `Classification`/`HeadView` re-exports; the system trace's steward client and
+  its custody scenario.
 
-**Still to delete, in order.** Each needs the step before it.
-1. The intent-state lifecycle (`application/lifecycle.rs`, `directory/src/names.rs`, `rtdb_lineage`'s name states),
-   the reconciler (`reconcile.rs`, `rtdb-multi reconcile`, `Forward`) and the `Lifecycle` peer request: replace them
-   with `CellLifecycle` behind a `control` process.
-2. The old ingress walk (`ingress.rs`, `candidates.rs`): replace it with `cell::edge::Edge`.
-3. The worker roster over `worker#` (`RosterWorkers`), `PoolFormatGate` over `table.query_members`, the waker
-   (`waker.rs`) and the zone peers' table reads: move them to `member/` and `records_format_gate`.
-4. Then the P4 `Table` (`directory/src/lib.rs`, `file.rs`), the DynamoDB backend (`dynamo.rs`, feature `dynamodb`)
-   and `--table`.
-5. `KeeperStamps`/`NoStamps`, once storage drops `StampSource` from `domain_storage`. Then the keepers' claim, release
-   and stamp calls in `journal-logkeeper/src/lib.rs`, once no storage residence opens over a `LogHandle`.
-6. `Role::Steward`, still used by `journal-logkeeper`'s system-trace fixture.
+**What remains, and why.**
+- `LogHandle::{claim, release}` and `Keepers::stamp`: storage still opens scratch databases over a `LogHandle`, and
+  `db` tests and `node/src/multi_serving/cell.rs` call claim and release.
+- `KeeperStamps`/`NoStamps` (`multi/src/residence.rs`): `rtdb_server::multi::domain_storage` still takes a
+  `StampSource`.
+- Logkeeper's own kernel `Role::Steward` in the system-trace fixture: it is Logkeeper's administrator, which
+  `init_keeper_journal` needs, not an RTDB role. The fixture's `rtdb-tenure` use (the trace's tenure session) stays
+  with it.
 
 **Open: TODO(r4-api).**
-- Logkeeper's head register: `cell::logkeeper_logs` answers `Unavailable`, so the node serves nothing yet.
-- `Log::genesis(segment).predecessor`, for a failover's tail.
-- `DomainStorage::newest_root`.
-- A `lost/` reader for `may_serve`.
-- `DomainStorage::residence` without a `LogHandle`.
-- A seal that admits the cold restore's `through + 1`.
-- `End{lost}` without a quorum fence.
-- A measure of unflushed bytes.
+- Logkeeper's head register: `cell::logkeeper_logs` answers `Unavailable` until the r4 `Log` (Logkeeper `e296a974`)
+  is wired through the journal-logkeeper mirror, which storage owns.
+- `Next::End{lost: true, evidence}`: pass the operator's `LossEvidence{keepers, statement}` once the mirror carries
+  the field (Logkeeper refuses `UnprovenLoss` without it).
+- The memory mirror's fence rule: Logkeeper lets anyone in scope fence a segment its writer already fenced; the
+  mirror's `may_fence` refuses until the writer is silent, so a planned move's takeover is refused there.
+- `StampSource` in `domain_storage`.
 
 ## Crate map
 
@@ -420,12 +452,12 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 | --- | --- | --- |
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
-| `rtdb-directory` | P4: the one table, name states and transitions | none |
-| `rtdb-tenure` | Writer session, `plan`/`Classification`, the `FencedLog` port | none |
-| `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `LogHandle`, `HeadLin`, proofs | `rtdb-identity`, `rtdb-tenure`, Logkeeper `main` |
-| `rtdb-lineage` | `Inc`, nonces, the pure lifecycle `plan` | `rtdb-directory` |
+| `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
+| `rtdb-tenure` | The writer session the system trace models | none |
+| `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `LogHandle`, `HeadLin`, the `log::Log` mirror, proofs | `rtdb-identity`, Logkeeper `main` |
+| `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
-| `rtdb-multi` | Processes `node`, `worker`, `ingress`, `reconcile`: agent, relay, ingress, reconciler, lifecycle | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
+| `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
 | `rtdb-simulation` | Session splice simulation | `rtdb-multi` |
 
 ## Names storage must adopt (rtdb-3c)
@@ -536,6 +568,13 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **`keep_undone` forks have no name.** The kept incarnation is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
 - **A restore drops the holding.** The holder releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
 - **Items written as `restoring`.** A name item left in the old `Restoring` state no longer deserializes. None should exist before the cutover runs.
+- **No history-window or restore-point requests.** `SetHistoryWindow` and `RestorePoints` went with the intent-state
+  lifecycle, and `--history-window` with it; a database keeps the window storage's fold gives it until the admin API
+  grows these.
+- **Workers occupy ring slots.** `rank` reads `k` ring members and then drops workers, so a pool with many workers
+  ranks fewer than `k` nodes for some databases.
+- **A wake for a moved descendant is a no-op.** The waker arms a timer in the node's own pool; a descendant moved to
+  another pool has a head that is `End{successor}` there, and the parent's next reclaim pass asks again.
 - **History windows of names bound before O7.** The window is written to the log only before a name goes `Live` and by `SetHistoryWindow`. A name that was already `Live` before this change has `history_window_secs = None` and a log window of zero, which keeps no history, until someone sends it `SetHistoryWindow`. A one-off sweep over the existing names would close this gap. Fork children that were woken first by their `detach` item are no longer a gap: they are bound only after their window is applied.
 - **Erasure deadlines after a crash.** The commit-time arm closes the window in which an obligation could arise after the last tend and be lost to a crash. The gap remains only when that arm fails. Storage then raises `rtdb_obligation_arm_failed` and still acknowledges the commit, and `tend` (every `TEND_EVERY`) is the backstop. A crash before the next tend leaves the obligation unarmed until something next activates the database. Overlapping arms (two commit-time arms, or one beside `tend` or a park) no longer leave an older set's times in the table: each write is conditioned on its fold's `through`, so the newest fold wins whichever lands last.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
