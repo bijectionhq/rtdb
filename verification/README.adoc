@@ -324,7 +324,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `verus/repair_archive_custody` checks the production membership and closed-region guard.
   Native replays cover recapture, transfer from original repair custody, and local maintenance held across cancellation.
 * `tla/SourceRetirementSettlement.tla` compares exact-version and serialized-path reclamation when work can complete after its submitting task stops.
-* `tla/ExactRetirementRetry.tla` checks settlement with two outstanding requests for one version and up to two replacement versions.
+* The exact retirement configuration checks settlement with two outstanding requests for one version and up to two replacement versions.
+  The safety checks preserve replacements and keep older data hidden. link:tla/RTDBReclaim-exact-retirement-retry.cfg[Exact retirement]
+  A reachability check completes an outstanding removal after settlement. link:rtdb/evidence/W3-exact-provider-attempts-landed.md[Retry checks]
   The link:rtdb/RTDB/Reclaim/Provider.lean[provider removal laws] prove idempotence and preservation of other versions for arbitrary keys and versions.
   A loopback S3 replay checks the version-qualified request, verifies continued listing, and requires an exact negative observation before reporting success.
 * `verus/shared_reference_revision` checks the lineage revision arithmetic and settlement predicates used by the directory implementations.
@@ -375,7 +377,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The native scan replay checks the exact worker admission and I/O lifetime against separately weakened production source.
 * The catalog publication configuration compares a jointly captured cut with progress inferred from replica delivery, a later sample or a transaction basis. link:tla/RTDBReclaim-catalog-cut.cfg[Catalog publication].
   It checks the claim that an admitted snapshot can still read its dependencies when collection moves ahead.
-* `tla/RetirementPublication.tla` checks a certificate published after installation with a matching admission floor and an identity-scoped provider deletion.
+* The retirement publication configuration checks a certificate published after installation with a matching admission floor and an identity-scoped provider deletion. link:tla/RTDBReclaim-retirement-publication.cfg[Retirement publication] · link:rtdb/evidence/W3-retirement-publication-repair-anchor-landed.md[Publication and repair checks]
   The reclamation proof checks the native decision to acknowledge a removal after installed read-back and exclusion of its trie keys. link:verus/reclaim_kernel/area.json[Reclamation proof and controls]
   The native replay checks include a control that sends the acknowledgement during application, before the prefix is published.
   The proof also checks the receipt's journal and its order relative to the persisted selection cut.

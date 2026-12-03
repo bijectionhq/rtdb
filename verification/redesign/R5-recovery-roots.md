@@ -111,10 +111,9 @@ Production cutover requires checkpoint enumeration and collection to use the all
 The model assumes durable publication and a monotone serving head.
 The block-era installer checked the exact current head and export before publishing the anchor.
 The local collector keeps the filesystem recovery gate through the deletion decision and effect.
-[The bounded TLC model](../tla/RepairAnchorRetention.tla) includes three block indices and checkpoint catalog, table and offload files at each index.
-It distinguishes the visible anchor from its last durable value.
-The check explores 5,766 states and rejects late admission of an older cut, removal without the anchor check, an acknowledged anchor lost on restart, and removal based on an unsynchronized successor.
-It reaches physical removal of an older offload after advancing the anchor and restarting.
+The bounded repair anchor configuration distinguishes the visible anchor from its last durable value and requires every file in both required suffixes to remain readable. [Repair anchor configuration](../tla/RTDBReclaim-repair-anchor-retention.cfg)
+The controls reject late admission of an older cut, removal without the anchor check, an acknowledged anchor lost on restart, and removal based on an unsynchronized successor.
+The reachability cases admit a removal after anchor advance and reach deletion using a grant issued before restart. [Landed repair checks](../rtdb/evidence/W3-retirement-publication-repair-anchor-landed.md)
 The historical native regression ran the collector, repaired to an older target using its offloaded transaction, and observed removal after anchoring a newer export.
 The rebuild selected the persisted anchor under the original journal lock.
 The archived Verus proof checks monotone same-journal anchor replacement, exact receipt comparison and synchronized collection. [Local anchor evidence](../rtdb/evidence/W9-local-repair-anchor.md)
