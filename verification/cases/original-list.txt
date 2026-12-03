@@ -211,7 +211,6 @@ lean-observed-clock-and-retry-allow-regressed-clock
 lean-observed-clock-and-retry-baseline
 lean-observed-clock-and-retry-erase-current-outcome
 lean-observed-clock-and-retry-keep-expired-rows
-lean-observed-clock-and-retry-report-projected-time
 lean-observed-clock-and-retry-rerun-original
 lean-outer-join-accept-unknown
 lean-outer-join-baseline

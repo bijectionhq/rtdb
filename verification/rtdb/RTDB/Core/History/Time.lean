@@ -269,6 +269,10 @@ theorem ordered_projection_preserves_the_unsmoothed_observation
     cases assigned
     exact ⟨rfl, advances⟩
 
+theorem stale_observation_survives_assignment :
+    observeAndAssign (some 30) 29 = .ok ⟨29, 31⟩ := by
+  rfl
+
 theorem cut_is_time (batchTime : Nat → Int)
     (strict : ∀ {earlier later}, earlier < later → batchTime earlier < batchTime later)
     (position cut : Nat) :

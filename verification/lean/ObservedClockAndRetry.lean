@@ -2,23 +2,6 @@ import Std
 
 namespace RTDB.ObservedClockAndRetry
 
-structure Commit where
-  position : Nat
-  observed : Int
-  projected : Int
-
-def resolve (previous : Commit) (position : Nat) (sample : Int) : Commit :=
-  ⟨position, sample, max sample (previous.projected + 1)⟩
-
-theorem ordered_projection_preserves_the_unsmoothed_observation
-    (previous : Commit) (position : Nat) (sample : Int)
-    (later : previous.position < position) :
-    previous.position < (resolve previous position sample).position ∧
-    previous.projected < (resolve previous position sample).projected ∧
-    (resolve previous position sample).observed = sample := by
-  simp [resolve, later]
-  omega
-
 inductive Terminal where
   | aborted
   | committed
@@ -131,7 +114,6 @@ theorem accepted_outcome_cannot_erase_its_current_attempt
   have admitted := List.all_eq_true.mp accepted.2 (.erase current) erased
   simp [matchesAttempt] at admitted
 
-#print axioms ordered_projection_preserves_the_unsmoothed_observation
 #print axioms observing_expiry_is_irreversible
 #print axioms the_first_terminal_outcome_survives_all_other_attempts
 #print axioms same_body_redeems_the_original_terminal_outcome

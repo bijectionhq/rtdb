@@ -13,24 +13,8 @@
       "order": 24,
       "name": "lean-observed-clock-and-retry-baseline",
       "expect": {
-        "axiom_reports": 8
+        "axiom_reports": 7
       }
-    },
-    {
-      "order": 25,
-      "name": "lean-observed-clock-and-retry-report-projected-time",
-      "expect": {
-        "failed_theorems": [
-          "ordered_projection_preserves_the_unsmoothed_observation"
-        ]
-      },
-      "mutations": [
-        {
-          "file": "verification/lean/ObservedClockAndRetry.lean",
-          "find": "⟨position, sample, max sample (previous.projected + 1)⟩",
-          "replace": "⟨position, max sample (previous.projected + 1), max sample (previous.projected + 1)⟩"
-        }
-      ]
     },
     {
       "order": 26,
