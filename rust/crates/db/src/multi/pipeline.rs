@@ -336,36 +336,9 @@ impl WritePipeline {
 
     /// Admits a linearizable read under the seal: it runs between commit
     /// groups, and returns only once the residence covers every commit
-    /// (`MultiDatabase::confirm_linearizable`).
+    /// (`MultiDatabase::confirm_fresh_read`).
     pub async fn confirm_read(&self) -> Result<()> {
         self.request(Command::ConfirmRead).await
-    }
-
-    /// Binds an adapter Submit exchange to the settled writer and the virtual log's root genesis.
-    pub async fn bind_adapter_writer(
-        &self,
-        root_genesis: &rtdb_stream_journal::Genesis,
-    ) -> Result<(rtdb_types::kernel::Incarnation, rtdb_types::kernel::Epoch)> {
-        let _settlement = self.append_settlement.lock().await;
-        self.database
-            .lock()
-            .await
-            .capture_adapter_writer(root_genesis)
-            .await
-    }
-
-    /// Captures the selected journal position, bounded head and root under append settlement.
-    pub async fn capture_adapter_read(
-        &self,
-        root_genesis: &rtdb_stream_journal::Genesis,
-        at: Option<Lsn>,
-    ) -> Result<super::AdapterReadView> {
-        let _settlement = self.append_settlement.lock().await;
-        self.database
-            .lock()
-            .await
-            .capture_adapter_read(root_genesis, at)
-            .await
     }
 
     /// The applied head and key generation, under the same settled append boundary that the journal confirms.
@@ -375,19 +348,8 @@ impl WritePipeline {
         if !matches!(database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        database.confirm_linearizable().await?;
+        database.confirm_fresh_read().await?;
         Ok((database.head(), database.state().generation))
-    }
-
-    /// `confirmed_head`, with the newest announced root read under the same lock, so a reader leases the root its head reads.
-    pub async fn confirmed_head_with_root(&self) -> Result<(HeadState, u64, Option<rtdb_maintenance::jobs::JobRoot>)> {
-        let _settlement = self.append_settlement.lock().await;
-        let mut database = self.database.lock().await;
-        if !matches!(database.role(), Role::Writer(_)) {
-            return Err(no_writer());
-        }
-        database.confirm_linearizable().await?;
-        Ok((database.head(), database.state().generation, database.job_root()))
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
@@ -684,7 +646,7 @@ async fn run(
                 let _ = reply.send(Ok(()));
             }
             Command::ConfirmRead(reply) => {
-                let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
+                let result = Box::pin(async { database.lock().await.confirm_fresh_read().await.map(|_| ()) }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown { reply } => {

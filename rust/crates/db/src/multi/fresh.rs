@@ -111,6 +111,53 @@ impl MultiDatabase {
         self.fresh = Some(probe);
     }
 
+    /// Makes this residence's state cover every commit up to now, or refuses: what a linearizable read and a lookup
+    /// that must see every commit wait on. It never guesses; a query that cannot be answered refuses.
+    ///
+    /// - **A reader** with a probe asks the head's segment ([`MultiDatabase::confirm_fresh`]).
+    /// - **A writer on the head register** pays one query on its own segment: a fenced segment withdraws it, and its
+    ///   applied state must reach a committed target.
+    /// - **A writer under a keepers claim**, the path the test cells still drive, must still hold its tenure at a head
+    ///   equal to its acknowledged prefix; a reader without a probe catches up to the keepers head.
+    pub(super) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
+        if self.writer.is_none() && let Some(probe) = self.fresh.clone() {
+            return self.confirm_fresh(&probe).await;
+        }
+        if let Some(seat) = self.stream.seat().cloned() {
+            let query = seat.log.query(seat.segment).await.map_err(log_anomaly)?;
+            if query.fenced {
+                self.tenure = None;
+                self.withdraw_writer();
+                return Err(super::no_writer());
+            }
+            if !query.answers_at(self.state().head) {
+                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fresh-uncommitted",
+                    "The writer's own segment has not committed what it accepted"));
+            }
+            return Ok(query.target);
+        }
+        let head = self.stream.head_lin().await.map_err(super::journal_error)?;
+        if head.ended {
+            self.tenure = None;
+            self.withdraw_writer();
+            return Err(Anomaly::gone("The database journal has ended"));
+        }
+        if let Some(writer) = self.writer.as_ref().filter(|writer| !writer.recovering) {
+            let (tenure, acknowledged) = (writer.tenure, writer.acknowledged);
+            if !head.holds(tenure.epoch) {
+                self.tenure = None;
+                self.withdraw_writer();
+                return Err(super::no_writer());
+            }
+            if head.head != acknowledged {
+                return Err(super::no_writer());
+            }
+            return Ok(head.head);
+        }
+        self.catch_up(head.head).await?;
+        Ok(head.head)
+    }
+
     /// A reader's fresh read: the cut the head's segment answers at, with local state caught up to it.
     pub(super) async fn confirm_fresh(&mut self, probe: &FreshProbe) -> Result<Lsn> {
         let cut = probe.cut().await?;

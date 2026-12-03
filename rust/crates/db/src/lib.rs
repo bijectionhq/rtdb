@@ -25,5 +25,4 @@ pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;
 pub use multi::StoreReadTurn;
-pub use multi::AdapterReadView;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};

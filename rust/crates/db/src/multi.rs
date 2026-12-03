@@ -48,8 +48,6 @@ pub use fresh::{FreshCut, FreshProbe};
 pub mod due;
 pub(crate) mod hold;
 mod pipeline;
-mod read_fence;
-pub use read_fence::AdapterReadView;
 mod rotation;
 mod scratch_lease;
 mod replay_protection;
@@ -620,7 +618,7 @@ impl MultiDatabase {
     }
 
     pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        self.confirm_linearizable().await?;
+        self.confirm_fresh_read().await?;
         Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
     }
 
