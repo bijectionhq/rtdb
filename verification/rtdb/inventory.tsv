@@ -37,13 +37,13 @@ rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_record_opening	verus	r
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_pages	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_prefix	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	retire	eg-multi-holder	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
+rust/crates/db/src/db_log/replay_order.rs	fold	verus	keep	eg-multi-holder	fold	design	active
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_record_opening	verus	retire	eg-multi-holder	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 3c2871af61	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_replay_pages	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_replay_prefix	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	retire	eg-multi-holder	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
-rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	eg-multi-holder	fold	design	active
 rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	eg-multi-holder	fold	design	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_held_index_apply	verus	retire	eg-multi-holder	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired

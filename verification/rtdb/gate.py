@@ -31,7 +31,7 @@ TARGETS.update({
     )
 })
 READINESS_FEATURES = {
-    "rtdb-journal-logkeeper": {"dst"},
+    "rtdb-logkeeper": {"dst"},
     "rtdb-db": {"dst"},
     "rtdb-node": {"multi"},
     "rtdb-multi": {"dst"},

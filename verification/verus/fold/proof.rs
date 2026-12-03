@@ -44,7 +44,7 @@ mod recovery_promotion;
 #[path = "../../../rust/crates/replication/src/readback_identity.rs"]
 mod readback_identity_boundary;
 
-#[path = "../../../rust/crates/db/src/journal/replay_order.rs"]
+#[path = "../../../rust/crates/db/src/db_log/replay_order.rs"]
 mod replay_order;
 
 mod snapshot_publication;

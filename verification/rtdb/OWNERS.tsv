@@ -79,11 +79,11 @@ rust/crates/index/src/trie_catalog/edges.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/naming.rs	r-w3-storage
 rust/crates/index/src/trie_catalog/restore.rs	r-w2-replication
 rust/crates/java-date/**	r-w2-replication
-rust/crates/journal-logkeeper/**	lk-w9
 rust/crates/kafka/**	r-w2-replication
 rust/crates/keyhome/**	r-w7-erase
 rust/crates/keystore-file/**	r-w7-erase
 rust/crates/lineage/**	eg-multi-holder
+rust/crates/logkeeper/**	lk-w9
 rust/crates/maintenance/**	r-w5-compaction
 rust/crates/maintenance/src/allocation.rs	r-w3-storage
 rust/crates/maintenance/src/artefact.rs	r-w3-storage
