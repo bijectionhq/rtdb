@@ -8,6 +8,8 @@ publish.workspace = true
 
 [features]
 dst = ["rtdb-types/dst", "rtdb-stream-journal/dst"]
+# The `LogCell` test harness, for crates that test over a memory head register.
+test-util = ["rtdb-stream-journal/testing"]
 
 [dependencies]
 async-trait.workspace = true
@@ -46,7 +48,8 @@ zstd.workspace = true
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
-journal-contract.workspace = true
+# The integration tests drive the `LogCell` harness.
+rtdb-db = { path = ".", features = ["test-util"] }
 rtdb-directory.workspace = true
 rtdb-storage = { workspace = true, features = ["test-grants"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }

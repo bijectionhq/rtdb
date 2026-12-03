@@ -20,6 +20,8 @@ pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkFrom, ForkPoint, RestorableRange};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_cold, newest_root, put_birth_root};
 pub use multi::{ColdParked, FreshCut, FreshProbe, Won, due::{Due, DueKind}};
+#[cfg(any(test, feature = "test-util"))]
+pub use multi::LogCell;
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;

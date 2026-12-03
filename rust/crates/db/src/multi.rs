@@ -45,6 +45,10 @@ mod park;
 pub use park::ColdParked;
 mod fresh;
 pub use fresh::{FreshCut, FreshProbe};
+#[cfg(any(test, feature = "test-util"))]
+mod log_cell;
+#[cfg(any(test, feature = "test-util"))]
+pub use log_cell::LogCell;
 pub mod due;
 pub(crate) mod hold;
 mod pipeline;
