@@ -30,6 +30,7 @@ pub(crate) enum Applied { Transaction(Arc<TransactionResult>), Control, Publicat
 
 pub(crate) struct AppendStamp {
     pub sequence: TermSequence,
+    pub position: Pos,
     pub fingerprint: Option<ReplicaFingerprint>,
     pub chained: bool,
 }
@@ -97,9 +98,8 @@ impl PendingWrite {
     }
     pub fn append_stamp(&self) -> Option<&AppendStamp> { self.append.get() }
     pub fn sequence(&self) -> Option<TermSequence> { self.append_stamp().map(|stamp| stamp.sequence) }
-    fn stamp_append(&self, sequence: TermSequence, frame: &[u8], chained: bool) -> Result<()> {
-        let fingerprint = matches!(&self.body, WriteBody::Resolved(..)).then(|| fingerprint(frame));
-        self.append.set(AppendStamp { sequence, fingerprint, chained })
+    fn stamp_append(&self, sequence: TermSequence, position: Pos, fingerprint: Option<ReplicaFingerprint>, chained: bool) -> Result<()> {
+        self.append.set(AppendStamp { sequence, position, fingerprint, chained })
             .map_err(|_| Anomaly::fault("rtdb.replication/invalid-transition", "Pending replica write was submitted twice"))
     }
     pub fn finish(&self, result: Result<Applied>) { if let Some(completion) = self.completion.lock().take() { let _ = completion.send(result); } }
@@ -292,7 +292,10 @@ impl ReplicaAppender {
         if let WriteBody::Kernel(body) = &write.body {
             // Appended durably and in turn: the next kernel frame's `prev` is this one's stored chain.
             let frame = ChainedReplicaFrame { header: self.header, term: self.term, sequence, body: body.clone() };
-            let _ = write.append.set(AppendStamp { sequence, fingerprint: None, chained: true });
+            if let Err(error) = write.stamp_append(sequence, pos, None, true) {
+                request.fail(error.clone());
+                return Some(Err(error));
+            }
             let appended = tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => { request.fail(term_ended()); return Some(Ok(())); }
@@ -369,7 +372,10 @@ impl ReplicaAppender {
         let memory = interactive.map_or(&self.memory, |publication| &publication.io);
         let header = self.logs.chains_replica(body).then_some(self.header);
         let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), body, header, || (self.clock)(), allow_offload,
-            |body| write.stamp_append(sequence, body, header.is_some()), memory);
+            |body| {
+                let expected = matches!(&write.body, WriteBody::Resolved(..)).then(|| fingerprint(body));
+                write.stamp_append(sequence, pos, expected, header.is_some())
+            }, memory);
         let enqueued = observe_enqueue(enqueue, &self.cancellation, receipts).await;
         drop(_copy_reservation);
         match enqueued {

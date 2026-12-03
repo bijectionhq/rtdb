@@ -64,8 +64,14 @@ impl ReplicationDriver {
         else {
             return Ok(());
         };
-        if record.envelope.term_sequence.and_then(|sequence| leader.pending_retirement_at(sequence)).is_some() {
-            return Err(invalid("Read-back changed the writer's table retirement"));
+        if let Some(expected) = record.envelope.term_sequence.and_then(|sequence| leader.pending_at(sequence)) {
+            if matches!(&expected.body, WriteBody::Kernel(_)) {
+                return Err(invalid("Read-back changed the writer's kernel record"));
+            }
+            let at = crate::open::kernel_position(record.metadata.position, &self.logs)?;
+            if expected.append_stamp().is_none_or(|stamp| stamp.position != at) {
+                return Err(invalid("Read-back changed the writer's reserved position"));
+            }
         }
         let expected_serving = leader.pending_serving_at(record.envelope.term_sequence);
         let observed_serving = match &record.envelope.message {

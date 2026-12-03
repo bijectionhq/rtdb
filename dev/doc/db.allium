@@ -43,6 +43,7 @@
 -- Bounded replica read-back advances the chain using the provider's exact stored-frame digest and checks the authenticated selector.
 -- When the provider attests an ordinary replica frame's selector, replay checks its term and sequence before applying the frame or completing a pending write.
 -- An admitted chained transaction contributes its stored-frame digest to the next record's predecessor.
+-- A writer applies a pending kernel record only when read-back agrees with its reserved position and exact body.
 -- The writer waits for the durable stored digest of each chained append before encoding its successor.
 -- An offloaded chained write stores its ordinary outcome separately and links the stored reference frame.
 -- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.

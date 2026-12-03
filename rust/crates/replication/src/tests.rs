@@ -561,6 +561,53 @@ async fn db_op_retirement_holds_source_resolution_until_exact_read_back() {
 }
 
 #[tokio::test]
+async fn admission_refuses_a_moved_or_substituted_pending_kernel_record() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_types::kernel::Removed;
+
+    for (offset_delta, body) in [
+        (1, ChainedBody::Removed(Removed { names: vec![] })),
+        (0, ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION }),
+    ] {
+        let config = ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() };
+        let mut fixture = fixture(config, 1 << 20).await;
+        fixture.promote_with_installed_format().await;
+        let catalog_at = fixture.driver.fold.catalog().at();
+        let (completion, mut result) = oneshot::channel();
+        fixture.driver.command(super::Command::Remove {
+            term: Term(1), removed: Removed { names: vec![] }, completion,
+        }).await.unwrap();
+
+        let mut tail = fixture.replica.tail(LogOffset(-1)).await.unwrap();
+        let record = tail.poll(Duration::from_secs(5)).await.unwrap().pop().unwrap();
+        let mut frame = ChainedReplicaFrame::decode(record.payload).unwrap();
+        frame.body = body;
+        let metadata = LogMetadata {
+            offset: LogOffset(record.metadata.offset.0 + offset_delta),
+            ..record.metadata
+        };
+        let payload = frame.encode().unwrap();
+        let attestation = ReplicaFrameAttestation {
+            digest: rtdb_storage::log::stored_frame_digest(&payload),
+            authenticated: None,
+        };
+        let error = fixture.driver.consume_record(
+            LogRecord::new(metadata, payload.into()), Some(attestation), None,
+        ).await.unwrap_err();
+        let expected = if offset_delta == 0 {
+            "Read-back changed the writer's kernel record"
+        } else {
+            "Read-back changed the writer's reserved position"
+        };
+        assert_eq!(error.message.as_deref(), Some(expected));
+        assert_eq!(fixture.driver.fold.catalog().at(), catalog_at);
+        assert!(matches!(result.try_recv(), Err(Empty)));
+        fixture.driver.demote().await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
     let options = || LocalLogOptions { maximum_message_bytes: 1 << 20, queue_capacity: 2 };

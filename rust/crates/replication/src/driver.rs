@@ -516,6 +516,9 @@ impl LeaderState {
         }
     }
     fn accepting_commands(&self) -> bool { self.accepting() && self.waiting_strict_source.is_none() }
+    fn pending_at(&self, sequence: TermSequence) -> Option<&PendingWrite> {
+        self.pending.iter().find(|write| write.sequence() == Some(sequence)).map(Arc::as_ref)
+    }
     fn pending_serving_at(&self, sequence: Option<TermSequence>) -> Option<&proto::NoOp> {
         let sequence = sequence?;
         self.pending.iter().find_map(|write| {

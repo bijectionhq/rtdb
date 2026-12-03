@@ -387,6 +387,14 @@ impl ReplicationDriver {
             .as_ref()
             .filter(|leader| leader.term == frame.term)
         {
+            if let Some(pending) = leader.pending_at(frame.sequence) {
+                if !matches!(&pending.body, WriteBody::Kernel(expected) if expected == &frame.body) {
+                    return Err(invalid("Read-back changed the writer's kernel record"));
+                }
+                if pending.append_stamp().is_none_or(|stamp| stamp.position != at) {
+                    return Err(invalid("Read-back changed the writer's reserved position"));
+                }
+            }
             let observed_retirement = match &frame.body {
                 ChainedBody::DropTables(batch) => Some(batch),
                 _ => None,
