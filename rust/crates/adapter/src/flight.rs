@@ -264,8 +264,13 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
 /// Hold orders a durable feed root.
 /// Handoff runs through the epoch-fenced writer port.
 #[async_trait::async_trait]
-pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend {
+pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend + ChangesBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
+}
+
+/// The selected change feed on one authenticated database route.
+#[async_trait::async_trait]
+pub trait ChangesBackend: Send + Sync + 'static {
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
     /// marker and never a page. `rtdb_index::fold_meta::FoldMeta::feed_restore` decides which over the snapshot's fold.
@@ -350,6 +355,21 @@ pub fn handoff_exchange(
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         handoff(bound, &backend, frame, &options).await
+    }))
+}
+
+/// Serve one admitted Changes exchange on the route bound to `bound`.
+pub fn changes_exchange(
+    bound: DatabaseId,
+    backend: impl ChangesBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if Verb::from_frame(&first)? != Verb::Changes {
+        return Err(Status::unimplemented("expected adapter Changes command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        changes(bound, &backend, frame, &options).await
     }))
 }
 
@@ -589,54 +609,7 @@ async fn unary(
     options: &IpcWriteOptions,
 ) -> Result<FlightData, Status> {
     match verb {
-        Verb::Changes => {
-            use proto::changes_reply::Outcome;
-            let request: proto::ChangesRequest = decode_control(frame)?;
-            validate::changes(&request)?;
-            let wait =
-                Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
-            let polled = match bound.admit(&request.database_id) {
-                Ok(()) => {
-                    poll_changes(
-                        wait,
-                        |wait| backend.changes(&request, wait),
-                        |observed| backend.wait_for_changes(&request, observed),
-                    )
-                    .await
-                }
-                Err(rebound) => Err(rebound),
-            };
-            let (outcome, rows) = match polled {
-                Ok(ChangeResponse::Page(page, rows)) => {
-                    validate::change_page(&page, &rows, &request)?;
-                    (Outcome::Page(page), rows)
-                }
-                Ok(ChangeResponse::Restored {
-                    cap,
-                    at,
-                    cap_time_micros,
-                }) => {
-                    // A cursor in [cap, at) receives the marker whatever its requested through.
-                    if cap > request.after || request.after >= at {
-                        return Err(Status::internal("invalid adapter changes restore position"));
-                    }
-                    let restored = proto::ChangesRestored {
-                        cap: Some(cap),
-                        at: Some(at),
-                        cap_time_micros,
-                    };
-                    (Outcome::Restored(restored), Rows::empty())
-                }
-                Err(reason) => (Outcome::Refusal(refusal(reason)), Rows::empty()),
-            };
-            encode_frame(
-                proto::ChangesReply {
-                    outcome: Some(outcome),
-                },
-                rows,
-                options,
-            )
-        }
+        Verb::Changes => changes(bound, backend, frame, options).await,
         Verb::Hold => hold(bound, backend, frame, options).await,
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
@@ -645,6 +618,60 @@ async fn unary(
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
     }
+}
+
+async fn changes(
+    bound: DatabaseId,
+    backend: &impl ChangesBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::changes_reply::Outcome;
+    let request: proto::ChangesRequest = decode_control(frame)?;
+    validate::changes(&request)?;
+    let wait =
+        Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
+    let polled = match bound.admit(&request.database_id) {
+        Ok(()) => {
+            poll_changes(
+                wait,
+                |wait| backend.changes(&request, wait),
+                |observed| backend.wait_for_changes(&request, observed),
+            )
+            .await
+        }
+        Err(rebound) => Err(rebound),
+    };
+    let (outcome, rows) = match polled {
+        Ok(ChangeResponse::Page(page, rows)) => {
+            validate::change_page(&page, &rows, &request)?;
+            (Outcome::Page(page), rows)
+        }
+        Ok(ChangeResponse::Restored {
+            cap,
+            at,
+            cap_time_micros,
+        }) => {
+            // A cursor in [cap, at) receives the marker whatever its requested through.
+            if cap > request.after || request.after >= at {
+                return Err(Status::internal("invalid adapter changes restore position"));
+            }
+            let restored = proto::ChangesRestored {
+                cap: Some(cap),
+                at: Some(at),
+                cap_time_micros,
+            };
+            (Outcome::Restored(restored), Rows::empty())
+        }
+        Err(reason) => (Outcome::Refusal(refusal(reason)), Rows::empty()),
+    };
+    encode_frame(
+        proto::ChangesReply {
+            outcome: Some(outcome),
+        },
+        rows,
+        options,
+    )
 }
 
 async fn handoff(

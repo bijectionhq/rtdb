@@ -28,6 +28,10 @@ use tokio_util::sync::CancellationToken;
 pub(crate) mod adapter_read;
 #[cfg(feature = "multi")]
 pub use adapter_read::{AdapterRange, AdapterRows};
+#[cfg(feature = "multi")]
+pub(crate) mod adapter_changes;
+#[cfg(feature = "multi")]
+pub use adapter_changes::{ADAPTER_CURSOR_EXPIRED, AdapterChange, AdapterChanges, AdapterTouch};
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
@@ -531,6 +535,21 @@ pub trait ServingDriver: Send + Sync {
         &self, _ranges: Vec<AdapterRange>, _at: Option<u64>, _cancellation: &CancellationToken,
     ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))
+    }
+
+    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
+    #[cfg(feature = "multi")]
+    async fn adapter_changes(
+        &self, _table: TableRef, _ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, _after: u64, _through: Option<u64>,
+        _cancellation: &CancellationToken,
+    ) -> Result<AdapterChanges> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
+    }
+
+    /// Waits until this database applies a position above `observed`, including one applied before the call.
+    #[cfg(feature = "multi")]
+    async fn adapter_wait_applied(&self, _observed: u64, _cancellation: &CancellationToken) -> Result<()> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
     }
 
     /// The writer an adapter exchange binds: the journal and tenure epoch this residence appends under.

@@ -222,7 +222,10 @@ impl Backend for TestBackend {
         };
         Ok(stream::iter(chunks).boxed())
     }
+}
 
+#[async_trait::async_trait]
+impl ChangesBackend for TestBackend {
     async fn changes(
         &self,
         request: &proto::ChangesRequest,

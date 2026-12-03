@@ -777,6 +777,28 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
+    async fn adapter_changes(
+        &self, table: TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, after: u64, through: Option<u64>,
+        _cancellation: &CancellationToken,
+    ) -> Result<crate::serving::AdapterChanges> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            head.meta.require_local_custody()?;
+            crate::serving::adapter_changes::changes(&head, &self.storage, &table, &ranges, after, through).await
+        }).await
+    }
+
+    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
+        cancellation.run_until_cancelled(async {
+            let mut applied = self.database.lock().await.watch_applied();
+            loop {
+                applied.mark_seen();
+                if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
+                applied.changed(Instant::now() + Duration::from_secs(30)).await?;
+            }
+        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
+    }
+
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
         self.serve(async { self.database.lock().await.adapter_writer().await }).await
     }
@@ -2395,5 +2417,60 @@ mod tests {
         assert!(refused.is_err(), "a deposed holder's write does not commit: {refused:?}");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the deposed holder's writes are visible nowhere");
+    }
+
+    #[tokio::test]
+    async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
+        use bytes::Bytes;
+        use rtdb_tx::adapter;
+        use crate::serving::{AdapterChange, AdapterChanges};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
+            let requested = Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10);
+            let submit = adapter::Submit {
+                incarnation: adapter::journal_incarnation(writer.incarnation()).0,
+                retry_key: vec![retry; 16],
+                requested,
+                guards: vec![],
+                ops: vec![adapter::Op::Put {
+                    key: adapter::Key { table: TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+                    value: Bytes::from_static(value),
+                }],
+                alternative: None,
+            };
+            writer.adapter_submit(epoch, [4; 32], submit).await.unwrap()
+        }
+        let first = put(&mut writer, &clock, epoch, 1, b"one").await;
+        writer.flush().await.unwrap();
+        let second = put(&mut writer, &clock, epoch, 2, b"two").await;
+        writer.flush().await.unwrap();
+
+        let buffers = Arc::clone(&cell.buffers);
+        let driver = MultiServing::new(writer, Arc::clone(&cell.memory), Arc::clone(&buffers));
+        let cancel = CancellationToken::new();
+        let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(table.clone(), vec![], 0, None, &cancel).await.unwrap() else {
+            panic!("no restore lies under the cursor")
+        };
+        assert_eq!(through, second.basis.position());
+        let changes = touches.iter().map(|touch| (touch.at, touch.change.clone())).collect::<Vec<_>>();
+        assert_eq!(changes, vec![
+            (first.basis.position(), AdapterChange::Put(b"one".to_vec())),
+            (second.basis.position(), AdapterChange::Put(b"two".to_vec())),
+        ], "the flushed write and the live one, each at its position");
+
+        driver.database.lock().await.restore_to(first.system_time, None).await.unwrap();
+        let restored = driver.adapter_changes(table, vec![], second.basis.position(), None, &cancel).await.unwrap();
+        let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
+        assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
     }
 }

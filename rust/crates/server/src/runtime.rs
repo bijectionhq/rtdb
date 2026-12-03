@@ -274,6 +274,8 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 adapter_handoff: Some(Arc::new(rtdb_flight_sql::NodeHandoff)),
                 #[cfg(feature = "multi")]
+                adapter_changes: Some(Arc::new(rtdb_flight_sql::NodeChanges)),
+                #[cfg(feature = "multi")]
                 adapter_erase: Some(Arc::new(rtdb_flight_sql::NodeErase)),
                 #[cfg(feature = "multi")]
                 adapter_hold: Some(Arc::new(rtdb_flight_sql::NodeHold)),

@@ -161,6 +161,9 @@ pub struct FlightConfig {
     /// `rtdb.adapter.v1.handoff`; `crate::NodeHandoff` serves it through the attachment's own writer tenure.
     #[cfg(feature = "multi")]
     pub adapter_handoff: Option<Arc<dyn crate::AdapterHandoffRoute>>,
+    /// `rtdb.adapter.v1.changes`; `crate::NodeChanges` serves it through the attachment's own database.
+    #[cfg(feature = "multi")]
+    pub adapter_changes: Option<Arc<dyn crate::AdapterChangesRoute>>,
     /// `rtdb.adapter.v1.erase`; `crate::NodeErase` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_erase: Option<Arc<dyn crate::AdapterEraseRoute>>,
@@ -189,6 +192,8 @@ impl Default for FlightConfig {
             adapter_submit: None,
             #[cfg(feature = "multi")]
             adapter_handoff: None,
+            #[cfg(feature = "multi")]
+            adapter_changes: None,
             #[cfg(feature = "multi")]
             adapter_erase: None,
             #[cfg(feature = "multi")]

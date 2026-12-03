@@ -5,11 +5,12 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, HandoffBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
-    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, erase_exchange, handoff_exchange, hold_exchange,
+    ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
+    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit,
-    proto::{self, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    read_exchange, receipt_submit, submit_exchange,
+    feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
+    proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
+    read_exchange, receipt_submit, select_changes, submit_exchange,
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
@@ -330,6 +331,112 @@ impl AdapterHandoffRoute for NodeHandoff {
     }
 }
 
+/// The change feed on one admitted database route.
+#[async_trait::async_trait]
+pub trait AdapterChangesRoute: Debug + Send + Sync {
+    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
+    fn database_id(&self, call: &AdapterCall) -> Option<DatabaseId> {
+        attached_database(call)
+    }
+
+    async fn changes(&self, call: &AdapterCall, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll>;
+
+    async fn wait_for_changes(&self, call: &AdapterCall, request: &ChangesRequest, observed: u64) -> Outcome<()>;
+}
+
+/// The groups one change page selects when the request names no smaller limit.
+const MAX_CHANGE_GROUPS: usize = 1024;
+
+/// The change feed over the attachment's own database: the touches of the requested ranges after the cursor, read at
+/// the head and selected by the feed kernel, or the marker of the restore the cursor sits in.
+#[derive(Debug)]
+pub struct NodeChanges;
+
+#[async_trait::async_trait]
+impl AdapterChangesRoute for NodeChanges {
+    async fn changes(&self, call: &AdapterCall, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
+        use rtdb_node::serving::{AdapterChange, AdapterChanges};
+
+        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
+        let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
+        let changes = call.database
+            .adapter_changes(rtdb_types::TableRef::new(&table.schema, &table.name), ranges, request.after, request.through, &call.cancellation)
+            .await
+            .map_err(|error| changes_refusal(&error))?;
+        let (seen, through, touches, times) = match changes {
+            AdapterChanges::Restored { cap, at, cap_time } => {
+                return Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+            }
+            AdapterChanges::Touches { seen, through, touches, times } => (seen, through, touches, times),
+        };
+        if request.through.is_some_and(|requested| requested > seen) {
+            return match wait {
+                ChangeWait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
+                ChangeWait::Immediate | ChangeWait::Expired => Err(Reason::Unindexed(proto::Empty {})),
+            };
+        }
+        let after = request.after;
+        let incomplete = || Reason::IncompleteHistory(proto::Empty {});
+        let mut entries: Vec<Option<Vec<Effect<'_, FeedValue<'_>>>>> =
+            (after..through).map(|_| None).collect();
+        for touch in &touches {
+            let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through) else { continue };
+            let effect = match &touch.change {
+                AdapterChange::Put(bytes) => Effect::Key { key: &touch.key, group: FeedValue::Put(bytes) },
+                AdapterChange::Counter(counter) => Effect::Key { key: &touch.key, group: FeedValue::Counter(*counter) },
+                AdapterChange::Delete => Effect::Key { key: &touch.key, group: FeedValue::Delete },
+                AdapterChange::Erase { end } => Effect::Erase {
+                    scope: KeyRange::new(&touch.key, end.as_deref()).ok_or_else(incomplete)?,
+                },
+            };
+            entries[offset as usize].get_or_insert_with(Vec::new).push(effect);
+        }
+        let history = Retained { trimmed_through: after, history_floor: after, entries: &entries };
+        let mut bounded = request.clone();
+        bounded.through = Some(through);
+        let max_groups = std::num::NonZeroUsize::new(MAX_CHANGE_GROUPS).expect("a positive group limit");
+        let admit = |_, _: &_| GroupAdmission { visible: true, withheld: false, latest_erasure: None };
+        let page = match select_changes(history, &bounded, through, wait, max_groups, admit)? {
+            Poll::Ready(page) => page,
+            Poll::Pending { .. } => return Ok(Poll::Pending { observed: seen }),
+        };
+        let inspected = page.inspected_through();
+        let time = times.get(&inspected).ok_or_else(incomplete)?;
+        let cut = proto::Cut { database_id: database.to_wire(), position: inspected, time_micros: (inspected > 0).then_some(time.0) };
+        let (page, rows) = page.into_wire(table, cut)?;
+        Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
+    }
+
+    async fn wait_for_changes(&self, call: &AdapterCall, _: &ChangesRequest, observed: u64) -> Outcome<()> {
+        call.database.adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+}
+
+fn changes_refusal(error: &Anomaly) -> Reason {
+    if error.code == rtdb_node::serving::ADAPTER_CURSOR_EXPIRED {
+        let floor = error.context.get("floor").and_then(|floor| floor.as_u64()).unwrap_or(0);
+        return Reason::CursorExpired(proto::refusal::CursorExpired { floor });
+    }
+    refusal_of(error)
+}
+
+struct AdmittedChanges {
+    call: AdapterCall,
+    route: Arc<dyn AdapterChangesRoute>,
+}
+
+#[async_trait::async_trait]
+impl ChangesBackend for AdmittedChanges {
+    async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
+        self.route.changes(&self.call, request, wait).await
+    }
+
+    async fn wait_for_changes(&self, request: &ChangesRequest, observed: u64) -> Outcome<()> {
+        self.route.wait_for_changes(&self.call, request, observed).await
+    }
+}
+
 struct AdmittedHandoff {
     call: AdapterCall,
     route: Arc<dyn AdapterHandoffRoute>,
@@ -370,12 +477,13 @@ enum RegisteredRoute {
     Erase(Arc<dyn AdapterEraseRoute>),
     Hold(Arc<dyn AdapterHoldRoute>),
     Handoff(Arc<dyn AdapterHandoffRoute>),
+    Changes(Arc<dyn AdapterChangesRoute>),
 }
 
 impl RegisteredRoute {
     fn access(&self) -> DatabaseAccess {
         match self {
-            Self::Read(_) => DatabaseAccess::Read,
+            Self::Read(_) | Self::Changes(_) => DatabaseAccess::Read,
             Self::Submit(_) | Self::Erase(_) | Self::Hold(_) | Self::Handoff(_) => DatabaseAccess::Write,
         }
     }
@@ -485,6 +593,12 @@ impl Service {
                 .adapter_handoff
                 .clone()
                 .map(RegisteredRoute::Handoff),
+            Some(Verb::Changes) => self
+                .0
+                .config
+                .adapter_changes
+                .clone()
+                .map(RegisteredRoute::Changes),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
@@ -522,6 +636,10 @@ impl Service {
             }
             RegisteredRoute::Handoff(route) => {
                 self.adapter_handoff_exchange(call, route, admitted, first, requests)
+                    .await
+            }
+            RegisteredRoute::Changes(route) => {
+                self.adapter_changes_exchange(call, route, admitted, first, requests)
                     .await
             }
         }
@@ -728,8 +846,35 @@ impl Service {
             call.error(Status::unavailable("The adapter attachment names no database"))
         })?;
         let backend = AdmittedHandoff { call: admitted, route };
-        let mut frames =
+        let frames =
             handoff_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
+        self.unary_response(call, database, frames)
+    }
+
+    async fn adapter_changes_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterChangesRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let database = admitted.database.clone();
+        let bound = route.database_id(&admitted).ok_or_else(|| {
+            call.error(Status::unavailable("The adapter attachment names no database"))
+        })?;
+        let backend = AdmittedChanges { call: admitted, route };
+        let frames =
+            changes_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
+        self.unary_response(call, database, frames)
+    }
+
+    fn unary_response(
+        &self,
+        call: Call,
+        database: Arc<Database>,
+        mut frames: futures::stream::BoxStream<'static, Result<FlightData, Status>>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
         let headers = call.response(())?.metadata().clone();
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {

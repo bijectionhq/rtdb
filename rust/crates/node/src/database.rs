@@ -149,6 +149,24 @@ impl Database {
         driver.adapter_read(ranges, at, cancellation).await
     }
 
+    /// The touches of a byte table's ranges after a feed cursor on this attachment's database, or the marker of the
+    /// restore the cursor sits in.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_changes(
+        &self, table: rtdb_types::TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, after: u64, through: Option<u64>,
+        cancellation: &CancellationToken,
+    ) -> Result<crate::serving::AdapterChanges> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
+        driver.adapter_changes(table, ranges, after, through, cancellation).await
+    }
+
+    /// Waits until this attachment's database applies a position above `observed`.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
+        driver.adapter_wait_applied(observed, cancellation).await
+    }
+
     /// The writer an adapter exchange on this attachment binds.
     #[cfg(feature = "multi")]
     pub async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
