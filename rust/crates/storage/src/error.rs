@@ -87,6 +87,10 @@ pub enum Error {
     /// A unit store was asked for a key that belongs to no family it either seals or names as plaintext.
     #[error("object {key} belongs to no sealed or plaintext key family")]
     UnsealedKeyFamily { key: String },
+    /// A published object or catalog page was to be written through a store that carries no tenure tag, which
+    /// collection would delete as soon as it found it unreachable.
+    #[error("object {key} is written only through a tagged sealing handle")]
+    UntaggedUpload { key: String },
     #[error("{upload}; multipart abort also failed: {abort}")]
     MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
 }
@@ -140,6 +144,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::UnitErased { key, generation } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
             Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
             Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
+            Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
             // The provider withdrew the serving view, as when a placement moves; the read is closed rather than late.

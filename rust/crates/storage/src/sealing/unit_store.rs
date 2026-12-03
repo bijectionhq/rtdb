@@ -253,14 +253,22 @@ impl UnitStore {
         self.sealing(generation, Arc::new(Untagged))
     }
 
-    /// The sealing generation, after tagging `key` when collection lists its family.
+    /// The sealing generation, after tagging `key` when collection lists its family. Only a handle from
+    /// [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
     async fn sealed_upload(&self, key: &ObjectKey) -> Result<KeyName> {
-        let sealing = self.sealing.as_ref()
-            .ok_or_else(|| Error::Task(format!("Unit {key} is written only under a sealing generation")))?;
-        if matches!(KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::CatalogPage) {
-            sealing.tag.tag(key).await?;
+        let unsealed = || Error::Task(format!("Unit {key} is written only under a sealing generation"));
+        match (KeyFamily::of(key)?, &self.sealing) {
+            (KeyFamily::Object | KeyFamily::CatalogPage, Some(sealing)) => {
+                sealing.tag.tag(key).await?;
+                Ok(sealing.generation)
+            }
+            (KeyFamily::Object | KeyFamily::CatalogPage, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
+            (KeyFamily::ErasureNotice, Some(sealing)) => Ok(sealing.generation),
+            (KeyFamily::ErasureNotice, None) => Err(unsealed()),
+            (KeyFamily::WrappedUnitKey | KeyFamily::WrappedTokenKey | KeyFamily::SelfSealedLedger | KeyFamily::RegistryOfNames
+                | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::SuccessorId | KeyFamily::EmptyTombstone
+                | KeyFamily::CollectionOfNames | KeyFamily::TenureTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }
-        Ok(sealing.generation)
     }
 
     async fn unit_key(&self, key: &ObjectKey, generation: KeyName) -> Result<Arc<DataKey>> {
@@ -617,6 +625,17 @@ mod tests {
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
 
         assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a sealing generation writes no unit");
+    }
+
+    #[tokio::test]
+    async fn a_raw_put_to_a_published_object_or_catalog_page_refuses() {
+        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
+        let (raw, store) = store(generation).await;
+        for key in ["~objects/a/0", "catalog/ab/0000000000000001"] {
+            let key = ObjectKey::new(key).unwrap();
+            assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::UntaggedUpload { .. })), "{key} has no tag");
+            assert!(raw.get(&key).await.is_err(), "and nothing reached the provider");
+        }
         writer.put_unit(&unit, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
         assert!(matches!(writer.put_unit(&unit, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
 
