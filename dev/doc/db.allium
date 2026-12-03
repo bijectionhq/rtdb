@@ -47,6 +47,7 @@
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
+-- A published data, metadata or derived object with a seal names an exact incarnation and key generation before admission or catalog restore.
 -- Certified replay accepts a projected catalog publication or removal only when its effect equals the one carried in the stored frame.
 -- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.

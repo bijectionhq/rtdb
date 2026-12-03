@@ -24,6 +24,7 @@ impl publication::File {
                 "Noncanonical publication file descriptor",
             ));
         }
+        file.check_seals().map_err(invalid_descriptor)?;
         Ok(file)
     }
 
@@ -34,9 +35,30 @@ impl publication::File {
 
     /// Every object the descriptor names: its data, its metadata and each derived file.
     pub fn object_names(&self) -> impl Iterator<Item = kernel::ObjectName> + '_ {
-        [self.data.as_ref(), self.metadata.as_ref()].into_iter().flatten()
+        self.objects().filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
+    }
+
+    fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
+        [self.data.as_ref(), self.metadata.as_ref()]
+            .into_iter()
+            .flatten()
             .chain(self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()))
-            .filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
+    }
+
+    fn check_seals(&self) -> Result<()> {
+        self.objects().try_for_each(publication::PhysicalObject::check_seal)
+    }
+}
+
+impl publication::PhysicalObject {
+    fn check_seal(&self) -> Result<()> {
+        let Some(sealed) = &self.sealed else { return Ok(()); };
+        let incarnation = sealed.incarnation.as_deref().ok_or_else(|| missing("sealed incarnation"))?;
+        if incarnation.len() != 32 {
+            return Err(invalid_publication("Publication sealed incarnation is not 32 bytes"));
+        }
+        sealed.generation.ok_or_else(|| missing("sealed generation"))?;
+        Ok(())
     }
 }
 
@@ -80,6 +102,7 @@ impl TryFrom<publication::File> for ObjectRef {
 
 /// The catalog's view of a published file: its data object, and the level, partition and class its trie key names.
 pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
+    file.check_seals()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
     let class = match (key.level(), key.recency()) {
         (0, _) => FileClass::L0,
@@ -132,6 +155,7 @@ impl Derivation {
         let trie = wire.trie.clone().ok_or_else(|| missing("derivation trie"))?.try_into()?;
         let artefacts = wire.artefacts.iter().map(|artefact| -> Result<_> {
             let object = artefact.object.as_ref().ok_or_else(|| missing("derived file object"))?;
+            object.check_seal()?;
             artefact.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
             Ok((object.name.clone().ok_or_else(|| missing("derived file object name"))?.try_into()?, artefact.clone()))
         }).collect::<Result<Vec<_>>>()?;
@@ -488,6 +512,49 @@ mod tests {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
             metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1),
                 ..Default::default() }),
+        }
+    }
+
+    #[test]
+    fn publication_refuses_malformed_seals_on_every_published_object() {
+        let valid = publication::SealedUnder {
+            incarnation: Some(vec![3; 32]),
+            generation: Some(0),
+        };
+        let mut files = outputs();
+        files[0].data.as_mut().unwrap().sealed = Some(valid.clone());
+        files[0].metadata.as_mut().unwrap().sealed = Some(valid.clone());
+        let mut derived = derived_file(40);
+        derived.object.as_mut().unwrap().sealed = Some(valid.clone());
+        files[0].artefacts.push(derived.clone());
+        let publication = kernel_publication();
+        assert!(PublishRecord::new(&publication, files.clone()).is_ok());
+        assert!(derived_publication(
+            &publication.table,
+            Pos(6),
+            vec![(name(7), vec![derived.clone()])],
+        ).is_ok());
+
+        for invalid in [
+            publication::SealedUnder { incarnation: None, ..valid.clone() },
+            publication::SealedUnder { incarnation: Some(vec![3; 31]), ..valid.clone() },
+            publication::SealedUnder { generation: None, ..valid.clone() },
+        ] {
+            let mut candidates = files.clone();
+            candidates[0].data.as_mut().unwrap().sealed = Some(invalid.clone());
+            assert!(PublishRecord::new(&publication, candidates).is_err());
+
+            let mut candidates = files.clone();
+            candidates[0].metadata.as_mut().unwrap().sealed = Some(invalid.clone());
+            assert!(PublishRecord::new(&publication, candidates).is_err());
+
+            let mut derived = derived.clone();
+            derived.object.as_mut().unwrap().sealed = Some(invalid);
+            let mut candidates = files.clone();
+            candidates[0].artefacts[0] = derived.clone();
+            assert!(publication::File::decode_descriptor_body(&candidates[0].descriptor_body()).is_err());
+            assert!(PublishRecord::new(&publication, candidates).is_err());
+            assert!(derived_publication(&publication.table, Pos(6), vec![(name(7), vec![derived])]).is_err());
         }
     }
 
