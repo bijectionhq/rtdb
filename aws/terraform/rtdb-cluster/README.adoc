@@ -106,7 +106,7 @@ The module creates:
 
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and object uploads that ask for any other encryption or key.
 Both key policies leave the keys to the account's IAM policies.
-The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: the key service refuses a key bucket that has ever had them, because a destroyed key generation must leave no readable copy.
+The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: the key home and the token-key service refuse a key bucket that has ever had them, because a key overwritten by a tombstone must leave no readable copy.
 Node and worker roles get object access to `data/` and the key home and use of both keys; workers are denied every delete, and only the node roles may delete.
 Nodes have no access to a Logkeeper archive bucket: draft 4 deletes the archive as a tier.
 
@@ -116,15 +116,17 @@ The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_n
 
 === Logkeeper epoch keys
 
-Keepers seal records at rest under daily epoch keys, which have their own key home (`multi_keeper.tf`):
+Keepers seal records at rest under daily epoch keys, one per pool and day, kept in the storage domain's key home: the domain's key buckets at `keys/<domain>/logkeeper/<pool>/epoch/<day>`, wrapped by the domain KMS key (`multi_keeper.tf`).
+Nodes seal journal payloads under the same keys.
+The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, may only:
 
-* the keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks;
-* a primary and a secondary bucket, `<name>-lkkeys-<account>-<region>` in each region, with versioning disabled, public access blocked and SSE-S3, whose policies deny insecure transport and enabling versioning, replication or Object Lock;
-* a multi-Region epoch KMS key and its replica, which wrap the epoch keys.
+* read epoch keys, create them `If-None-Match`, and forget them by a tombstone overwrite `If-Match`, in both key buckets (nothing is deleted);
+* list the key buckets, with any listing prefix confined to `keys/<domain>/logkeeper/`, so that a missing key answers 404;
+* encrypt and decrypt with the domain key and its replica under the encryption context `domain = <domain>`;
+* write its hints under `keeper/<cell>/` in the registers bucket.
 
-Only the keeper role may read, write, delete or list `keys/<cell>/logkeeper/` in that pair, and only it may encrypt and decrypt with the epoch key; the key policy denies every cryptographic operation to every other principal.
-The keeper role has nothing on the domain's buckets or key, and no RTDB role has anything on the pair or the epoch key.
-Pass the `multi_logkeeper` output (role, both bucket names, the prefix and both key ARNs) to the Logkeeper module.
+It has nothing else in the key home: no lineage key, keyring, custody key or token key.
+Pass the `multi_logkeeper` output (the role, the key home's domain, both key bucket names, the prefix and both key ARNs) to the Logkeeper module; keepers open the key home with the storage domain's name.
 Its `q_ms` is the nodes' `--q-cell-ms` (`multi.logkeeper.q_ms`, default 10000): set every keeper's `[segments].quiet_ms` to the same value, since the two must match.
 
 === Network

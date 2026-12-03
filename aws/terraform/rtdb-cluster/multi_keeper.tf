@@ -1,57 +1,23 @@
-# The Logkeeper epoch keys' own key home (IDEAL draft 4 §2.1 "At rest", L6): keepers seal records at rest under daily
-# epoch keys, and an epoch key is deleted once its epoch is trimmed from every keeper. This file gives them:
-#   - the keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks (output `multi_logkeeper`);
-#   - a primary and a secondary key bucket (this region and the `aws.replica` region), never versioned, replicated
-#     or locked, so a deleted epoch key leaves no readable copy;
-#   - the epoch KMS key (multi-Region, with its replica), which wraps the epoch keys. Its key policy lets only the
-#     keeper role encrypt and decrypt, and denies every cryptographic operation to every other principal.
-# Paths: `keys/<cell>/logkeeper/*` in both buckets. Separation is both ways: the keeper role has nothing on the RTDB
-# domain's data and key buckets or the domain key, and no RTDB role has anything on this pair or this key.
-# The bucket objects are already KMS-wrapped, so the buckets use SSE-S3: SSE-KMS under the epoch key would need
-# `GenerateDataKey`, which the key policy denies to everyone.
+# The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks (output `multi_logkeeper`).
+#
+# Logkeeper epoch keys (IDEAL draft 4 §2.1 "At rest", L6) live in the domain's key home (rust/crates/keyhome, epoch.rs),
+# the same key buckets and domain KMS key as every other key (storage.tf, multi_iam.tf), at
+# `keys/<domain>/logkeeper/<pool>/epoch/<day>`, one key per pool and day. Keepers seal records at rest under them and
+# forget an epoch, once it is trimmed from every keeper, by overwriting its key with a tombstone; nodes seal journal
+# payloads under the same keys and never forget one. keyhome writes conditionally only: a keeper creates the day's key
+# If-None-Match in both buckets (the first creator wins), and a tombstone is If-Match over the key read, or create-only
+# for a day never written. Nothing is deleted, so the role has no delete. An epoch key is wrapped by `kms:Encrypt` on
+# the domain key under the context `{"domain": <domain>, "keyhome-context": <hex>}` (`AwsKms`) and opened by
+# `kms:Decrypt`, and the key home's domain is the storage domain, `multi.storage.domain`: keepers open it with that
+# name, which is also the cell of their epoch scope.
+#
+# The keeper role gets `keys/<domain>/logkeeper/` and nothing else in the key home: no lineage key, keyring, custody
+# key, token key or digest key, and no posture reads or DescribeKey (keyhome's buckets declare their versioning, and
+# `AwsKms` describes nothing). In the registers bucket it writes its own hints under `keeper/<cell>/`.
 
 locals {
-  multi_keeper_cell_prefix = local.multi_services ? "keys/${local.multi_config.cell}/logkeeper/" : null
-  multi_keeper_buckets     = concat(aws_s3_bucket.multi_keeper_primary[*].arn, aws_s3_bucket.multi_keeper_secondary[*].arn)
-  multi_epoch_keys         = concat(aws_kms_key.multi_epoch[*].arn, aws_kms_replica_key.multi_epoch[*].arn)
-  multi_keeper_role_arn    = one(aws_iam_role.multi_keeper[*].arn)
-  multi_kms_crypto = [
-    "kms:Encrypt", "kms:Decrypt", "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:GenerateDataKey",
-    "kms:GenerateDataKeyWithoutPlaintext", "kms:GenerateDataKeyPair", "kms:GenerateDataKeyPairWithoutPlaintext",
-  ]
-  # The account administers the key (no cryptographic use, so IAM policies cannot grant use); the keeper role
-  # encrypts and decrypts; everyone else is denied every cryptographic operation.
-  multi_epoch_key_policy = !local.multi_services ? null : jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "AccountAdministers"
-        Effect    = "Allow"
-        Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }
-        Action = [
-          "kms:Create*", "kms:Describe*", "kms:Enable*", "kms:List*", "kms:Put*", "kms:Update*", "kms:Revoke*",
-          "kms:Disable*", "kms:Get*", "kms:Delete*", "kms:TagResource", "kms:UntagResource", "kms:ScheduleKeyDeletion",
-          "kms:CancelKeyDeletion", "kms:RotateKeyOnDemand", "kms:ReplicateKey",
-        ]
-        Resource = "*"
-      },
-      {
-        Sid       = "KeeperWrapsEpochKeys"
-        Effect    = "Allow"
-        Principal = { AWS = local.multi_keeper_role_arn }
-        Action    = ["kms:Encrypt", "kms:Decrypt"]
-        Resource  = "*"
-      },
-      {
-        Sid       = "DenyEveryoneElse"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = local.multi_kms_crypto
-        Resource  = "*"
-        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.multi_keeper_role_arn } }
-      },
-    ]
-  })
+  multi_keeper_key_root = local.multi_services ? "keys/${local.multi_domain}/logkeeper/" : null
+  multi_keeper_epochs   = [for bucket in local.multi_key_buckets : "${bucket}/${local.multi_keeper_key_root}*/epoch/*"]
 }
 
 resource "aws_iam_role" "multi_keeper" {
@@ -61,185 +27,35 @@ resource "aws_iam_role" "multi_keeper" {
   tags               = var.tags
 }
 
-resource "aws_kms_key" "multi_epoch" {
-  count                   = local.multi_services ? 1 : 0
-  description             = "${var.name} Logkeeper epoch keys"
-  multi_region            = true
-  enable_key_rotation     = true
-  deletion_window_in_days = 30
-  policy                  = local.multi_epoch_key_policy
-  tags                    = var.tags
-}
-
-resource "aws_kms_replica_key" "multi_epoch" {
-  count                   = local.multi_services ? 1 : 0
-  provider                = aws.replica
-  description             = "${var.name} Logkeeper epoch keys replica"
-  primary_key_arn         = aws_kms_key.multi_epoch[0].arn
-  deletion_window_in_days = 30
-  policy                  = local.multi_epoch_key_policy
-  tags                    = var.tags
-}
-
-resource "aws_s3_bucket" "multi_keeper_primary" {
-  count  = local.multi_services ? 1 : 0
-  bucket = "${var.name}-lkkeys-${local.bucket_suffix}"
-  tags   = var.tags
-}
-
-resource "aws_s3_bucket" "multi_keeper_secondary" {
-  count    = local.multi_services ? 1 : 0
-  provider = aws.replica
-  bucket   = "${var.name}-lkkeys-${data.aws_caller_identity.current.account_id}-${data.aws_region.replica.region}"
-  tags     = var.tags
-}
-
-resource "aws_s3_bucket_versioning" "multi_keeper_primary" {
-  count  = local.multi_services ? 1 : 0
-  bucket = aws_s3_bucket.multi_keeper_primary[0].id
-  versioning_configuration {
-    status = "Disabled"
-  }
-}
-
-resource "aws_s3_bucket_versioning" "multi_keeper_secondary" {
-  count    = local.multi_services ? 1 : 0
-  provider = aws.replica
-  bucket   = aws_s3_bucket.multi_keeper_secondary[0].id
-  versioning_configuration {
-    status = "Disabled"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "multi_keeper_primary" {
-  count                   = local.multi_services ? 1 : 0
-  bucket                  = aws_s3_bucket.multi_keeper_primary[0].id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_public_access_block" "multi_keeper_secondary" {
-  count                   = local.multi_services ? 1 : 0
-  provider                = aws.replica
-  bucket                  = aws_s3_bucket.multi_keeper_secondary[0].id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_ownership_controls" "multi_keeper_primary" {
-  count  = local.multi_services ? 1 : 0
-  bucket = aws_s3_bucket.multi_keeper_primary[0].id
-  rule {
-    object_ownership = "BucketOwnerEnforced"
-  }
-}
-
-resource "aws_s3_bucket_ownership_controls" "multi_keeper_secondary" {
-  count    = local.multi_services ? 1 : 0
-  provider = aws.replica
-  bucket   = aws_s3_bucket.multi_keeper_secondary[0].id
-  rule {
-    object_ownership = "BucketOwnerEnforced"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "multi_keeper_primary" {
-  count  = local.multi_services ? 1 : 0
-  bucket = aws_s3_bucket.multi_keeper_primary[0].id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "multi_keeper_secondary" {
-  count    = local.multi_services ? 1 : 0
-  provider = aws.replica
-  bucket   = aws_s3_bucket.multi_keeper_secondary[0].id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-# TLS only, and no retained copies: nobody may turn on versioning, replication or Object Lock (as for the domain's
-# key buckets, storage.tf), so a deleted epoch key is gone.
-locals {
-  multi_keeper_bucket_policy = { for side, bucket in {
-    primary   = one(aws_s3_bucket.multi_keeper_primary[*].arn)
-    secondary = one(aws_s3_bucket.multi_keeper_secondary[*].arn)
-    } : side => jsonencode({
-      Version = "2012-10-17"
-      Statement = [
-        {
-          Sid       = "DenyInsecureTransport"
-          Effect    = "Deny"
-          Principal = "*"
-          Action    = "s3:*"
-          Resource  = [bucket, "${bucket}/*"]
-          Condition = { Bool = { "aws:SecureTransport" = "false" } }
-        },
-        {
-          Sid       = "DenyRetainedCopies"
-          Effect    = "Deny"
-          Principal = "*"
-          Action    = ["s3:PutBucketVersioning", "s3:PutReplicationConfiguration", "s3:PutBucketObjectLockConfiguration"]
-          Resource  = bucket
-        },
-      ]
-  }) if local.multi_services }
-}
-
-resource "aws_s3_bucket_policy" "multi_keeper_primary" {
-  count      = local.multi_services ? 1 : 0
-  bucket     = aws_s3_bucket.multi_keeper_primary[0].id
-  policy     = local.multi_keeper_bucket_policy["primary"]
-  depends_on = [aws_s3_bucket_public_access_block.multi_keeper_primary, aws_s3_bucket_versioning.multi_keeper_primary]
-}
-
-resource "aws_s3_bucket_policy" "multi_keeper_secondary" {
-  count      = local.multi_services ? 1 : 0
-  provider   = aws.replica
-  bucket     = aws_s3_bucket.multi_keeper_secondary[0].id
-  policy     = local.multi_keeper_bucket_policy["secondary"]
-  depends_on = [aws_s3_bucket_public_access_block.multi_keeper_secondary, aws_s3_bucket_versioning.multi_keeper_secondary]
-}
-
-# The keeper role: its epoch keys in both buckets, the epoch key in both regions, and its own hints under
-# `keeper/<cell>/` in the registers bucket (r4 §5.1, read by the cell's nodes). Nothing else.
 resource "aws_iam_role_policy" "multi_keeper" {
   count = local.multi_services ? 1 : 0
   name  = "rtdb-keeper"
   role  = aws_iam_role.multi_keeper[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      # Unconditioned ListBucket, so a GET of a missing epoch key answers 404, not 403. The bucket pair is dedicated
-      # to keepers, so the wider grant exposes nothing else. keyhome treats 403 as an error, never as "absent", so a
-      # permission fault can't make it create a fresh key.
+    Statement = concat([
+      # A GET of an epoch key never created must answer 404, not 403: keyhome reads 403 as "unavailable", never as
+      # "absent", so without ListBucket no keeper ever creates a day's key. S3 makes that check without an
+      # `s3:prefix`, so the prefix condition is `IfExists`: a listing that names a prefix is confined to the keepers'
+      # own, and the missing-key check passes.
       {
-        Sid      = "EpochKeyList"
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = local.multi_keeper_buckets
+        Sid       = "EpochKeyList"
+        Effect    = "Allow"
+        Action    = "s3:ListBucket"
+        Resource  = local.multi_key_buckets
+        Condition = { StringLikeIfExists = { "s3:prefix" = ["${local.multi_keeper_key_root}*"] } }
       },
+      { Sid = "EpochKeyRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_keeper_epochs },
+      # Create the day's key, and forget a day never written.
+      { Sid = "EpochKeyCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_keeper_epochs, Condition = local.multi_key_create_only },
+      # Forget: a tombstone over the key read, in both buckets.
+      { Sid = "EpochKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_keeper_epochs, Condition = local.multi_key_if_match },
       {
-        Sid      = "EpochKeyObjects"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = [for bucket in local.multi_keeper_buckets : "${bucket}/${local.multi_keeper_cell_prefix}*"]
-      },
-      {
-        Sid      = "EpochKeyWrap"
-        Effect   = "Allow"
-        Action   = ["kms:Encrypt", "kms:Decrypt"]
-        Resource = local.multi_epoch_keys
+        Sid       = "EpochKeyWrap"
+        Effect    = "Allow"
+        Action    = ["kms:Encrypt", "kms:Decrypt"]
+        Resource  = local.multi_domain_keys
+        Condition = local.multi_key_context
       },
       {
         Sid       = "KeeperHintsList"
@@ -254,6 +70,10 @@ resource "aws_iam_role_policy" "multi_keeper" {
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${local.multi_registers_arn}/${local.multi_keeper_prefix}*"
       },
-    ]
+      ],
+      # The key buckets encrypt with SSE-KMS under the domain key (storage.tf), so S3 uses the key on the keeper's
+      # behalf to write and read an epoch-key object.
+      local.multi_data_sse,
+    )
   })
 }

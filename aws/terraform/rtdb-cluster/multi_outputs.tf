@@ -41,14 +41,15 @@ output "multi_registers" {
 }
 
 output "multi_logkeeper" {
-  description = "Multi mode, for the Logkeeper module: the keeper task role, the epoch keys' primary and secondary buckets and their `keys/<cell>/logkeeper/` prefix, the epoch KMS key and its replica, the registers prefix for keeper hints, `q_ms`, the nodes' `--q-cell-ms`, which every keeper's `[segments].quiet_ms` must equal, and `segment_expiry_secs`, every keeper's `[segments].segment_expiry_secs`."
+  description = "Multi mode, for the Logkeeper module: the keeper task role; the key home the epoch keys live in, which is the storage domain's (its domain, its primary and secondary key buckets, the keepers' `keys/<domain>/logkeeper/` prefix, and the domain KMS key and its replica, which wrap them); the registers prefix for keeper hints; `q_ms`, the nodes' `--q-cell-ms`, which every keeper's `[segments].quiet_ms` must equal; and `segment_expiry_secs`, every keeper's `[segments].segment_expiry_secs`."
   value = !local.multi_services ? null : {
     keeper_role_arn       = aws_iam_role.multi_keeper[0].arn
-    primary_bucket_name   = aws_s3_bucket.multi_keeper_primary[0].bucket
-    secondary_bucket_name = aws_s3_bucket.multi_keeper_secondary[0].bucket
-    key_prefix            = local.multi_keeper_cell_prefix
-    epoch_kms_key_arn     = aws_kms_key.multi_epoch[0].arn
-    epoch_kms_replica_arn = aws_kms_replica_key.multi_epoch[0].arn
+    key_home_domain       = local.multi_domain
+    primary_bucket_name   = aws_s3_bucket.primary_keys[0].bucket
+    secondary_bucket_name = aws_s3_bucket.replica_keys[0].bucket
+    key_prefix            = local.multi_keeper_key_root
+    kms_key_arn           = aws_kms_key.domain[0].arn
+    kms_replica_arn       = aws_kms_replica_key.domain[0].arn
     registers_bucket_name = aws_s3_bucket.multi_registers[0].bucket
     keeper_hints_prefix   = local.multi_keeper_prefix
     q_ms                  = local.multi_config.logkeeper.q_ms
