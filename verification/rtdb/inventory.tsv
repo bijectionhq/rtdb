@@ -97,11 +97,11 @@ rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	keep	r
 rust/crates/format/src/publication_identity.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
-rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
-rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/index/src/branches/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
@@ -233,7 +233,7 @@ rust/crates/replication/src/replay_floor.rs	replay_floor	verus	merge	r-w2-fold	f
 rust/crates/replication/src/replay_progress.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/retirement_receipt.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
-rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -1341,12 +1341,12 @@ verification/verus/replicated_terminal_disposal/area.json	-	verus	merge	eg-multi
 verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 verification/verus/replicated_terminal_disposal/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 verification/verus/replicated_terminal_disposal/proof.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/reset_retirement/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/reset_retirement/area.json	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/reset_retirement/laws.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/reset_retirement/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/reset_retirement/area.json	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/reset_retirement/laws.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
@@ -1497,18 +1497,18 @@ verification/verus/trie_leaf_merge/laws.rs	trie_leaf_load	verus	keep	r-w5-compac
 verification/verus/trie_leaf_merge/laws.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_merge/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_merge/proof.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/trie_removal_receipt/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_removal_receipt/area.json	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_removal_receipt/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_removal_receipt/laws.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_removal_receipt/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_removal_receipt/proof.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/area.json	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/trie_removal_receipt/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_removal_receipt/area.json	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_removal_receipt/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_removal_receipt/laws.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_removal_receipt/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_removal_receipt/proof.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/area.json	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/writer_session/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
 verification/verus/writer_session/area.json	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
 verification/verus/writer_session/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active

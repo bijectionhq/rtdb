@@ -1198,7 +1198,6 @@ verification/verus/replayed_reset/**	r-w5-compaction
 verification/verus/replayed_store_row/**	r-w9-retire-docs
 verification/verus/replica_admission/**	r-w2-fold
 verification/verus/replicated_terminal_disposal/**	eg-multi-agent
-verification/verus/reset_retirement/**	r-w3-reclaim
 verification/verus/retained_change_history/**	r-w2-fold
 verification/verus/retained_control_position/**	r-w9-retire-docs
 verification/verus/retained_store_delivery/**	r-w9-retire-docs
@@ -1227,6 +1226,4 @@ verification/verus/temporal_admission/**	r-w4-temporal
 verification/verus/tiered_publication/**	r-w5-compaction
 verification/verus/trie_leaf_load/**	r-w5-compaction
 verification/verus/trie_leaf_merge/**	r-w5-compaction
-verification/verus/trie_removal_receipt/**	r-w3-reclaim
-verification/verus/trie_retirement_intent/**	r-w3-reclaim
 verification/verus/writer_session/**	r-w6-tenure

@@ -1699,7 +1699,7 @@ Physical reclamation still requires durable intent tracking, the directory floor
 Verus 0.2026.11.20.9da409b checked five functions in the production decision area and rejected eight single and joint controls at their declared sites.
 The native read-back control sent the reply before prefix publication and failed at the test's pending-receipt assertion.
 The matching baseline and targeted control both ran after rebasing onto the current Arrow and transaction changes.
-The focused Rust suites passed 163 tests across replication, maintenance, and index, including the late reply, remaining live trie, and different read-back cases. link:../verus/trie_removal_receipt/area.json[Receipt proof and controls]
+The focused Rust suites passed 163 tests across replication, maintenance, and index, including the late reply, remaining live trie, and different read-back cases. link:https://github.com/bijectionhq/rtdb/blob/a8e16de4f50e355cea93aa08761baeff24847ec2/verification/verus/trie_removal_receipt/area.json[Receipt proof and controls]
 
 The composed residence model checks one serving view, one admitted provider operation, one installed checkpoint, one recovery cursor, and one fork, over three catalog generations.
 It abstracts provider contents to physical identities, keeps one file shared across adjacent generations, and permits two versions of one logical key.
@@ -1741,7 +1741,7 @@ The disk-backed maintenance test reopens the store after stops on either side of
 It also checks retry after a failed journal scan.
 The two native mutations fail at the declared assertions when staging is skipped and when replay is disabled.
 The focused Rust suite passed 396 tests across maintenance, replication, Multi and query, including the fork and transfer isolation case.
-Verus checked four functions and rejected four controls on the production receipt predicate, covering journal equality and strict progress past the selected cut. link:../verus/trie_retirement_intent/area.json[Receipt proof and mutations]
+Verus checked four functions and rejected four controls on the production receipt predicate, covering journal equality and strict progress past the selected cut. link:https://github.com/bijectionhq/rtdb/blob/c9b2387b2f71e72b37483e43bc7d28f6dd07483b/verification/verus/trie_retirement_intent/area.json[Receipt proof and mutations]
 
 The combined formal run at `a8e16de4f` separately completed 503 commands with the pinned toolchain, including the installed trie receipt area and the OpenJML checks.
 That run predates the durable intent area and the composed retirement model.
