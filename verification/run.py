@@ -13,7 +13,8 @@ import subprocess
 import tarfile
 import tempfile
 
-from residence_trace import REPAIR_INVENTORY, project, verify_joined
+from rtdb.gate import tool_environment, wait_for_disk
+from residence_trace import project
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -891,7 +892,52 @@ def verify_checkpoint_table_manifest_replay(args, source):
     print("rust-table-manifest: both replays passed and three manifest controls failed")
 
 
-def capture_inventory_replay(args, source, label, command, test, env, wanted):
+def prepare_repair_checker(args, source):
+    env = tool_environment()
+    package = source / "verification/rtdb"
+    toolchain = (package / "lean-toolchain").read_text().strip()
+    wait_for_disk()
+    launcher = source / "rust/crates/reclaim/qualification/TraceMain.lean"
+    selected = run_case([env["RTDB_LAKE"], f"+{toolchain}", "env", "which", "lean", "lake"],
+                        package, args.evidence, "lean-native-repair-tools", env)
+    paths = selected.stdout.splitlines()
+    if selected.returncode or len(paths) != 2 or not all(Path(path).is_absolute() for path in paths):
+        raise ValueError(f"native repair toolchain resolution failed: {selected.stdout}{selected.stderr}")
+    lean, lake = (Path(path).resolve(strict=True) for path in paths)
+    inputs = [launcher, package / "lean-toolchain", package / "lakefile.lean",
+              *sorted((package / "RTDB").rglob("*.lean"))]
+    (args.evidence / "lean-native-repair-inputs.json").write_text(json.dumps({
+        "toolchain": toolchain,
+        "tools": {tool: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+                  for tool, path in (("lean", lean), ("lake", lake))},
+        "inputs": {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs},
+    }, indent=2) + "\n")
+    checked = run_case_with_timeout(
+        [str(lake), "build", "RTDB.Reclaim.NativeRepair", "RTDB.Reclaim.Native", "RTDB.Reclaim.Trace"],
+        package, args.evidence, "lean-native-repair-build", env, 3600,
+    )
+    if checked.returncode:
+        raise ValueError(f"native repair checker build failed: {checked.stdout}{checked.stderr}")
+    return [str(lake), "env", str(lean), "--run", str(launcher), "--repair-join"]
+
+
+def verify_inventory_captures(args, source, checker, label, captures, refusal=None):
+    with tempfile.TemporaryDirectory(prefix="rtdb-repair-trace-") as temporary:
+        paths = []
+        for index, capture in enumerate(captures):
+            path = Path(temporary) / f"capture-{index}.jsonl"
+            path.write_text("".join(json.dumps(event) + "\n" for event in capture))
+            paths.append(str(path))
+        checked = run_case([*checker, *paths], source / "verification/rtdb", args.evidence, label)
+    if refusal is None and checked.returncode:
+        raise ValueError(f"{label}: native checker rejected the repair: {checked.stdout}{checked.stderr}")
+    if refusal is not None and (checked.returncode != 1 or checked.stderr.strip() != refusal):
+        raise ValueError(f"{label}: expected {refusal}, saw {checked.stdout}{checked.stderr}")
+
+
+def capture_retained_inventory(args, source, checker, label, command, test, env):
+    import copy
+
     with tempfile.TemporaryDirectory(prefix="rtdb-inventory-replay-") as temporary:
         path = Path(temporary) / "inventory.jsonl"
         result = run_case(command, source / "rust", args.evidence, label, env | {"RTDB_RESIDENCE_TRACE_PATH": str(path)})
@@ -899,43 +945,35 @@ def capture_inventory_replay(args, source, label, command, test, env, wanted):
             raise ValueError(f"{label}: native fixture did not complete")
         events = [json.loads(line) for line in path.read_text().splitlines()]
         shutil.copyfile(path, args.evidence / f"{label}.jsonl")
-    captures = [[event for event in events if event["event"] == kind] for kind in wanted]
-    verify_joined([[event for event in events if event["event"] in wanted]])
-    verify_joined(captures)
-    return captures
 
+    kinds = ("repair-inventory-enrolled", "repair-inventory-verified", "repair-replayed")
+    captures = [[event for event in events if event["event"] == kind] for kind in kinds]
+    if not all(captures):
+        raise ValueError(f"{label}: capture needs repair enrollment, verification and replay")
+    verify_inventory_captures(args, source, checker, f"{label}-ordered", [
+        [event for event in events if event["event"] in kinds],
+    ])
+    verify_inventory_captures(args, source, checker, f"{label}-joined", captures)
 
-def reject_inventory_replay(label, captures, message):
-    try:
-        verify_joined(captures)
-    except ValueError as error:
-        if message not in str(error):
-            raise
-    else:
-        raise ValueError(f"{label}: expected rejection for {message}")
-
-
-def capture_retained_inventory(args, source, label, command, test, env):
-    import copy
-
-    captures = capture_inventory_replay(args, source, label, command, test, env, sorted(REPAIR_INVENTORY))
     repaired = copy.deepcopy(captures)
     event = next(event for capture in repaired for event in capture if event["event"] == "repair-inventory-verified")
     event["inventory"][0] ^= 1
     event["observed_inventory"][0] ^= 1
-    reject_inventory_replay(label, repaired, "repair verification lacks its durable enrollment")
-    reject_inventory_replay(label, [capture for capture in captures if capture[0]["event"] != "repair-inventory-verified"],
-                            "repair replay lacks its verified staged inventory")
+    verify_inventory_captures(args, source, checker, f"{label}-different-inventory", repaired,
+                              "repair verification lacks its durable enrollment")
+    verify_inventory_captures(args, source, checker, f"{label}-without-verification",
+                              [capture for capture in captures if capture[0]["event"] != "repair-inventory-verified"],
+                              "repair replay lacks its verified staged inventory")
 
 
-def verify_retained_repair(args, source):
+def verify_retained_repair(args, source, checker):
     env = os.environ | {
         "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
     test = "an_installed_repair_base_keeps_older_targets_and_offloaded_replay_through_collection"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
-    capture_retained_inventory(args, source, "rust-retained-repair-baseline", command, test, env)
+    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--features=", "--test", "native", test, "--", "--exact"]
+    capture_retained_inventory(args, source, checker, "rust-retained-repair-baseline", command, test, env)
     guard = source / "rust/crates/replication/src/repair.rs"
     original = guard.read_bytes()
     try:
@@ -950,14 +988,14 @@ def verify_retained_repair(args, source):
     print("rust-retained-repair: replay passed and bypassing the boundary check failed")
 
 
-def verify_replayed_reset(args, source):
+def verify_replayed_reset(args, source, checker):
     env = os.environ | {
         "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
     test = "retained_reset_recovers_compacted_base_and_missing_l0_suffix_in_place"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
-    capture_retained_inventory(args, source, "rust-replayed-reset-baseline", command, test, env)
+    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--features=", "--test", "native", test, "--", "--exact"]
+    capture_retained_inventory(args, source, checker, "rust-replayed-reset-baseline", command, test, env)
     path = source / "rust/crates/replication/src/repair.rs"
     original = path.read_bytes()
     try:
@@ -1924,8 +1962,9 @@ def main():
             replay_rank_witness(args, directory)
             replay_rust_trace(args)
             verify_checkpoint_replay(args, source)
-            verify_retained_repair(args, source)
-            verify_replayed_reset(args, source)
+            repair_checker = prepare_repair_checker(args, source)
+            verify_retained_repair(args, source, repair_checker)
+            verify_replayed_reset(args, source, repair_checker)
             verify_reset_retirement(args, source)
             verify_published_checkpoint_replay(args, source)
             verify_checkpoint_table_manifest_replay(args, source)
