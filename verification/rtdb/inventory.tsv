@@ -588,8 +588,8 @@ verification/tla/CheckpointCopyEvidence.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim
 verification/tla/CheckpointCopyEvidence.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/CheckpointMetadataRetention.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/CheckpointMetadataRetention.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
-verification/tla/CheckpointPackEvidence.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
-verification/tla/CheckpointPackEvidence.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
+verification/tla/CheckpointPackEvidence.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
+verification/tla/CheckpointPackEvidence.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
 verification/tla/CheckpointPhysicalOwners.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/CheckpointPhysicalOwners.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/CheckpointReplayClosure.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
