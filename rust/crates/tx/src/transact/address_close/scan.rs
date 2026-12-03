@@ -177,14 +177,15 @@ impl PreparedScan {
                 return Err(invalid());
             }
             let pointer = ContributionKey::open(&entry.key).ok_or_else(invalid)?;
-            let carrier = entry.value.filter(|bytes| pointer.admits_carrier(bytes)).ok_or_else(invalid)?;
-            match pointer.retireable_markers(&carrier, &view, entry.written)? {
+            let value = entry.value.ok_or_else(invalid)?;
+            let carrier = pointer.carrier(&value).ok_or_else(invalid)?;
+            match pointer.retireable_markers(carrier, &view, entry.written)? {
                 Some(markers) => marker_retirements.extend(markers),
                 None if exact_fact => return Ok(None),
                 None => (),
             }
             after = Some(position);
-            carriers.push((position, carrier));
+            carriers.push((position, value));
         }
         if inventory.resume.as_deref().is_some_and(|resume| {
             carriers.len() != PAGE_ENTRIES || Some(resume) != after.map(on_inventory).as_deref()

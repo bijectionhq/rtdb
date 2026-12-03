@@ -501,6 +501,11 @@ The client consumes a retirement receipt after independently checking the expect
 
 For a Bijection aggregate segment, select its earliest authenticated Original publication at the held close cut, breaking a same-stamp tie by the byte order of the stored publication key.
 Its `publication_sha256` hashes `bijection.aggregate.retirement-publication.v1`, a zero byte, the 16 Original incarnation bytes, the 32 segment generation bytes, the raw 16-byte Store stamp, the publication key length as unsigned 64-bit big-endian, the stored publication key and the sealed publication bytes in that order.
+
+An Original epoch inventory entry for a native Lake key encodes byte `3`, the 32-byte nonzero capsule generation, and the canonical carrier ID.
+The source and carrier share the exact Root place.
+Closure scan commitments cover the full contribution bytes at the ordered publication.
+The capsule terminal uses the exact key generation and the accepted publication of that carrier at that stamp. An empty marker-retirement set makes no claim about the capsule key.
 The Store stamp encodes signed microseconds as big-endian with the sign bit flipped, then the unsigned 64-bit big-endian version.
 Its `reader_key_sha256` hashes `bijection.aggregate.retirement-reader-key.v1`, a zero byte, the 32 physical custody origin bytes and the canonical ASCII key handle in that order.
 Copy `destruction_sha256` and `destroyed_at_ns` from the authenticated Original key observation. Use the observation's `revision_sha256` and the bound `observed_by_ns` derived from the signed quorum receipts.

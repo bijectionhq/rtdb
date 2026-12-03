@@ -67,15 +67,27 @@ impl<'a> ContributionKey<'a> {
         Some(Self { kind, route, input, position })
     }
 
-    pub(in crate::transact) fn admits_carrier(&self, carrier: &[u8]) -> bool {
-        match self.kind {
+    pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<&'v [u8]> {
+        let carrier = if let Some(capsule) = value.strip_prefix(&[3]) {
+            let (generation, id) = capsule.split_first_chunk::<32>()?;
+            if *generation == [0; 32] || self.kind != ContributionKind::Epoch || self.route.world != ROOT
+                || self.input[..32] != self.route.queue_source()[..32]
+            {
+                return None;
+            }
+            id
+        } else {
+            value
+        };
+        let admissible = match self.kind {
             ContributionKind::Fact => carrier.strip_prefix(&[1]) == Some(&self.input[CLOSE_SOURCE_BYTES..]),
             ContributionKind::Epoch => carrier.len() <= MAX_CARRIER_BYTES && match carrier.split_first() {
                 Some((1, text)) => std::str::from_utf8(text).is_ok(),
                 Some((2, _)) => true,
                 _ => false,
             },
-        }
+        };
+        admissible.then_some(carrier)
     }
 
     fn marker_key(&self, stamp: StoreStamp) -> Vec<u8> {
@@ -206,7 +218,7 @@ impl<'a> MarkerPublications<'a> {
         let mut lines = BTreeMap::<_, Line<'a>>::new();
         for write in writes.iter().filter(|write| is_contribution_key(&write.key)) {
             let Some(pointer) = ContributionKey::open(&write.key) else { continue; };
-            let Some(id) = write.value.as_deref().filter(|id| pointer.admits_carrier(id)) else { continue; };
+            let Some(id) = write.value.as_deref().and_then(|value| pointer.carrier(value)) else { continue; };
             if pointer.route.world != ROOT { continue; }
             let row = pointer.fact(id);
             let manifest = [row.as_slice(), &[DERIVED]].concat();

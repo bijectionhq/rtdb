@@ -477,7 +477,7 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
     for write in writes.iter().filter(|write| is_contribution_key(&write.key)) {
         let original_stamp = write.key.len().checked_sub(24).and_then(|offset| u32::try_from(offset).ok());
         let carrier_matches = marker::ContributionKey::open(&write.key).is_some_and(|pointer| {
-            write.value.as_deref().is_some_and(|carrier| pointer.admits_carrier(carrier))
+            write.value.as_deref().and_then(|value| pointer.carrier(value)).is_some()
         });
         if original_stamp.is_none() || write.key_stamp != original_stamp || write.value_stamp.is_some()
             || !carrier_matches

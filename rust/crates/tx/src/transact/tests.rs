@@ -612,13 +612,19 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
         let key_stamp = Some(u32::try_from(key.len()).unwrap());
         key.extend_from_slice(&[0; 16]);
         key.extend_from_slice(&ordinal.to_be_bytes());
-        StoreWrite { key, key_stamp, value_stamp: None, value: Some(vec![2, ordinal as u8]) }
+        let carrier = [2, ordinal as u8];
+        let value = if ordinal == 32 { [&[3][..], &[9; 32], &carrier].concat() } else { carrier.to_vec() };
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
     };
     let close_request = |key| admit(request(key, vec![Op::StoreAddressCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
         closes: vec![close.clone()],
     }]));
     let original = admit(store_append(5, 1, vec![], (0..33).map(contribution).collect(), Window::default()));
+    let mut invalid_capsule = original.clone();
+    let [Op::Store(append)] = invalid_capsule.ops.as_mut_slice() else { panic!("expected Store contributors"); };
+    append.writes[32].value.as_mut().unwrap()[1..33].fill(0);
+    assert_eq!(refused(&state, &invalid_capsule, 2, 20), "rtdb.store/closure-contribution");
     let prepared = plan(&state, &original, 2, 20, DEFAULT);
     let TransactionRecord::Tx(original_tx) = prepared.record() else { panic!("expected a Store write"); };
     let mut missing_contributor = original_tx.clone();
