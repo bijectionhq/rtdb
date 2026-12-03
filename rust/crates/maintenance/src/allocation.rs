@@ -1,9 +1,6 @@
 use std::path::Path;
 
-use rtdb_format::{
-    keys::{PhysicalObjectName, TableSlug, TrieKey},
-    log::proto::{TrieFileVersions, publication},
-};
+use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
 use rtdb_storage::{
     ObjectKey,
     reclaim::{
@@ -12,8 +9,8 @@ use rtdb_storage::{
         names::{ObjectCoordinate, legacy_incarnation},
     },
 };
-use rtdb_types::kernel::ObjectName;
 use rtdb_types::Result;
+use rtdb_types::kernel::ObjectName;
 use tokio_util::sync::CancellationToken;
 
 use super::SegmentCompactor;
@@ -86,47 +83,6 @@ impl SegmentCompactor {
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),
             version: None,
-        })
-    }
-
-    pub(super) async fn publish_trie_files(
-        &self,
-        slug: &TableSlug,
-        key: &TrieKey,
-        data_path: &Path,
-        meta_path: &Path,
-        cancellation: &CancellationToken,
-    ) -> Result<Option<TrieFileVersions>> {
-        let data_key = ObjectKey::new(slug.data_key(key)).map_err(crate::invalid)?;
-        let data = self
-            .store
-            .put_file_with_publication(&data_key, data_path)
-            .await
-            .map_err(|error| {
-                rtdb_types::Anomaly::from(error)
-                    .with_context("key", data_key.to_string().into())
-                    .with_context("operation", "put_file".into())
-            })?;
-        if cancellation.is_cancelled() {
-            return Err(crate::closed());
-        }
-        let metadata_key = ObjectKey::new(slug.metadata_key(key)).map_err(crate::invalid)?;
-        let meta = self
-            .store
-            .put_file_with_publication(&metadata_key, meta_path)
-            .await
-            .map_err(|error| {
-                rtdb_types::Anomaly::from(error)
-                    .with_context("key", metadata_key.to_string().into())
-                    .with_context("operation", "put_file".into())
-            })?;
-        Ok(if data.is_some() || meta.is_some() {
-            Some(TrieFileVersions {
-                data: data.map(Into::into),
-                metadata: meta.map(Into::into),
-            })
-        } else {
-            None
         })
     }
 }
@@ -218,5 +174,3 @@ mod tests {
         );
     }
 }
-
-
