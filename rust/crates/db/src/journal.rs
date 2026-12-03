@@ -150,6 +150,17 @@ impl Stream {
         None
     }
 
+    /// The cell's limits a funded write or a timed Store append is decided under. Each must be set: neither runs
+    /// without a record cap, a quota, the writer silence `q` and the application journal.
+    pub(crate) fn cell_limits(&self) -> Result<CellLimits> {
+        match (self.max_record_bytes(), self.quota_bytes(), self.journal(), self.quiet_micros()) {
+            (Some(max_record_bytes), Some(quota_bytes), Some(journal), quiet_micros) if quiet_micros > 0 => {
+                Ok(CellLimits { max_record_bytes, quota_bytes, quiet_micros, journal })
+            }
+            _ => Err(cell_limits_unset()),
+        }
+    }
+
     /// Creates the first key generation; idempotent, so every residence of the incarnation runs it.
     pub(crate) async fn create_keys(&self) -> Result<()> {
         self.keys.create(1).await
@@ -567,6 +578,22 @@ pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
 /// or a position it applied holds a different record. A journal never
 /// rewinds, so nothing here repairs it: the caller withdraws its writer and
 /// refuses until an operator investigates.
+/// The cell's limits, all set: what a funded write or a timed Store append needs from its log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CellLimits {
+    pub(crate) max_record_bytes: usize,
+    pub(crate) quota_bytes: u64,
+    pub(crate) quiet_micros: u64,
+    pub(crate) journal: rtdb_stream_journal::JournalId,
+}
+
+pub(crate) const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
+
+pub(crate) fn cell_limits_unset() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
+        "The log names no cell limits (record cap, quota, writer silence and journal); funded writes and timed Store appends wait for them")
+}
+
 pub(crate) fn journal_regressed(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb/journal-regressed", format!("The journal regressed: {detail}"))
 }

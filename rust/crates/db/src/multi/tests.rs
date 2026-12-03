@@ -3680,3 +3680,25 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     let mut child = cell.reader(CHILD).await;
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "the child reads through the old root");
 }
+
+fn funded(key: u8) -> Transact {
+    let mut request = put(key, i64::from(key), "funded");
+    request.require.push(rtdb_tx::transact::DECISION_CLOCK_OFFER.into());
+    request
+}
+
+#[tokio::test]
+async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
+    use rtdb_tx::transact::FundingCommand;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    assert!(!writer.supports_funded_transact() && !writer.supports_timed_store_append());
+    let predecessor = writer.transact(&put(1, 1, "predecessor")).await.unwrap().basis;
+    let head = writer.state().head;
+
+    let book = FundingCommand::Book { predecessor, booking: [7; 16] };
+    let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
+    assert_eq!(writer.state().head, head, "nothing was appended without caps");
+}

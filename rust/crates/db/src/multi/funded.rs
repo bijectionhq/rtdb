@@ -45,7 +45,7 @@ const ENVELOPE_BYTES: usize = 1024;
 
 impl MultiDatabase {
     pub fn supports_funded_transact(&self) -> bool {
-        self.stream.max_record_bytes().is_some_and(|limit| limit > ENVELOPE_BYTES)
+        self.stream.cell_limits().is_ok_and(|limits| limits.max_record_bytes > ENVELOPE_BYTES)
     }
 
     pub fn supports_funded_appointment(&self) -> bool {
@@ -79,6 +79,7 @@ impl MultiDatabase {
         managed: Option<&workload::ManagedAppointment>,
     ) -> Result<Ordered> {
         self.refresh().await?;
+        let limits = self.stream.cell_limits()?;
         let clock = Arc::clone(&self.decision_clock);
         if command.is_appointment() && !self.supports_funded_appointment() {
             return Err(rtdb_tx::transact::appointment_unavailable());
@@ -89,8 +90,7 @@ impl MultiDatabase {
         self.require_armed_rotation()?;
         let mut held = self.admit(request)?;
         let buffers = Arc::clone(&self.options.buffers);
-        let record_limit = self.stream.max_record_bytes().ok_or_else(rtdb_tx::transact::funding_unsupported)?
-            .saturating_sub(ENVELOPE_BYTES);
+        let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);
         let tenure = self.authority()?;
         let (mut funding, claims) = match managed {
             Some(appointment) => {

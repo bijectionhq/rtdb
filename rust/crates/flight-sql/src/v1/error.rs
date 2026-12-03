@@ -163,7 +163,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending" | "rtdb/transaction-pending"
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"
         | "rtdb.store/timed-append-shape" | "rtdb.store/timed-append-refused"
-        | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization"
+        | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization" | "rtdb/cell-limits-unset"
         | "rtdb/default-serving-classic-history" | "rtdb/idempotency-key" | "rtdb/key-reclamation"
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
