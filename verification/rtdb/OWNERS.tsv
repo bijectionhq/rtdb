@@ -763,6 +763,7 @@ verification/rtdb/evidence/EG-W3-3.md	r-w5-compaction
 verification/rtdb/evidence/EG-W3-4.md	r-w2-fold
 verification/rtdb/evidence/EG-W3-5.md	r-w4-temporal
 verification/rtdb/evidence/EG-W3-6.md	r-w2-replication
+verification/rtdb/evidence/W2-bounded-cargo-resolution.md	r-w2-replication
 verification/rtdb/evidence/EG-W3-7.md	r-w10-system
 verification/rtdb/evidence/EG-W3-9.md	r-w9-retire-docs
 verification/rtdb/evidence/EG-W4-*	r-w3-reclaim
