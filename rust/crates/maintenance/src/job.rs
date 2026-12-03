@@ -73,19 +73,19 @@ impl CompactionInput {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompactionJob {
-    pub table: TableRef,
+    pub(crate) table: TableRef,
     /// The catalog position the job was planned at: its `Publish` is refused if an ERASE has since landed.
-    pub base: Pos,
-    pub inputs: Vec<CompactionInput>,
-    pub part: Vec<u8>,
-    pub output: TrieKey,
-    pub recency_mode: RecencyMode,
+    pub(crate) base: Pos,
+    pub(crate) inputs: Vec<CompactionInput>,
+    pub(crate) part: Vec<u8>,
+    pub(crate) output: TrieKey,
+    pub(crate) recency_mode: RecencyMode,
     /// The custody groups an ancestor created that the database has revoked, whose versions the merge writes as
     /// deletes, so that its own files stop holding what the ancestor still may.
-    pub revoked_custody: BTreeSet<[u8; 16]>,
+    pub(crate) revoked_custody: BTreeSet<[u8; 16]>,
     /// For a job that consumes a file admitted before the table's latest erase: the erases its merge applies to such
     /// files, which its publication witnesses.
-    pub erasure: Option<EraseMask>,
+    pub(crate) erasure: Option<EraseMask>,
     /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
     /// or before it, and the publication records it.
     pub(crate) horizon: Option<Timestamp>,
@@ -114,6 +114,17 @@ impl CompactionJob {
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else { JobRank::Compaction }
     }
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn base(&self) -> Pos { self.base }
+
+    pub fn inputs(&self) -> &[CompactionInput] { &self.inputs }
+
+    pub fn part(&self) -> &[u8] { &self.part }
+
+    pub fn output(&self) -> &TrieKey { &self.output }
+
+    pub fn recency_mode(&self) -> RecencyMode { self.recency_mode }
 
     /// The names the job's `Publish` retires.
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
@@ -217,7 +228,7 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
 /// A file `fold` caps as a fork ancestor's is read under its cap by whichever job takes it, and one above level 0 that
 /// no other job takes is rewritten alone the same way, at most [`FORK_CAP_REWRITES_PER_PLAN`] of them, so that the
 /// fork's capped image materializes.
-pub fn table_jobs(
+fn table_jobs(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, horizon: Option<Timestamp>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {

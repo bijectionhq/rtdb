@@ -41,9 +41,9 @@ async fn level_zero_files_roll_up_with_the_root_level_one_file() {
     let jobs = available_jobs(&catalog(vec![file(1, 1, &[]), file(2, 0, &[]), file(3, 0, &[]), file(4, 2, &[0])])).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3]);
-    assert_eq!(jobs[0].output.level(), 1);
-    assert_eq!(jobs[0].output.through(), Pos(3), "the output's through is the highest of its inputs'");
-    assert_eq!(jobs[0].recency_mode, RecencyMode::Partition);
+    assert_eq!(jobs[0].output().level(), 1);
+    assert_eq!(jobs[0].output().through(), Pos(3), "the output's through is the highest of its inputs'");
+    assert_eq!(jobs[0].recency_mode(), RecencyMode::Partition);
 }
 
 #[tokio::test]
@@ -53,15 +53,15 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
     let jobs = available_jobs(&catalog(files)).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().map(|name| name.seq).collect::<Vec<_>>(), [1, 2, 3, 4]);
-    assert_eq!((jobs[0].output.level(), jobs[0].part.as_slice()), (3, &[3u8][..]));
-    assert_eq!(jobs[0].output.through(), Pos(4));
+    assert_eq!((jobs[0].output().level(), jobs[0].part()), (3, &[3u8][..]));
+    assert_eq!(jobs[0].output().through(), Pos(4));
 }
 
 #[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
     let slug = rtdb_format::keys::TableSlug::recorded("public$foo").unwrap();
-    let input = jobs[0].inputs[0].trie();
+    let input = jobs[0].inputs()[0].trie();
     assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_format::keys::published_object_key(name(1)).unwrap());
 }
 
@@ -69,8 +69,8 @@ async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
 async fn a_job_is_planned_at_the_catalog_position_it_read() {
     let catalog = catalog(vec![file(1, 0, &[])]);
     let jobs = available_jobs(&catalog).await.unwrap();
-    assert_eq!(jobs[0].base, catalog.at());
-    assert_eq!(jobs[0].output.through(), Pos(1), "the output is named by its rows, not by the planning position");
+    assert_eq!(jobs[0].base(), catalog.at());
+    assert_eq!(jobs[0].output().through(), Pos(1), "the output is named by its rows, not by the planning position");
 }
 
 #[tokio::test]
@@ -175,9 +175,9 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
     for job in &jobs {
-        assert_eq!(job.inputs[0].cap(), Some(rtdb_types::Timestamp(100)), "the input is read under the fork's cap");
-        assert_eq!(job.output.epoch(), job.inputs[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
-        assert_eq!(job.recency_mode, RecencyMode::Preserve);
+        assert_eq!(job.inputs()[0].cap(), Some(rtdb_types::Timestamp(100)), "the input is read under the fork's cap");
+        assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
+        assert_eq!(job.recency_mode(), RecencyMode::Preserve);
     }
 }
 
