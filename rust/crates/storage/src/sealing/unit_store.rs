@@ -25,7 +25,12 @@ use crate::{
 /// object, a catalog page or an erasure notice.
 pub fn is_unit(key: &ObjectKey) -> bool {
     let key = key.as_str();
-    key.starts_with("~objects/") || key.starts_with("catalog/") || key.starts_with("data/") && key.contains("/erasures/")
+    key.starts_with("~objects/")
+        || key.starts_with("catalog/")
+        || key
+            .strip_prefix("data/")
+            .and_then(|path| path.split_once('/'))
+            .is_some_and(|(_, path)| path.starts_with("erasures/"))
 }
 
 #[derive(Clone)]
@@ -214,7 +219,7 @@ mod tests {
             generation: 1,
         };
         let (raw, store) = store(generation).await;
-        let base = ObjectKey::new("data/test/ledger/domain").unwrap();
+        let base = ObjectKey::new("data/erasures/ledger/domain").unwrap();
         let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone());
         let writer = ledger.read().await.unwrap();
         let stale = ledger.read().await.unwrap();
@@ -237,6 +242,29 @@ mod tests {
         let error = invalid.read().await.unwrap().cas(bytes).await.unwrap_err();
         assert_eq!(error.code, "rtdb.storage/invalid-key");
         assert!(raw.list(Some(&unit_base)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_erasure_notice_uses_its_generation_in_the_erasures_domain() {
+        let generation = KeyName {
+            domain: Incarnation([6; 32]),
+            generation: 1,
+        };
+        let (raw, store) = store(generation).await;
+        let notice = ObjectKey::new(
+            "data/erasures/erasures/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0000000000000001",
+        )
+        .unwrap();
+        let body = Bytes::from_static(b"erasure notice");
+        store
+            .sealing(generation)
+            .put(&notice, body.clone())
+            .await
+            .unwrap();
+
+        let sealed = raw.get(&notice).await.unwrap();
+        assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().key, generation);
+        assert_eq!(store.get(&notice).await.unwrap(), body);
     }
 
     #[tokio::test]

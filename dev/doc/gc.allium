@@ -143,6 +143,7 @@ deferred live_descriptor_objects
 contract KeyLedgerGrant {
     @invariant ExclusiveRevision
         -- A writer updates a key register by claiming the next revision exclusively.
+        -- Within `data/<domain>/`, `erasures/` stores generation-sealed notices and `ledger/` stores control revisions.
         -- Every committed revision occupies its slot for the lifetime of the register.
         -- With server-side offsets, remote head lookup requests one key per revision probe.
         -- Other remote backends walk the revision prefix once per head lookup.
