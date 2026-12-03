@@ -2208,6 +2208,35 @@ async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins(
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
 }
 
+/// The first pass deletes the disposal record and the pages it retires, then fails on its keyring punctures, leaving the
+/// root objects for the sweep: a second dispose completes from there, and a third changes nothing.
+#[tokio::test]
+async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_third_changes_nothing() {
+    let (keyrings, failing) = failing_keyrings().await;
+    let cell = Cell::with_keyrings(keyrings);
+    cell.create(DATABASE).await;
+    let (_writer, _root, files) = flushed(&cell).await;
+    let all = |cell: &Cell| {
+        let store: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+        async move { store.list(None).await.unwrap().into_iter().map(|object| object.key).collect::<Vec<_>>() }
+    };
+
+    failing.store(true, Ordering::SeqCst);
+    assert!(cell.storage.dispose(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
+    assert!(!incarnation_objects(&cell, DATABASE).await.is_empty(), "the failed pass left the incarnation's prefixes unswept");
+
+    failing.store(false, Ordering::SeqCst);
+    cell.storage.dispose(DATABASE).await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(!present(&cell, &files).await);
+    assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
+
+    let settled = all(&cell).await;
+    cell.storage.dispose(DATABASE).await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(all(&cell).await, settled, "a third dispose writes and deletes nothing");
+}
+
 #[tokio::test]
 async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it() {
     let cell = Cell::new();

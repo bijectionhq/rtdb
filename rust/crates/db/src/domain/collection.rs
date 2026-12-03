@@ -109,6 +109,10 @@ struct Registry {
     pending: Vec<(u64, [u8; 32])>,
 }
 
+fn disposal_sealed(inc: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("disposal-sealed/{}", inc.simple()))?)
+}
+
 fn registry(inc: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", inc.simple()))
 }
@@ -660,11 +664,26 @@ impl DomainStorage {
     /// Writes the disposed `inc`'s last retirement record, at [`retirements::DISPOSED_AT`]: everything its own current
     /// roots reach and every object its log names beyond them. Written once, while its root objects remain, before
     /// its registry is deregistered.
+    ///
+    /// `disposal-sealed/<inc>` records that the record was written, and outlives it: settling the record deletes it and
+    /// the pages its roots reach, but the root objects stay until the sweep, so a repeat that recomputed the record from
+    /// them would fail on the deleted pages.
     pub(crate) async fn seal_disposal(&self, inc: Uuid) -> Result<()> {
         let store = self.store.as_ref();
-        if retirements::pending(store, inc).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
-            return Ok(());
+        let sealed = disposal_sealed(inc)?;
+        match store.get_fresh(&sealed).await {
+            Ok(_) => return Ok(()),
+            Err(StorageError::MissingObject(_)) => {}
+            Err(error) => return Err(error.into()),
         }
+        if !retirements::pending(store, inc).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
+            self.write_disposal_record(inc).await?;
+        }
+        Ok(store.put(&sealed, Bytes::new()).await?)
+    }
+
+    async fn write_disposal_record(&self, inc: Uuid) -> Result<()> {
+        let store = self.store.as_ref();
         let mut roots: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         if let Some(registry) = read_registry(store, inc).await? {
             roots.extend(registry.live.iter().copied());
