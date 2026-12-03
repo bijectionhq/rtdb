@@ -778,7 +778,11 @@ impl ReplicationDriver {
                 .and_then(|write| write.interactive.as_ref()).map_or(self.logs.memory(), |prepared| &prepared.io);
             let Some(record) = read_replay_head(tail, head, memory, ReplayRead::Replica, &self.cancellation).await? else { return Ok(false); };
             self.replica_head = None;
-            self.consume_record(record.raw, record.stored, Some(record.decode_reservation)).await?;
+            let position = crate::open::kernel_position(ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, record.raw.metadata.offset.0)?, &self.logs)?;
+            let following = self.leader.is_none();
+            // A follower folds only what another writer appended, so a record it cannot fold is refused on every node.
+            self.consume_record(record.raw, record.stored, Some(record.decode_reservation)).await
+                .map_err(|error| if following { crate::quarantine::install_refused(position.0, error) } else { error })?;
             if self.cancellation.is_cancelled() { return Ok(false); }
             if self.read_position >= end { break; }
             self.prepare_turn().await?;

@@ -116,16 +116,19 @@ pub async fn open_from_root(
                 "The retained replica log has no recovery announcement",
             ));
         }
+        // A root that cannot be installed is refused at its announcement, so the caller quarantines the database.
+        let announced_at = announced.as_ref().map(|announced| kernel_position(announced.at, logs)).transpose()?;
+        let refuse = |error| match announced_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
         let catalog = Arc::new(match &announced {
             Some(announced) => {
                 let root = root_of(kernel, &announced.announce);
-                let catalog = BoundedCatalog::install(root, logs.store(), cache).await?;
+                let catalog = BoundedCatalog::install(root, logs.store(), cache).await.map_err(refuse)?;
                 validate_open_image(
                     &catalog,
                     root,
                     kernel_position(announced.at, logs)?,
                     &announced.announce,
-                )?;
+                ).map_err(refuse)?;
                 catalog
             }
             None => BoundedCatalog::empty(
@@ -137,8 +140,9 @@ pub async fn open_from_root(
         });
         let meta = Arc::new(if announced.is_some() {
             catalog
-                .fold_meta()?
-                .ok_or_else(|| invalid("The announced catalog has no Fold metadata"))?
+                .fold_meta()
+                .and_then(|meta| meta.ok_or_else(|| invalid("The announced catalog has no Fold metadata")))
+                .map_err(refuse)?
         } else {
             FoldMeta::new(incarnation)
         }.with_limits(limits));
@@ -146,12 +150,13 @@ pub async fn open_from_root(
         let flushed = announced
             .as_ref()
             .map(|announced| root_cut(&meta, incarnation, &announced.announce))
-            .transpose()?;
+            .transpose()
+            .map_err(refuse)?;
         let head = HeadState::from_parts(
             catalog.as_ref().clone(),
             meta,
             LiveIndex::new(flushed, config),
-        )?;
+        ).map_err(refuse)?;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
             head.snapshot.trie_catalog().clone(),
             catalog.table_catalog().as_ref().clone(),
