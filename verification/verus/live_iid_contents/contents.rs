@@ -9,10 +9,12 @@ pub(crate) open spec fn chunk_size() -> ChunkLength<Vec<Iid>> {
     |rows: Vec<Iid>| rows@.len()
 }
 
+pub(crate) open spec fn addresses_cell(start: nat, count: nat, row: nat, offset: int) -> bool {
+    0 <= offset < count && start as int + offset == row as int
+}
+
 pub(crate) open spec fn owns(chunks: Seq<IidChunk>, row: u32, index: int, offset: int) -> bool {
-    0 <= index < chunks.len()
-        && 0 <= offset < chunks[index].1@.len()
-        && chunks[index].0 as int + offset == row as int
+    0 <= index < chunks.len() && addresses_cell(chunks[index].0 as nat, chunks[index].1@.len(), row as nat, offset)
 }
 
 pub(crate) open spec fn retained_iid(chunks: Seq<IidChunk>, row: u32) -> Iid {

@@ -227,5 +227,30 @@
       "precedes": "RTDB.Repr.keyFieldsBefore",
       "visible_cell": "RTDB.Repr.Merge.canReadCell"
     }
+  },
+  "iid_partition": {
+    "rust/crates/trie/src/leaf_split_step.rs": {
+      "valid_path": "RTDB.Repr.Layout.WirePaths.boundedEncodedPath"
+    }
+  },
+  "trie_leaf_load": {
+    "rust/crates/trie/src/leaf_merge_step.rs": {
+      "ordered": "RTDB.Repr.Layout.LeafRuns.ordered"
+    }
+  },
+  "trie_leaf_merge": {
+    "rust/crates/trie/src/leaf_merge_step.rs": {
+      "ordered": "RTDB.Repr.Layout.LeafRuns.ordered"
+    }
+  },
+  "live_iid_contents": {
+    "verification/verus/live_iid_contents/contents.rs": {
+      "addresses_cell": "RTDB.Repr.Layout.LiveRowAddress.addressesCell"
+    }
+  },
+  "live_row_address": {
+    "rust/crates/index/src/row_address.rs": {
+      "ordered_starts": "RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered"
+    }
   }
 }

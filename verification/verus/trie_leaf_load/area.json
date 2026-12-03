@@ -7,7 +7,10 @@
     "--rlimit",
     "40"
   ],
-  "min_verified_functions": 3,
+  "required_functions": {
+    "proof::leaf_load_step::validate_persisted_order": "rust/crates/trie/src/leaf_load_step.rs",
+    "proof::leaf_load_step::extend_ordered_prefix": "rust/crates/trie/src/leaf_load_step.rs"
+  },
   "controls": {
     "admits_inversion": {
       "defect": "The importer accepts a run with an inverted adjacent pair.",
@@ -24,8 +27,7 @@
           "function": "validate_persisted_order",
           "category": "precondition not satisfied"
         }
-      ],
-      "min_verified_functions": 2
+      ]
     },
     "rejects_duplicates": {
       "defect": "The importer rejects a repeated row even when the run is ordered.",
@@ -47,8 +49,7 @@
           "function": "validate_persisted_order",
           "category": "precondition not satisfied"
         }
-      ],
-      "min_verified_functions": 2
+      ]
     },
     "skips_final_pair": {
       "defect": "The importer never checks the final pair for an inversion.",
@@ -65,8 +66,7 @@
           "function": "validate_persisted_order",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 2
+      ]
     },
     "reads_wrong_row": {
       "defect": "The right lookup reads the left row's IID.",
@@ -88,8 +88,7 @@
           "function": "validate_persisted_order",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 2
+      ]
     }
   }
 }

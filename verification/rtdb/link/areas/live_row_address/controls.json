@@ -1,0 +1,9 @@
+[
+  {
+    "name": "requires_distinct_chunk_starts",
+    "file": "rust/crates/index/src/row_address.rs",
+    "find": "(#[trigger] chunks[i]).0 <= (#[trigger] chunks[j]).0",
+    "replace": "(#[trigger] chunks[i]).0 < (#[trigger] chunks[j]).0",
+    "theorem": "link_ordered_starts"
+  }
+]

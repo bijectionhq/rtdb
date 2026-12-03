@@ -1,7 +1,14 @@
 {
   "summary": "Production pending and bulk leaf sorting and merging return every input occurrence in IID order or a reader error.",
   "flags": ["--no-external-by-default", "--verify-module", "leaf_merge_step", "--verify-module", "leaf_sort_step", "--verify-module", "laws", "--rlimit", "40"],
-  "min_verified_functions": 35,
+  "required_functions": {
+    "proof::leaf_merge_step::compare_row_keys": "rust/crates/trie/src/leaf_merge_step.rs",
+    "proof::leaf_merge_step::merge_sorted_rows": "rust/crates/trie/src/leaf_merge_step.rs",
+    "proof::leaf_sort_step::merge_pending_rows": "rust/crates/trie/src/leaf_sort_step.rs",
+    "proof::leaf_sort_step::merge_overflow_rows": "rust/crates/trie/src/leaf_sort_step.rs",
+    "proof::laws::multiplicities_determine_the_ordered_row_sequence": "verification/verus/trie_leaf_merge/laws.rs",
+    "proof::laws::rank_is_unsigned_iid_then_descending_index": "verification/verus/trie_leaf_merge/laws.rs"
+  },
   "controls": {
     "take_larger_head": {
       "defect": "The merge selects the larger head before the smaller one.",
@@ -18,8 +25,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "precondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "omit_right_tail": {
       "defect": "The unconsumed right run is omitted.",
@@ -32,8 +38,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "drop_right_head": {
       "defect": "An occurrence from the right run is consumed without being emitted.",
@@ -46,8 +51,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "read_wrong_head": {
       "defect": "The right head uses bytes read for the left head.",
@@ -60,8 +64,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "publish_partial_merge_on_error": {
       "defect": "A failed left lookup returns the already merged prefix as a successful result.",
@@ -74,8 +77,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "older_row_first": {
       "defect": "The production comparator orders older rows first when IIDs are equal.",
@@ -88,8 +90,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "compare_row_keys",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "reverse_iid_comparison": {
       "defect": "The production comparator orders IIDs in descending order.",
@@ -106,8 +107,7 @@
         "file": "rust/crates/trie/src/leaf_merge_step.rs",
         "function": "compare_row_keys",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "reverse_within_iid_order": {
       "defect": "The reference rank sorts increasing row indices for the same IID.",
@@ -120,8 +120,7 @@
         "file": "verification/verus/trie_leaf_merge/laws.rs",
         "function": "rank_is_unsigned_iid_then_descending_index",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "reverse_pending_sort": {
       "defect": "The pending-run sort reverses the checked comparator.",
@@ -134,8 +133,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "compare_keyed_rows",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "drop_projected_rows": {
       "defect": "The sort projects ordinals from an empty run.",
@@ -148,8 +146,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "project_row_indices",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "lookup_wrong_ordinal": {
       "defect": "The sort reads the IID for row zero for every input row.",
@@ -162,8 +159,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "read_keyed_run",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "return_partial_pending_sort": {
       "defect": "A failed IID lookup reports a partial keyed run as successful.",
@@ -176,8 +172,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "read_keyed_run",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "discard_stored_on_pending_merge": {
       "defect": "The regular leaf merge omits the stored run.",
@@ -190,8 +185,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "merge_pending_rows",
         "category": "precondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     },
     "discard_pending_on_bulk_merge": {
       "defect": "An overflowing leaf merge loses all existing pending rows.",
@@ -204,8 +198,7 @@
         "file": "rust/crates/trie/src/leaf_sort_step.rs",
         "function": "merge_overflow_rows",
         "category": "precondition not satisfied"
-      }],
-      "min_verified_functions": 34
+      }]
     }
   }
 }

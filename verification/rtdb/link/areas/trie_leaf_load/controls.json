@@ -1,0 +1,9 @@
+[
+  {
+    "name": "disallows_equal_leaf_ranks",
+    "file": "rust/crates/trie/src/leaf_merge_step.rs",
+    "find": "rank(#[trigger] rows[i]) <= rank(#[trigger] rows[j])",
+    "replace": "rank(#[trigger] rows[i]) < rank(#[trigger] rows[j])",
+    "theorem": "link_ordered"
+  }
+]

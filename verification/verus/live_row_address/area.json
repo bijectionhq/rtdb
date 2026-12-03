@@ -1,7 +1,14 @@
 {
   "summary": "The production search finds the unique owner, and append and tail replacement preserve a contiguous row layout.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws"],
-  "min_verified_functions": 9,
+  "required_functions": {
+    "proof::production::last_started_chunk": "rust/crates/index/src/row_address.rs",
+    "proof::production::append_chunk": "rust/crates/index/src/row_address.rs",
+    "proof::production::replace_last_two": "rust/crates/index/src/row_address.rs",
+    "proof::laws::in_range_row_has_one_owner": "verification/verus/live_row_address/laws.rs",
+    "proof::laws::append_preserves_existing_addresses": "verification/verus/live_row_address/laws.rs",
+    "proof::laws::joining_tail_preserves_the_existing_row_ordinal": "verification/verus/live_row_address/laws.rs"
+  },
   "controls": {
     "exclude_chunk_start": {
       "defect": "A row at a chunk's first ordinal is assigned to the wrong chunk.",
@@ -14,8 +21,7 @@
         "file": "rust/crates/index/src/row_address.rs",
         "function": "last_started_chunk",
         "category": "invariant not satisfied at end of loop body"
-      }],
-      "min_verified_functions": 8
+      }]
     },
     "drop_relative_offset": {
       "defect": "Every row is read from the first offset in its chunk.",
@@ -28,8 +34,7 @@
         "file": "rust/crates/index/src/row_address.rs",
         "function": "last_started_chunk",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 8
+      }]
     },
     "append_at_new_total": {
       "defect": "An appended chunk begins after its own rows.",
@@ -46,8 +51,7 @@
         "file": "rust/crates/index/src/row_address.rs",
         "function": "append_chunk",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 8
+      }]
     },
     "wrap_row_count_on_append": {
       "defect": "An append accepts a count that exceeds the row address space.",
@@ -64,8 +68,7 @@
         "file": "rust/crates/index/src/row_address.rs",
         "function": "append_chunk",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 8
+      }]
     },
     "join_at_later_chunk_start": {
       "defect": "Two joined chunks start at the second chunk's ordinal.",
@@ -86,8 +89,7 @@
         "file": "rust/crates/index/src/row_address.rs",
         "function": "replace_last_two",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 8
+      }]
     }
   }
 }

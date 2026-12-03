@@ -1,0 +1,9 @@
+[
+  {
+    "name": "allows_out_of_range_iid_digit",
+    "file": "rust/crates/trie/src/leaf_split_step.rs",
+    "find": "#[trigger] path[i] < 4",
+    "replace": "#[trigger] path[i] < 5",
+    "theorem": "link_valid_path"
+  }
+]
