@@ -1,0 +1,319 @@
+//! One scenario per lifecycle act, run against [`MemoryLog`] and against the adapter over Logkeeper's in-process keepers
+//! and memory head registers: the two must agree.
+
+use std::{sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegisters};
+
+use super::{LogConfig, LogTier, LogkeeperLog};
+use crate::log::{
+    CellId, DbId, Fresh, Head, Log, LogError, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM, Record,
+    SegmentRef, WriterKey, memory::{MemoryLog, MemoryLogHandle}, root_digest,
+};
+
+const Q: Duration = Duration::from_millis(1000);
+
+fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
+
+fn db(n: u128) -> DbId { DbId(uuid::Uuid::from_u128(n)) }
+
+fn pool() -> PoolId { PoolId::new("pool").unwrap() }
+
+fn plain(bytes: &'static [u8]) -> Record { Record::plain(Bytes::from_static(bytes)) }
+
+fn masking(bytes: &'static [u8]) -> Record { Record::masking(Bytes::from_static(bytes)) }
+
+fn cold(root: &'static [u8], through: u64) -> Next {
+    Next::Cold { root: Bytes::from_static(root), through: Lsn(through), last_masking: Lsn(0) }
+}
+
+/// Nodes `1..=3` of one pool, and the faults a scenario needs.
+trait World {
+    type Node: Log;
+
+    fn node(&self, n: u8) -> &Self::Node;
+    /// Keepers stop hearing from node `n` for longer than `q`.
+    async fn silence(&self, n: u8);
+    /// Node `n` reaches the keepers again.
+    fn heal(&self, n: u8);
+    /// One member of `segment` stops answering.
+    fn lose_member(&self, segment: &SegmentRef);
+    /// Two members of `segment` stop answering.
+    fn lose_quorum(&self, segment: &SegmentRef);
+    /// Lets background work (lanes, retries, beacons) finish.
+    async fn settle(&self);
+}
+
+struct Memory {
+    log: MemoryLog,
+    nodes: Vec<MemoryLogHandle>,
+}
+
+impl Memory {
+    fn new() -> Self {
+        let log = MemoryLog::default();
+        let nodes = (1..=3).map(|n| log.as_writer(key(n))).collect();
+        Self { log, nodes }
+    }
+}
+
+impl World for Memory {
+    type Node = MemoryLogHandle;
+
+    fn node(&self, n: u8) -> &MemoryLogHandle { &self.nodes[usize::from(n - 1)] }
+    async fn silence(&self, n: u8) { self.log.silence(key(n)) }
+    fn heal(&self, _: u8) {}
+    fn lose_member(&self, segment: &SegmentRef) { self.log.lose_member(segment.id) }
+    fn lose_quorum(&self, segment: &SegmentRef) { self.log.lose_quorum(segment.id) }
+    async fn settle(&self) {}
+}
+
+struct Keepers {
+    keepers: MemoryKeepers,
+    nodes: Vec<Arc<LogkeeperLog>>,
+}
+
+impl Keepers {
+    fn new() -> Self {
+        let keepers = MemoryKeepers::new(6, 3, u64::try_from(Q.as_millis()).unwrap());
+        let registers = Arc::new(MemoryRegisters::new());
+        let cell = CellId::new("cell").unwrap();
+        let mut config = LogConfig::new(Q);
+        config.call_timeout = Duration::from_millis(200);
+        config.retries = 1;
+        config.fresh_deadline = Duration::from_secs(3);
+        let nodes = (1..=3)
+            .map(|n| {
+                let port = keepers.port(key(n).0, NodeId(u128::from(n)), cell.clone(), pool());
+                LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), config.clone())
+                    .unwrap()
+                    .log(&pool())
+                    .unwrap()
+            })
+            .collect();
+        Self { keepers, nodes }
+    }
+
+    fn cut(&self, n: u8, cut: bool) {
+        for member in self.keepers.members() {
+            self.keepers.cut(key(n).0, member.keeper, cut);
+        }
+    }
+}
+
+impl World for Keepers {
+    type Node = LogkeeperLog;
+
+    fn node(&self, n: u8) -> &LogkeeperLog { &self.nodes[usize::from(n - 1)] }
+
+    async fn silence(&self, n: u8) {
+        self.cut(n, true);
+        tokio::time::sleep(Q * 2).await;
+    }
+
+    fn heal(&self, n: u8) { self.cut(n, false) }
+
+    fn lose_member(&self, segment: &SegmentRef) { self.keepers.stop(segment.members()[0].keeper) }
+
+    fn lose_quorum(&self, segment: &SegmentRef) {
+        for member in &segment.members()[..2] {
+            self.keepers.stop(member.keeper);
+        }
+    }
+
+    async fn settle(&self) { tokio::time::sleep(Q * 2).await }
+}
+
+async fn wake<L: Log>(log: &L, n: u8, db: DbId) -> (SegmentRef, crate::log::HeadVersion) {
+    let born = log.create(db, Bytes::from_static(b"empty")).await.unwrap();
+    let won = log.seal(db, born.version, Next::Hot { writer: key(n) }).await.unwrap();
+    (won.head.segment().expect("a wake installs a Hot head"), won.version)
+}
+
+async fn a_wake_appends_and_a_fresh_read_answers_at_the_committed_target(world: &impl World) {
+    let (writer, reader) = (world.node(1), world.node(2));
+    let born = writer.create(db(1), Bytes::from_static(b"empty")).await.unwrap();
+    assert_eq!(born.head, Head::Cold { root: Bytes::from_static(b"empty"), through: Lsn(0), last_masking: Lsn(0) });
+    let won = writer.seal(db(1), born.version, Next::Hot { writer: key(1) }).await.unwrap();
+    assert!(matches!(won.head, Head::Hot { writer, .. } if writer == key(1)));
+    let segment = won.head.segment().unwrap();
+    assert_eq!(segment.id, segment.genesis.id(), "the id is the digest of Logkeeper's canonical genesis");
+    assert_eq!(segment.genesis.base, Lsn(1));
+    assert_eq!(segment.genesis.predecessor, Predecessor::Root { digest: root_digest(b"empty"), through: Lsn(0) });
+
+    let appended = writer.append(&segment, Lsn(1), vec![plain(b"a"), masking(b"b")]).await.unwrap();
+    assert_eq!(appended.end, Lsn(2));
+    assert!(appended.witnessed.acks.len() >= QUORUM, "a quorum of keepers witnessed the append");
+    assert!(appended.witnessed.lo <= appended.witnessed.hi);
+
+    let Ok(Fresh::Hot { segment: answered, query, .. }) = reader.fresh(db(1)).await else { panic!("awake and committed") };
+    assert_eq!((answered.id, query.target, query.last_masking), (segment.id, Lsn(2), Lsn(2)));
+    assert!(query.answers_at(Lsn(2)));
+    let page = reader.read(&segment, Lsn(1), 10).await.unwrap();
+    assert_eq!(page.records, vec![(Lsn(1), plain(b"a")), (Lsn(2), masking(b"b"))]);
+    assert_eq!((page.committed, page.sealed), (Lsn(2), false));
+}
+
+async fn a_writer_fence_stops_its_own_appends(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, _) = wake(writer, 1, db(2)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    assert_eq!(writer.fence(&segment).await, Ok(Lsn(1)));
+    assert_eq!(writer.append(&segment, Lsn(2), vec![plain(b"b")]).await, Err(LogError::Fenced));
+    assert!(writer.query(&segment).await.unwrap().fenced);
+    assert!(writer.needs_reseal(segment.id));
+}
+
+async fn a_failover_waits_for_silence_and_fences_the_old_writer(world: &impl World) {
+    let (old, new) = (world.node(1), world.node(2));
+    let (segment, version) = wake(old, 1, db(3)).await;
+    old.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    assert!(matches!(
+        new.seal(db(3), version, Next::Hot { writer: key(2) }).await,
+        Err(LogError::NotSilent { .. } | LogError::Unavailable)
+    ), "a live writer is not fenced");
+
+    world.silence(1).await;
+    let moved = new.seal(db(3), version, Next::Hot { writer: key(2) }).await.unwrap();
+    let next = moved.head.segment().unwrap();
+    assert!(matches!(moved.head, Head::Hot { writer, .. } if writer == key(2)));
+    assert_eq!(next.genesis.base, Lsn(2));
+    assert!(matches!(&next.genesis.predecessor, Predecessor::Segment { id, end: Lsn(1), .. } if *id == segment.id));
+    assert_eq!(new.predecessor(&next).await, Ok(Some(segment.clone())));
+
+    world.heal(1);
+    assert_eq!(old.append(&segment, Lsn(2), vec![plain(b"b")]).await, Err(LogError::Fenced));
+    assert_eq!(new.append(&next, Lsn(2), vec![plain(b"b")]).await.map(|appended| appended.end), Ok(Lsn(2)));
+}
+
+async fn a_park_names_the_recovered_end_and_a_cold_restore_moves_past_it(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, version) = wake(writer, 1, db(4)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a"), masking(b"b")]).await.unwrap();
+    assert_eq!(writer.seal(db(4), version, cold(b"r", 1)).await, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
+    assert_eq!(writer.seal(db(4), version, cold(b"r", 3)).await, Err(LogError::RootBeyondTail { end: Lsn(2) }));
+    let parked = writer.seal(db(4), version, cold(b"r", 2)).await.unwrap();
+    assert_eq!(parked.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2), last_masking: Lsn(2) });
+
+    assert_eq!(writer.seal(db(4), parked.version, cold(b"s", 2)).await, Err(LogError::StaleRoot { through: Lsn(2) }));
+    let restored = writer.seal(db(4), parked.version, cold(b"s", 3)).await.unwrap();
+    assert_eq!(restored.head, Head::Cold { root: Bytes::from_static(b"s"), through: Lsn(3), last_masking: Lsn(2) });
+
+    let woken = writer.seal(db(4), restored.version, Next::Hot { writer: key(1) }).await.unwrap();
+    let genesis = woken.head.segment().unwrap().genesis;
+    assert_eq!((genesis.base, genesis.masking_base), (Lsn(4), Lsn(2)));
+    assert_eq!(genesis.predecessor, Predecessor::Root { digest: root_digest(b"s"), through: Lsn(3) });
+}
+
+async fn a_fork_is_adopted_once_and_wakes_past_its_cut(world: &impl World) {
+    let log = world.node(1);
+    let adopted = log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(5), Lsn(7)).await.unwrap();
+    assert_eq!(adopted.head, Head::Cold { root: Bytes::from_static(b"fork"), through: Lsn(5), last_masking: Lsn(5) });
+    assert_eq!(log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(5), Lsn(3)).await, Err(LogError::Exists));
+    assert_eq!(log.create(db(5), Bytes::from_static(b"fork")).await, Err(LogError::Exists));
+    let woken = log.seal(db(5), adopted.version, Next::Hot { writer: key(1) }).await.unwrap();
+    let genesis = woken.head.segment().unwrap().genesis;
+    assert_eq!((genesis.base, genesis.masking_base), (Lsn(6), Lsn(5)));
+}
+
+async fn a_declared_loss_needs_evidence_naming_a_lost_quorum(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, version) = wake(writer, 1, db(6)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    world.lose_quorum(&segment);
+    let naming = |n: usize| Some(LossEvidence {
+        keepers: segment.members()[..n].iter().map(|member| member.keeper).collect(),
+        statement: Bytes::from_static(b"terminated"),
+    });
+    let end = |lost, evidence| Next::End { root: None, successor: Some((pool(), db(60))), lost, evidence };
+
+    for (next, why) in [
+        (end(true, None), "a loss without evidence"),
+        (end(true, naming(1)), "evidence naming one member"),
+        (end(false, naming(2)), "evidence without a loss"),
+    ] {
+        assert_eq!(writer.seal(db(6), version, next).await, Err(LogError::UnprovenLoss), "{why}");
+    }
+    assert_eq!(writer.seal(db(6), version, end(false, None)).await, Err(LogError::Unavailable),
+        "without the declaration a minority fence refuses");
+
+    let lost = writer.seal(db(6), version, end(true, naming(2))).await.unwrap();
+    assert!(matches!(lost.head, Head::End { end: Lsn(0), lost: true, successor: Some((_, named)), .. } if named == db(60)),
+        "a declared loss records the segment's base − 1: {:?}", lost.head);
+}
+
+async fn a_writer_that_lost_a_member_reseals_its_own_history(world: &impl World) {
+    let (writer, other) = (world.node(1), world.node(2));
+    let (segment, _) = wake(writer, 1, db(7)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    world.lose_member(&segment);
+    writer.append(&segment, Lsn(2), vec![plain(b"b")]).await.unwrap();
+    world.settle().await;
+    assert!(writer.needs_reseal(segment.id));
+    assert_eq!(other.reseal(db(7)).await, Err(LogError::NotWriter));
+
+    let resealed = writer.reseal(db(7)).await.unwrap().head.segment().unwrap();
+    assert_eq!((resealed.genesis.base, WriterKey(resealed.genesis.writer)), (Lsn(3), key(1)));
+    assert!(matches!(&resealed.genesis.predecessor, Predecessor::Segment { id, end: Lsn(2), .. } if *id == segment.id));
+    assert_eq!(writer.append(&resealed, Lsn(3), vec![plain(b"c")]).await.map(|appended| appended.end), Ok(Lsn(3)));
+}
+
+async fn a_trim_is_the_writers_and_only_a_fenced_unnamed_segment_drops(world: &impl World) {
+    let (writer, other) = (world.node(1), world.node(2));
+    let (segment, _) = wake(writer, 1, db(8)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    writer.append(&segment, Lsn(2), vec![plain(b"b")]).await.unwrap();
+    assert_eq!(other.trim(&segment, Lsn(1)).await, Err(LogError::NotWriter));
+    writer.trim(&segment, Lsn(1)).await.unwrap();
+    assert_eq!(writer.read(&segment, Lsn(1), 10).await, Err(LogError::Trimmed { floor: Lsn(2) }),
+        "the floor is the first position a read still returns");
+    let page = writer.read(&segment, Lsn(2), 10).await.unwrap();
+    assert_eq!((page.records, page.committed, page.sealed), (vec![(Lsn(2), plain(b"b"))], Lsn(2), false));
+
+    writer.drop_segment(&segment).await.unwrap();
+    assert_eq!(writer.genesis(segment.id, segment.members()).await, Ok(segment.clone()), "the head still names it");
+    writer.reseal(db(8)).await.unwrap();
+    writer.drop_segment(&segment).await.unwrap();
+    assert_eq!(writer.genesis(segment.id, segment.members()).await, Err(LogError::NotFound));
+}
+
+macro_rules! conformance {
+    ($($scenario:ident),* $(,)?) => {
+        mod memory_log {
+            $(
+                #[tokio::test(start_paused = true)]
+                async fn $scenario() { super::$scenario(&super::Memory::new()).await }
+            )*
+        }
+
+        mod over_logkeeper {
+            $(
+                #[tokio::test(start_paused = true)]
+                async fn $scenario() { super::$scenario(&super::Keepers::new()).await }
+            )*
+        }
+    };
+}
+
+conformance!(
+    a_wake_appends_and_a_fresh_read_answers_at_the_committed_target,
+    a_writer_fence_stops_its_own_appends,
+    a_failover_waits_for_silence_and_fences_the_old_writer,
+    a_park_names_the_recovered_end_and_a_cold_restore_moves_past_it,
+    a_fork_is_adopted_once_and_wakes_past_its_cut,
+    a_declared_loss_needs_evidence_naming_a_lost_quorum,
+    a_writer_that_lost_a_member_reseals_its_own_history,
+    a_trim_is_the_writers_and_only_a_fenced_unnamed_segment_drops,
+);
+
+#[test]
+fn a_keepers_list_names_each_keepers_zone_and_address() {
+    let id = "6f1c2a3b-0000-4000-8000-000000000001";
+    let endpoints = super::parse_keepers(&format!("{id}/a@k1:5448")).unwrap();
+    assert_eq!(endpoints.len(), 1);
+    assert_eq!(endpoints[0].member.keeper.0, uuid::Uuid::parse_str(id).unwrap().as_u128());
+    assert_eq!((endpoints[0].member.zone.as_str(), endpoints[0].address.as_str()), ("a", "k1:5448"));
+    assert!(super::parse_keepers(&format!("{id}@k1:5448")).is_err(), "a keeper without a zone");
+    assert!(super::parse_keepers(&format!("{id}/a@k1:5448,{id}/b@k2:5448")).is_err(), "a keeper listed twice");
+}

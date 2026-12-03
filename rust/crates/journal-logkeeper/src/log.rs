@@ -5,7 +5,7 @@
 //! A writer appends only to the segment of a `Hot` head it installed itself, and only after observing that CAS.
 //!
 //! RTDB's handle is bound to one cell and pool, so a database is addressed by its [`DbId`] alone; the adapter to
-//! Logkeeper's `LogApi` (`log::logkeeper`) supplies the `DbRef` around it.
+//! Logkeeper's `LogApi` ([`logkeeper`]) supplies the `DbRef` around it.
 //!
 //! Segment geneses, their ids and the values that name segments are Logkeeper's own types, re-exported: a segment id is
 //! the digest of Logkeeper's canonical genesis bytes, so the id RTDB holds is the id keepers hold.
@@ -221,5 +221,6 @@ pub trait Log: Send + Sync {
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>>;
 }
 
+pub mod logkeeper;
 #[cfg(any(test, feature = "testing"))]
 pub mod memory;

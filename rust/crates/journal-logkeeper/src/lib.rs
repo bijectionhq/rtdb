@@ -112,7 +112,7 @@ pub fn node_name(node: &NodeId) -> String {
 
 /// The keepers' transport identity for an identity-lane node identity: its
 /// chain and key as they stand now, and the cell's trust anchors.
-fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<transport::NodeIdentity> {
+pub(crate) fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<transport::NodeIdentity> {
     transport::NodeIdentity::new(
         identity.chain(),
         identity.private_key(),
