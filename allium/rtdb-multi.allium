@@ -106,6 +106,23 @@ contract DomainCollection {
         -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
         -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
         -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
+
+    @invariant GrantsAnchoredInTheLog
+        -- A holder anchors each destruction grant with a GrantAnchor Issued journal record, naming the ledger, the condemned key and the grant's digest.
+        -- The digest covers the message the grant's signature signs, so the holder knows it before it signs.
+        -- The record folds into the database's fold state, and every root announced after it carries the anchor.
+        -- An anchor therefore outlives the trim of its own record and the tenure that issued it.
+        -- A GrantAnchor Settled record removes the anchor once the destruction it allowed is confirmed.
+
+    @invariant DestroyedOnlyUnderAnAnchoredSignedGrant
+        -- A key is destroyed only under a grant that is anchored in the destroying holder's fold state.
+        -- The grant must also be signed by the key whose SPKI it embeds, and that SPKI must hash to the digest the signature names.
+        -- A grant that is well signed but unanchored is refused.
+
+    @invariant BoundedGrantAnchors
+        -- A fold holds at most 1024 unsettled grant anchors.
+        -- An anchor that would exceed the bound is refused Busy before its record is appended, so no record reaches the log that replay could not fold.
+        -- A refused grant is retried by a later reclaim pass.
 }
 
 rule LeaseReaderRoot {
@@ -115,6 +132,17 @@ rule LeaseReaderRoot {
         RecordReaderLease(session, root, keys)
         RenewUntilClosed(session)
         EndLeaseOnClose(session)
+}
+
+rule DestroyKeyUnderGrant {
+    when: HolderReclaimsKey(holder, ledger, key)
+
+    ensures:
+        AnchorAppliedBeforeCondemn(holder, ledger, key)
+        CondemnInLedger(ledger, key)
+        CheckGrantAgainstFold(holder, key)
+        DestroyKey(key)
+        SettleLedgerAndAnchor(holder, ledger, key)
 }
 
 rule CollectUnreachableObjects {
