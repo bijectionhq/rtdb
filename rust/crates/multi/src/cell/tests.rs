@@ -961,26 +961,34 @@ async fn an_awake_marker_on_a_cold_head_signs_its_floor_once_and_survives_a_refu
 }
 
 #[tokio::test]
-async fn a_pin_expiry_collects_a_parked_database_without_waking_it() {
+async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
-    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let runner = runner_of(&registers, &storage, &p, &x, "x");
     let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.head, Head::Cold { .. }), "a database is born parked");
-    let at = now_ms();
-    let expiry = DueMarker::of_db(p.clone(), at, DueKind::PinExpiry, db);
+    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Segment { .. }, .. }), "parked on a sealed segment");
+    let expires: Millis = 1_000_000;
+    let expiry = DueMarker::of_db(p.clone(), expires, DueKind::PinExpiry, db);
     registers.arm(&expiry, "x").await.expect("arm");
 
-    runner.fire(&expiry, at).await.expect("a pin not yet inert by every clock");
-    assert!(storage.collected.lock().is_empty(), "nothing is collected within the drift");
-    assert_eq!(markers(&registers, &p, db, DueKind::PinExpiry).await.len(), 1, "the marker waits");
+    // The keepers' clocks stand 100 ms short of the expiry, whatever this node's clock says.
+    shared.set_time((expires - 100) * 1_000);
+    runner.fire(&expiry, expires + 60_000).await.expect("a pin not yet expired by witnessed time");
+    assert!(storage.collected.lock().is_empty(), "nothing is collected before the witness passes the expiry");
+    let later = markers(&registers, &p, db, DueKind::PinExpiry).await;
+    assert_eq!(later.len(), 1, "re-armed once");
+    assert_eq!(later[0].at, expires + 60_000 + 101, "at the witness's gap to the expiry");
 
-    runner.fire(&expiry, at + super::timers::MAX_DRIFT).await.expect("pin expiry");
+    shared.set_time((expires + 1) * 1_000);
+    runner.fire(&later[0], later[0].at).await.expect("pin expiry");
     assert_eq!(*storage.collected.lock(), vec![db], "one collection pass, which may take the pinned root");
-    assert_eq!(head(&x.log, db).await, parked, "nothing woke it or wrote to it");
+    assert_eq!(head(&x.log, db).await, parked, "nothing woke it or wrote to its head");
     assert!(x.lifecycle.writing().is_empty(), "no writer opened");
     assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled and nothing re-armed it");
 }

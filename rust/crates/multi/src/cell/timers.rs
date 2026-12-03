@@ -178,10 +178,8 @@ impl Requests for LocalRequests {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
 }
 
-/// How far a clock may stand from true time (the keepers' 250 ms drift allowance): a pin is inert once
-/// `now >= expires + MAX_DRIFT` by any clock.
-// TODO(storage): use rtdb-db's constant once its collection pin filter lands.
-pub const MAX_DRIFT: Millis = 250;
+/// The name prefix a re-armed pin expiry marker carries the pin's expiry under, in ms since the Unix epoch.
+const PIN_EXPIRES: &str = "pin-expires:";
 
 /// How many times an `awake` timer re-arms itself for a floor signature the keepers answered `Unavailable`.
 pub const SEAL_FLOOR_RETRIES: u32 = 3;
@@ -333,23 +331,9 @@ impl Runner {
                 // The erase job: storage only, on this pool node, waking no database.
                 self.requests.erase(db).await?;
             }
-            // An expired pin is inert: collection treats it as absent once `now >= expires + MAX_DRIFT`, so the timer
-            // judges expiry by its own due time and runs a collection pass over the database's family. It writes
-            // nothing and wakes nothing, so nothing it does re-arms it.
-            // TODO(storage): `collect_db` keeps a pinned root until rtdb-db's collection filters pins by time
-            // (`PinSet::live(now)`); until then the pass collects what else is owed and the pin goes at the next fold.
-            DueKind::PinExpiry => {
-                let db = subject()?;
-                if now < marker.at.saturating_add(MAX_DRIFT) {
-                    // Not yet inert by every clock: the marker stays for a later pass, without acting.
-                    return Ok(());
-                }
-                match self.head(db).await? {
-                    // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
-                    head @ Some(Head::End { .. }) => self.backstop_disposal(db, head.as_ref()).await?,
-                    _ => self.requests.collect(db).await?,
-                }
-            }
+            // An expired pin is inert: collection treats it as absent once keeper-witnessed time is past its expiry.
+            // The timer judges that from a fresh witness, never the node's clock, and never wakes or writes.
+            DueKind::PinExpiry => self.fire_pin_expiry(marker, subject()?, now).await?,
             // A sweep reaches the writer: waking a parked database runs what is owed at its open.
             DueKind::Sweep => match self.head(subject()?).await? {
                 // Wake it, or reach its writer: the open re-folds what is owed and runs it.
@@ -362,6 +346,45 @@ impl Runner {
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
         self.registers.clear(marker).await
+    }
+
+    /// A pin expiry of `db`: from a fresh keeper witness of the segment its parked head sealed, a collection pass once
+    /// the witness's `lo` is past the expiry, and otherwise one marker re-armed for when it should be.
+    ///
+    /// The witness is a fence round on that already fenced segment: the keepers re-sign its recovered end, each with
+    /// its own clock (`SignedFenced::at_ms`), and nothing is written to the head. A `Hot` head's writer folds witnessed
+    /// time and drops the pin itself; an ended head's disposal timer owns what is left. A parked head with no sealed
+    /// segment (born empty, or a declared loss's minority) has nothing to witness, and no write since that could have
+    /// pinned it: the marker settles.
+    async fn fire_pin_expiry(&self, marker: &DueMarker, db: Db, now: Millis) -> Result<()> {
+        let (segment, members) = match self.head(db).await? {
+            head @ Some(Head::End { .. }) => return self.backstop_disposal(db, head.as_ref()).await,
+            Some(Head::Cold { basis: RootBasis::Segment { segment, members, .. }, .. }) => (segment, members),
+            _ => return Ok(()),
+        };
+        // A re-armed marker carries the pin's expiry in its name; the first one is due at it.
+        let expires = match self.registers.marker_name(marker).await? {
+            Some(name) => name.strip_prefix(PIN_EXPIRES).and_then(|at| at.parse::<Millis>().ok()).unwrap_or(marker.at),
+            None => marker.at,
+        };
+        let sealed = match self.log.genesis(segment, &members).await {
+            Ok(sealed) => sealed,
+            // Dropped: no keeper holds the segment to witness by. A later fold of the database drops the pin.
+            Err(LogError::NotFound) => return Ok(()),
+            Err(error) => return Err(log_error(error)),
+        };
+        let certificate = self.log.fence(&sealed).await.map_err(log_error)?;
+        let times = certificate.replies.iter().map(|reply| Millis::try_from(reply.at_ms).unwrap_or(Millis::MAX));
+        let (Some(lo), Some(hi)) = (times.clone().min(), times.max()) else { return Ok(()) };
+        if lo > expires {
+            // TODO(storage): pass the witness (`WitnessedInterval { lo, hi }`) to the collection helper, whose pin
+            // filter drops a pin expired by it; `collect` alone keeps the pinned root until then.
+            return self.requests.collect(db).await;
+        }
+        // Not yet: one marker for when the slowest witnessing clock should be past the expiry.
+        let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(expires - lo).saturating_add(1), DueKind::PinExpiry, db);
+        tracing::debug!(target: "rtdb_multi::timers", %db, expires, lo, hi, at = later.at, "A pin is not yet expired by witnessed time");
+        self.registers.arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
     }
 
     /// Signs the floor of the segment a parked or ended head's basis sealed (`Log::seal_floor`), so keepers may forget
