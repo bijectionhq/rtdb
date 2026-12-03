@@ -1374,6 +1374,103 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
 }
 
 #[test]
+fn permanent_presence_scan_replays_the_receipts_and_keeps_other_rows() {
+    use ::store::{derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
+    use rtdb_index::branches::store::closure_fence::{FACT_CONTRIBUTION, PRESENCE_RETIRED};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let relation = "ordinary";
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: keys::relation_id(relation) };
+    let place = ::store::layout::Place { partition: route.partition, world: route.world };
+    let identity = keys::presence_delta_key_prefix(place, relation, "field");
+    let primary = format!("a1_{}", "A".repeat(64));
+    let neighbor = format!("a1_{}", "B".repeat(64));
+    let stamped = |mut key: Vec<u8>, value: Vec<u8>| {
+        let key_stamp = Some(u32::try_from(key.len()).unwrap());
+        key.extend_from_slice(&[0; 24]);
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let publish = |key, at, id: &str, present: bool| {
+        let carrier = keys::FactId::Utf8(id.to_owned());
+        let row = keys::fact(place, relation, &carrier);
+        let manifest = [row.as_slice(), &[4]].concat();
+        let pointer = [route.namespace_at_relation(FACT_CONTRIBUTION).as_slice(), &route.partition, &route.world,
+            &route.relation, id.as_bytes()].concat();
+        let presence = DeriveEntry { kind: EntryKind::Boundary, identity: identity.clone(), key_stamp: None,
+            key_instants: vec![], value_instants: vec![], enter_value: 1i64.to_be_bytes().to_vec(),
+            leave_value: (-1i64).to_be_bytes().to_vec() };
+        let derive = Derive { manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX),
+                entries: present.then_some(presence).into_iter().collect() } };
+        admit(request(key, vec![Op::Store(StoreAppend {
+            writes: vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
+                stamped(pointer, [&[6][..], &carrier.encode()].concat())],
+            bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
+        })]))
+    };
+    let close = |key| admit(request(key, vec![Op::StoreCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: LogicalFactId::try_from(primary.clone()).unwrap(),
+            source: route, routes: vec![route], policy: FactClosePolicy::decode(
+                br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() })],
+    }]));
+    let delta = |position, micros| derive::stamped_key(&identity, &StoreStamp { micros, version: position }.encode(),
+        derive::DERIVE_ORDINAL_BASE);
+    let receipt_effect = |effect: &BranchEffect| matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_some() && matches!(&event.id, EntityId::Binary(key) if key.starts_with(PRESENCE_RETIRED)));
+    let scan = |state: &TransactState, position| {
+        let mut pipeline = TransactPipeline::new(state.clone(), position, 1).unwrap();
+        pipeline.decide_closure_scan(route, writer, Timestamp(position as i64 * 10)).unwrap().map(|decision| {
+            let Decision::Append { record, .. } = decision else { panic!("expected an ordered scan"); };
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+            tx
+        })
+    };
+
+    commit(&mut state, 2, &publish(2, 20, &primary, true));
+    commit(&mut state, 3, &publish(3, 30, &primary, false));
+    commit(&mut state, 4, &publish(4, 40, &neighbor, true));
+    let enter = delta(2, 20);
+    let leave = delta(3, 30);
+    let other_row = delta(4, 40);
+    let mut compacted = state.clone();
+    let delete = |key| StoreWrite { key, value: None, key_stamp: None, value_stamp: None };
+    let base = StoreWrite { key: keys::presence_base(place, relation, "field", ::store::Stamp {
+        micros: 20, version: ::store::Version(2),
+    }), value: Some(1i64.to_be_bytes().to_vec()), key_stamp: None, value_stamp: None };
+    commit(&mut compacted, 5, &admit(store_append(5, 4, vec![], vec![delete(enter.clone()), base], Window::default())));
+    commit(&mut compacted, 6, &close(6));
+    assert!(scan(&compacted, 7).is_none());
+
+    commit(&mut state, 5, &close(5));
+    let first = scan(&state, 6).expect("live presence deltas have a terminal scan");
+    assert_eq!(address_close::scan::native_completed_count(&first), Some(2));
+    assert_eq!(first.effects.iter().filter(|effect| receipt_effect(effect)).count(), 2);
+    let mut omitted = first.clone();
+    omitted.effects.retain(|effect| !receipt_effect(effect));
+    assert!(state.clone().apply(6, TransactionRecord::Tx(omitted)).is_err());
+
+    state.apply(6, TransactionRecord::Tx(first)).unwrap();
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(60)).unwrap();
+    assert!(view.store_value(&enter).unwrap().is_none());
+    assert!(view.store_value(&leave).unwrap().is_none());
+    assert_eq!(view.store_value(&other_row).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+
+    commit(&mut state, 7, &close(7));
+    let replay = scan(&state, 8).expect("the next close uses the original receipts");
+    assert_eq!(address_close::scan::native_completed_count(&replay), Some(2));
+    assert!(!replay.effects.iter().any(receipt_effect));
+}
+
+#[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, SCAN_ROUTES}};
