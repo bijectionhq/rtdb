@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
     catalog::{BoundedCatalog, CatalogEvent, PageCache, TableTries},
-    fold_meta::FoldMeta,
+    fold_meta::{FoldMeta, FoldMetaLimits},
 };
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
@@ -58,6 +58,12 @@ impl HeadState {
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         Self::from_parts(catalog, Arc::new(meta), live)
+    }
+
+    /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
+    /// with the defaults.
+    pub fn with_limits(&self, limits: FoldMetaLimits) -> Self {
+        Self { meta: Arc::new(self.meta.as_ref().clone().with_limits(limits)), ..self.clone() }
     }
 
     /// The catalog image a flush writes and announces: the folded catalog recording this head's fold metadata.
@@ -224,6 +230,9 @@ mod tests {
 
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
+        let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
+        assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");
+        assert_eq!(head.with_limits(limits).meta.limits(), limits);
         assert!(head.snapshot.trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);

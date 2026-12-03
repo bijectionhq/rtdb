@@ -155,6 +155,7 @@ impl Fixture {
             lease_micros: LEASE_MICROS,
             drift_micros: DRIFT_MICROS,
             limits: Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 16 },
+            fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),

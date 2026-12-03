@@ -156,6 +156,7 @@ mod tests {
                     lease_micros: LEASE,
                     drift_micros: DRIFT,
                     limits: rtdb_index::catalog::Limits { unannounced_bytes: 16 << 20, l0_files_per_table: 64 },
+                    fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
                     flush_max_age: Duration::from_secs(60),
                     cache_bytes: 1 << 20,
                     memory: Arc::clone(&self.memory),

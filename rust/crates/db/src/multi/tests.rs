@@ -111,6 +111,7 @@ fn options(database: Uuid, stream: StreamId, n: u8, limits: Limits, store: Arc<d
         lease_micros: LEASE,
         drift_micros: DRIFT,
         limits,
+        fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: rtdb_types::MemoryBudget::new(64 << 20),

@@ -90,6 +90,8 @@ pub(crate) struct Catalogs {
     pub(crate) cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub(crate) memory: Arc<rtdb_types::MemoryBudget>,
+    /// The caps on the fold metadata's maps, which an installed root does not carry.
+    pub(crate) fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
 }
 
 /// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.

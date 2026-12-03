@@ -24,7 +24,7 @@ pub(crate) fn incarnation(database: Uuid) -> Incarnation {
 
 /// The head of a database no flush has announced yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()), &catalogs.store,
+    HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
         Arc::clone(&catalogs.cache), TrieConfig::default())
 }
 
@@ -34,7 +34,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
         .map_err(|_| Anomaly::fault("rtdb/head-open", "An announced position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: announce.t_through };
     let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default())).await?;
+        LiveIndex::new(Some(flushed), TrieConfig::default())).await?.with_limits(catalogs.fold_meta_limits);
     if head.catalog.top_digest() != announce.root || head.catalog.fold_digest() != announce.fold {
         return Err(Anomaly::fault("rtdb/head-open", "The installed catalog does not match its announcement"));
     }

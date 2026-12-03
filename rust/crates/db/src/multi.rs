@@ -183,6 +183,8 @@ pub struct MultiOptions {
     pub drift_micros: i64,
     /// The bounds of this database's holder memory (bounded-holder-cutover §1).
     pub limits: Limits,
+    /// The caps on the fold metadata's maps.
+    pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
@@ -324,6 +326,7 @@ impl MultiDatabase {
         let tokens = TokenAuthority::new(options.database, Arc::clone(&kms), token_keys.clone());
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes), memory: Arc::clone(&options.memory),
+            fold_meta_limits: options.fold_meta_limits,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
