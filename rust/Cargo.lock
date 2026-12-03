@@ -3238,6 +3238,7 @@ dependencies = [
  "parking_lot",
  "ring",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -7,9 +7,13 @@
 //!   it is not acknowledged, and its retry finishes it.
 //! - Nothing is ever deleted: a tombstone overwrites the key material and stays, so a name once retired is never
 //!   created again. It carries the highest revision, so no write can follow it into the secondary.
-//! - A read prefers the primary and falls back to the secondary only while the primary is unreachable.
+//! - A read prefers the primary and falls back to the secondary only while the primary is unreachable. It never
+//!   repairs the secondary, so a valid primary copy is served whatever the secondary holds.
+//! - A corrupt secondary copy is replaced by a conditional overwrite, which IAM grants a role only on keyrings, custody
+//!   keys and, for keepers, epoch keys. Elsewhere, a lineage key for one, the repair is refused and stays with an
+//!   operator: it is logged and counted as `keyhome_secondary_repair_stuck_total`, and the write that found it fails.
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use bytes::{BufMut, Bytes, BytesMut};
 
@@ -24,6 +28,8 @@ pub struct KeyHome {
     prefix: String,
     primary: Arc<dyn KeyBucket>,
     secondary: Arc<dyn KeyBucket>,
+    /// How many repairs of a corrupt secondary copy the secondary refused.
+    stuck_repairs: AtomicU64,
 }
 
 /// A key object as the primary holds it: its payload, its revision, and the tag a conditional write names.
@@ -76,11 +82,14 @@ impl KeyHome {
                 return Err(Error::Versioned(bucket.name().to_owned()));
             }
         }
-        Ok(Self { domain: domain.to_owned(), prefix: format!("keys/{domain}/"), primary, secondary })
+        Ok(Self { domain: domain.to_owned(), prefix: format!("keys/{domain}/"), primary, secondary, stuck_repairs: AtomicU64::new(0) })
     }
 
     /// The domain, or the cell, whose keys this home keeps.
     pub fn domain(&self) -> &str { &self.domain }
+
+    /// How many repairs of a corrupt secondary copy the secondary has refused since this home opened.
+    pub fn stuck_secondary_repairs(&self) -> u64 { self.stuck_repairs.load(Ordering::Relaxed) }
 
     fn path(&self, relative: &str) -> String { format!("{}{relative}", self.prefix) }
 
@@ -123,18 +132,26 @@ impl KeyHome {
     /// Brings the secondary up to `revision`, unless it already holds that revision or a later one.
     async fn follow(&self, path: &str, revision: u64, bytes: Bytes) -> Result<()> {
         for _ in 0..crate::keyring::RETRIES {
-            let condition = match self.secondary.get(path).await? {
-                None => Precondition::Absent,
-                Some((held, tag)) => {
-                    if unwrap_envelope(&held).is_ok_and(|(held, _)| held >= revision) { return Ok(()); }
+            let (condition, corrupt) = match self.secondary.get(path).await? {
+                None => (Precondition::Absent, false),
+                Some((held, tag)) => match unwrap_envelope(&held) {
+                    Ok((held, _)) if held >= revision => return Ok(()),
+                    Ok(_) => (Precondition::Matches(tag), false),
                     // A corrupt secondary copy is replaced rather than trusted.
-                    Precondition::Matches(tag)
-                }
+                    Err(_) => (Precondition::Matches(tag), true),
+                },
             };
             match self.secondary.put(path, bytes.clone(), Some(condition)).await {
                 Ok(_) => return Ok(()),
                 Err(Error::Conflict) => continue,
-                Err(error) => return Err(error),
+                Err(error) => {
+                    if corrupt {
+                        self.stuck_repairs.fetch_add(1, Ordering::Relaxed);
+                        tracing::error!(metric = "keyhome_secondary_repair_stuck_total", path, %error,
+                            "The secondary key-home bucket refused the repair of its corrupt copy; an operator must replace it");
+                    }
+                    return Err(error);
+                }
             }
         }
         Err(Error::Busy(format!("the secondary key-home bucket kept changing under {path}")))
@@ -187,6 +204,33 @@ mod tests {
         let (held, _) = secondary.get("keys/d/k").await.unwrap().unwrap();
         assert_eq!(&unwrap_envelope(&held).unwrap().1.unwrap()[..], b"two", "the later revision stays");
         assert!(matches!(home.write("k", Some(&first), b"stale").await, Err(Error::Conflict)));
+    }
+
+    /// A secondary that refuses every overwrite, as IAM refuses If-Match outside the paths it grants it on.
+    struct NoOverwrite(MemoryKeyBucket);
+
+    impl KeyBucket for NoOverwrite {
+        fn name(&self) -> &str { self.0.name() }
+        fn versioning(&self) -> futures::future::BoxFuture<'_, Result<Versioning>> { self.0.versioning() }
+        fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, Result<Option<(Bytes, Tag)>>> { self.0.get(path) }
+        fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<Precondition>) -> futures::future::BoxFuture<'a, Result<Tag>> {
+            match condition {
+                Some(Precondition::Matches(_)) => Box::pin(async { Err(Error::Unavailable("AccessDenied".into())) }),
+                condition => self.0.put(path, bytes, condition),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_repair_of_a_corrupt_secondary_is_counted_and_the_valid_primary_is_still_read() {
+        let primary = Arc::new(MemoryKeyBucket::new("a"));
+        let secondary = Arc::new(NoOverwrite(MemoryKeyBucket::new("b")));
+        secondary.0.put("keys/d/k", Bytes::from_static(b"garbage"), None).await.unwrap();
+        let home = KeyHome::open("d", primary.clone(), secondary.clone()).await.unwrap();
+        assert!(home.write("k", None, b"key").await.is_err(), "the write that finds the corrupt copy is not acknowledged");
+        assert_eq!(home.stuck_secondary_repairs(), 1);
+        let read = home.read("k").await.unwrap().expect("the primary took the write");
+        assert_eq!(&read.payload[..], b"key", "a stuck repair never fails a read of the valid primary");
     }
 
     #[tokio::test]

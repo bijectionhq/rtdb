@@ -9,7 +9,7 @@
 //!   successors that replace erased pages, and the punctures that make an erased page's key underivable.
 //! - Custody group keys, stored under their fork family's lineage and sealed under its lineage key; revocation
 //!   tombstones a group's key.
-//! - [`KeyHomeEpochKeys`]: the keepers' daily epoch keys, wrapped under the keeper role's own KMS key.
+//! - [`KeyHomeEpochKeys`]: the keepers' daily epoch keys, wrapped under the domain key in the domain's key home.
 //! - [`FileKeyBucket`] and [`FileKms`]: a key home on the local filesystem, for standalone and development use only.
 //!
 //! The crate depends on no RTDB crate: RTDB and Logkeeper reach it through their own adapters.

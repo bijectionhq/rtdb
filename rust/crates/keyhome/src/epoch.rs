@@ -1,5 +1,5 @@
-//! The keepers' daily epoch keys, at `keys/<cell>/logkeeper/<pool>/epoch/<day>`, wrapped under the keeper role's own
-//! KMS key. With the `logkeeper` feature, Logkeeper's `EpochKeys` is implemented over these methods.
+//! The keepers' daily epoch keys, at `keys/<cell>/logkeeper/<pool>/epoch/<day>`, wrapped under the domain key in the
+//! domain's key home. With the `logkeeper` feature, Logkeeper's `EpochKeys` is implemented over these methods.
 
 use std::{collections::HashMap, sync::Arc};
 
