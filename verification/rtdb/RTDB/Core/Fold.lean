@@ -208,10 +208,14 @@ theorem accepts_nodup (hw : Watermarks) (entries : List (Intake × Pos)) :
 theorem source_resolved_at_most_once (h : List (Option (Entry V))) :
     ((applied h).map Prod.fst).Nodup := accepts_nodup _ _
 
+abbrev ResumesExactly (resume : Watermarks → Option Coord) (logical : Machine S (Batch V))
+    (h : List (Entry V)) (installed : Watermarks) : Prop :=
+  resume installed = resume (watermarks logical h) ∧
+    ∀ c, installed .source = some c → resume installed = some ⟨c.t, c.ord + 1⟩
+
 theorem resume_exact (logical : Machine S (Batch V)) (h : List (Entry V)) (installed : Watermarks)
     (exactInstall : installed = watermarks logical h) :
-    resumePoint installed = resumePoint (watermarks logical h) ∧
-      ∀ c, installed .source = some c → resumePoint installed = some ⟨c.t, c.ord + 1⟩ := by
+    ResumesExactly resumePoint logical h installed := by
   exact ⟨congrArg resumePoint exactInstall, fun c known => by simp [resumePoint, known]⟩
 
 

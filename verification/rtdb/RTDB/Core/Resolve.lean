@@ -630,10 +630,15 @@ theorem retry_expired_refused (s : State Result) (ticket : Ticket) (t : Time) (b
     cases existing : s ticket.key <;> simp_all [admit]
   exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
 
+abbrev RetryUnverifiableDefinite (admission : Digest → Decision Result)
+    (remember : Digest → Pos → Result → List (TableRef × Iid) → State Result)
+    (s : State Result) (pos : Pos) : Prop :=
+  ∀ body, admission body = .unverifiable pos ∧
+    ∀ p result writes, remember body p result writes = s
+
 theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Time)
     (redacted : s ticket.key = some (.redacted pos expires)) (openWindow : t < expires) :
-    ∀ body, admit s ticket t body = .unverifiable pos ∧
-      ∀ p result writes, record s ticket t body p result writes = s := by
+    RetryUnverifiableDefinite (admit s ticket t) (record s ticket t) s pos := by
   intro body
   have refused : admit s ticket t body = .unverifiable pos := by
     simp [admit, redacted, Record.expiresAt, Int.not_le.mpr openWindow]

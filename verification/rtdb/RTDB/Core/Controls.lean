@@ -28,9 +28,15 @@ theorem apply_ignoring_intake_hw_duplicates_resolution :
       fold counting [delivery 0, delivery 1] = 2 := by
   decide
 
-theorem resume_from_intake_hw_restarts_at_an_applied_submission :
-    Intake.resumePoint (Intake.advance Intake.empty duplicate) ≠ some duplicate.coord := by
-  decide
+private def resumeAtIntakeWatermark (hw : Intake.Watermarks) : Option Coord := hw .source
+
+theorem resume_from_intake_hw_violates_resume_exact :
+    let history := [delivery 0]
+    ¬ Intake.ResumesExactly resumeAtIntakeWatermark counting history (Intake.watermarks counting history) := by
+  intro history law
+  have impossible := law.2 duplicate.coord (by rfl)
+  change (some (⟨0, 7⟩ : Coord)) = some ⟨0, 8⟩ at impossible
+  exact (by decide : (some (⟨0, 7⟩ : Coord)) ≠ some ⟨0, 8⟩) impossible
 
 theorem fresh_intake_starts_at_the_source_beginning :
     Intake.resumePoint Intake.empty = none := rfl
@@ -173,13 +179,18 @@ private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 
 
 private def ticket : Resolve.Receipt.Ticket := ⟨⟨"principal", "retry"⟩, 10⟩
 
-theorem redacted_retry_claims_success_violates_definite_refusal (body : Digest) :
-    Resolve.Receipt.admit redacted ticket 9 body = .unverifiable 3 ∧
-      Resolve.Receipt.admit redacted ticket 9 body ≠ .original 3 () := by
-  refine ⟨rfl, ?_⟩
-  intro claimed
-  change Resolve.Receipt.Decision.unverifiable 3 = Resolve.Receipt.Decision.original 3 () at claimed
-  cases claimed
+private def redactedRetryClaimsSuccess (body : Digest) : Resolve.Receipt.Decision Unit :=
+  match Resolve.Receipt.admit redacted ticket 9 body with
+  | .unverifiable pos => .original pos ()
+  | decision => decision
+
+theorem redacted_retry_claims_success_violates_definite_refusal :
+    ¬ Resolve.Receipt.RetryUnverifiableDefinite redactedRetryClaimsSuccess
+      (Resolve.Receipt.record redacted ticket 9) redacted 3 := by
+  intro law
+  have impossible := (law stagedDigest).1
+  change Resolve.Receipt.Decision.original 3 () = Resolve.Receipt.Decision.unverifiable 3 at impossible
+  cases impossible
 
 open Resolve.Maude in
 theorem blind_resolution_loses_an_increment : ∃ s, Reachable .blind s ∧ s.revision ≠ s.value := by
