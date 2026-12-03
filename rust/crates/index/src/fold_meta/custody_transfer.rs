@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, Result, StructFields, TableRef, Value, rtdb_v1::{Basis, ManagedCheckpointReservation, NativeCheckpointCustody}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TableRef, Value, rtdb_v1::{Basis, ManagedCheckpointReservation, NativeCheckpointCustody}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -81,11 +81,13 @@ impl FoldMeta {
         next.head.basis = rebase(self.head.basis);
         next.changed_catalog = self.changed_catalog.map(rebase);
         next.scoped_holds = Map::new();
-        for history in next.definitions.values_mut() {
-            for (written, _) in Arc::make_mut(history) {
+        next.definitions = self.definitions.iter().map(|(table, history)| {
+            let mut history = Arc::clone(history);
+            for (written, _) in Arc::make_mut(&mut history) {
                 *written = rebase(*written);
             }
-        }
+            (table.clone(), history)
+        }).collect();
         next.inherited_custody = Some(custody.clone());
         Ok(next)
     }

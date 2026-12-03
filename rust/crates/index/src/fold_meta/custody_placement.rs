@@ -333,7 +333,8 @@ impl FoldMeta {
         self.check_custody_occurrence(group, &occurrence)?;
         let record = Arc::make_mut(self.custody.get_mut(&group).expect("checked custody group"));
         if occurrence.reservation.is_some() {
-            record.reservations.get_mut(&occurrence.placement_id).expect("checked custody reservation").occurrence = Some(occurrence);
+            let reservation = record.reservations.get_mut(&occurrence.placement_id).expect("checked custody reservation");
+            reservation.occurrence = Some(occurrence);
         } else {
             self.used_custody_placements.insert(occurrence.placement_id);
             record.original = Some(occurrence);

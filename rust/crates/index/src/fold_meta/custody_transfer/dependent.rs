@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Result,
     rtdb_v1::{
-        DependentCustodyReceipt, DependentKeyCustody, DependentKeyTerminal, ManagedCheckpointReservation,
+        Basis, DependentCustodyReceipt, DependentKeyCustody, DependentKeyTerminal, ManagedCheckpointReservation,
         NativeCheckpointCustody, NativeCheckpointMember, NativeCustodyFence, NativeDependentCustodyDisposition,
         NativeDependentCustodyEnrollment, NativeDependentCustodyOrder, NativeDependentCustodyScope, NativeDependentRead,
     },
