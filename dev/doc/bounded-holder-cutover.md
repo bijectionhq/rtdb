@@ -103,7 +103,8 @@ TableCat := { live: Name ⇀ LiveFile,   -- LiveFile = the published proto File 
 * `publish.rs`: the bounded fold of `Publication`, `Removed`, batch touches and ERASE per 3-storage-engine §2.8, with `decide` returning `Applied | AlreadyApplied | InputNotLive | TailMismatch | ErasedSincePlan(e) | InvalidErasureWitness | OutputNotFresh | RemovedLive(name)`.
   The `applied` list and the `erased` list are deleted.
 * `pages.rs`: the paged Merkle catalog.
-  The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, schema, `t_through`), the roots of `rtdb$batches` and `rtdb$receipts`, and per table the `TableCat` scalars plus the digest of its leaf subtree.
+  The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, `t_through`), the reference of the schema page, the roots of `rtdb$batches` and `rtdb$receipts`, and per table oid the `TableCat` scalars plus the digest of its leaf subtree.
+  The schema page is the catalog's one name-bearing page: each table's oid, name, slug and statistics, and the name-bearing part of `FoldMeta`.
   Leaf pages hold `live`/`life` entries paged by `(table, IID partition prefix)`.
   Every page has a fresh name; edges carry digests; `σ_cat` is the top page's digest.
   A flush or `Publish` rewrites only pages on the paths of changed keys.
@@ -311,7 +312,7 @@ No second counter (serving position, source position, block index) orders writes
 
 ## 8. Fold metadata is part of the root
 
-`FoldMeta` is persisted in the catalog's top page (a metadata subtree under it when large) and restored by `BoundedCatalog::install`, so every open, wake and follower catch-up resumes the same custody, store-writer, scoped-hold, lineage and definition state.
+`FoldMeta` is persisted in the catalog's top page (a metadata subtree under it when large), its definitions, attached databases and pin names in the schema page, and restored by `BoundedCatalog::install`, so every open, wake and follower catch-up resumes the same custody, store-writer, scoped-hold, lineage and definition state.
 `Announce.fold` is `σ_cat` over the top page digest and the fold metadata (intake high-water mark, history floor, armed keys), never the bare root digest.
 The flush writes the `rtdb$batches` rows `{pos, t, labels}` of its tail from `FrozenLive::batches()`.
 Reads never take an admission from `U`: a serving read reserves from its own read budget.
