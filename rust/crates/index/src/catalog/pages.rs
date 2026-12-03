@@ -767,13 +767,17 @@ impl BoundedCatalog {
         for descriptor in &record.wire().outputs {
             let trie = crate::CatalogTrie::published(descriptor)?;
             let key = trie.metadata_key(slug)?;
+            let length = trie.metadata_file_size
+                .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "An erase-absorbing output records no meta file length"))?;
+            // Refuses as resource-exhausted, to be retried: skipping the read would fold a stats page the writer's differs from.
+            let funded = self.cache.reads.prepay(sketch_read_bound(length)?)?;
             let bytes = match trie.metadata_object() {
                 Some(expected) => self.store.objects.get_expecting_sealed(&key, &expected).await?,
                 None => self.store.objects.get(&key).await?,
             };
-            let length = bytes.len() as u64;
+            let _held = funded.reserve(bytes.len())?;
             let opened = rtdb_format::metadata::MetadataFile::read_reserved(
-                std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &MemoryBudget::new(usize::MAX))?;
+                std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &funded)?;
             for (name, sketch) in opened.file.column_sketches()?.into_iter().flatten() {
                 let joined = match sketches.get(&name) {
                     Some(previous) => rtdb_format::hll::combine(previous, &sketch)?,
@@ -1122,6 +1126,8 @@ impl ReachWalk {
 #[derive(Debug)]
 pub struct PageCache {
     share: Arc<MemoryBudget>,
+    /// What a read the catalog holds only while it folds an event, such as an output's meta file, is funded from.
+    reads: Arc<MemoryBudget>,
     inner: Mutex<CacheInner>,
 }
 
@@ -1147,7 +1153,14 @@ impl CacheInner {
 
 impl PageCache {
     /// `share` is the cache's scope of the holder's budget; its limit is the cache's size.
-    pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Arc::new(Self { share, inner: Mutex::default() }) }
+    /// Its transient reads are funded from `share` too.
+    pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Self::funding_reads_from(Arc::clone(&share), share) }
+
+    /// A cache whose transient reads are funded from `reads`, the holder's budget, so that a cache sized at nothing
+    /// still folds an event that reads one.
+    pub fn funding_reads_from(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>) -> Arc<Self> {
+        Arc::new(Self { share, reads, inner: Mutex::default() })
+    }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
     fn table(&self, reference: &PageRef) -> Option<Arc<TableBody>> {
@@ -1349,6 +1362,13 @@ fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
 
 fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
+}
+
+/// What reading one output's meta file for its column sketches is funded with: the stored bytes, and the decoded
+/// statistics and directory, which `MetadataFile::read_reserved` bounds by a multiple of them.
+fn sketch_read_bound(length: u64) -> Result<usize> {
+    usize::try_from(length).ok().and_then(|length| length.checked_mul(8)).and_then(|bytes| bytes.checked_add(1 << 20))
+        .ok_or_else(|| Anomaly::incorrect("rtdb.catalog/absorbed-sketches", "An output's meta file exceeds addressable memory"))
 }
 
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }

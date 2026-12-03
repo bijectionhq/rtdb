@@ -347,8 +347,10 @@ mod tests {
         CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
     }
 
-    fn empty(store: &Arc<dyn ObjectStore>) -> HeadState {
-        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), LineageKeys::for_tests())
+    fn empty(store: &Arc<dyn ObjectStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
+
+    fn empty_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> HeadState {
+        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), LineageKeys::for_tests())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
@@ -525,9 +527,13 @@ mod tests {
 
     /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
     fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
+        erased_head_with(store, PageCache::new(MemoryBudget::new(1 << 20)))
+    }
+
+    fn erased_head_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> (HeadState, HeadState) {
         let memory = MemoryBudget::new(1 << 24);
         let live = [1, 2, 3].iter().fold(LiveIndex::new(None, TrieConfig::default()), |live, id| put(&live, &docs(), *id, &memory)).seal();
-        let empty = empty(store);
+        let empty = empty_with(store, cache);
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
@@ -603,5 +609,20 @@ mod tests {
         store.delete(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await
             .expect("a rewrite the catalog already records is not read again, as its outputs may since be collected");
+    }
+
+    #[tokio::test]
+    async fn a_cache_sized_at_nothing_funds_an_outputs_sketch_read_from_the_holders_budget_and_refuses_cleanly_without_it() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (rewrite, _) = masked_rewrite(&store, &[1, 3]).await;
+        let (_, funded) = erased_head_with(&store, PageCache::funding_reads_from(MemoryBudget::new(0), MemoryBudget::new(1 << 24)));
+        let rewritten = funded.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
+        assert_eq!(estimate(&sketches(&rewritten), "_id"), 2.0);
+
+        let (_, unfunded) = erased_head_with(&store, PageCache::new(MemoryBudget::new(0)));
+        let refused = unfunded.make_event_resident(&rewrite).await.unwrap_err();
+        assert!(refused.is(rtdb_types::AnomalyKind::ResourceExhausted), "a retryable refusal, not a fold without the sketches");
+        let refused = unfunded.apply_catalog_event(Pos(6), &rewrite).await.unwrap_err();
+        assert!(refused.is(rtdb_types::AnomalyKind::ResourceExhausted));
     }
 }
