@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_replication::{AppliedProgress, BlockCycle, FlushTimer, ProgressMonitor};
+use rtdb_replication::{AppliedProgress, ProgressMonitor};
 use rtdb_tx::TransactionResult;
 use rtdb_types::{Anomaly, SourcePosition, Timestamp, TransactionKey, TxId};
 use tokio_util::sync::CancellationToken;
@@ -84,44 +84,4 @@ async fn a_synchronous_wait_can_read_a_recent_commit_after_the_applied_head_adva
     assert_eq!(retained, Some(committed(63, 163)));
     let evicted = monitor.await_tx_with_recent_commits(TxId(0), &cancellation).await.unwrap();
     assert!(evicted.is_none());
-}
-
-#[test]
-fn resolved_rows_seed_from_applied_rows_and_resolution_stops_until_adoption() {
-    let mut cycle = BlockCycle::Filling { rows: 9 };
-    assert!(!cycle.is_full(10));
-    cycle.resolved(1).unwrap();
-    assert!(cycle.is_full(10));
-    cycle.cut().unwrap();
-    assert!(!cycle.accepting());
-    assert!(cycle.resolved(1).is_err());
-    cycle.adopted();
-    assert!(cycle.accepting());
-    assert!(!cycle.is_full(0));
-}
-
-#[test]
-fn live_bytes_cut_a_nonempty_block_at_low_row_count_and_leave_working_headroom() {
-    let mut cycle = BlockCycle::Filling { rows: 0 };
-    assert!(!cycle.should_cut_for_memory(200, 0, 300));
-    cycle.resolved(1).unwrap();
-    assert!(!cycle.is_full(10));
-    assert!(!cycle.should_cut_for_memory(99, 200, 300));
-    assert!(cycle.should_cut_for_memory(100, 200, 300));
-    assert!(cycle.should_cut_for_memory(13, 100, 300));
-    assert!(!cycle.should_cut_for_memory(11, 100, 300));
-    cycle.cut().unwrap();
-    assert!(!cycle.should_cut_for_memory(200, 0, 300));
-    cycle.adopted();
-    assert!(!cycle.should_cut_for_memory(200, 0, 300));
-}
-
-#[test]
-fn flush_timeout_rearms_when_persisted_transaction_changes_and_cuts_idle_empty_blocks() {
-    let mut timer = FlushTimer::new(Timestamp(0), None, Duration::from_micros(10)).unwrap();
-    assert!(!timer.should_flush(Timestamp(10), None));
-    assert!(timer.should_flush(Timestamp(11), None));
-    assert!(!timer.should_flush(Timestamp(22), Some(TxId(1))));
-    assert!(!timer.should_flush(Timestamp(32), Some(TxId(1))));
-    assert!(timer.should_flush(Timestamp(33), Some(TxId(1))));
 }

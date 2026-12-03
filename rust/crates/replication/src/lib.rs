@@ -38,4 +38,4 @@ pub use driver::{CommittedErasure, ExternalReceipt, DatabaseEffects, DriverStatu
 pub use logs::{PartitionLogs, ReplicaMetadata, ReplicaReceipt, ReplicaRecord};
 pub use quarantine::{DEFAULT_QUARANTINE_TTL, INSTALL_REFUSED, MAX_QUARANTINE_TTL, QUARANTINED, Quarantines};
 pub use progress::{AppliedProgress, AppliedTransaction, ProgressMonitor};
-pub use serving::{CHANGE_FEED_COMPACTED, ChangedBatch, classic_inline_receipts, NATIVE_READ_FEATURES, NATIVE_WRITE_FEATURES, NativeCheckpointAuthority, NativeServingAuthority, NativeServingHandle, NativeServingScope, NativeServingView};
+pub use serving::{CHANGE_FEED_COMPACTED, ChangedBatch, NATIVE_READ_FEATURES, NATIVE_WRITE_FEATURES, NativeCheckpointAuthority, NativeServingAuthority, NativeServingHandle, NativeServingScope, NativeServingView};
