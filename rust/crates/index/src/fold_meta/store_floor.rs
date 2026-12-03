@@ -25,12 +25,10 @@ impl FoldMeta {
     }
 
     /// Raises the floor below which store history is no longer served; compaction drops the superseded versions.
-    pub fn reclaim_store_history(&self, keep_from: u64) -> Self {
-        let mut next = self.clone();
+    pub(super) fn raise_store_history_floor(&mut self, keep_from: u64) {
         if keep_from > self.store_history_floor() {
-            next.store_history_floor = Some(keep_from);
+            self.store_history_floor = Some(keep_from);
         }
-        next
     }
 
     pub fn check_store_purge_retention(&self) -> Result<()> {

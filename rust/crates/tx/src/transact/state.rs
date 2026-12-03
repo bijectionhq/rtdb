@@ -191,6 +191,13 @@ impl TransactState {
 
     pub fn head(&self) -> &HeadState { &self.head }
 
+    /// Raises the store history floor in the head's fold metadata, as a `StorePurgeReclaim` record does; the cut is unchanged.
+    pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
+        let meta = self.head.meta.apply(FoldMetaEffect::ReclaimStoreHistory { keep_from })?;
+        self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
+        Ok(())
+    }
+
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
 
@@ -449,6 +456,7 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
+            FoldMetaEffect::ReclaimStoreHistory { .. } => return Err(invalid_record()),
             FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
             | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
                 if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))

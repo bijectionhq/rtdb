@@ -56,9 +56,3 @@ pub(crate) fn catalog_event(record: &Record) -> Option<CatalogEvent> {
     }
 }
 
-/// Raises the store history floor in the head's fold metadata; the cut is unchanged, so the state rebases onto it.
-pub(crate) fn reclaim_store_history(transactions: &mut rtdb_tx::transact::TransactState, keep_from: u64) -> Result<()> {
-    let head = transactions.head();
-    let next = HeadState { meta: Arc::new(head.meta.reclaim_store_history(keep_from)), ..head.clone() };
-    transactions.rebase(next)
-}

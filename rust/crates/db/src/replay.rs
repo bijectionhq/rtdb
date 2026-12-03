@@ -856,7 +856,7 @@ impl Committed {
                 self.store_holds.check_floor(*keep_from, lower)?;
                 self.store_holds.expire(lower);
                 if reclaim {
-                    crate::head::reclaim_store_history(&mut self.transactions, *keep_from)?;
+                    self.transactions.reclaim_store_history(*keep_from)?;
                 }
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
                 self.generation

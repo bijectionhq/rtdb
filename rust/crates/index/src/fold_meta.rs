@@ -224,6 +224,9 @@ pub enum FoldMetaEffect {
     StoreWriterFence { incarnation: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { incarnation: [u8; 16], handoff: StoreWriterHandoff },
     ClaimStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
+    /// Raises the floor below which store history is no longer served; journalled as a `StorePurgeReclaim`, never in a
+    /// transaction.
+    ReclaimStoreHistory { keep_from: u64 },
 }
 
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
@@ -322,6 +325,7 @@ impl FoldMeta {
             FoldMetaEffect::StoreWriterFence { incarnation, fence } => self.apply_store_writer_fence(incarnation, fence)?,
             FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
             FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt } => self.apply_store_writer_claim(incarnation, fence, attempt)?,
+            FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.raise_store_history_floor(keep_from),
         }
         Ok(())
     }

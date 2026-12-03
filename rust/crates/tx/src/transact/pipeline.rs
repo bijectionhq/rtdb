@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use rtdb_index::live::StagedWrite;
 
-use super::holder::{Cut, FoldMeta, HeadState, ReadKey, ReadSet, Staged, stage};
+use super::holder::{Cut, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, Staged, stage};
 use super::state::{Input, Resolved, refused_terminal};
 use super::*;
 
@@ -131,6 +131,22 @@ impl TransactPipeline {
     pub fn durable_mut(&mut self) -> &mut TransactState { &mut self.durable }
 
     pub fn into_durable(self) -> TransactState { self.durable }
+
+    /// Raises the store history floor in the durable head and in the metadata every staged decision publishes, so neither
+    /// the next decision nor the adoption of an acknowledged one reverts it.
+    pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
+        let effect = FoldMetaEffect::ReclaimStoreHistory { keep_from };
+        let raise = |meta: &Arc<FoldMeta>| meta.apply(effect.clone()).map(Arc::new);
+        self.durable.reclaim_store_history(keep_from)?;
+        self.meta = raise(&self.meta)?;
+        for in_flight in &mut self.in_flight {
+            if let Entry::Untimed { meta, .. } = &mut in_flight.entry { *meta = raise(meta)?; }
+        }
+        for timed in self.timed.values_mut() {
+            timed.prepared.meta = raise(&timed.prepared.meta)?;
+        }
+        Ok(())
+    }
 
     pub fn last_store_reading(&self) -> Option<Timestamp> { self.meta.last_store_reading() }
 
@@ -608,3 +624,25 @@ impl TransactPipeline {
 fn order_error(message: &str) -> Anomaly { Anomaly::fault("rtdb/transaction-order", message) }
 
 fn exhausted() -> Anomaly { order_error("The journal position space is exhausted") }
+
+#[cfg(test)]
+mod reclaim_tests {
+    use rtdb_index::catalog::PageCache;
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_types::{MemoryBudget, kernel::Incarnation};
+
+    use super::*;
+
+    #[test]
+    fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(1 << 20),
+            rtdb_trie::TrieConfig::default());
+        let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 1, 4).unwrap();
+        pipeline.reclaim_store_history(5).unwrap();
+        pipeline.reclaim_store_history(3).unwrap();
+        assert_eq!(pipeline.durable().head().meta.store_history_floor(), 5);
+        assert_eq!(pipeline.meta.store_history_floor(), 5, "the speculative metadata sees the floor without a rebase");
+        assert_eq!(pipeline.cut, pipeline.durable().cut());
+    }
+}

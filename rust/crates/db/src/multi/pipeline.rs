@@ -1594,7 +1594,7 @@ impl MultiDatabase {
             return Ok(Vec::new());
         }
         if let Some(keep_from) = store_purge_floor {
-            crate::head::reclaim_store_history(writer.pipeline.durable_mut(), keep_from)?;
+            writer.pipeline.reclaim_store_history(keep_from)?;
         }
         match writer.pipeline.acknowledge(coordinates.position(through)?) {
             Ok(receipts) => {
@@ -1705,7 +1705,7 @@ impl MultiDatabase {
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
                 Record::StorePurgeReclaim { keep_from, .. } => {
-                    crate::head::reclaim_store_history(writer.pipeline.durable_mut(), *keep_from)?;
+                    writer.pipeline.reclaim_store_history(*keep_from)?;
                     None
                 }
                 _ => None,
