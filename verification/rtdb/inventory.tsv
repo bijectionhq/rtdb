@@ -246,6 +246,7 @@ rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	ver
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active
 rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact marker emission (cff9edd80d)	design	active
+rust/crates/tx/src/transact/address_close/presence_fold/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact presence fold and corrected count (c116f0ef6b)	design	active
 rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase retirement scan continuation (f0942a1805)	design	active
 rust/crates/tx/src/transact/address_close/settlement/admission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase settlement presentation and observed writer binding (eeddf6443b)	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	keep	r-w4-temporal	fold	design	active
