@@ -1,12 +1,14 @@
-# Multi mode (SPEC revision 3, §6.1): one module instance is one cell. ECS services from the one `rtdb-multi` image,
-# each with its own task role (OD-SP14, OD-SP16, R8):
-#   <pool>-node   per pool, `rtdb-multi node`: holdings; pgwire and Flight on loopback only; peer listener for
-#                 ingress, nodes and reconcile; drains on SIGTERM (OD-SP12).
+# Multi mode (IDEAL draft 4, the candidate for SPEC revision 4): one module instance is one cell. ECS services from
+# the one `rtdb-multi` image, each with its own task role (OD-SP14, OD-SP16, R8):
+#   <pool>-node   per pool, `rtdb-multi node`: writers; pgwire and Flight on loopback only; peer listener for
+#                 ingress and nodes; runs its pool's timers by rank; drains on SIGTERM (OD-SP12).
 #   <pool>-worker per pool, `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain
 #                 (R5, OD-SP14).
 #   ingress       once per cell, `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's
 #                 public TLS.
-#   reconcile     once per cell, `rtdb-multi reconcile`: classes `deadlines` and `drill`, 2+ tasks, fixed count.
+# There is no reconciler (IDEAL §1 "What the laws remove"). The control-plane state is object-store registers in the
+# cell's registers bucket (multi_registers.tf), not a DynamoDB table: `head/`, `name/`, `member/` and `due/` per pool,
+# and `route/<cell>/`, written by the `control` role.
 # Every pool shares the cell's one storage domain (storage.tf; O3's default, one domain per cell).
 # Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by default
 # the ones multi_identity.tf creates.
@@ -22,9 +24,9 @@ locals {
   multi_services = var.multi != null
   multi_config   = var.multi
   # Role kinds: one security group and one execution role each.
-  multi_roles = local.multi_services ? toset(["node", "worker", "ingress", "reconcile"]) : toset([])
+  multi_roles = local.multi_services ? toset(["node", "worker", "ingress"]) : toset([])
 
-  # Services, keyed `<pool>-node`, `<pool>-worker`, `ingress` and `reconcile`. Pool keys end in `-node` or `-worker`,
+  # Services, keyed `<pool>-node`, `<pool>-worker` and `ingress`. Pool keys end in `-node` or `-worker`,
   # so no two collide. Each service has its own task role, named for the issuance function: pool roles
   # `rtdb.<cell>.<pool>.<role>`, the cell-wide roles `rtdb.<cell>.<role>` (identity issuance.rs).
   multi_units = !local.multi_services ? {} : merge(
@@ -35,26 +37,26 @@ locals {
       role_name = "rtdb.${local.multi_config.cell}.${pair[0]}.${pair[1]}"
     } },
     {
-      ingress   = { role = "ingress", pool = null, size = local.multi_config.ingress_tasks, role_name = "rtdb.${local.multi_config.cell}.ingress" }
-      reconcile = { role = "reconcile", pool = null, size = local.multi_config.reconcile, role_name = "rtdb.${local.multi_config.cell}.reconcile" }
+      ingress = { role = "ingress", pool = null, size = local.multi_config.ingress_tasks, role_name = "rtdb.${local.multi_config.cell}.ingress" }
     },
   )
   multi_node_units = { for key, unit in local.multi_units : key => unit if unit.role == "node" }
 
-  multi_peer_port    = 3001
-  multi_jobs_port    = 3002
-  multi_cache_port   = 3003
-  multi_pgwire_port  = 5432
-  multi_flight_port  = 3000
-  multi_cache        = "/var/lib/rtdb/cache"
-  multi_flight       = try(local.multi_config.ingress.flight, false)
-  multi_table        = local.multi_table_name == null ? null : "dynamodb:${local.multi_table_name}"
+  multi_peer_port   = 3001
+  multi_jobs_port   = 3002
+  multi_cache_port  = 3003
+  multi_pgwire_port = 5432
+  multi_flight_port = 3000
+  multi_cache       = "/var/lib/rtdb/cache"
+  multi_flight      = try(local.multi_config.ingress.flight, false)
+  # The registers (IDEAL §2.2, §7 Names, §8), passed as `--registers s3://<bucket>` in place of revision 3's
+  # `--table dynamodb:<name>`. The `rtdb-multi` binary must accept `--registers` before this deploys.
+  multi_registers    = local.multi_services ? "s3://${aws_s3_bucket.multi_registers[0].bucket}" : null
   multi_domain       = try(local.multi_config.storage.domain, null)
-  multi_domains      = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
   multi_data_root    = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
   multi_memory_limit = { for key, unit in local.multi_units : key => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
-  # The hosted `domainStorage` section every storage-backed process reads (node, worker, reconcile's drill).
+  # The hosted `domainStorage` section every storage-backed process reads (node, worker).
   multi_domain_storage = !local.multi_services ? "" : <<-YAML
     domainStorage:
       bucket: ${aws_s3_bucket.data[0].bucket}
@@ -118,7 +120,7 @@ locals {
 
   multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
-      "--table", local.multi_table,
+      "--registers", local.multi_registers,
       "--journal", local.multi_config.journal_id,
       "--config", "config.yaml",
       "--cache", local.multi_cache,
@@ -130,52 +132,40 @@ locals {
       "--max-batch-bytes", tostring(local.multi_config.limits.max_batch_bytes),
     ])
     worker = concat(["worker"], local.multi_identity_arguments, [
-      "--table", local.multi_table,
+      "--registers", local.multi_registers,
       "--config", "config.yaml",
       "--listen", "0.0.0.0:${local.multi_jobs_port}",
       "--cache", local.multi_cache,
       "--peer-cache-port", tostring(local.multi_cache_port),
     ])
     ingress = concat(["ingress"], local.multi_identity_arguments, [
-      "--table", local.multi_table,
+      "--registers", local.multi_registers,
       "--listen", "0.0.0.0:${local.multi_pgwire_port}",
       "--tls-certificate", "tls-certificate.pem",
       "--tls-private-key", "tls-private-key.pem",
       "--shutdown-grace", "20",
       ], local.multi_flight ? ["--flight-listen", "0.0.0.0:${local.multi_flight_port}"] : []
     )
-    reconcile = concat(["reconcile"], local.multi_identity_arguments, [
-      "--table", local.multi_table,
-      "--domains", join(",", local.multi_domains),
-      ], length(local.multi_config.drill_names) == 0 ? [] : [
-      "--drill-names", join(",", local.multi_config.drill_names),
-      "--config", "config.yaml",
-    ])
   }, {})
 
-  # Every process but ingress and a drill-less reconciler bounds its execution memory to its own task size.
+  # Every process but ingress bounds its execution memory to its own task size.
   multi_command = { for key, unit in local.multi_units : key => concat(
     local.multi_role_command[unit.role],
-    unit.role == "ingress" || (unit.role == "reconcile" && length(local.multi_config.drill_names) == 0) ? [] : ["--memory-limit", local.multi_memory_limit[key]],
+    unit.role == "ingress" ? [] : ["--memory-limit", local.multi_memory_limit[key]],
   ) }
 
   multi_environment = try({
     node = {
-      RTDB_ADVERTISE           = "1"
-      RTDB_CONFIGURATION       = local.multi_config.node_configuration_secret == null ? local.multi_node_configuration : null
-      LOGKEEPER_DISCOVERY      = local.multi_config.logkeeper.discovery_domain
-      LOGKEEPER_KEEPERS        = local.multi_config.logkeeper.keepers
-      LOGKEEPER_ARCHIVE_BUCKET = local.multi_config.logkeeper.archive_bucket
+      RTDB_ADVERTISE      = "1"
+      RTDB_CONFIGURATION  = local.multi_config.node_configuration_secret == null ? local.multi_node_configuration : null
+      LOGKEEPER_DISCOVERY = local.multi_config.logkeeper.discovery_domain
+      LOGKEEPER_KEEPERS   = local.multi_config.logkeeper.keepers
     }
     worker = {
       RTDB_ADVERTISE     = "1"
       RTDB_CONFIGURATION = local.multi_domain_storage
     }
     ingress = {}
-    reconcile = {
-      RTDB_CONFIGURATION       = length(local.multi_config.drill_names) == 0 ? null : local.multi_domain_storage
-      LOGKEEPER_ARCHIVE_BUCKET = local.multi_config.logkeeper.archive_bucket
-    }
   }, {})
 
   # ECS secrets: Secrets Manager selectors or SSM parameter ARNs, resolved by each service's own execution role.
@@ -190,18 +180,16 @@ locals {
       RTDB_TLS_CERTIFICATE = local.multi_config.ingress.tls_certificate_secret
       RTDB_TLS_PRIVATE_KEY = local.multi_config.ingress.tls_private_key_secret
     }
-    reconcile = {}
   }, {})
 
   multi_ports = {
-    node      = [local.multi_peer_port, local.multi_cache_port]
-    worker    = [local.multi_jobs_port, local.multi_cache_port]
-    ingress   = concat([local.multi_pgwire_port], local.multi_flight ? [local.multi_flight_port] : [])
-    reconcile = []
+    node    = [local.multi_peer_port, local.multi_cache_port]
+    worker  = [local.multi_jobs_port, local.multi_cache_port]
+    ingress = concat([local.multi_pgwire_port], local.multi_flight ? [local.multi_flight_port] : [])
   }
 
   # OD-SP12: a node drains its holdings within 80 s of SIGTERM (`DRAIN_WITHIN`), inside `stopTimeout = 90`.
-  multi_stop_timeout = { node = 90, worker = 30, ingress = 30, reconcile = 30 }
+  multi_stop_timeout = { node = 90, worker = 30, ingress = 30 }
 }
 
 resource "aws_cloudwatch_log_group" "multi" {
@@ -253,7 +241,7 @@ resource "aws_ecs_service" "multi" {
   name             = each.key
   cluster          = aws_ecs_cluster.cluster.arn
   task_definition  = aws_ecs_task_definition.multi[each.key].arn
-  desired_count    = each.value.role == "reconcile" ? each.value.size.count : each.value.size.min
+  desired_count    = each.value.size.min
   launch_type      = "FARGATE"
   platform_version = "1.4.0"
   # New tasks start before old ones stop: a draining node releases to a successor that is already a member.
@@ -279,14 +267,14 @@ resource "aws_ecs_service" "multi" {
     enable   = true
     rollback = true
   }
-  # Application Auto Scaling owns the count: target tracking for nodes, workers and ingress (R8), a fixed count
-  # for the reconciler.
+  # Application Auto Scaling owns the count: target tracking for nodes, workers and ingress (R8).
   lifecycle {
     ignore_changes = [desired_count]
   }
   depends_on = [
     aws_iam_role_policy.multi,
     aws_iam_role_policy.multi_node_disposal,
+    aws_iam_role_policy.multi_registers,
     aws_iam_role_policy.multi_execution,
     aws_iam_role_policy_attachment.multi_execution,
     aws_lb_listener.multi_ingress,
@@ -299,19 +287,18 @@ resource "aws_ecs_service" "multi" {
   tags = var.tags
 }
 
-# The reconciler's count is fixed: its scalable target pins min = max = count, so a count change still applies.
 resource "aws_appautoscaling_target" "multi" {
   for_each           = local.multi_units
   service_namespace  = "ecs"
   scalable_dimension = "ecs:service:DesiredCount"
   resource_id        = "service/${aws_ecs_cluster.cluster.name}/${aws_ecs_service.multi[each.key].name}"
-  min_capacity       = each.value.role == "reconcile" ? each.value.size.count : each.value.size.min
-  max_capacity       = each.value.role == "reconcile" ? each.value.size.count : each.value.size.max
+  min_capacity       = each.value.size.min
+  max_capacity       = each.value.size.max
   tags               = var.tags
 }
 
 resource "aws_appautoscaling_policy" "multi" {
-  for_each           = { for key, target in aws_appautoscaling_target.multi : key => target if local.multi_units[key].role != "reconcile" }
+  for_each           = aws_appautoscaling_target.multi
   name               = "${var.name}-${each.key}-cpu"
   policy_type        = "TargetTrackingScaling"
   service_namespace  = each.value.service_namespace

@@ -6,7 +6,7 @@
 #                                                   └─► acm-pca:IssueCertificate, GetCertificate on this CA only
 #
 # The function maps the caller's assumed-role ARN to `{cell, pool, role}` (`rtdb.<cell>.<pool>.<role>` for node and
-# worker, `rtdb.<cell>.<role>` for the cell-wide ingress and reconcile, certificate pool `*`), takes the node id from
+# worker, `rtdb.<cell>.<role>` for the cell-wide ingress, certificate pool `*`), takes the node id from
 # the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
 # renew every T_cert/3 = 8 h over the same key.
 #
@@ -150,7 +150,7 @@ resource "aws_lambda_function_url" "multi_issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# Only the module's task roles (every pool's node and worker, the cell's ingress and reconcile) may call the URL. A function URL call needs both actions in the resource policy.
+# Only the module's task roles (every pool's node and worker, and the cell's ingress) may call the URL. A function URL call needs both actions in the resource policy.
 resource "aws_lambda_permission" "multi_issuer_url" {
   for_each               = local.multi_own_identity ? local.multi_units : {}
   statement_id           = "url-${each.key}"

@@ -8,7 +8,7 @@ output "multi_ingress_endpoint" {
 }
 
 output "multi_task_roles" {
-  description = "Multi mode: the task role ARN of each service. A supplied issuance function's resource policy must allow each to call its URL (the module's own function already does); the domain KMS key policy must allow node, worker and reconcile."
+  description = "Multi mode: the task role ARN of each service. A supplied issuance function's resource policy must allow each to call its URL (the module's own function already does); the domain KMS key policy must allow node and worker."
   value       = { for role, task_role in aws_iam_role.multi : role => task_role.arn }
 }
 
@@ -28,5 +28,28 @@ output "multi_identity" {
     url          = local.multi_identity_url
     function_arn = local.multi_issuer_arn
     ca_arn       = local.multi_own_identity ? aws_acmpca_certificate_authority.multi_cell[0].arn : local.multi_config.identity.ca_arn
+  }
+}
+
+output "multi_registers" {
+  description = "Multi mode: the cell's registers bucket (`head/`, `name/`, `member/`, `due/` per pool, `route/<cell>/`, `keeper/<cell>/`) and the `control` role, the only writer of `route/<cell>/`."
+  value = !local.multi_services ? null : {
+    bucket_name      = aws_s3_bucket.multi_registers[0].bucket
+    bucket_arn       = aws_s3_bucket.multi_registers[0].arn
+    control_role_arn = aws_iam_role.multi_control[0].arn
+  }
+}
+
+output "multi_logkeeper" {
+  description = "Multi mode, for the Logkeeper module: the keeper task role, the epoch keys' primary and secondary buckets and their `keys/<cell>/logkeeper/` prefix, the epoch KMS key and its replica, and the registers prefix for keeper hints."
+  value = !local.multi_services ? null : {
+    keeper_role_arn       = aws_iam_role.multi_keeper[0].arn
+    primary_bucket_name   = aws_s3_bucket.multi_keeper_primary[0].bucket
+    secondary_bucket_name = aws_s3_bucket.multi_keeper_secondary[0].bucket
+    key_prefix            = local.multi_keeper_cell_prefix
+    epoch_kms_key_arn     = aws_kms_key.multi_epoch[0].arn
+    epoch_kms_replica_arn = aws_kms_replica_key.multi_epoch[0].arn
+    registers_bucket_name = aws_s3_bucket.multi_registers[0].bucket
+    keeper_hints_prefix   = local.multi_keeper_prefix
   }
 }

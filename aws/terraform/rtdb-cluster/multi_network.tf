@@ -1,10 +1,10 @@
 # Multi-mode reachability (SPEC §1, §5.1, OD-SP16):
 #   clients ─► public NLB (TCP pass-through: ingress reads the SNI name and terminates TLS itself) ─► ingress
-#   ingress, node, reconcile ─► node peer listener (3001)      the node's pgwire and Flight listen on loopback only
+#   ingress, node ─► node peer listener (3001)                   the node's pgwire and Flight listen on loopback only
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
 #   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
 #                                                                 cell's `node` and `worker` certificates only
-# The reconciler accepts no connections. Every task keeps open egress for AWS APIs, keepers and peers.
+# Every task keeps open egress for AWS APIs, keepers and peers.
 
 locals {
   # Clients reach pgwire on 5432 and Flight on 443.
@@ -12,7 +12,7 @@ locals {
     pgwire = { port = local.multi_pgwire_port, container_port = local.multi_pgwire_port, enabled = true }
     flight = { port = 443, container_port = local.multi_flight_port, enabled = local.multi_flight }
   } : name => { port = listener.port, container_port = listener.container_port } if local.multi_services && listener.enabled }
-  multi_peer_sources = local.multi_services ? toset(["ingress", "node", "reconcile"]) : toset([])
+  multi_peer_sources = local.multi_services ? toset(["ingress", "node"]) : toset([])
   # Peer-cache listeners: every (listening role, source role) pair of nodes and workers, both directions.
   multi_peer_cache_pairs = local.multi_services ? { for pair in setproduct(["node", "worker"], ["node", "worker"]) : "${pair[0]}-from-${pair[1]}" => {
     listener = pair[0]
@@ -37,8 +37,8 @@ resource "aws_vpc_security_group_egress_rule" "multi" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# The node's peer listener: ingress (Connect, Activate), other nodes (Connect, Activate) and the reconciler
-# (Activate, Dispose, Fire, Release, Drain), and nothing else.
+# The node's peer listener: ingress and other nodes, and nothing else. The reconciler is gone (IDEAL draft 4 §1
+# "What the laws remove"): timers under `due/<pool>/` are run by the pool's own nodes, by rank.
 resource "aws_vpc_security_group_ingress_rule" "multi_peer" {
   for_each                     = local.multi_peer_sources
   security_group_id            = aws_security_group.multi["node"].id

@@ -34,8 +34,10 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/endgame/SPEC.md` revision 3, §6.1).
+Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (IDEAL draft 4, the candidate for Logkeeper `docs/endgame/SPEC.md` revision 4; `docs/endgame/SPEC-r4-authority.md` §5).
 One module instance is one cell.
+
+WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.
 The cell's Logkeeper journal is a separate Logkeeper `logkeeper-cluster` instance; pass its journal ID, its keepers' discovery domain and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
 Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
@@ -43,15 +45,15 @@ Every caller passes it, in either mode, because the module declares it as a conf
 
 === Processes
 
-The services run the `rtdb-multi` image, built with the `aws` and `dynamodb` features (link:../../../rust/release/README.adoc[release packaging]).
+The services run the `rtdb-multi` image, built with the `aws` feature (link:../../../rust/release/README.adoc[release packaging]); every process takes `--registers s3://<registers bucket>` in place of the old `--table`.
 
 * Per pool in `multi.pools`: a node service (`<pool>-node`) and a worker service (`<pool>-worker`), each with its own task role, `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, and CPU target tracking within the pool's `min` and `max`.
-* Per cell: an ingress service behind a public Network Load Balancer (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU; and a reconcile service with `reconcile.count` tasks, at least two, which run without election.
+* Per cell: an ingress service behind a public Network Load Balancer (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
 
-A node holds a database only while Logkeeper's keepers admit its `Writer` claim on the database's log.
-Nothing in the cell decides that: there is no lease, directory record, placer or activation authority (link:../../../dev/doc/control-plane-cutover.md[control-plane cutover]).
-Ingress resolves a name in the table, tries the hinted holder, and otherwise asks the next candidate by rendezvous over the pool's members to activate it.
-The reconciler fires due items (deadlines, lifecycle steps, disposal and erasure obligations) and runs the read-only drill over `drill_names`; it never claims, appends, ends or deletes.
+There is no reconcile service: draft 4 deletes the reconciler.
+A pool's nodes run its timers (`due/<pool>/`) themselves, by rank.
+The `head/<pool>/<hh>/<db>` register decides who writes a database; its conditional put is the only authority decision.
+Ingress resolves `route/<cell>/<name>` to a pool, `name/<pool>/<name>` to a database, and ranks the pool's members.
 Workers create and read objects but never delete them; only nodes collect.
 
 === Identity
@@ -62,18 +64,36 @@ When `multi.identity` is null (the default), the module creates the cell's ident
 * the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root, behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
 
 The function maps the caller's task role to the certificate's `{cell, pool, role}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
-A pool role names its pool; the cell-wide roles `ingress` and `reconcile` carry the reserved pool `*`.
+A pool role names its pool; the cell-wide `ingress` role carries the reserved pool `*`.
 Certificates never name a database, and there are no per-database credentials.
 Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate chain.
 A supplied `multi.identity` (function URL and ARN, CA ARN, optional trust PEM) replaces both; its resource policy must then admit the `multi_task_roles` output.
 
-=== Table
+=== Registers
 
-Unless `multi.table` names an existing table, the module creates the cell's one DynamoDB table (`multi_table.tf`): key `pk` and `sk`, the sparse `due` index (`due_shard`, `due_at`), TTL on `ttl`, on-demand capacity, point-in-time recovery, and deletion protection unless `table_deletion_protection` is false.
-It holds the names (`name#`), the holders' route hints (`route#<pool>#`), the members (`member#<pool>#`), the domain's workers (`worker#<domain>#`) and the due items (`due#<domain>#`).
-IAM leading keys confine a pool's nodes to `name#*`, their own pool's `route#` and `member#` keys and the domain's `due#` keys, and its workers to their pool's `member#` and the domain's `worker#` keys.
-Name keys carry no pool, so any node of the cell may write any name item.
-Ingress and reconcile write nothing.
+The DynamoDB P4 table is gone.
+The control plane's state is object-store registers in the cell's own registers bucket, `<name>-reg-<account>-<region>` (`multi_registers.tf`, output `multi_registers`).
+They get a bucket of their own, not prefixes in the data bucket, so that the bucket policy can refuse unconditional writes for every principal without touching the data bucket, and so that the pool- and cell-scoped paths stay disjoint from the domain-scoped data.
+The bucket uses SSE-S3: registers hold no user data and no keys, and KMS stays out of the compare-and-set path.
+
+[cols="2,3,3"]
+|===
+| Prefix | Written by | Read by
+
+| `head/<pool>/` | that pool's nodes, create-only or `If-Match` | the cell's nodes
+| `name/<pool>/` | that pool's nodes, create-only or `If-Match` | that pool's nodes, ingress
+| `member/<pool>/` | that pool's nodes and workers, create-only or `If-Match`, delete | that pool's nodes and workers, ingress
+| `due/<pool>/` | that pool's nodes, create-only, delete | that pool's nodes
+| `route/<cell>/` | the `control` role only, create-only or `If-Match` | the cell's nodes, ingress
+| `keeper/<cell>/` | the keeper role | the cell's nodes
+|===
+
+IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `route/` and `due/` that carries neither.
+No role may delete a `head/` or `name/` register.
+IAM cannot tell one node of a pool from another, so any node or worker of a pool may write any member hint of that pool; hints are inert.
+
+The `control` role, `rtdb.<cell>.control`, is the only writer of routes; ingress only reads them.
+ECS tasks and the principals in `multi.control_principals` may assume it.
 
 === Storage
 
@@ -87,18 +107,37 @@ The module creates:
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and object uploads that ask for any other encryption or key.
 Both key policies leave the keys to the account's IAM policies.
 The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: the key service refuses a key bucket that has ever had them, because a destroyed key generation must leave no readable copy.
-Node, worker and reconcile roles get object access to the buckets and use of both keys; only the node roles may delete.
-Nodes read the Logkeeper archive bucket (`multi.logkeeper.archive_bucket`) and never write it: keepers write a log's archive root themselves.
+Node and worker roles get object access to `data/` and the key home and use of both keys; workers are denied every delete, and only the node roles may delete.
+Nodes have no access to a Logkeeper archive bucket: draft 4 deletes the archive as a tier.
 
 The module renders each process's `domainStorage` section from `multi.storage` and these resources; link:../../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference] describes it.
 A supplied `node_configuration_secret` must keep the same `domainStorage` section.
 The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_name`, their `_arn` counterparts, `kms_key_arn` and `replica_kms_key_arn` name the storage; in default mode they are null.
 
+=== Logkeeper epoch keys
+
+Keepers seal records at rest under daily epoch keys, which have their own key home (`multi_keeper.tf`):
+
+* the keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks;
+* a primary and a secondary bucket, `<name>-lkkeys-<account>-<region>` in each region, with versioning disabled, public access blocked and SSE-S3, whose policies deny insecure transport and enabling versioning, replication or Object Lock;
+* a multi-Region epoch KMS key and its replica, which wrap the epoch keys.
+
+Only the keeper role may read, write, delete or list `keys/<cell>/logkeeper/` in that pair, and only it may encrypt and decrypt with the epoch key; the key policy denies every cryptographic operation to every other principal.
+The keeper role has nothing on the domain's buckets or key, and no RTDB role has anything on the pair or the epoch key.
+Pass the `multi_logkeeper` output (role, both bucket names, the prefix and both key ARNs) to the Logkeeper module.
+
 === Network
 
-Nodes accept peer requests on port 3001 from ingress, other nodes and the reconciler, over mutual TLS with role checks per request.
+Nodes accept peer requests on port 3001 from ingress and other nodes, over mutual TLS with role checks per request.
 Workers accept jobs from nodes on port 3002.
 Nodes and workers serve their disk caches to each other on port 3003 (`--peer-cache-port`), open only between the node and worker security groups; the listener admits the cell's `node` and `worker` certificates only.
+
+=== Applying over a revision 3 cell
+
+This version destroys the cell's DynamoDB P4 table (`aws_dynamodb_table.multi`, unless it was supplied through the removed `multi.table`) and the reconcile service, its task and execution roles, security group and log group, and it drops the nodes' archive-bucket grants.
+Get operator sign-off before applying it, and take any copy of the table you need first.
+Deletion protection on the table makes the apply fail until it is turned off outside Terraform.
+The inputs `multi.table`, `table_deletion_protection`, `reconcile`, `reconcile_domains`, `drill_names` and `logkeeper.archive_bucket` no longer exist.
 
 === Applying over a pre-cutover Multi cluster
 

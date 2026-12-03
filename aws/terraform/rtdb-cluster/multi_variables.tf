@@ -1,11 +1,11 @@
 variable "multi" {
   description = <<-EOT
-    Multi-mode deployment of one cell (SPEC revision 3, §6.1): one module instance is one cell. A node and a worker
-    service per pool, and one ingress and one reconcile service for the cell, each with its own task role. Null
-    deploys none of them. Requires `mode = "multi"` and the `rtdb-multi` image, built with the `aws` and `dynamodb`
-    features.
+    Multi-mode deployment of one cell (IDEAL draft 4): one module instance is one cell. A node and a worker service
+    per pool, and one ingress service for the cell, each with its own task role. Null deploys none of them. Requires
+    `mode = "multi"` and the `rtdb-multi` image, built with the `aws` feature.
 
-    - `cell`: the cell's name. Ingress and reconcile serve the whole cell; their task roles are `rtdb.<cell>.<role>`.
+    - `cell`: the cell's name. Ingress serves the whole cell; its task role is `rtdb.<cell>.ingress`. The cell's
+      `control` and `keeper` roles are `rtdb.<cell>.control` and `rtdb.<cell>.keeper`.
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps a role name to the
       certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
@@ -17,11 +17,11 @@ variable "multi" {
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
-    - `logkeeper`: how nodes reach keepers (`discovery_domain` or a static `keepers` list, exactly one), the SSM
+    - `logkeeper`: how nodes reach keepers (`discovery_domain` or a static `keepers` list, exactly one) and the SSM
       parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
-      journal), and the region's archive bucket name. Nodes also join `journal_client_security_group_id`.
-    - `table`: optional. An existing P4 table (name and ARN). When null (the default), multi_table.tf creates it;
-      `table_deletion_protection` (default true) guards that table.
+      journal). Nodes also join `journal_client_security_group_id`.
+    - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
+      role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
     - `node_configuration_secret`: optional complete node YAML; keep its `domainStorage` section equal to the one
@@ -71,13 +71,8 @@ variable "multi" {
       discovery_domain      = optional(string)
       keepers               = optional(string)
       anchor_parameter_arns = map(string)
-      archive_bucket        = string
     })
-    table = optional(object({
-      name = string
-      arn  = string
-    }))
-    table_deletion_protection = optional(bool, true)
+    control_principals = optional(list(string), [])
     storage = object({
       domain                   = string
       prefix                   = optional(string)
@@ -100,18 +95,11 @@ variable "multi" {
     })
     node_configuration_secret = optional(string)
     secrets_kms_key_arns      = optional(list(string), [])
-    drill_names               = optional(list(string), [])
-    reconcile_domains         = optional(list(string), [])
     ingress_tasks = optional(object({
       min    = optional(number, 2)
       max    = optional(number, 8)
       cpu    = optional(number, 512)
       memory = optional(number, 1024)
-    }), {})
-    reconcile = optional(object({
-      count  = optional(number, 2)
-      cpu    = optional(number, 1024)
-      memory = optional(number, 2048)
     }), {})
   })
   default = null
@@ -167,22 +155,22 @@ variable "multi" {
     condition = var.multi == null || try(
       (var.multi.logkeeper.discovery_domain == null) != (var.multi.logkeeper.keepers == null) &&
       length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
+      alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
       alltrue([for journal, arn in var.multi.logkeeper.anchor_parameter_arns :
         can(regex("^[0-9a-f]{1,32}$", journal)) && can(regex("^arn:[a-z0-9-]+:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))
       ]),
       false
     )
-    error_message = "Supply exactly one of logkeeper.discovery_domain and logkeeper.keepers, and the anchor parameter ARNs keyed by journal ID in hex."
+    error_message = "Supply exactly one of logkeeper.discovery_domain and logkeeper.keepers, the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
   }
 
   validation {
     condition = var.multi == null || try(
       can(regex("^[a-z0-9-]{1,63}$", var.multi.storage.domain)) &&
-      (var.multi.storage.prefix == null || can(regex("^[^\\s]+$", var.multi.storage.prefix))) &&
-      (var.multi.table == null || can(regex("^arn:[a-z0-9-]+:dynamodb:[a-z0-9-]+:[0-9]{12}:table/${var.multi.table.name}$", var.multi.table.arn))),
+      (var.multi.storage.prefix == null || can(regex("^[^\\s]+$", var.multi.storage.prefix))),
       false
     )
-    error_message = "Name the storage domain with lowercase letters, digits or hyphens, give a non-empty prefix if any, and, when supplying a table, its name and matching ARN."
+    error_message = "Name the storage domain with lowercase letters, digits or hyphens, and give a non-empty prefix if any."
   }
 
   validation {
@@ -195,13 +183,12 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      var.multi.reconcile.count >= 2 && floor(var.multi.reconcile.count) == var.multi.reconcile.count &&
       alltrue([for tier in concat(flatten([for pool in values(var.multi.pools) : [pool.node, pool.worker]]), [var.multi.ingress_tasks]) :
         tier.min >= 1 && tier.max >= tier.min && floor(tier.min) == tier.min && floor(tier.max) == tier.max
       ]),
       false
     )
-    error_message = "Run at least two reconcilers (SPEC §6.1) and at least one task of every scaled tier, with max >= min."
+    error_message = "Run at least one task of every scaled tier, with max >= min."
   }
 }
 
