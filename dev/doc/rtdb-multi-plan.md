@@ -340,7 +340,7 @@ A recovery request supplies that digest and capture ID, and repeats the completi
 - Found reviewing the branch: the control protocol authenticated nothing; in a cell with a secret every control request is now signed with it.
 
 Use [the native standalone launcher](../../rust/crates/server/README.adoc#installed-local-startup) to install and serve a Default Local authority.
-Use the [Multi development profile](rtdb-multi-local-qualification.md) with an explicitly commissioned signed Logkeeper binding to exercise Multi locally.
+Multi runs only as the `rtdb-multi` cell processes (`node`, `worker`, `ingress`, `reconcile`), which open their databases from the `domainStorage` section of their node configuration; see [the native runtime reference](rtdb-native-runtime.adoc).
 An existing Classic standalone authority requires a data and custody migration before either launcher can serve it.
 
 ## 1. Ground rules

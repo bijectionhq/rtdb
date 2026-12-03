@@ -682,8 +682,6 @@ RUST_MIN_STACK=16777216 cargo test -p rtdb-db --lib multi_resumes_after_a_real_k
 cargo test -p rtdb-journal-logkeeper
 ```
 
-`bench/v1_consensus_keepers.py` and `bench/v1_journal_comparison.py` drive `rtdb dev --multi`, which was removed with the in-process Multi runtime, so they no longer run.
-
 To qualify a local Logkeeper change before the Git dependency is published, pass a Cargo override containing both workspace crates:
 
 ```toml
