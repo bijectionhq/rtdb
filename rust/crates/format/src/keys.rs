@@ -90,6 +90,13 @@ impl PhysicalObjectName {
     }
 }
 
+/// The store key of a published object: flush and compaction outputs, and the files derived from them, are named under
+/// a producer's allocation, not under their table's slug.
+pub fn published_object_key(name: ObjectName) -> Result<String> {
+    PhysicalObjectName::from_history_name(name).map(|name| name.to_string()).ok_or_else(|| Anomaly::incorrect(
+        "rtdb.format/unresolvable-object-name", "A published object name is not a default-producer allocation"))
+}
+
 impl fmt::Display for PhysicalObjectName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -583,6 +590,8 @@ mod catalog_retirement_tests {
             ..history
         };
         assert_eq!(PhysicalObjectName::from_history_name(reserved), None);
+        assert_eq!(published_object_key(history).unwrap(), key);
+        assert!(published_object_key(reserved).is_err());
     }
 
     #[test]
