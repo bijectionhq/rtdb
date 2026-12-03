@@ -117,7 +117,7 @@ impl MultiDatabase {
         let keys = self.root_keys(&catalog);
         let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        let root = RootRef { announce, through: end, last_masking };
+        let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth() };
         put_root(&self.store, self.options.database, tenure.epoch.0, &root).await?;
         ColdImage::of(&ColdRoot::Root(root))
     }

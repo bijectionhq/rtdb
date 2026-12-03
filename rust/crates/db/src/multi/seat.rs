@@ -66,6 +66,10 @@ impl MultiDatabase {
             return Err(super::no_writer());
         }
         self.tenure = Some(tenure);
+        if matches!(cold, ColdRoot::Fork(_)) && self.state().head == Lsn(0) {
+            // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
+            super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
+        }
         let first = match cold {
             ColdRoot::Fork(fork) if self.state().head == Lsn(0) => Some(rtdb_format::journal::Record::Forked {
                 parent: fork.parent, at: fork.at, root: fork.root, cap: fork.cap.map(|cap| cap.0),

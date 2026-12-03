@@ -3,7 +3,10 @@
 //! Every root a writer cuts is also an object `db/<db>/roots/<through>`, with `through` zero-padded to a fixed width so
 //! that the newest root of an awake database is the last name one listing returns.
 //! A root carries the position its image is exact at and the last masking position at or below it, from which the next
-//! segment's genesis takes its `masking_base`.
+//! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
+//! child has a root of its own.
+//! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
+//! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
 use std::sync::Arc;
 
@@ -24,21 +27,24 @@ const ROOT: u8 = 1;
 const FORK: u8 = 2;
 
 /// A root: the catalog its `announce` names, exact at `through`, with `last_masking` the newest masking position at or
-/// below `through`.
+/// below `through`, of a database `depth` forks deep.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
     pub announce: Announce,
     pub through: Lsn,
     pub last_masking: Lsn,
+    pub depth: u32,
 }
 
-/// A fork child's root: `parent`'s root announced at `at` with top-page digest `root`, read as of `cap`.
+/// A fork child's root: `parent`'s root announced at `at` with top-page digest `root`, read as of `cap`. `depth` is the
+/// child's, its parent's plus one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
     pub at: u64,
     pub root: Digest,
     pub cap: Option<Timestamp>,
+    pub depth: u32,
 }
 
 /// What a `Cold` head's root bytes decode to.
@@ -73,6 +79,11 @@ impl ColdImage {
     pub fn next(&self) -> Next {
         Next::Cold { root: self.root.clone(), through: self.through }
     }
+
+    /// How many forks deep the database this root belongs to is.
+    pub fn depth(&self) -> Result<u32> {
+        Ok(self.decode()?.depth())
+    }
 }
 
 impl ColdRoot {
@@ -81,6 +92,14 @@ impl ColdRoot {
         match self {
             Self::Empty | Self::Fork(_) => Lsn(0),
             Self::Root(root) => root.through,
+        }
+    }
+
+    pub fn depth(&self) -> u32 {
+        match self {
+            Self::Empty => 0,
+            Self::Root(root) => root.depth,
+            Self::Fork(fork) => fork.depth,
         }
     }
 
@@ -98,6 +117,7 @@ impl ColdRoot {
                 bytes.put_slice(fork.parent.as_bytes());
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
+                bytes.put_u32(fork.depth);
                 match fork.cap {
                     Some(cap) => {
                         bytes.put_u8(1);
@@ -118,7 +138,7 @@ impl ColdRoot {
             EMPTY if bytes.is_empty() => Ok(Self::Empty),
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 1 {
+                if bytes.remaining() < 16 + 8 + 32 + 4 + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
@@ -126,12 +146,13 @@ impl ColdRoot {
                 let at = bytes.get_u64();
                 let mut root = [0; 32];
                 bytes.copy_to_slice(&mut root);
+                let depth = bytes.get_u32();
                 let cap = match (take_u8(&mut bytes)?, bytes.remaining()) {
                     (0, 0) => None,
                     (1, 8) => Some(Timestamp(bytes.get_i64())),
                     _ => return Err(malformed("a fork root's cap is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cap }))
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cap, depth }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -141,39 +162,28 @@ impl ColdRoot {
 impl RootRef {
     fn encode(&self) -> Result<Vec<u8>> {
         let announce = Record::Announce(self.announce.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(16 + announce.len());
+        let mut bytes = Vec::with_capacity(20 + announce.len());
         bytes.extend_from_slice(&self.through.0.to_be_bytes());
         bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
+        bytes.extend_from_slice(&self.depth.to_be_bytes());
         bytes.extend_from_slice(&announce);
         Ok(bytes)
     }
 
     fn decode_body(mut bytes: &[u8]) -> Result<Self> {
-        if bytes.remaining() < 16 {
+        if bytes.remaining() < 20 {
             return Err(malformed("a root is truncated"));
         }
         let through = Lsn(bytes.get_u64());
         let last_masking = Lsn(bytes.get_u64());
+        let depth = bytes.get_u32();
         let Record::Announce(announce) = Record::decode(bytes)? else {
             return Err(malformed("a root names no announcement"));
         };
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
-        Ok(Self { announce, through, last_masking })
-    }
-
-    /// The root object's bytes.
-    pub fn object(&self) -> Result<Bytes> {
-        let mut bytes = vec![FORMAT];
-        bytes.extend_from_slice(&self.encode()?);
-        Ok(bytes.into())
-    }
-
-    pub fn from_object(bytes: &[u8]) -> Result<Self> {
-        let mut bytes = bytes;
-        require_format(&mut bytes)?;
-        Self::decode_body(bytes)
+        Ok(Self { announce, through, last_masking, depth })
     }
 }
 
@@ -193,21 +203,41 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
 pub(crate) async fn put_root(store: &Arc<dyn ObjectStore>, db: Uuid, epoch: u64, root: &RootRef) -> Result<()> {
     let key = root_key(db, root.through)?;
     crate::domain::TenureTag::new(Arc::clone(store), db, Some(epoch)).tag(&key).await?;
-    store.put(&key, root.object()?).await?;
+    store.put(&key, ColdRoot::Root(root.clone()).encode()?).await?;
     Ok(())
 }
 
-/// The newest root object of `db`, found by one listing.
-pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<RootRef>> {
+/// Writes a fork child's `ForkRoot` as its root object at position zero, before its `Cold` head is created: the head
+/// will name the root by digest alone once the child wakes, and a failover that walks back to it finds the bytes here.
+/// It carries no tenure tag, since no writer exists yet; it lies under the child's own prefix, which disposal sweeps.
+/// A repeat with the same bytes is a completed retry.
+pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()> {
+    let ColdRoot::Fork(_) = cold.decode()? else {
+        return Err(Anomaly::incorrect("rtdb/birth-root", "Only a fork child's root is written before its head"));
+    };
+    store.put(&root_key(child, Lsn(0))?, cold.root.clone()).await?;
+    Ok(())
+}
+
+/// The newest root object of `db`, found by one listing: a root it cut, or the `ForkRoot` it was born with.
+pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
     let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
         return Ok(None);
     };
-    let root = RootRef::from_object(&store.get(&newest).await?)?;
-    if root_key(db, root.through)? != newest {
+    let root = ColdRoot::decode(&store.get(&newest).await?)?;
+    if root_key(db, root.through())? != newest {
         return Err(malformed("a root object is named for another position"));
     }
     Ok(Some(root))
+}
+
+/// The newest root `db` cut itself, found by one listing; `None` before its first.
+pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<RootRef>> {
+    Ok(match newest_cold(store, db).await? {
+        Some(ColdRoot::Root(root)) => Some(root),
+        Some(ColdRoot::Empty | ColdRoot::Fork(_)) | None => None,
+    })
 }
 
 /// Every database's newest root object, found by listing: the current root of each awake database, which collection
@@ -274,11 +304,12 @@ mod tests {
 
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
-        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8) });
-        let fork = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cap: Some(Timestamp(5)) });
+        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
+        let fork = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cap: Some(Timestamp(5)), depth: 4 });
         for cold in [ColdRoot::Empty, root, fork] {
             let image = ColdImage::of(&cold).unwrap();
             assert_eq!(image.decode().unwrap(), cold);
+            assert_eq!(image.depth().unwrap(), cold.depth());
         }
     }
 
@@ -294,7 +325,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
-            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0) };
+            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
             put_root(&store, db, 1, &root).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));

@@ -197,3 +197,82 @@ async fn an_idle_awake_writer_trims_its_log_once_an_epoch() {
     assert!(writer.retained_floor().unwrap() > floor, "a day later the log is trimmed past yesterday's records");
     assert!(writer.retained_floor().unwrap().0 + 1 >= head.0, "only the two newest roots remain");
 }
+
+/// Wakes database `id` from its `Cold` head in `handle`'s log and returns its seated writer.
+async fn wake_db(cell: &Cell, handle: &MemoryLogHandle, id: Uuid) -> MultiDatabase {
+    let cold = handle.head(DbId(id)).await.unwrap();
+    let Head::Cold { root, through } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
+    let won = handle.seal(DbId(id), cold.version, Next::Hot { writer: KEY }).await.unwrap();
+    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let log = cell.log(id).await;
+    let mut database = cell.storage.residence(id, log, Epoch(0), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
+    database.open_writer(Won {
+        log: Arc::new(handle.clone()), db: DbId(id), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new(),
+    }).await.unwrap();
+    database
+}
+
+/// Creates the fork child `id` parked on `cold`, as its creator does: its root object first, then its head.
+async fn bear(cell: &Cell, handle: &MemoryLogHandle, id: Uuid, cold: &ColdImage) {
+    crate::multi::roots::put_birth_root(cell.store.as_ref(), id, cold).await.unwrap();
+    handle.create(DbId(id), cold.root.clone()).await.unwrap();
+}
+
+fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.fork_depth() }
+
+#[tokio::test]
+async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth_survives_a_park() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "the chain's first row")).await.unwrap();
+    let mut parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+
+    let mut parent = DATABASE;
+    for depth in 1..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
+        let child = Uuid::from_u128(0x1000 + u128::from(depth));
+        let forked = cell.storage.scratch(parent, None).await.unwrap().fork_cold(&parked.cold, &child.to_string(), None).await.unwrap();
+        assert_eq!(forked.depth().unwrap(), depth);
+        bear(&cell, &handle, child, &forked).await;
+        let mut woken = wake_db(&cell, &handle, child).await;
+        assert_eq!(depth_of(&woken), depth, "the fold opened from the ForkRoot carries its depth");
+        parked = woken.park_cold().await.unwrap();
+        assert_eq!(parked.cold.depth().unwrap(), depth, "the child's own root copies the depth forward");
+        woken.seal_parked(parked.clone()).await.unwrap();
+        assert_eq!(crate::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
+        parent = child;
+    }
+    let refused = cell.storage.scratch(parent, None).await.unwrap().fork_cold(&parked.cold, "ninth", None).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/fork-depth");
+}
+
+#[tokio::test]
+async fn a_child_forked_again_before_its_first_flush_counts_its_own_fork_and_depth_nine_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "inherited")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+
+    let mut id = Uuid::from_u128(0x2001);
+    let forked = cell.storage.scratch(DATABASE, None).await.unwrap().fork_cold(&parked.cold, &id.to_string(), None).await.unwrap();
+    bear(&cell, &handle, id, &forked).await;
+    let mut current = wake_db(&cell, &handle, id).await;
+    assert_eq!(crate::newest_root(cell.store.as_ref(), id).await.unwrap(), None, "the child has cut no root of its own");
+    for depth in 2..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
+        let child = Uuid::from_u128(0x2000 + u128::from(depth));
+        let point = current.fork_root(&child.to_string(), crate::ForkFrom::Root(None)).await.unwrap();
+        assert_eq!(point.depth, depth_of(&current) + 1);
+        assert_eq!(point.depth, depth);
+        bear(&cell, &handle, child, &point.cold(id).unwrap()).await;
+        current = wake_db(&cell, &handle, child).await;
+        id = child;
+    }
+    assert_eq!(depth_of(&current), rtdb_index::fold_meta::MAX_FORK_DEPTH);
+    let refused = current.fork_root("ninth", crate::ForkFrom::Root(None)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/fork-depth");
+}

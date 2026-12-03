@@ -35,10 +35,11 @@ impl MultiDatabase {
     pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkPoint> {
         Box::pin(async move {
             let tenure = self.authority()?;
+            let depth = self.child_depth()?;
             let newest = self.newest_retained_announce(None).map(|(_, through, root)| (through, root));
             crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, newest).await?;
             let point = match from {
-                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None })?,
+                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None, depth })?,
                 ForkFrom::AsOf(time) => self.fork_point(time).await?,
             };
             let (lsn, _, _) = self.newest_retained_announce(Some(point.at))
@@ -87,6 +88,15 @@ impl MultiDatabase {
             let (_, through, root) = self.newest_retained_announce(at).ok_or_else(basis_retired)?;
             Ok((through, root))
         }).await
+    }
+
+    /// The fork depth a child of this database is born at, from the depth its fold carries rather than any root
+    /// object, so a child woken and forked again before its first flush counts its own fork. Refuses `rtdb/fork-depth`
+    /// past [`rtdb_index::fold_meta::MAX_FORK_DEPTH`].
+    fn child_depth(&self) -> Result<u32> {
+        self.state().transactions.head().meta.fork_depth().checked_add(1)
+            .filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
+            .ok_or_else(rtdb_index::fold_meta::fork_too_deep)
     }
 
     pub(super) fn newest_retained_announce(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
@@ -173,7 +183,9 @@ impl MultiDatabase {
                 return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
             }
             let through = head.meta.head().system_time;
-            Ok(ForkPoint { at, root, cap: (time < through).then_some(time) })
+            // A restore reads a point too, and is no fork: `fork_root` is where the depth is refused.
+            let depth = head.meta.fork_depth().saturating_add(1);
+            Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth })
         }).await
     }
 
@@ -237,10 +249,11 @@ impl MultiDatabase {
 }
 
 impl ForkPoint {
-    /// The `Cold` head a fork child of `parent` is born with: `Cold { ForkRoot(root, cap) }`, through zero, since the
-    /// child's own log starts empty (IDEAL §7 step 3).
+    /// The `Cold` head a fork child of `parent` is born with: `Cold { ForkRoot(root, cap, depth) }`, through zero, since
+    /// the child's own log starts empty (IDEAL §7 step 3).
+    /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before creating the head.
     pub fn cold(&self, parent: Uuid) -> Result<ColdImage> {
-        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cap: self.cap }))
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cap: self.cap, depth: self.depth }))
     }
 }
 
@@ -248,13 +261,17 @@ impl MultiDatabase {
     /// The `Cold` head a fork child `child` of this parked database is born with, read as of `cap`, on a residence with
     /// no writer. The edge goes into this database's lineage manifest first, naming the root, and only then is the root
     /// read (IDEAL §7): a parked database's root always covers a cut at or below its head, so nothing is flushed.
-    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, and `rtdb/basis-retired` for a `cap` below
-    /// its restorable range.
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, `rtdb/basis-retired` for a `cap` below
+    /// its restorable range, and `rtdb/fork-depth` when the child would be deeper than eight forks.
+    /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before creating
+    /// the child's head.
     pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage> {
         Box::pin(async move {
             let ColdRoot::Root(root) = parent.decode()? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own"));
             };
+            let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
+                .ok_or_else(rtdb_index::fold_meta::fork_too_deep)?;
             let point = (root.announce.through.0, root.announce.root);
             crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, Some(point)).await?;
             crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.0, point.1).await?;
@@ -264,19 +281,20 @@ impl MultiDatabase {
             if cap.is_some_and(|cap| cap < range.from) {
                 return Err(basis_retired());
             }
-            let point = ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through) };
+            let point = ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through), depth };
             point.cold(self.options.database)
         }).await
     }
 }
 
 /// What a fork or restore at a system time pins: the root announced at `at`, whose top-page digest is `root`, read as of
-/// `cap` when the time is below the root's head. The child's genesis carries all three.
+/// `cap` when the time is below the root's head. `depth` is the child's: the parent's plus one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkPoint {
     pub at: u64,
     pub root: Digest,
     pub cap: Option<Timestamp>,
+    pub depth: u32,
 }
 
 /// The system times a database can be forked or restored at, `from` its history floor `through` its head.

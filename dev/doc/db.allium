@@ -3273,6 +3273,7 @@ value RootObject {
     -- Every root a writer cuts is also an object `db/<db>/roots/<through>`, `through` in twenty digits, so the newest root of an awake database is the last name one listing returns.
     -- Its `through` is the position its image is exact at: a data root's `FlushCut`, or for a root a writer cuts with nothing appended, the end the log recovered.
     -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
+    -- `depth` is the database's fork depth as its fold carries it, copied forward by every root: once a fork child cuts a root of its own, no other record keeps it.
     -- A writer writes the root object before the Announce that names it, tagged for its tenure as every upload is, so an announced root always has its object.
     -- A crash between the two leaves an orphan that nothing references; its tag lets collection take it once the tenure has ended.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live tenure stay until a root reaches them.
@@ -3280,13 +3281,28 @@ value RootObject {
     announce: Announce
     through: trie_cat/Position
     last_masking: trie_cat/Position
+    depth: Integer
 }
 
 value ColdRoot {
-    -- What a `Cold` head's root bytes decode to: `Empty` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, cap}`.
+    -- What a `Cold` head's root bytes decode to: `Empty` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, cap, depth}`.
+    -- A fork child's creator writes its `ForkRoot` as the child's root object at position zero before creating its head: a successor segment's genesis names a root by digest alone, so a failover finds every root a head held by listing.
     -- A fork child's own log starts empty, so its `Cold` head's `through` is zero.
     -- The bytes lead with a format number, and a node refuses one it does not know.
     kind: empty | root | fork
+}
+
+rule ForkDepthBounded {
+    -- A fork child is one fork deeper than its parent, as the parent's fold carries it: a child woken and forked again before it cut a root of its own counts its own fork.
+    -- The depth is a fold field, so a replay from any root keeps it, and opening a root whose depth is not its fold's is a fault.
+    -- A fork deeper than eight is refused `rtdb/fork-depth`; a restore reads a fork point but forks nothing, and is not refused.
+    -- See: index/src/fold_meta/fork_child.rs, db/src/multi/fork.rs (MultiDatabase::fork_root, fork_cold)
+    when: ForkRequested(parent, child)
+
+    requires: parent.fold_meta.fork_depth + 1 <= 8
+
+    ensures:
+        child.fold_meta.fork_depth = parent.fold_meta.fork_depth + 1
 }
 
 rule WriterOpensOnWonHead {

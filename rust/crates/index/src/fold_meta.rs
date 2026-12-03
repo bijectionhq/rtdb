@@ -30,6 +30,7 @@ mod store_floor;
 mod store_holds;
 pub use store_holds::StoreHeld;
 pub use erasure::{ERASURE_DESTROY_LEAD, ERASURE_DESTROY_MARGIN, EraseBy, LEGAL_ERASURE_BOUND, destroy_by};
+pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use pins::HeldPin;
 pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark};
@@ -401,6 +402,11 @@ fn is_first_format(floor: &u32) -> bool { *floor == 0 }
 
 fn is_zero(micros: &u64) -> bool { *micros == 0 }
 
+fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
+
+/// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
+pub const MAX_FORK_DEPTH: u32 = 8;
+
 /// A fork ancestor, the position through which this incarnation's history is the ancestor's, and the position of the
 /// last of its erasure notices this incarnation's fold has applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -497,6 +503,10 @@ pub struct FoldMeta {
     /// not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_zero")]
     history_window_micros: u64,
+    /// How many forks deep this database is: zero for one created empty, its parent's plus one for a fork child.
+    /// Zero is not written, so it has one encoding.
+    #[serde(default, skip_serializing_if = "is_first_depth")]
+    fork_depth: u32,
     /// This incarnation's fork ancestors, parent first, each with the last of its erasure notices applied here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
@@ -534,7 +544,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -567,6 +577,9 @@ impl FoldMeta {
     pub fn format_floor(&self) -> u32 { self.format_floor }
 
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.history_window_micros) }
+
+    /// How many forks deep this database is; a fork of it is one deeper.
+    pub fn fork_depth(&self) -> u32 { self.fork_depth }
 
     /// The window the history floor trails each announced root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
     /// none is set.

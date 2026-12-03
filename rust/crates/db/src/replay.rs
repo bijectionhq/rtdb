@@ -293,6 +293,7 @@ impl Committed {
                 let head = state.transactions.head().clone();
                 let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
                 state.transactions.rebase(HeadState { catalog, ..head })?;
+                state.require_depth(cold)?;
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -300,9 +301,19 @@ impl Committed {
                 let head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
                 let mut state = Self::over(head, catalogs, Lsn(1), None);
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
+                state.require_depth(cold)?;
                 Ok(state)
             }
         }
+    }
+
+    /// The fork depth a root states is the one its fold carries: a fork child's fold is one deeper than the parent
+    /// root it opened, and every root after it copies the fold's.
+    fn require_depth(&self, cold: &crate::multi::roots::ColdRoot) -> Result<()> {
+        if self.transactions.head().meta.fork_depth() != cold.depth() {
+            return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
+        }
+        Ok(())
     }
 
     pub(crate) async fn read_through(

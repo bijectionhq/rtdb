@@ -40,6 +40,7 @@ impl FoldMeta {
             format_floor, // (1)
             grants: _, // (2)
             history_window_micros, // (1)
+            fork_depth, // (1), one deeper
             ancestors: _, // (3)
             successors: _, // (3)
             fork_pins: _, // (2)
@@ -51,6 +52,7 @@ impl FoldMeta {
             changed_catalog: _, // (2)
             limits: _, // (2)
         } = parent;
+        let fork_depth = fork_depth.checked_add(1).filter(|depth| *depth <= super::MAX_FORK_DEPTH).ok_or_else(fork_too_deep)?;
         if head.basis.position() > at {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
         }
@@ -89,11 +91,17 @@ impl FoldMeta {
             used_custody_placements: used_custody_placements.clone(),
             format_floor: fresh.format_floor.max(*format_floor),
             history_window_micros: *history_window_micros,
+            fork_depth,
             fork_caps,
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
     }
+}
+
+/// A fork past [`super::MAX_FORK_DEPTH`].
+pub fn fork_too_deep() -> Anomaly {
+    Anomaly::incorrect("rtdb/fork-depth", format!("A database at fork depth {} is not forked again", super::MAX_FORK_DEPTH))
 }
 
 #[cfg(test)]
@@ -188,6 +196,18 @@ mod tests {
         assert_eq!(child.custody_origin([7; 16]), Some(CHILD));
         assert_eq!(child.revoked_inherited_custody().collect::<Vec<_>>(), [[5; 16], [6; 16]]);
         assert_eq!(parent.custody_group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "the parent's fold is its own");
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_child_is_one_deeper_than_its_parent_and_the_ninth_fork_is_refused() -> Result<()> {
+        let mut meta = parent()?;
+        for depth in 1..=crate::fold_meta::MAX_FORK_DEPTH {
+            meta = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+            assert_eq!(meta.fork_depth(), depth);
+        }
+        let refused = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default()).unwrap_err();
+        assert_eq!(refused.code, "rtdb/fork-depth");
         Ok(())
     }
 
