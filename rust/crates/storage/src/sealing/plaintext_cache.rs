@@ -600,6 +600,6 @@ mod tests {
         let reopened = after.spill.as_ref().unwrap().key
             .open_in_place(Nonce::assume_unique_for_key(spilled.1), Aad::from(first.as_str().as_bytes()), &mut copy);
         assert!(reopened.is_err(), "the previous process's spill key died with it");
-        assert!(after.lookup(&first).unwrap().is_none());
+        assert!(after.lookup(&first).is_none());
     }
 }
