@@ -26,7 +26,10 @@ Parking seals an authenticated `Cold` root at the recovered end. [Departure](../
 **Activation and lineage.** A created database starts at a `Cold` head.
 A lossless cross-pool move continues after the exact predecessor `End` version and preserves its certified root and chain.
 A declared-loss successor records its loss birth against the checked terminal predecessor.
-Sharing forks adopt a checked `Fork` basis naming their parent's root digest and the inherited cut.
+Sharing forks adopt a checked `Fork` basis naming the parent's Logkeeper root.
+An awake parent can supply a newer retained root and an application cut inside it while continuing to serve.
+The child records its inherited root and cut and maps keeper positions to application positions when the two roots differ.
+The live release proof must bind the newer root and its cap to the named Logkeeper basis. [Fork basis and capture](../../rust/crates/db/src/multi/fork.rs) · [Position mapping](../../rust/crates/db/src/replay.rs)
 Fresh reads and subsequent writers use the authenticated head and its committed history.
 RTDB records application effects and holds in that history. [Lineage, recovery and availability guarantees](rtdb-kernel-guarantees.adoc)
 

@@ -568,9 +568,12 @@ The Flight Read route serves attached byte-table ranges from one admitted cut an
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
-Fork adoption names the parent's checked root digest and continues the parent positions from the inherited cut.
+Fork adoption names the parent's checked Logkeeper root, and an awake parent can supply a newer application root without parking.
+The child's fold maps keeper positions to application positions using the difference between the two roots.
+The release position witness needs a fork where the keeper basis ends at position 10 and the inherited application root ends at 20, followed by a new child write.
+It must check the requested parent origins and the child's new frame against their own authenticated positions and the retained cap. [Fork capture and position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.
-On a cache miss the helper reads the parent's current Cold head. [Fork basis adoption](https://github.com/bijectionhq/rtdb/commit/49090b8ec87cbae43d609439f15ed4a9b513508f)
+On a cache miss the helper reads the parent's current Cold head.
 A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
 The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
