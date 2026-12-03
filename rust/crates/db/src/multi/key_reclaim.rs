@@ -76,20 +76,23 @@ impl MultiDatabase {
                 }
                 let key = vault.generation(group);
                 let condemnation = if forced { Condemnation::AtDeadline } else { Condemnation::Clean };
-                let named = forced && (!clean || ledgers.database.named(key, now).await?);
+                let mut namers = std::collections::BTreeSet::new();
+                if forced {
+                    if !clean || ledgers.database.named(key, now).await? { namers.insert(self.options.database); }
+                    // A child whose basis is only pinned has no registered root of its own yet.
+                    namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
+                    let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
+                    namers.extend(crate::domain::custody_readers(&self.store, cache, self.options.database, group).await?);
+                }
                 let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation).await)?
                     .flatten() else { continue };
                 vault.destroy(group, &signed.grant).await?;
                 ledgers.database.settle(&signed.grant).await?;
                 self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
                 reclaimed.custody_groups.push(group);
-                if named {
-                    let mut namers = std::collections::BTreeSet::from([self.options.database]);
-                    namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
-                    let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
-                    self.report_forced_unreadable(key.generation, &namers);
-                    reclaimed.forced_unreadable.extend(namers);
-                }
+                let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
+                self.report_forced_unreadable(key.generation, &namers);
+                reclaimed.forced_unreadable.extend(namers);
             }
 
             // A notice applied after its erase's rotation recorded its deadline lowers that deadline here.

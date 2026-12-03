@@ -2206,6 +2206,29 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
     (cell, parent, child, sealed)
 }
 
+#[tokio::test]
+async fn a_forced_custody_destroy_reports_an_unpinned_child_and_its_grandchild_that_still_read_the_group() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
+    let group = [5; 16];
+    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let (child_at, child_root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    let grandchild_log = cell.child_log(CHILD, child_at, child_root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await.with_row_custody().unwrap();
+    grandchild.retained_root(None).await.unwrap();
+
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    let (_, destroy_by) = parent.head().meta.custody_destroy_by().find(|(id, _)| *id == group).expect("the revocation's deadline");
+    cell.at(destroy_by.0);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.custody_groups, vec![group]);
+    assert!(parent.head().meta.fork_pins().all(|(pinned, _)| pinned != *CHILD.as_bytes()), "the child registered a root, so its pin is released");
+    for descendant in [CHILD, GRANDCHILD] {
+        assert!(reclaimed.forced_unreadable.contains(&descendant), "{descendant} still reads the group: {:?}", reclaimed.forced_unreadable);
+    }
+}
+
 fn custody_vault(writer: &MultiDatabase) -> rtdb_crypt::CustodyVault {
     writer.token_authority().custody_vault().with_origins(writer.head().meta.custody_origins())
 }

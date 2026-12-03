@@ -204,6 +204,30 @@ pub(crate) async fn notice_laggards(
     Ok(laggards)
 }
 
+/// The incarnations whose newest registered root descends from `ancestor` and still reads `group`, the ancestor's
+/// custody group. A root's ancestors list every ancestor, not only the parent, so a descendant is found whether or not
+/// the incarnations between them are pinned, registered or ended; its fold carries the group only if it forked after
+/// the group's creation, and it reads the group's rows until it revokes the group itself.
+pub(crate) async fn custody_readers(
+    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, group: [u8; 16],
+) -> Result<BTreeSet<Uuid>> {
+    let mut readers = BTreeSet::new();
+    for (inc, registry) in registries(store.as_ref()).await? {
+        if inc == ancestor { continue; }
+        let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
+        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, Arc::clone(&cache)).await?;
+        let reads = catalog.fold_meta()?.is_some_and(|meta| {
+            meta.ancestors().iter().any(|entry| entry.incarnation == *ancestor.as_bytes())
+                && meta.custody_origin(group) == Some(*ancestor.as_bytes())
+                && meta.custody_revocation(group).is_none()
+        });
+        if reads {
+            readers.insert(inc);
+        }
+    }
+    Ok(readers)
+}
+
 /// Whether `inc`'s newest registered root has applied fewer of an ancestor's erasure notices than that ancestor wrote.
 pub(crate) async fn owes_notices(
     store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, domain: &str, inc: Uuid,
