@@ -71,6 +71,15 @@ pub struct ChainedReplicaFrame {
 }
 
 impl ChainedReplicaFrame {
+    pub fn matches_replica_selector(&self, selector: super::seal_header::SealCoordinate) -> bool {
+        matches!(
+            selector,
+            super::seal_header::SealCoordinate::Replica { term, sequence }
+                if u64::try_from(self.term.0) == Ok(term)
+                    && u64::try_from(self.sequence.0) == Ok(sequence)
+        )
+    }
+
     pub fn encode(self) -> Result<Vec<u8>> {
         let Self {
             header,
@@ -292,7 +301,10 @@ mod tests {
     #[test]
     fn envelope_chained_publication_requires_a_writer_sequence() {
         let output = rtdb_types::kernel::ObjectRef {
-            name: rtdb_types::kernel::ObjectName { incarnation: Incarnation([5; 32]), seq: 3 },
+            name: rtdb_types::kernel::ObjectName {
+                incarnation: Incarnation([5; 32]),
+                seq: 3,
+            },
             digest: [6; 32],
         };
         let publication = crate::PublishRecord::new(

@@ -184,10 +184,7 @@ impl KafkaReplayFrame {
 impl KafkaFrame {
     fn matches_selector(&self, selector: SealCoordinate) -> bool {
         match (self, selector) {
-            (Self::Entry(frame), SealCoordinate::Replica { term, sequence }) => {
-                u64::try_from(frame.term.0) == Ok(term)
-                    && u64::try_from(frame.sequence.0) == Ok(sequence)
-            }
+            (Self::Entry(frame), selector) => frame.matches_replica_selector(selector),
             (Self::Barrier(barrier), SealCoordinate::Barrier { term, nonce }) => {
                 i64::try_from(term)
                     .ok()
