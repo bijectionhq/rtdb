@@ -39,19 +39,22 @@ fn persisted_direct_mirror_requires_valid_protobuf() {
 }
 
 #[test]
-fn confirmation_waits_for_adopted_blocks_then_crosses_unpublished_wal_gaps() {
+fn resume_confirmation_stays_within_recovered_wal_after_a_keepalive() {
     let mut state = ConfirmationState::new(Lsn(100), Some(Lsn(100)));
     state.received_through(Lsn(150));
-    assert_eq!(state.confirmable(), Lsn(150));
+    assert_eq!(state.confirmable(), Lsn(100));
     state.confirmed_through(Lsn(150));
+    assert_eq!(state.confirmed(), Lsn(100));
     state.submitted(Lsn(200));
     state.received_through(Lsn(250));
     assert_eq!(state.confirmable(), Lsn(100));
     state.adopted(Some(Lsn(200)));
-    assert_eq!(state.confirmable(), Lsn(250));
+    assert_eq!(state.confirmable(), Lsn(200));
+    state.adopted(Some(Lsn(300)));
+    assert_eq!(state.confirmable(), Lsn(200));
 }
 #[test]
-fn first_block_or_replay_evidence_is_required_for_confirmation() {
+fn resume_requires_a_checkpoint_or_replay_evidence_for_confirmation() {
     let mut state = ConfirmationState::new(Lsn(100), None);
     state.submitted(Lsn(200)); state.received_through(Lsn(250));
     assert_eq!(state.confirmable(), Lsn(0));
@@ -62,7 +65,7 @@ fn first_block_or_replay_evidence_is_required_for_confirmation() {
     state.recovered_by_replay(Lsn(200));
     assert_eq!(state.confirmable(), Lsn(200));
     state.adopted(Some(Lsn(200)));
-    assert_eq!(state.confirmable(), Lsn(250));
+    assert_eq!(state.confirmable(), Lsn(200));
 }
 #[test]
 fn opening_from_applied_resume_does_not_acknowledge_it_past_the_durable_extent() {

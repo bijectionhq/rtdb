@@ -2194,6 +2194,8 @@ rule ExternalSourceLearnsDurableExtent {
     -- Confirmation permits the upstream to discard its history through the token.
     -- An adopted block supplies a recoverable token to the source.
     -- The source's protocol determines how that token bounds confirmation.
+    -- PostgreSQL feedback confirms through the greater of the recoverable checkpoint and replay LSNs, bounded by the submitted position.
+    -- A keepalive's reported WAL end updates receipt progress separately from confirmation.
     when: BlockBecameDurable(database, external_source_token)
     requires: log_processor.mode = Leader
     requires: database.external_source != null

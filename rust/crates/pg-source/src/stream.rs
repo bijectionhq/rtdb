@@ -42,7 +42,12 @@ impl ChangeStream {
     pub(crate) async fn acknowledge(&mut self, permit: &UpstreamAcknowledgement) -> Result<()> {
         let confirmed = permit.through();
         let time = chrono::Utc::now().timestamp_micros().checked_sub(PG_EPOCH_MICROS).ok_or_else(|| protocol("Standby status timestamp overflow"))?;
-        let mut bytes = Vec::with_capacity(34); bytes.push(b'r'); bytes.extend_from_slice(&self.received.0.to_be_bytes()); bytes.extend_from_slice(&confirmed.0.to_be_bytes()); bytes.extend_from_slice(&confirmed.0.to_be_bytes()); bytes.extend_from_slice(&time.to_be_bytes()); bytes.push(0);
+        let mut bytes = Vec::with_capacity(34); bytes.push(b'r');
+        // Write, flush, and apply share the recoverable source position.
+        for _ in 0..3 {
+            bytes.extend_from_slice(&confirmed.0.to_be_bytes());
+        }
+        bytes.extend_from_slice(&time.to_be_bytes()); bytes.push(0);
         self.connection.send(b'd', &bytes).await
     }
 }

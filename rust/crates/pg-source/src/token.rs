@@ -59,12 +59,13 @@ impl ConfirmationState {
         if lsn <= self.held { self.replayable = self.replayable.max(Some(lsn)); }
     }
     pub fn confirmable(&self) -> Lsn {
-        if self.durable.is_some_and(|durable| durable >= self.held) { self.received }
-        else { self.durable.max(self.replayable).unwrap_or_default() }
+        self.durable.max(self.replayable).unwrap_or_default().min(self.held)
     }
     pub(crate) fn acknowledgement(&self) -> UpstreamAcknowledgement {
         UpstreamAcknowledgement(self.confirmable().max(self.confirmed))
     }
 
-    pub fn confirmed_through(&mut self, lsn: Lsn) { self.confirmed = self.confirmed.max(lsn); }
+    pub fn confirmed_through(&mut self, lsn: Lsn) {
+        self.confirmed = self.confirmed.max(lsn.min(self.confirmable()));
+    }
 }
