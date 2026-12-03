@@ -1,5 +1,7 @@
+use crate::prepared_landing_basis::{
+    LandingBasis, generation_matches, prepared_authority_matches, select_generation,
+};
 use crate::prepared_order::{next_landing_position, same_stage_order, shift_metadata_position};
-use crate::prepared_landing_basis::{generation_matches, prepared_authority_matches, select_generation, LandingBasis};
 use vstd::{laws_eq::obeys_concrete_eq, prelude::*};
 
 verus! {
@@ -56,7 +58,8 @@ pub(crate) fn apply_one_landing_order() -> (reachable: bool)
     ensures reachable,
 {
     let basis = Some((4, 20));
-    same_stage_order(basis, basis, 3, 3, (5, 21), (5, 21))
+    same_stage_order(basis, basis, (5, 21), (5, 21))
+        && !same_stage_order(basis, basis, (5, 21), (5, 22))
         && next_landing_position(0) == Some(1) && next_landing_position(1) == Some(2)
         && shift_metadata_position(Some((5, 0)), 5, 2) == Some((5, 2))
         && shift_metadata_position(Some((5, 1)), 5, 2) == Some((5, 3))
