@@ -73,6 +73,9 @@ At and after the deadline, a server that has yet to apply `e` or has a pending i
 Fresh reads at or beyond the applied erasure omit the erased events at every system-time cap.
 The link:../../verification/rtdb/RTDB/Erase/Temporal.lean[fresh history projection law] preserves answers when two histories agree after removing the targeted events and keeping their common erasure marker at the selected cut.
 The link:../../verification/rtdb/RTDB/Erase/Controls.lean[marker control] distinguishes an erased-view refusal from an empty answer.
+The key-read model classifies a missing manifest key as a storage fault when an authenticated live root covers the exact retained catalog cut.
+It applies the clip refusal below the retained floor.
+The delivery classifier reports `rtdb/erased-under-view` only for an erasure stop or the history gate's erasure refusal. link:../../verification/rtdb/RTDB/Erase/Views.lean[Rooted key-read laws]
 The link:../../verification/rtdb/RTDB/System/Execution/ErasureRead.lean[physical-cut laws] derive each cut's recorded time from the batches through its journal position.
 A Kafka barrier can advance the physical cut without changing that time or the observed erasure bound.
 
