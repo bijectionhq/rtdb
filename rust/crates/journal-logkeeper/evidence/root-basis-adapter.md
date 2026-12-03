@@ -22,3 +22,16 @@ Each configuration checked the revision 4 contract in process and wrote 22 JSONL
 The final exports contain 144 calls, including six `InvalidBasis` and two `NotLost` replies.
 The focused recorder test checks the typed projection directly.
 The shared pin, parent-root integration and composed replay remain pending.
+
+## Pinned Logkeeper proof library
+
+The detached Logkeeper checkout at `82749f98786dd659b2a463194e593b1642a8db1f` was an ancestor of Logkeeper `origin/main` before and after the run.
+
+Worktree changes: none
+
+`cargo +1.94.1 test --locked --profile w9-native -p journal-history --lib proof::tests -- --test-threads=1` passed all 17 tests through the same semaphore and profile settings above.
+The inherited-record case accepts the parent root with the expected digest, rejects substituted root bytes and a different parent chain, and refuses an unavailable parent root.
+The suite rejects an uncommitted position, a flipped masking bit and a broken fence or root basis.
+The test uses the proof fixture's root fetcher. Production parent-root lookup and the composed replay remain pending.
+
+Proof test log SHA-256: `8b885758aa937720a11163a38c67a8a9350b1d932091f97df486f73afeb6cd2c`.
