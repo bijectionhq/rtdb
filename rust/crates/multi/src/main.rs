@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --table TABLE --domain DOMAIN --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+       rtdb-multi node IDENTITY --table TABLE [--domain DOMAIN] --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
                   [--zone ZONE] [--formats N,N] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
@@ -122,9 +122,18 @@ async fn node(arguments: &Arguments) -> Result<()> {
         ..defaults
     };
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
+    // The pool's storage domain: `--domain`, else `domainStorage.domain`.
+    let domain = match arguments.optional("domain") {
+        Some(domain) => Domain::new(domain),
+        None => Domain::new(
+            configuration.domain_storage.as_ref()
+                .ok_or_else(|| usage("--domain or a domainStorage section names the pool's storage domain".into()))?
+                .domain.as_str(),
+        ),
+    };
     let running = process::start_node(NodeSettings {
         identity, table, keepers, standing, residences, configuration, allocation_limit_bytes,
-        domain: Domain::new(arguments.required("domain")?),
+        domain,
         peer: arguments.address("peer")?,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
         cache_dir: arguments.required("cache")?.into(),

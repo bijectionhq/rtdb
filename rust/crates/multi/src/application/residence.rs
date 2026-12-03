@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_db::{DomainStorage, MultiDatabase};
+use rtdb_node::StampSource;
 use rtdb_directory::{Domain, NodeId, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
@@ -24,7 +25,8 @@ use crate::worker::JobService;
 /// A node's residences: databases over its own keepers handle, so every claim
 /// and append carries the node's certificate.
 pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers) -> Result<Arc<dyn Residences>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope()).await?;
+    let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), stamps).await?;
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()) }))
 }
 
@@ -32,7 +34,7 @@ pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdenti
 /// The reconciler has no keepers handle of its own, so its scratch installs
 /// read the archive through storage and never reach a keeper.
 pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &NodeIdentity) -> Result<Arc<dyn Residences>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope()).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps)).await?;
     Ok(Arc::new(DomainResidences { storage, keepers: None }))
 }
 
@@ -40,13 +42,30 @@ pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &No
 /// worker's verified listener, and the domain's collection. Only `node`
 /// certificates of the cell may send jobs (OD-SP14).
 pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, table: Arc<dyn Table>) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope()).await?;
-    Ok(Arc::new(Jobs { storage, table }))
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps)).await?;
+    let every = configuration.domain_storage.as_ref().map_or(COLLECT_EVERY, |settings| settings.collection_interval);
+    Ok(Arc::new(Jobs { storage, table, every }))
 }
 
 /// How often a worker considers a collection pass over its domain, before
-/// jitter.
+/// jitter, when `domainStorage.collectionInterval` does not say.
 const COLLECT_EVERY: Duration = Duration::from_secs(300);
+
+/// The stamp source of a process with no keepers handle: scratch installs and
+/// workers never decide timed or funded writes, so a stamp is never owed and
+/// any request for one refuses.
+struct NoStamps;
+
+#[async_trait::async_trait]
+impl StampSource for NoStamps {
+    async fn stamp(&self, _challenge: [u8; 32]) -> Result<rtdb_node::SignedTime> {
+        Err(rtdb_types::Anomaly::new(
+            rtdb_types::AnomalyCategory::Unavailable,
+            "rtdb.clock/unavailable",
+            "This process holds no keepers handle and signs no time",
+        ))
+    }
+}
 
 struct DomainResidences {
     storage: DomainStorage,
@@ -77,6 +96,7 @@ impl Residences for DomainResidences {
 struct Jobs {
     storage: DomainStorage,
     table: Arc<dyn Table>,
+    every: Duration,
 }
 
 #[async_trait::async_trait]
@@ -97,7 +117,7 @@ impl JobService for Jobs {
 
 impl Jobs {
     /// The node serving a domain's jobs drives its `collect`, every
-    /// `COLLECT_EVERY` with jitter, until `cancellation`.
+    /// `domainStorage.collectionInterval` with jitter, until `cancellation`.
     ///
     /// Only the worker that `rank`s first for the domain over the domain's
     /// worker roster (`worker#<domain>#…`, every worker pool of the domain)
@@ -112,7 +132,7 @@ impl Jobs {
         loop {
             tokio::select! {
                 () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(jittered(COLLECT_EVERY)) => {}
+                () = tokio::time::sleep(jittered(self.every)) => {}
             }
             match self.collector(&me, &domain).await {
                 Ok(true) => {}
