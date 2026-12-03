@@ -76,15 +76,14 @@ pub fn ring_position(key: &str) -> String {
 /// `route/<cell>/<name>`: the pool a name lives in, and its tier. Written only by the control plane, read-only for
 /// nodes, cached by the edge.
 ///
-/// Wire shape (format 1): `{"pool": "<pool>"}` or `{"pool": "<pool>", "tier": "free"}`. `tier` is `"free"` or
-/// `"standard"`; absent reads as `"standard"`, so records written before the tier existed decode unchanged. A
-/// `Standard` route is written without the field, so readers that predate the tier keep reading every route they could
-/// read before; only a `Free` route needs a reader that knows the field.
+/// Wire shape (format 1): `{"pool": "<pool>", "tier": "free" | "standard"}`. Every route is written with its tier,
+/// `Standard` included (a hard cutover: no reader that predates the field is kept). A route with no `tier` decodes as
+/// `Standard`, for robustness only.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteRecord {
     pub pool: Pool,
-    #[serde(default, skip_serializing_if = "Tier::is_standard")]
+    #[serde(default)]
     pub tier: Tier,
 }
 
@@ -128,8 +127,6 @@ impl Tier {
             Self::Standard => "standard",
         }
     }
-
-    pub fn is_standard(&self) -> bool { *self == Self::Standard }
 }
 
 impl fmt::Display for Tier {
@@ -679,11 +676,11 @@ mod tests {
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 
     #[test]
-    fn a_route_without_a_tier_reads_as_standard() {
+    fn every_route_is_written_with_its_tier_and_one_without_reads_as_standard() {
         let old = br#"{"format":1,"value":{"pool":"p"}}"#;
         assert_eq!(decode::<RouteRecord>(old).unwrap(), RouteRecord::new(Pool::new("p"), Tier::Standard));
         let standard = encode(&RouteRecord::new(Pool::new("p"), Tier::Standard)).unwrap();
-        assert_eq!(standard, old.to_vec(), "a standard route keeps the shape older readers know");
+        assert_eq!(standard, br#"{"format":1,"value":{"pool":"p","tier":"standard"}}"#.to_vec(), "a standard route names its tier");
         let free = encode(&RouteRecord::new(Pool::new("p"), Tier::Free)).unwrap();
         assert_eq!(free, br#"{"format":1,"value":{"pool":"p","tier":"free"}}"#.to_vec());
         assert_eq!(decode::<RouteRecord>(&free).unwrap().tier, Tier::Free);

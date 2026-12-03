@@ -453,19 +453,23 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::Tier`, `free` or `standard`). Register
-  format 1 is unchanged: `tier` has serde default `standard`, so a route written before the tier decodes as
-  `standard`, and a `standard` route is written without the field, so a reader that predates the tier still reads it.
-  Only a `free` route needs a reader that knows the field.
+- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::Tier`, `free` or `standard`), register
+  format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
+  predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_db::MAX_HISTORY_WINDOW`) for
   `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_db::DEFAULT_HISTORY_WINDOW`).
+- A database is born with its history window: the window rides in its birth root (`Storage::empty_root(db, window)`
+  for a create, `ForkRoot{.., window}` for a fork), so it holds from the first record. There is no second step: a
+  create or fork either exists with its window or does not exist. Storage refuses a window of 0 or past 35 days
+  (`rtdb.multi/history-window`) before anything is written.
 - `create{name, pool, tier?, window_secs?}`: `tier` defaults to `standard`. The route is written with the tier; the
-  node creates and then, when the window (the request's, else the tier's default) differs from storage's 7-day
-  default, sets it on the new database's writer (`CellLifecycle::create_windowed`), so a `free` database keeps 1 day
-  from birth.
-- `fork{parent, child, as_of_micros?, tier?, window_secs?}`: `tier` defaults to the parent's. With a window, the child
-  is set to it; without one it keeps the window it inherits from the parent (storage's fork), narrowed to the child's
-  cap when wider (`CellLifecycle::fork_windowed`). A `keep_undone` fork's route takes the restored name's tier.
+  node reads it back and creates with `window_secs`, else the tier's default, checked against the tier's cap before
+  anything is written (`CellLifecycle::create_windowed`, `create_window`). A `free` database is born at 1 day.
+- `fork{parent, child, as_of_micros?, tier?, window_secs?}`: `tier` defaults to the parent's. The child is born with
+  `ChildWindow{asked: window_secs, cap: child's tier's cap}`: the asked window (checked against the cap first), else
+  the parent's window at the fork point, at most the cap (`CellLifecycle::fork_windowed`). A `keep_undone` fork's
+  route takes the restored name's tier, and the kept child is born with the restored name's window, capped by that
+  tier.
 - A window past the tier's cap is refused `rtdb.multi/history-window` by the control process before any route is
   written, and again by the node, which reads the route's tier from the register (`CellLifecycle::tier`; a name with
   no route reads as `standard`) before it creates, forks or sets a window.
@@ -522,8 +526,8 @@ wired; `domain_storage` takes no `StampSource`.
 **Closed: TODO(r4-api).**
 - The free tier's 1-day history window cap: the tier is on the route (see "The tier (O7), on the route"), and
   `check_window` enforces its cap at the control process and on the node.
-- `create` and `fork` take a history window (`window_secs`) and a tier. A `free` create starts at 1 day; a fork
-  without a window keeps its parent's, narrowed to its tier's cap.
+- `create` and `fork` take a history window (`window_secs`) and a tier. A `free` create is born at 1 day; a fork
+  without a window is born with its parent's, capped by its tier.
 
 ## Crate map
 
