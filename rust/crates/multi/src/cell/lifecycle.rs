@@ -968,4 +968,5 @@ fn unknown(name: &str) -> Anomaly {
 
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
+        .with_context("name", name.to_string().into())
 }
