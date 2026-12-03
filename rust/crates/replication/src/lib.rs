@@ -13,7 +13,7 @@ mod driver;
 mod default_erasure;
 pub use default_erasure::{DefaultErasureReadCut, DefaultErasureReadFence, LocalDefaultErasureReadFence, LocalErasureRead};
 mod fact_history;
-mod flush;
+pub mod flush;
 mod applied_prefix;
 mod logs;
 mod maintenance_class;
@@ -42,6 +42,7 @@ pub fn verify_archived_transaction(
 ) -> rtdb_types::Result<()> {
     rtdb_tx::decode_replica(message, Some(predecessor), block, memory).map(|_| ())
 }
+pub use flush::{FlushOutputs, FlushPolicy, flush_cut};
 pub use admission_step::{Admission, TermFence, TermPosition, Verdict};
 pub use blocks::{BlockDiscovery, BlockStore, ProducedBlock, PublishedCheckpoint, RecoveredPartition, latest_stored_block, stage_live_primary, stage_live_primary_bytes};
 pub use checkpoint_admin::{DetachedDefaultCheckpoint, LocalDefaultRestoreSeed};
