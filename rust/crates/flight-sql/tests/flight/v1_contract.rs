@@ -3700,6 +3700,10 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
         .await
         .unwrap_err();
     error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
+    for action in ["rtdb.v1.OriginalFamilyLanding", "rtdb.v1.ManagedOriginalFamilyReadback", "rtdb.v1.OriginalPrivateReplay"] {
+        let status = client.action(action, Bytes::new()).await.unwrap_err();
+        error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
+    }
     running.stop().await;
 }
 
