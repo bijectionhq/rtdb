@@ -25,14 +25,10 @@ theorem predecessor_receipt_precludes_recovery
     {name : Material} (erased : tainted name) :
     ¬ (inventory.plaintext name ∨ (inventory.stored name ∧ ∃ key,
       inventory.wraps name key ∧ env.keys.readable observed (registeredKey key))) := by
-  let material : Erase.Physical.Inventory Unit Core.KeyName :=
-    ⟨fun _ => inventory.stored name, fun _ => inventory.plaintext name, fun _ => inventory.wraps name⟩
   have irreversible key (recorded : settled key = true) : ¬ env.keys.readable observed (registeredKey key) := by
     obtain ⟨destroyedAt, ordered, destroyed⟩ := settledAt key recorded
     exact shared.aKeys.2 destroyedAt observed (registeredKey key) ordered destroyed
-  exact Erase.Physical.predecessor_receipt_blocks_recovery (inventory := material)
-    (tainted := fun _ => tainted name) (name := ())
-    scope receipt (fun _ => registeredWrap name) (fun _ => publicationClosed name)
-    irreversible (fun _ => plaintextDrained name) erased
+  exact Erase.Physical.predecessor_receipt_blocks_recovery (inventory := inventory)
+    scope receipt registeredWrap publicationClosed irreversible plaintextDrained erased
 
 end RTDB.System.Assumptions
