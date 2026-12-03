@@ -1,5 +1,5 @@
 use rtdb_types::{
-    Result, SourcePosition, Timestamp,
+    Result, SourcePosition, TableRef, Timestamp,
     kernel::{Incarnation, Op},
 };
 
@@ -155,6 +155,80 @@ impl TryFrom<proto::DefaultControlBatch> for ControlBatch {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DropTableBatch {
+    tables: Vec<TableRef>,
+    as_of: Timestamp,
+}
+
+impl DropTableBatch {
+    pub fn new(tables: Vec<TableRef>, as_of: Timestamp) -> Result<Self> {
+        if tables.is_empty()
+            || tables
+                .iter()
+                .any(|name| name.schema.is_empty() || name.table.is_empty())
+            || tables.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(super::invalid(
+                "Table drops must name distinct, ordered tables",
+            ));
+        }
+        Ok(Self { tables, as_of })
+    }
+
+    pub fn tables(&self) -> &[TableRef] {
+        &self.tables
+    }
+    pub fn as_of(&self) -> Timestamp {
+        self.as_of
+    }
+
+    pub fn history_ops<V>(&self) -> Vec<Op<V>> {
+        self.tables
+            .iter()
+            .map(|table| Op::DropTable {
+                table: table.clone(),
+            })
+            .collect()
+    }
+}
+
+impl From<DropTableBatch> for proto::DropTableBatch {
+    fn from(batch: DropTableBatch) -> Self {
+        let tables = batch
+            .tables
+            .into_iter()
+            .map(|table| proto::DroppedTable {
+                schema: Some(table.schema),
+                table: Some(table.table),
+            })
+            .collect();
+        Self {
+            tables,
+            as_of_micros: Some(batch.as_of.0),
+        }
+    }
+}
+
+impl TryFrom<proto::DropTableBatch> for DropTableBatch {
+    type Error = rtdb_types::Anomaly;
+
+    fn try_from(wire: proto::DropTableBatch) -> Result<Self> {
+        let missing = || super::invalid("A table drop is missing a required field");
+        let tables = wire
+            .tables
+            .into_iter()
+            .map(|table| {
+                Ok(TableRef::new(
+                    table.schema.ok_or_else(missing)?,
+                    table.table.ok_or_else(missing)?,
+                ))
+            })
+            .collect::<Result<_>>()?;
+        Self::new(tables, Timestamp(wire.as_of_micros.ok_or_else(missing)?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
@@ -165,6 +239,37 @@ mod tests {
         ReplicaBody, ReplicaEnvelope,
         chained::{ChainedBody, ChainedReplicaFrame, encode_header},
     };
+
+    #[test]
+    fn envelope_chained_drop_tables_binds_the_table_identities_and_effective_time() {
+        let tables = vec![TableRef::new("public", "x"), TableRef::new("sales", "x")];
+        let drop = DropTableBatch::new(tables.clone(), Timestamp(0)).unwrap();
+        let frame = ChainedReplicaFrame {
+            header: Header {
+                prev: [3; 32],
+                replay_from: None,
+            },
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::DropTables(drop.clone()),
+        };
+        let bytes = frame.clone().encode().unwrap();
+        assert_eq!(ChainedReplicaFrame::decode(bytes.into()).unwrap(), frame);
+        assert_eq!(
+            drop.history_ops::<()>(),
+            tables
+                .iter()
+                .cloned()
+                .map(|table| Op::DropTable { table })
+                .collect::<Vec<_>>()
+        );
+        let mut wire = proto::DropTableBatch::from(drop);
+        assert_eq!(wire.as_of_micros, Some(0));
+        wire.as_of_micros = None;
+        assert!(DropTableBatch::try_from(wire).is_err());
+        assert!(DropTableBatch::new(tables.into_iter().rev().collect(), Timestamp(0)).is_err());
+        assert!(DropTableBatch::new(vec![TableRef::new("public", "x"); 2], Timestamp(0)).is_err());
+    }
 
     #[test]
     fn envelope_chained_db_op_binds_the_effect_and_outcome_in_one_frame() {

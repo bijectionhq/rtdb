@@ -138,7 +138,18 @@ message SequencedKernelRecord {
         ExternalIntakeBatch external_intake = 7;
         Removed removed = 8;
         FormatFloor format_floor = 9;
+        DropTableBatch drop_tables = 10;
     }
+}
+
+message DropTableBatch {
+    repeated DroppedTable tables = 1;
+    sfixed64 as_of_micros = 2;
+}
+
+message DroppedTable {
+    string schema = 1;
+    string table = 2;
 }
 
 message FormatFloor {

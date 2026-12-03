@@ -67,6 +67,7 @@
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.
 -- Certified replay binds the attached incarnation or detached name, the assigned time and the source watermark to the stored control outcome.
+-- A chained table-drop batch binds its ordered table identities and effective time and contributes exactly those DropTable operations.
 -- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.

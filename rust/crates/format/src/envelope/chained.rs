@@ -8,7 +8,7 @@ use rtdb_types::{
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
 
-pub use super::control::{ControlBatch, ControlOp};
+pub use super::control::{ControlBatch, ControlOp, DropTableBatch};
 
 const PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 1];
 const KERNEL_TAG: u8 = 0;
@@ -56,6 +56,7 @@ pub enum ChainedBody {
     Replica(ReplicaBody),
     Announce(Announce),
     Control(ControlBatch),
+    DropTables(DropTableBatch),
     Claim([u8; 16]),
     Publication(crate::PublishRecord),
     Removed(Removed),
@@ -107,6 +108,10 @@ impl ChainedReplicaFrame {
             ChainedBody::Control(control) => {
                 require_writer_sequence(Some(sequence))?;
                 Record::Control(control.into())
+            }
+            ChainedBody::DropTables(tables) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::DropTables(tables.into())
             }
             ChainedBody::Claim(nonce) => {
                 require_claim_sequence(term, Some(sequence))?;
@@ -162,6 +167,10 @@ impl ChainedReplicaFrame {
                     Some(Record::Control(control)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::Control(control.try_into()?),
+                    ),
+                    Some(Record::DropTables(tables)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::DropTables(tables.try_into()?),
                     ),
                     Some(Record::ClaimNonce(nonce)) => (
                         require_claim_sequence(term, sequence)?,

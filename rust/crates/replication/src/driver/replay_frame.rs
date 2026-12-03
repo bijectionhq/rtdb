@@ -250,6 +250,25 @@ fn project_entry<V>(
             batch.intake = Some(intake);
             Ok((Entry::Batch(batch), None))
         }
+        ChainedBody::DropTables(ref drop) => {
+            let expected = drop.tables().to_vec();
+            let time = drop.as_of();
+            let Entry::Batch(batch) = project(frame)? else {
+                return Err(regressed());
+            };
+            let tables = batch.ops.iter().map(|op| match op {
+                Op::DropTable { table } => Some(table),
+                _ => None,
+            });
+            if batch.t != time
+                || batch.key.is_some()
+                || batch.intake.is_some()
+                || !tables.eq(expected.iter().map(Some))
+            {
+                return Err(regressed());
+            }
+            Ok((Entry::Batch(batch), None))
+        }
         ChainedBody::External(ref batch) => {
             let intake = batch.intake();
             let resume = batch.resume();
@@ -304,7 +323,10 @@ fn project_entry<V>(
 }
 
 fn is_database_control<V>(operation: &Op<V>) -> bool {
-    matches!(operation, Op::Attach { .. } | Op::Detach { .. })
+    matches!(
+        operation,
+        Op::Attach { .. } | Op::Detach { .. } | Op::DropTable { .. }
+    )
 }
 
 fn gap(cursor: &Cursor, at: Pos) -> Anomaly {
@@ -595,6 +617,45 @@ mod tests {
             ..frame
         };
         assert!(project_entry(ordinary, |_| Ok(projected(Timestamp(42), original))).is_err());
+    }
+
+    #[test]
+    fn admission_refuses_a_projected_table_drop_with_different_tables_or_time() {
+        use rtdb_format::envelope::chained::DropTableBatch;
+        use rtdb_types::TableRef;
+
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let drop = DropTableBatch::new(vec![TableRef::new("public", "x")], Timestamp(42)).unwrap();
+        let frame = ChainedReplicaFrame {
+            header: header(state.cursor()),
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::DropTables(drop.clone()),
+        };
+        let operations = drop.history_ops::<()>();
+        let project = |time, ops| {
+            Entry::Batch(Batch {
+                t: time,
+                ops,
+                key: None,
+                intake: None,
+            })
+        };
+        let (entry, _) = project_entry(frame.clone(), |_| {
+            Ok(project(Timestamp(42), operations.clone()))
+        })
+        .unwrap();
+        assert_eq!(entry, project(Timestamp(42), operations.clone()));
+        assert!(project_entry(frame.clone(), |_| Ok(project(Timestamp(43), operations))).is_err());
+        assert!(
+            project_entry(frame, |_| Ok(project(
+                Timestamp(42),
+                vec![Op::DropTable {
+                    table: TableRef::new("sales", "x")
+                }]
+            )))
+            .is_err()
+        );
     }
 
     #[test]
