@@ -4,7 +4,7 @@ use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore};
-use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -50,7 +50,7 @@ impl Catalogs {
         let flushed = self.current().flushed(&table).unwrap_or(Pos(0));
         let publication = Publication { table, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
             outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None };
-        let file = descriptor(seq, &TrieKey::l0(BlockIndex(seq as i64)).unwrap());
+        let file = descriptor(seq, &TrieKey::l0(Pos(seq)).unwrap());
         assert_eq!(self.step(record(publication, vec![file])), Decision::Applied);
     }
 }

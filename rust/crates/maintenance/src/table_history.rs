@@ -3,7 +3,7 @@ use rtdb_format::{data::EventBatch, log::proto::EntityDirectoryRoot};
 use rtdb_index::Snapshot;
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
-    BlockIndex, EventHeader, EventOrigin, MemoryBudget, ReplicaPosition, Result, TableRef,
+    EventHeader, EventOrigin, MemoryBudget, ReplicaPosition, Result, TableRef, kernel::Pos,
 };
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -31,7 +31,7 @@ pub enum HistoryRow<'a> {
     },
 }
 
-pub type HistoryVisitor<'a> = dyn FnMut(BlockIndex, HistoryRow<'_>) -> Result<()> + Send + 'a;
+pub type HistoryVisitor<'a> = dyn FnMut(Pos, HistoryRow<'_>) -> Result<()> + Send + 'a;
 
 pub enum HistoryCoverage {
     Native {

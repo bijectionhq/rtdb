@@ -4,7 +4,7 @@ use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache}};
 use rtdb_maintenance::{RecencyMode, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
-use rtdb_types::{BlockIndex, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {
     ObjectName { incarnation: legacy_incarnation(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
@@ -17,7 +17,7 @@ fn object(seq: u64) -> publication::PhysicalObject {
 
 /// The descriptor of a current file at `level` (level 0 being L0) under `part`.
 fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
-    let key = if level == 0 { TrieKey::l0(BlockIndex(seq as i64)) } else { TrieKey::new(level, None, part.to_vec(), BlockIndex(seq as i64)) }.unwrap();
+    let key = if level == 0 { TrieKey::l0(Pos(seq)) } else { TrieKey::new(level, None, part.to_vec(), Pos(seq)) }.unwrap();
     publication::File { data: Some(object(seq)), metadata: Some(object(seq + 10_000)), trie_key: Some(key.to_string()), ..Default::default() }
 }
 
@@ -29,7 +29,7 @@ fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
-            outputs: vec![ObjectRef::try_from(file.clone()).unwrap()], drop_markers_below: None, absorbs_erase: None };
+            outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None };
         let record = PublishRecord::new(&publication, vec![file]).unwrap();
         catalog = catalog.step(Pos(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
     }
@@ -66,5 +66,7 @@ async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
 #[tokio::test]
 async fn a_job_is_planned_at_the_catalog_position_it_read() {
     let catalog = catalog(vec![file(1, 0, &[])]);
-    assert_eq!(available_jobs(&catalog).await.unwrap()[0].base, catalog.at());
+    let jobs = available_jobs(&catalog).await.unwrap();
+    assert_eq!(jobs[0].base, catalog.at());
+    assert_eq!(jobs[0].output.through(), catalog.at());
 }

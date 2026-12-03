@@ -1500,7 +1500,7 @@ mod tests {
 
     #[test]
     fn retained_compaction_pages_match_spill_geometry_bytes_and_event_witnesses() {
-        use rtdb_types::{BlockIndex, EventOrigin, EventPosition, TimeUnit, TxId};
+        use rtdb_types::{EventOrigin, EventPosition, TimeUnit, TxId, kernel::Pos};
 
         let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(32 << 20);
@@ -1543,7 +1543,7 @@ mod tests {
                 iid: Iid([[0, 1, 16, 64, 65][row]; 16]), system_from: Timestamp(10 + row as i64),
                 valid_time: Interval::from_micros(row as i64, 100).unwrap(),
                 entity_key: Some(Arc::from([row as u8].as_slice())), commit_position: row as u32 + 1,
-                origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, BlockIndex(1))),
+                origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, Pos(1))),
                 position: Some(EventPosition { transaction: TxId(1), ordinal: row as u64 }), recency: None, operation,
             }
         }).collect::<Vec<_>>();
@@ -1985,7 +1985,7 @@ mod tests {
 
     #[test]
     fn compaction_keeps_redacted_extent_and_origin_and_preserves_older_history() {
-        use rtdb_types::{BlockIndex, EventOrigin};
+        use rtdb_types::{EventOrigin, kernel::Pos};
 
         let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(1 << 22);
@@ -1993,7 +1993,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let id = rtdb_types::EntityId::Integer(1);
         let redacted = StoredEvent { position: None,
-            origin: Some(EventOrigin::at([1; 16], 2, BlockIndex(1))),
+            origin: Some(EventOrigin::at([1; 16], 2, Pos(1))),
             entity_key: Some(id.handle_bytes().into()),
             iid: id.iid(),
             commit_position: 2,
@@ -2003,7 +2003,7 @@ mod tests {
             recency: None,
         };
         let earlier = StoredEvent { position: None,
-            origin: Some(EventOrigin::at([1; 16], 1, BlockIndex(1))),
+            origin: Some(EventOrigin::at([1; 16], 1, Pos(1))),
             commit_position: 1,
             valid_time: Interval::ALL,
             operation: StoredOperation::Delete,

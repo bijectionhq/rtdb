@@ -8,7 +8,7 @@ use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, TableCatalog, Trie
 use rtdb_maintenance::{CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, StorageEpoch, StorageVersion, TableRef, Timestamp, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, StorageEpoch, StorageVersion, TableRef, Timestamp, Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -282,7 +282,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
     for local in [false, true] {
         let temporary = tempfile::tempdir().unwrap();
         let table = TableRef::new("public", "foo"); let slug = TableSlug::for_unrecorded_table(&table).unwrap();
-        let input = TrieKey::l0(BlockIndex(0)).unwrap(); let output: TrieKey = "l01-rc-b00".parse().unwrap();
+        let input = TrieKey::l0(rtdb_types::kernel::Pos(0)).unwrap(); let output: TrieKey = "l01-rc-b00".parse().unwrap();
         let data_key = ObjectKey::new(slug.data_key(&output)).unwrap(); let metadata_key = ObjectKey::new(slug.metadata_key(&output)).unwrap();
         let store = Arc::new(DenyUpload { inner: MemoryStore::default(), denied: metadata_key.clone(), local, uploads: Mutex::new(Vec::new()) });
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,

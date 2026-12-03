@@ -17,15 +17,13 @@ pub struct EntityHistoryArtefacts;
 impl ArtefactKind for EntityHistoryArtefacts {
     fn name(&self) -> &str { entity_history::KIND }
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
-        let directory = crate::entity_directory::EntityDirectoryBuilder::new(&database);
-        Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory, directory }))
+        Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory }))
     }
 }
 
 struct EntityHistoryBuilder {
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
-    directory: crate::entity_directory::EntityDirectoryBuilder,
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {

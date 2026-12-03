@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use rtdb_format::keys::TrieKey;
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_trie::metadata::{FileClass, FileMeta};
-use rtdb_types::{BlockIndex, Result, TableRef, kernel::{ObjectName, Pos}};
+use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -47,7 +47,6 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 /// Files are taken in name order, which is the order their producer wrote them.
 pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
-    let block = BlockIndex(i64::try_from(base.0).map_err(|_| crate::invalid("The catalog position exceeds a trie key"))?);
     let mut files = tries.files().iter().zip(tries.descriptors())
         .map(|(meta, descriptor)| Ok(CompactionInput { meta: meta.clone(), trie: CatalogTrie::published(descriptor)? }))
         .collect::<Result<Vec<_>>>()?;
@@ -58,7 +57,7 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
         let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty())
             .cloned().chain(l0).collect();
         let recency_mode = if table.stores_expiring_transaction_metadata() { RecencyMode::Preserve } else { RecencyMode::Partition };
-        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output: TrieKey::new(1, None, Vec::new(), block)?, recency_mode });
+        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output: TrieKey::new(1, None, Vec::new(), base)?, recency_mode });
         return Ok(jobs);
     }
     let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&CompactionInput>> = BTreeMap::new();
@@ -69,7 +68,7 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
         if group.len() < 4 { continue; }
         let next = level.checked_add(1).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
         jobs.push(CompactionJob { table: table.clone(), base, inputs: group.into_iter().take(4).cloned().collect(), part: part.clone(),
-            output: TrieKey::new(i64::from(next), None, part, block)?, recency_mode: RecencyMode::Preserve });
+            output: TrieKey::new(i64::from(next), None, part, base)?, recency_mode: RecencyMode::Preserve });
     }
     Ok(jobs)
 }
