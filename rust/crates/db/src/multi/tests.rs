@@ -113,7 +113,7 @@ fn options(database: Uuid, stream: StreamId, n: u8, limits: Limits, store: Arc<d
         limits,
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
-        memory: Arc::new(rtdb_types::MemoryBudget::new(64 << 20)),
+        memory: rtdb_types::MemoryBudget::new(64 << 20),
         buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20)),
     }
 }
@@ -146,6 +146,19 @@ async fn a_batch_over_the_unannounced_budget_is_refused_with_no_journal_record()
     assert_eq!(refused.overload_cause(), Some(rtdb_types::OverloadCause::UnannouncedBytes));
     assert_eq!(writer.stream.head().await.unwrap(), before);
     assert!(writer.tx_status(&[1; 16]).await.is_err(), "a refused batch leaves no receipt");
+}
+
+#[tokio::test]
+async fn a_read_answers_while_the_unannounced_budget_is_full() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = writer_on(&cluster, &journal).await;
+    let written = writer.transact(&put(1, 1, "kept")).await.unwrap();
+    let room = cluster.limits.unannounced_bytes - writer.unannounced.unannounced();
+    let _full = writer.unannounced.admit(room, 0).unwrap();
+
+    assert_eq!(writer.tx_status(&[1; 16]).await.unwrap().basis, written.basis);
+    assert_eq!(writer.unannounced.unannounced(), cluster.limits.unannounced_bytes);
 }
 
 #[tokio::test]

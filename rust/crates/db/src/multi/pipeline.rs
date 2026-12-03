@@ -1117,12 +1117,12 @@ pub(super) async fn read_until<T>(
 }
 
 impl MultiDatabase {
-    /// A read-only query at the durable head, charged to an admission of no batch bytes.
+    /// A read-only query at the durable head, its prefetched rows reserved from the read budget.
     pub(super) async fn durable_lookup<T>(
         &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
     ) -> Result<(T, ReadSet)> {
         let state = self.durable_transactions().clone();
-        let mut admission = self.unannounced.admit(0, 0)?;
+        let mut admission = self.reads.admit(0, 0)?;
         read_until(state.head(), &self.options.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 }
@@ -1266,7 +1266,7 @@ impl MultiDatabase {
         let head = writer.pipeline.durable().head().clone();
         let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(()); };
         let buffers = Arc::clone(&self.options.buffers);
-        let mut admission = self.unannounced.admit(0, 0)?;
+        let mut admission = self.reads.admit(0, 0)?;
         let previous = *after;
         let pipeline = &writer.pipeline;
         let (route, mut reads) = read_until(&head, &buffers, &mut admission, BTreeSet::new(),

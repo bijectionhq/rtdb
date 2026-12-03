@@ -276,6 +276,9 @@ pub struct MultiDatabase {
     flush_cut: FlushCut,
     /// The unannounced bytes admitted and not yet absorbed into a flush (§2.1).
     unannounced: Arc<UnannouncedBudget>,
+    /// What read-only queries reserve their prefetched rows from, so a read never takes room from `U` (§8).
+    /// Its reservations are not charged to `options.memory`: `prefetch` reserves only through an `Admission`.
+    reads: Arc<UnannouncedBudget>,
     /// Set while `park` runs: admission refuses new batches.
     parking: bool,
     committed: Option<Committed>,
@@ -324,6 +327,10 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
+        let reads = UnannouncedBudget::new(Limits {
+            unannounced_bytes: u64::try_from(options.memory.limit_bytes()).unwrap_or(u64::MAX),
+            l0_files_per_table: u32::MAX,
+        })?;
         Ok(Self {
             stream: Stream::new(options.database, options.stream, journal, kms),
             options,
@@ -336,6 +343,7 @@ impl MultiDatabase {
             catalogs,
             flush_cut,
             unannounced,
+            reads,
             parking: false,
             committed: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
