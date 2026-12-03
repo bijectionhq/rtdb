@@ -2413,20 +2413,86 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn both_heads_withhold_an_erased_row_at_a_cut_before_its_erase() {
-        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let mut database = cell.writer(id, &log, 1).await;
-        let written = database.transact(&write(1, "erased", None)).await.unwrap();
-        database.flush().await.unwrap();
-        let erase = single(2, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(1)] });
-        database.transact(&erase).await.unwrap();
-        let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+    fn note(key: u8, id: i64, title: &str) -> Transact {
+        let mut transact = write(key, title, None);
+        if let Op::Put { rows, .. } = &mut transact.ops[0] { rows[0].id = EntityId::Integer(id); }
+        transact
+    }
 
-        for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
+    fn erase_note(key: u8, id: i64) -> Transact {
+        single(key, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)] })
+    }
+
+    fn no_workers(cell: &TestCell) -> JobDispatcher {
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+        JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls))
+    }
+
+    async fn notes_tainted(writer: &MultiServing) -> bool {
+        let reply = writer.coalesced_head().await.unwrap();
+        reply.head.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
+    }
+
+    /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
+    async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &MultiServing) {
+        let dispatcher = no_workers(cell);
+        let mut database = writer.database().lock().await;
+        database.flush().await.unwrap();
+        let root = database.job_root().unwrap();
+        for request in cell.storage().compaction_requests(id, root).await.unwrap() {
+            if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request).await.unwrap() {
+                database.accept_job(reply).await.unwrap();
+            }
+        }
+    }
+
+    /// A writer that flushed rows 1 ("erased") and 2 ("kept") into a file and then erased row 1, which that file still
+    /// holds: the basis of the first write and of the erase.
+    async fn erased_in_a_flushed_file() -> (TestCell, Uuid, MultiServing, Basis, Basis) {
+        let (cell, _clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        let written = writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap().basis;
+        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        writer.database().lock().await.flush().await.unwrap();
+        let erased = writer.transact(erase_note(3, 1), &cancellation).await.unwrap().basis;
+        assert!(notes_tainted(&writer).await, "the flushed file still holds the erased row");
+        (cell, Uuid::from_u128(1), writer, written, erased)
+    }
+
+    #[tokio::test]
+    async fn a_head_read_masks_an_erased_row_its_unrewritten_file_still_holds() {
+        let (cell, _, writer, _, _) = erased_in_a_flushed_file().await;
+        let view = writer.query(latest(), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
+    }
+
+    #[tokio::test]
+    async fn an_exact_read_at_or_after_an_erase_masks_the_row_its_unrewritten_file_still_holds() {
+        let (cell, _, writer, _, erased) = erased_in_a_flushed_file().await;
+        let later = writer.transact(note(4, 3, "later"), &CancellationToken::new()).await.unwrap().basis;
+        for basis in [erased, later] {
+            for reply in both_heads(&writer, At::Exactly(basis)).await {
+                let view = writer.open_view(reply, &notes_at(At::Exactly(basis)), false).await.unwrap();
+                let read = titles(view, &cell).await;
+                assert!(!read.contains(&Value::Utf8("erased".into())), "{basis:?}: {read:?}");
+                assert!(read.contains(&Value::Utf8("kept".into())), "{basis:?}: {read:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_before_an_erase_waits_for_its_rewrite_then_reads_the_row_absent() {
+        let (cell, id, writer, written, _) = erased_in_a_flushed_file().await;
+        for reply in both_heads(&writer, At::Exactly(written)).await {
+            let refused = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.err().unwrap();
+            assert_eq!(refused.code, "rtdb/erasure-pending");
+        }
+
+        rewrite_erasures(&cell, id, &writer).await;
+        assert!(!notes_tainted(&writer).await, "the rewrite replaced every file admitted before the erase");
+        for reply in both_heads(&writer, At::Exactly(written)).await {
+            let view = writer.open_view(reply, &notes_at(At::Exactly(written)), false).await.unwrap();
             assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
         }
     }
