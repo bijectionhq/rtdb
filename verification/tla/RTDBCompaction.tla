@@ -27,21 +27,25 @@ Init ==
         pending |-> Idle,
         published |-> Idle,
         unmasked |-> {},
+        unmaskedAfterErase |-> {},
         erased |-> FALSE,
         crashed |-> FALSE,
         reader |-> {}
     ]
 
-Allocate(name) ==
+Allocate(name, masked) ==
     /\ compaction.published = Idle
     /\ compaction.producer = Idle
     /\ compaction.requested = Idle
     /\ compaction.pending = Idle
     /\ name \notin compaction.allocated
+    /\ ~masked \/ compaction.erased
+    /\ ~compaction.erased \/ masked \/ Mutation = "plan_without_erase_mask"
     /\ compaction' = [compaction EXCEPT
            !.allocated = @ \cup {name},
            !.producer = name,
-           !.unmasked = IF compaction.erased THEN @ ELSE @ \cup {name}]
+           !.unmasked = IF masked THEN @ ELSE @ \cup {name},
+           !.unmaskedAfterErase = IF compaction.erased /\ ~masked THEN @ \cup {name} ELSE @]
 
 PutData(name) ==
     /\ compaction.producer = name
@@ -136,7 +140,7 @@ Settle(name) ==
     /\ compaction' = [compaction EXCEPT !.data = @ \ {name}, !.metadata = @ \ {name}]
 
 Progress == \E name \in Outputs:
-    Allocate(name) \/ PutData(name) \/ PutMetadata(name)
+    (\E masked \in BOOLEAN: Allocate(name, masked)) \/ PutData(name) \/ PutMetadata(name)
     \/ Submit(name) \/ Admit(name) \/ Apply(name) \/ Discard(name)
 Next ==
     \/ Progress
@@ -188,6 +192,7 @@ TypeOK ==
     /\ compaction.pending \in {Idle} \cup compaction.allocated
     /\ compaction.published \in {Idle} \cup compaction.allocated
     /\ compaction.unmasked \in SUBSET compaction.allocated
+    /\ compaction.unmaskedAfterErase \in SUBSET compaction.unmasked
     /\ compaction.erased \in BOOLEAN
     /\ compaction.crashed \in BOOLEAN
     /\ compaction.reader \in SUBSET Names
@@ -204,6 +209,7 @@ NoPendingGrant == compaction.pending = Idle \/ compaction.pending \notin compact
 ErasureFresh ==
     compaction.erased /\ compaction.published # Idle =>
         compaction.published \notin compaction.unmasked
+EraseMaskBeforeWrite == compaction.data \cap compaction.unmaskedAfterErase = {}
 Keys(name) ==
     IF name \notin compaction.data THEN {}
     ELSE IF name = Source THEN
