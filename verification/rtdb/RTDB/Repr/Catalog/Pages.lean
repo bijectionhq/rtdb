@@ -193,4 +193,45 @@ theorem root_digest_binds (hash : Bytes → Digest) (codecs : Codecs Meta Tab Sc
 #print axioms pages_roundtrip
 #print axioms root_digest_binds
 
+inductive SketchReference (Name Digest : Type) where
+  | bound (reference : Option (Name × Digest))
+  | pending (name : Name)
+
+def reconcileSketch [DecidableEq Name] (folded : SketchReference Name Digest)
+    (announced : Option (Name × Digest)) : Option (Option (Name × Digest)) :=
+  match folded, announced with
+  | .bound reference, _ => some reference
+  | .pending computed, some page => if computed = page.1 then some (some page) else none
+  | .pending _, none => none
+
+def acceptsSketchRoot [DecidableEq Name] (foldedMeta announcedMeta : Meta)
+    (folded : Tab → SketchReference Name Digest) (announced : Tab → Option (Name × Digest)) : Prop :=
+  foldedMeta = announcedMeta ∧ ∀ table, reconcileSketch (folded table) (announced table) = some (announced table)
+
+theorem a_pending_sketch_adopts_the_locally_named_reference [DecidableEq Name]
+    (page : Name × Digest) :
+    reconcileSketch (.pending page.1) (some page) = some (some page) := by
+  simp [reconcileSketch]
+
+theorem substituting_a_different_sketch_name_refuses [DecidableEq Name] (computed : Name)
+    (page : Name × Digest) (wrong : computed ≠ page.1) :
+    reconcileSketch (.pending computed) (some page) = none := by
+  simp [reconcileSketch, wrong]
+
+theorem accepted_sketch_root_preserves_folded_fields [DecidableEq Name]
+    (foldedMeta announcedMeta : Meta) (folded : Tab → SketchReference Name Digest)
+    (announced : Tab → Option (Name × Digest))
+    (accepted : acceptsSketchRoot foldedMeta announcedMeta folded announced) :
+    foldedMeta = announcedMeta ∧
+      ∀ table reference, folded table = .bound reference → announced table = reference := by
+  refine ⟨accepted.1, ?_⟩
+  intro table reference bound
+  have same : some reference = some (announced table) := by
+    simpa only [bound, reconcileSketch] using accepted.2 table
+  exact (Option.some.inj same).symm
+
+#print axioms a_pending_sketch_adopts_the_locally_named_reference
+#print axioms substituting_a_different_sketch_name_refuses
+#print axioms accepted_sketch_root_preserves_folded_fields
+
 end RTDB.Repr.Catalog.Pages
