@@ -131,6 +131,7 @@ A conditional control append changes the binding, and a retired or superseded in
 Multi orders name changes in its activation stream.
 Default mode orders `Attach` and `Detach` operations in its primary database's history.
 A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
+A declared-loss successor can wake only when the domain's loss record names that exact incarnation.
 Once a declared-loss successor is published, the predecessor stops issuing acknowledgements and admitting by-name reads.
 Publication waits for the predecessor's serving lease to have drained.
 

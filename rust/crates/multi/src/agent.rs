@@ -574,10 +574,12 @@ impl Storage for NodeStorage {
         Box::pin(async move { self.agent()?.open(db, log, won, previous).await })
     }
 
-    fn may_serve(&self, _db: Db, _root: &Bytes) -> Fut<'_, bool> {
-        // TODO(r4-api): a declared-loss successor's `ForkRoot` must serve only once `lost/<parent>` names it; storage
-        // has no reader of `lost/` yet (`DomainStorage::lost_successor(parent)`).
-        Box::pin(async { Ok(true) })
+    fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
+        let root = ColdRoot::decode(root);
+        Box::pin(async move {
+            let root = root?;
+            self.agent()?.residences.storage().admits_cold_root(db.0, &root).await
+        })
     }
 
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, ()> {
@@ -602,9 +604,8 @@ impl Storage for NodeStorage {
             let newest = agent.residences.newest_root(Inc(lost.0)).await?.ok_or_else(|| {
                 Anomaly::unsupported("rtdb/fork-unrooted", format!("{lost} has no root to continue from"))
             })?;
-            // TODO(r4-api): mark the root as a declared loss's successor, which `may_serve` holds until lost/ names it.
             let mut database = agent.residences.scratch(Inc(lost.0)).await?;
-            let cold = database.fork_cold(&newest, &successor.to_string(), None).await?;
+            let cold = database.fork_lost(&newest, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
     }
