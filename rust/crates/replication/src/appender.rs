@@ -498,6 +498,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recovery_appender_checks_local_reservations_using_frame_positions() {
+        use rtdb_storage::log::{LocalLog, LocalLogOptions};
+        use rtdb_types::kernel::Removed;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (replica, writer) = LocalLog::open(
+            directory.path().join("REPLICA_LOG"),
+            LocalLogOptions { maximum_message_bytes: 4096, queue_capacity: 2 },
+        ).unwrap();
+        let cancellation = CancellationToken::new();
+        let writer = tokio::spawn(writer.run(cancellation.clone()));
+        let memory = MemoryBudget::new(1 << 20);
+        let store = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let epoch = StorageEpoch(0);
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(4096)), replica, epoch, epoch,
+            rtdb_format::keys::CURRENT_STORAGE_VERSION, epoch, store, cache, Arc::clone(&memory),
+        ).unwrap();
+        let (handle, appender) = ReplicaAppender::new(
+            Arc::clone(&logs), Arc::clone(&memory), Term(1), Pos(1),
+            Duration::from_secs(60), cancellation.clone(), Arc::new(|| Timestamp(42)),
+        );
+        let appender = tokio::spawn(appender.with_heartbeat(false).run());
+        let ordinary = WriteBody::Message(ReplicaBody::NoOp(proto::NoOp::default()));
+        let chained = WriteBody::Kernel(ChainedBody::Removed(Removed { names: vec![] }));
+        for (index, body) in [ordinary, chained].into_iter().enumerate() {
+            let reserved = Pos(index as u64 + 1);
+            let write = PendingWrite::new(body, None, &memory).unwrap();
+            let receipt = handle.append_durable(handle.reserve().unwrap(), write).await.unwrap();
+            assert_eq!(logs.kernel_position(receipt.position).unwrap(), reserved);
+            assert_eq!(logs.replica_position(reserved).unwrap(), receipt.position);
+        }
+        assert!(logs.latest_replica_position().unwrap().0 > 1);
+        cancellation.cancel();
+        appender.await.unwrap().unwrap();
+        writer.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn recovery_appender_carries_the_latest_durable_announcement_in_the_next_header() {
         use rtdb_types::kernel::{Announce, Removed};
 

@@ -5,7 +5,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{envelope::{chained::{self, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, log::proto};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}};
 use rtdb_storage::object_store::ReadReservation;
-use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp, kernel::Pos};
 
 use crate::maintenance_class::is_maintenance;
 use crate::readback_identity::{ReplicaFingerprint, fingerprint};
@@ -63,7 +63,7 @@ impl AsRef<[u8]> for ChargedPayload {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-pub struct ReplicaReceipt { receipt: AppendReceipt, epoch: StorageEpoch }
+pub struct ReplicaReceipt { receipt: AppendReceipt, epoch: StorageEpoch, log: Arc<dyn Log> }
 impl ReplicaReceipt {
     pub async fn durable(self) -> Result<ReplicaMetadata> {
         let metadata = self.receipt.durable().await?;
@@ -71,13 +71,14 @@ impl ReplicaReceipt {
     }
 
     /// The durable metadata of a record appended at a reserved position, refusing one that landed elsewhere.
-    pub(crate) async fn durable_at(self, reserved: rtdb_types::kernel::Pos) -> Result<ReplicaMetadata> {
-        let epoch = self.epoch;
-        let metadata = self.durable().await?;
-        if rtdb_types::kernel::Pos::from_zero_based_offset(metadata.position.after_offset(epoch)) != Some(reserved) {
+    pub(crate) async fn durable_at(self, reserved: Pos) -> Result<ReplicaMetadata> {
+        let Self { receipt, epoch, log } = self;
+        let metadata = receipt.durable().await?;
+        if log.position_at_offset(metadata.offset)? != reserved {
             return Err(Anomaly::fault("rtdb.replication/position-moved", "A replica record landed away from its reserved position"));
         }
-        Ok(metadata)
+        let position = ReplicaPosition::from_epoch_offset(epoch, metadata.offset.0)?;
+        Ok(ReplicaMetadata { position, timestamp: metadata.timestamp })
     }
 }
 
@@ -176,6 +177,14 @@ impl PartitionLogs {
     }
     pub fn uses_volatile_intake(&self) -> bool { self.source.is_volatile_intake() }
     pub fn source_position(&self, metadata: LogMetadata) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, metadata.offset.0) }
+    pub(crate) fn kernel_position(&self, position: ReplicaPosition) -> Result<Pos> {
+        let offset = LogOffset(position.after_offset(self.replica_epoch));
+        Ok(self.replica.position_at_offset(offset)?)
+    }
+    pub(crate) fn replica_position(&self, at: Pos) -> Result<ReplicaPosition> {
+        let offset = self.replica.offset_at_position(at)?;
+        Ok(ReplicaPosition::from_epoch_offset(self.replica_epoch, offset.0)?)
+    }
     pub fn latest_source_position(&self) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, latest(self.source.as_ref())?.0) }
     pub fn latest_replica_position(&self) -> Result<ReplicaPosition> { ReplicaPosition::from_epoch_offset(self.replica_epoch, latest(self.replica.as_ref())?.0) }
     pub(crate) async fn replica_barrier(&self, seen: Term) -> Result<ReplicaMetadata> {
@@ -422,7 +431,7 @@ impl PartitionLogs {
                 error @ StorageError::GuardedAppendUnavailable => Anomaly::new(AnomalyCategory::Unavailable, STRICT_DISPATCH_UNAVAILABLE, error.to_string()),
                 error => error.into(),
             })?;
-            return Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch });
+            return Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch, log: Arc::clone(&self.replica) });
         }
         let now = clock();
         // An offload reference is charged for the body it replaces.
@@ -450,7 +459,7 @@ impl PartitionLogs {
             }
             Err(error) => return Err(error.into()),
         };
-        Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch })
+        Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch, log: Arc::clone(&self.replica) })
     }
     async fn append_replica_buffer(&self, payload: &mut AppendBuffer, now: Timestamp, maintenance: bool) -> rtdb_storage::Result<AppendReceipt> {
         if let Some(shared) = self.replica.shared() {

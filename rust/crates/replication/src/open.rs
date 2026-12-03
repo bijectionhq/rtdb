@@ -131,11 +131,20 @@ pub async fn open_from_root(
     let work = async {
         let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
         let after = logs.retained_replica_start().await?;
+        let observed = logs.latest_replica_position()?;
         let replay_through = match replay {
             Replay::All => None,
-            Replay::Through(through) => Some(replica_position(through, logs)?),
+            Replay::Through(through) => {
+                let head = kernel_prefix(observed, logs)?;
+                if through > head {
+                    return Err(recovery_head_regressed()
+                        .with_context("observed-head", head.0.into())
+                        .with_context("required-position", through.0.into()));
+                }
+                Some(logs.replica_position(through)?)
+            }
         };
-        let observed = recovery_head_at(after, logs.latest_replica_position()?, replay_through)?;
+        let observed = recovery_head_at(after, observed, replay_through)?;
         let trimmed = after > logs.replica_floor()?;
         let replay_header = (!trimmed).then(|| Header {
             prev: rtdb_fold::digest::chain_seed(kernel),
@@ -241,10 +250,7 @@ fn recovery_head_at(
     requested: Option<ReplicaPosition>,
 ) -> Result<ReplicaPosition> {
     if observed < after || requested.is_some_and(|through| through > observed) {
-        return Err(Anomaly::fault(
-            "rtdb/journal-regressed",
-            "The observed replica head does not cover the required recovery position",
-        )
+        return Err(recovery_head_regressed()
         .with_context("observed-head", observed.0.into())
         .with_context("required-position", requested.unwrap_or(after).max(after).0.into()));
     }
@@ -252,6 +258,13 @@ fn recovery_head_at(
         return Err(invalid("The replay bound precedes the retained log"));
     }
     Ok(requested.unwrap_or(observed))
+}
+
+fn recovery_head_regressed() -> Anomaly {
+    Anomaly::fault(
+        "rtdb/journal-regressed",
+        "The observed replica head does not cover the required recovery position",
+    )
 }
 
 fn installed_source_position(
@@ -448,16 +461,13 @@ async fn recovery_head(replay: &mut dyn LogReplayTail) -> Result<ReplayHead> {
     }
 }
 
-/// The replica position of the record at kernel position `at`: the inverse of `kernel_position`.
-fn replica_position(at: Pos, logs: &PartitionLogs) -> Result<ReplicaPosition> {
-    let offset = i64::try_from(at.0).map_err(|_| invalid("The replay bound exceeds the log"))? - 1;
-    Ok(ReplicaPosition::from_epoch_offset(logs.replica_epoch, offset)?)
-}
-
 /// The kernel position of a replica record.
 pub(crate) fn kernel_position(position: ReplicaPosition, logs: &PartitionLogs) -> Result<Pos> {
-    Pos::from_zero_based_offset(position.after_offset(logs.replica_epoch))
-        .ok_or_else(|| invalid("The replica position precedes the log"))
+    let at = logs.kernel_position(position)?;
+    if at == Pos(0) {
+        return Err(invalid("The replica position precedes the log"));
+    }
+    Ok(at)
 }
 
 pub(crate) fn kernel_prefix(position: ReplicaPosition, logs: &PartitionLogs) -> Result<Pos> {
