@@ -1,85 +1,61 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/UnversionedRetirement.cfg",
-    "source": "verification/tla/UnversionedRetirement.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 626,
-      "name": "tlc-unversioned-retirement"
+      "name": "tlc-unversioned-retirement",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement.cfg"
     },
     {
       "order": 627,
       "name": "tlc-unversioned-retirement-unfenced-read",
       "violation": "DrainBeforeEffect",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"skip_read_fence\"\nINVARIANT DrainBeforeEffect"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-unfenced-read.cfg"
     },
     {
       "order": 628,
       "name": "tlc-unversioned-retirement-blind-replace",
-      "violation": "action:KeepsReplacement",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"unconditional_replace\""
-      }
+      "violation": "action:KeepsUnversionedReplacement",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-blind-replace.cfg"
     },
     {
       "order": 629,
       "name": "tlc-unversioned-retirement-settle-on-missing",
       "violation": "OneWayKey",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"settle_on_missing\"\nINVARIANT OneWayKey"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-settle-on-missing.cfg"
     },
     {
       "order": 630,
       "name": "tlc-unversioned-retirement-allow-versioning",
       "violation": "NoHiddenPayload",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"allow_versioning\"\nINVARIANT NoHiddenPayload"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-allow-versioning.cfg"
     },
     {
       "order": 631,
       "name": "tlc-unversioned-retirement-leave-owner-closed",
       "violation": "AtomicReopen",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"leave_owner_closed\"\nINVARIANT AtomicReopen"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-leave-owner-closed.cfg"
     },
     {
       "order": 632,
       "name": "tlc-unversioned-retirement-purge-before-disposal",
       "violation": "OneWayKey",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"purge_before_disposal\"\nINVARIANT OneWayKey"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-purge-before-disposal.cfg"
     },
     {
       "order": 633,
       "name": "tlc-unversioned-retirement-late-create-witness",
       "violation": "NeverSettlesWithLateCreate",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverSettlesWithLateCreate"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-create-witness.cfg"
     },
     {
       "order": 634,
       "name": "tlc-unversioned-retirement-late-retirement-witness",
       "violation": "NeverSettlesWithLateRetirement",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverSettlesWithLateRetirement"
-      }
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-retirement-witness.cfg"
     }
   ]
 }
