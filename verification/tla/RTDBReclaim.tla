@@ -1,5 +1,5 @@
 ---------------------------- MODULE RTDBReclaim ----------------------------
-EXTENDS Naturals, FiniteSets
+EXTENDS Integers, FiniteSets
 
 CONSTANTS Profile, Mutation
 
@@ -69,6 +69,28 @@ AccountedRetirementCuts ==
 RetirementClaimedNeeds(cut) == RetirementNeeds(cut) \
     (IF Mutation = "retire-shared-early" /\ RetiredAt("shared") <= cut THEN {"shared"} ELSE {})
 RetirementRoots == UNION {RetirementNeeds(cut) : cut \in RetirementReaderCuts \cup {retirement.head}}
+PublicationRetirementProfile == Profile = "retirement-publication"
+publicationRetirement == state.publicationRetirement
+OriginalPublication == "retirement-publication-original"
+ReplacementPublication == "retirement-publication-replacement"
+PublicationNames == {OriginalPublication, ReplacementPublication}
+PublicationReaderNames == IF publicationRetirement.reader <= 0 /\ publicationRetirement.reader # -2
+    THEN {OriginalPublication} ELSE IF publicationRetirement.reader = 2 THEN {ReplacementPublication} ELSE {}
+PublicationHeadNames == CASE publicationRetirement.installed = 0 -> {OriginalPublication}
+                             [] publicationRetirement.installed = 2 -> {ReplacementPublication}
+                             [] OTHER -> {}
+
+RepairAnchorProfile == Profile = "repair-anchor-retention"
+repairAnchor == state.repairAnchor
+RepairAnchorFiles == [cut \in 0..2 |-> CASE cut = 0 -> {"repair-catalog-0", "repair-table-0", "repair-offload-0"}
+    [] cut = 1 -> {"repair-catalog-1", "repair-table-1", "repair-offload-1"}
+    [] OTHER -> {"repair-catalog-2", "repair-table-2", "repair-offload-2"}]
+RepairFiles == UNION {RepairAnchorFiles[cut] : cut \in 0..2}
+RepairFileCut(file) == CHOOSE cut \in 0..2 : file \in RepairAnchorFiles[cut]
+NoRepairSelection == "none"
+NoRepairAnchor == 3
+RepairRequired(anchor) == UNION {RepairAnchorFiles[cut] : cut \in anchor..repairAnchor.head}
+
 reference == state.reference
 offloaded == state.offloaded
 OffloadedProfile == Profile = "offloaded-replica"
@@ -193,7 +215,9 @@ MetadataProfile == Profile = "checkpoint-metadata"
 MetadataNames == <<"initial-metadata", "middle-metadata", "current-metadata">>
 MetadataReaders == 1..2
 MetadataIdle == 0
-Names == IF ReaderSweepProfile THEN ReaderSweepNames
+Names == IF PublicationRetirementProfile THEN PublicationNames
+    ELSE IF RepairAnchorProfile THEN RepairFiles
+    ELSE IF ReaderSweepProfile THEN ReaderSweepNames
     ELSE IF PhysicalOwnersProfile THEN PhysicalOwners
     ELSE IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
     ELSE {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
@@ -237,7 +261,10 @@ CurrentReaderNeeds == IF state.currentQuery = "open" \/ state.currentIO = "activ
 OldPrefixHold == prefix.readHeld /\ prefix.captureCut = 0
 OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 
-ReachWithoutFork == CASE ReaderSweepProfile -> CapturedReaderSweepRoots
+ReachWithoutFork == CASE PublicationRetirementProfile -> (PublicationHeadNames \cup PublicationReaderNames)
+    [] RepairAnchorProfile -> RepairAnchorFiles[repairAnchor.head] \cup
+        (IF Mutation = "repair-grant-ignores-anchor" THEN {} ELSE RepairRequired(repairAnchor.visible))
+    [] ReaderSweepProfile -> CapturedReaderSweepRoots
     [] PhysicalOwnersProfile -> owners.held
     [] MetadataProfile -> MetadataReach
     [] ResetProfile -> (Names \ {"old"}) \cup (IF Mutation = "reset-ignores-reader" THEN {} ELSE ResetReaderRoots)
@@ -275,7 +302,9 @@ Reach == ReachWithoutFork \cup
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
-ActualReach == IF RetirementProfile THEN Reach \cup RetirementRoots
+ActualReach == IF PublicationRetirementProfile THEN PublicationHeadNames \cup PublicationReaderNames
+    ELSE IF RepairAnchorProfile THEN Reach \cup RepairRequired(repairAnchor.durable)
+    ELSE IF RetirementProfile THEN Reach \cup RetirementRoots
     ELSE IF ReaderSweepProfile THEN NominalReaderSweepRoots
     ELSE IF PhysicalOwnersProfile THEN owners.held
     ELSE IF MetadataProfile THEN Reach \cup HeldMetadata
@@ -302,7 +331,9 @@ Init ==
              io |-> "idle",
              fork |-> "none",
              attempt |-> NoAttempt,
-             present |-> (IF ReaderSweepProfile THEN ReaderSweepNeeds(0)
+             present |-> (IF PublicationRetirementProfile THEN {OriginalPublication}
+                          ELSE IF RepairAnchorProfile THEN RepairAnchorFiles[0]
+                          ELSE IF ReaderSweepProfile THEN ReaderSweepNeeds(0)
                           ELSE IF RecoveryProfile THEN Names \ ReplacementObjects ELSE Names),
              latePut |-> FALSE,
              grantEpoch |-> 0,
@@ -370,6 +401,12 @@ Init ==
              retirement |-> [head |-> 0, intent |-> NoGeneration, accepted |-> 0, receipt |-> 0, floor |-> 0,
                  checkpoint |-> 0, reader |-> NoGeneration, io |-> NoGeneration,
                  recovery |-> NoGeneration, fork |-> NoGeneration],
+             publicationRetirement |-> [queued |-> FALSE, installed |-> 0, certified |-> FALSE,
+                                        floor |-> 0, reader |-> -2],
+             repairAnchor |-> [head |-> 0, visible |-> NoRepairAnchor, durable |-> NoRepairAnchor,
+                 acknowledged |-> NoRepairAnchor, selected |-> NoRepairSelection, crashed |-> FALSE,
+                 advanced |-> FALSE, restartGrants |-> {}],
+
              reference |-> [head |-> 0, current |-> ReferenceNames, withdrawn |-> {}, writer |-> "idle",
                  plannedAt |-> 0, planned |-> {}, backfilled |-> NoSequence, listed |-> NoSequence,
                  readStale |-> FALSE, advancedAfterBackfill |-> FALSE],
@@ -550,6 +587,8 @@ Collect(x) ==
     /\ x \notin ledger.granted
     /\ (~ResetProfile \/ ResetCanAuthorize(x))
     /\ (~ReleaseReceiptProfile \/ ReleaseAuthorized(x))
+    /\ (~PublicationRetirementProfile \/ (x = OriginalPublication /\ publicationRetirement.certified))
+    /\ (~RepairAnchorProfile \/ repairAnchor.selected = x)
     /\ (~ReaderSweepProfile \/ (readerSweep.plan # NoReaderSweep /\ x \in readerSweep.released \cap present
         /\ (~ExactReaderSweep \/ ReaderSweepRetired(x) <= readerSweep.plan.head \/ Mutation = "sweep-trusts-late-release")))
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
@@ -579,7 +618,11 @@ Collect(x) ==
                          !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @,
                          !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "granted" ELSE @,
                          !.offloaded.pending = IF OffloadedProfile THEN TRUE ELSE @,
-                         !.retainedRelease.phase = IF ReleaseReceiptProfile THEN "authorized" ELSE @]
+                         !.retainedRelease.phase = IF ReleaseReceiptProfile THEN "authorized" ELSE @,
+                         !.repairAnchor = IF RepairAnchorProfile THEN [repairAnchor EXCEPT
+                             !.selected = NoRepairSelection,
+                             !.durable = IF Mutation = "repair-skip-anchor-sync" THEN @ ELSE repairAnchor.visible]
+                             ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
@@ -1955,6 +1998,77 @@ ResidenceRetirementNext ==
     \/ \E cut \in 0..2 : OpenRetirementReader(cut)
     \/ \E name \in RetirementObjects : Collect(name) \/ Delete(name) \/ Settle(name)
 
+QueuePublicationRetirement ==
+    /\ ~publicationRetirement.queued
+    /\ state' = [state EXCEPT !.publicationRetirement.queued = TRUE]
+
+InstallPublicationRetirement ==
+    /\ publicationRetirement.queued /\ publicationRetirement.installed = 0
+    /\ state' = [state EXCEPT !.publicationRetirement.installed = 1]
+
+CertifyPublicationRetirement ==
+    /\ publicationRetirement.queued /\ ~publicationRetirement.certified
+    /\ publicationRetirement.installed >= 1 \/ Mutation = "retirement-publication-premature"
+    /\ state' = [state EXCEPT !.publicationRetirement.certified = TRUE,
+        !.publicationRetirement.floor = IF Mutation = "retirement-publication-missing-floor" THEN @ ELSE 1]
+
+OpenPublicationReader(cut) ==
+    /\ publicationRetirement.reader = -2
+    /\ cut >= publicationRetirement.floor \/ (cut = -1 /\ publicationRetirement.floor = 0)
+    /\ state' = [state EXCEPT !.publicationRetirement.reader = cut]
+
+ReleasePublicationReader ==
+    /\ publicationRetirement.reader # -2
+    /\ state' = [state EXCEPT !.publicationRetirement.reader = -2]
+
+ReusePublishedKey ==
+    /\ publicationRetirement.installed = 1 /\ OriginalPublication \in ledger.granted \ present
+    /\ state' = [state EXCEPT !.publicationRetirement.installed = 2, !.present = @ \cup {ReplacementPublication}]
+
+RepeatPublicationDeletion ==
+    /\ OriginalPublication \in ledger.granted \ present /\ ReplacementPublication \in present
+    /\ state' = [state EXCEPT !.present = IF Mutation = "retirement-publication-delete-by-key"
+        THEN @ \ {ReplacementPublication} ELSE @]
+
+PublicationRetirementNext ==
+    \/ QueuePublicationRetirement \/ InstallPublicationRetirement \/ CertifyPublicationRetirement
+    \/ ReleasePublicationReader \/ ReusePublishedKey \/ RepeatPublicationDeletion
+    \/ \E cut \in -1..publicationRetirement.installed : OpenPublicationReader(cut)
+    \/ Collect(OriginalPublication) \/ Delete(OriginalPublication) \/ Settle(OriginalPublication)
+
+PublishRepairGeneration ==
+    /\ repairAnchor.head < 2
+    /\ state' = [state EXCEPT !.present = @ \cup RepairAnchorFiles[repairAnchor.head + 1], !.repairAnchor.head = @ + 1]
+
+StageRepairAnchor(cut) ==
+    /\ cut = repairAnchor.head \/ (Mutation = "repair-stale-anchor" /\ cut < repairAnchor.head)
+    /\ cut # repairAnchor.visible
+    /\ state' = [state EXCEPT !.repairAnchor.visible = cut,
+        !.repairAnchor.advanced = (@ \/ repairAnchor.visible # NoRepairAnchor)]
+
+ConfirmRepairAnchor ==
+    /\ repairAnchor.visible # NoRepairAnchor /\ repairAnchor.acknowledged # repairAnchor.visible
+    /\ state' = [state EXCEPT !.repairAnchor.acknowledged = repairAnchor.visible,
+        !.repairAnchor.durable = repairAnchor.visible]
+
+SelectRepairDeletion(file) ==
+    /\ repairAnchor.selected = NoRepairSelection /\ file \notin ledger.granted
+    /\ RepairFileCut(file) < repairAnchor.head
+    /\ state' = [state EXCEPT !.repairAnchor.selected = file]
+
+RestartRepair ==
+    /\ ~repairAnchor.crashed
+    /\ LET durable == IF Mutation = "repair-forget-anchor" THEN NoRepairAnchor ELSE repairAnchor.durable
+       IN state' = [state EXCEPT !.repairAnchor.crashed = TRUE, !.repairAnchor.selected = NoRepairSelection,
+            !.repairAnchor.durable = durable, !.repairAnchor.visible = durable,
+            !.repairAnchor.restartGrants = ledger.granted \cap present]
+
+RepairAnchorNext ==
+    \/ PublishRepairGeneration \/ ConfirmRepairAnchor \/ RestartRepair
+    \/ \E cut \in 0..2 : StageRepairAnchor(cut)
+    \/ \E file \in present : SelectRepairDeletion(file)
+    \/ \E file \in RepairFiles : Collect(file) \/ Delete(file) \/ Settle(file)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1981,6 +2095,8 @@ Next == CASE Profile = "cache" -> CacheNext
           [] CopyEvidenceProfile -> CopyEvidenceNext
           [] ReaderSweepProfile -> ReaderSweepNext
           [] RetirementProfile -> ResidenceRetirementNext
+          [] PublicationRetirementProfile -> PublicationRetirementNext
+          [] RepairAnchorProfile -> RepairAnchorNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1996,7 +2112,20 @@ Spec ==
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
                             "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact",
-                            "residence-retirement"} => Fair)
+                            "residence-retirement", "retirement-publication", "repair-anchor-retention"} => Fair)
+
+PublicationCertificateFollowsInstall == publicationRetirement.certified => publicationRetirement.installed >= 1
+PublicationCurrentCatalogReadable == PublicationHeadNames \subseteq present
+PublicationAdmittedReaderReadable == PublicationReaderNames \subseteq present
+NeverCollectsAndReuses == publicationRetirement.installed # 2
+RepairHeadReadable == RepairAnchorFiles[repairAnchor.head] \subseteq present
+RepairSuffixReadable == (RepairRequired(repairAnchor.visible) \cup RepairRequired(repairAnchor.durable)) \subseteq present
+RepairDurableAnchor == repairAnchor.acknowledged = NoRepairAnchor \/
+    (repairAnchor.durable # NoRepairAnchor /\ repairAnchor.acknowledged <= repairAnchor.durable)
+NeverDeletesRepairAfterRestart ==
+    [][~(\E file \in repairAnchor.restartGrants \cap present : file \notin state'.present)]_Vars
+NeverReclaimsAfterAdvance == ~(repairAnchor.durable = 2 /\ repairAnchor.advanced /\ repairAnchor.crashed
+    /\ "repair-offload-0" \notin present /\ RepairSuffixReadable)
 
 TypeOK ==
     /\ term \in 1..2

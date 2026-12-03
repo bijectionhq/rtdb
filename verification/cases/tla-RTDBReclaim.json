@@ -1156,6 +1156,64 @@
       "name": "tlc-rtdb-reclaim-retirement-witness",
       "config": "verification/tla/RTDBReclaim-retirement-witness.cfg",
       "violation": "RetirementWitness"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication",
+      "config": "verification/tla/RTDBReclaim-retirement-publication.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-premature-certificate",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-premature-certificate.cfg",
+      "violation": "PublicationCertificateFollowsInstall"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-missing-admission-floor",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-missing-admission-floor.cfg",
+      "violation": "PublicationAdmittedReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-erase-by-key",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-erase-by-key.cfg",
+      "violation": "PublicationCurrentCatalogReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-publication-collection-and-reuse",
+      "config": "verification/tla/RTDBReclaim-retirement-publication-collection-and-reuse.cfg",
+      "violation": "NeverCollectsAndReuses"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-stale-pin",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-stale-pin.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-ignored",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-ignored.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-forgotten",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-forgotten.cfg",
+      "violation": "RepairDurableAnchor"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-unsynced",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-unsynced.cfg",
+      "violation": "RepairSuffixReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-retention-reclaim-witness",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-retention-reclaim-witness.cfg",
+      "violation": "NeverReclaimsAfterAdvance"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-repair-anchor-granted-at-restart-witness",
+      "config": "verification/tla/RTDBReclaim-repair-anchor-granted-at-restart-witness.cfg",
+      "violation": "action:NeverDeletesRepairAfterRestart"
     }
   ]
 }
