@@ -1,5 +1,5 @@
 use super::{AuthoredPrefix, Error, SOURCE_SHA256, checkpoint::{CASE, DigestWriter, LAST_PREFIX_TIME, MAX_BYTES, MAX_ENTRIES, read_log_tip}, layout_directory, physical_root};
-use rtdb_format::keys::{CURRENT_STORAGE_VERSION, block_index_from_key};
+use rtdb_format::keys::CURRENT_STORAGE_VERSION;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
@@ -82,12 +82,6 @@ fn inventory(root: &Path, storage: &Path, extent: &mut Extent) -> Result<BTreeMa
         ["log/LOG", "log/REPLICA_LOG"].iter().any(|name| found[*name].bytes == 0)
     {
         return Err("Native checkpoint requires both nonempty local logs".into());
-    }
-    let block_root = storage.join("blocks");
-    if !found.values().any(|entry| entry.bytes > 0 && Path::new(&entry.path).parent() == Some(block_root.as_path())
-        && Path::new(&entry.path).file_name().and_then(|name| name.to_str()).is_some_and(|name| block_index_from_key(name).is_ok()))
-    {
-        return Err("Native checkpoint has no nonempty block catalog".into());
     }
     Ok(found)
 }

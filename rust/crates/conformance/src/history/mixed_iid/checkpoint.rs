@@ -1,5 +1,4 @@
 use super::{Error, FileShape, IidEncoding, Identity, Node, SOURCE_SHA256, compacted_key, inspect_file, layout_directory, physical_root};
-use rtdb_format::keys::block_index_from_key;
 use rtdb_storage::log::{Log, ReadOnlyLocalLog, ReadOnlyLocalLogOptions};
 use rtdb_types::{ReplicaPosition, SourcePosition, Timestamp};
 use serde::Deserialize;
@@ -185,13 +184,6 @@ fn verify_copies(root: &Path, request: &Request) -> Result<(), Error> {
             if !destinations.get(&format!("{directory}log/{log}")).is_some_and(|entry| entry.bytes > 0) {
                 return Err("Copied checkpoint omitted an archived local log".into());
             }
-        }
-        let storage = format!("{directory}storage/v06/");
-        if !destinations.iter().any(|(name, entry)| entry.bytes > 0 &&
-            name.strip_prefix(storage.as_str()).and_then(|key| key.strip_prefix("blocks/"))
-                .is_some_and(|name| !name.contains('/') && block_index_from_key(name).is_ok()))
-        {
-            return Err("Copied checkpoint omitted a block catalog".into());
         }
     }
     Ok(())

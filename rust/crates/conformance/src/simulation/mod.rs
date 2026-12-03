@@ -350,7 +350,6 @@ async fn scenario(
         }
         cohort.push(json!({"actor":actor, "role":if actor == 0 {"leading"} else {"following"},
             "term":reached.highest_term.0, "replica_position":reached.replica_position.0, "source_position":progress.source_position.0,
-            "adopted_block":reached.adopted_block.as_ref().map(|catalog| catalog.block_index().0),
             "tx_id":last_tx.tx_id.0, "system_time_micros":last_tx.system_time.0, "committed":final_commit,
             "token":format!("{:08x}", u32::from_be_bytes(token))}));
     }
