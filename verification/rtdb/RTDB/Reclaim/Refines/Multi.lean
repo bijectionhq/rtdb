@@ -53,11 +53,13 @@ theorem unchanged_revision_preserves_reach {Id : Type} (edges : EdgeRel) (roots 
       Reach edges (publicationRoots roots initial.referrers) := by
   rw [ReferenceRevision.an_unchanged_cut_preserves_the_reference_inventory initial events current]
 
+def publicationAfter (covered : Option Position) (position : Position) : Prop :=
+  match covered with
+  | none => True
+  | some through => through < position
+
 def retainedPublications (covered : Option Position) (published : Position → Names) : Names :=
-  fun file => ∃ position, published position file ∧
-    match covered with
-    | none => True
-    | some through => through < position
+  fun file => ∃ position, published position file ∧ publicationAfter covered position
 
 def publicationWalkSeeds (walked : Option (Position × Name)) (published : Position → Names) : Names :=
   fun file =>
@@ -80,17 +82,44 @@ theorem publication_handoff_preserves_live_files {edges : EdgeRel}
         (complete observed rfl position covered file recorded required)
     · exact .seed (Or.inr ⟨position, recorded, Nat.lt_of_not_ge covered⟩)
 
+theorem observed_settlement_preserves_publication_seeds
+    {walked : Option (Position × Name)} {settled : Option Position} {published : Position → Names}
+    (readsAfter : ∀ through, settled = some through →
+      ∃ observed, walked = some observed ∧ through ≤ observed.1) :
+    publicationWalkSeeds walked (fun position file => published position file ∧ publicationAfter settled position) =
+      publicationWalkSeeds walked published := by
+  funext file
+  apply propext
+  constructor
+  · intro retained
+    rcases retained with root | ⟨position, ⟨recorded, _⟩, pending⟩
+    · exact Or.inl root
+    · exact Or.inr ⟨position, recorded, pending⟩
+  · intro retained
+    rcases retained with root | ⟨position, recorded, pending⟩
+    · exact Or.inl root
+    · refine Or.inr ⟨position, ⟨recorded, ?_⟩, pending⟩
+      cases settled with
+      | none => trivial
+      | some through =>
+        obtain ⟨observed, exactWalk, covers⟩ := readsAfter through rfl
+        rw [exactWalk] at pending
+        exact Nat.lt_of_le_of_lt covers pending
+
 theorem unwitnessed_publication_cut_loses_file {root file : Name} (distinct : file ≠ root) :
     let published : Position → Names := fun position name => position = 1 ∧ name = file
     Reach (fun _ _ => False) (publicationWalkSeeds (some (0, root)) published) file ∧
       ¬ Reach (fun _ _ => False)
-        (fun name => name = root ∨ retainedPublications (some 1) published name) file := by
+        (publicationWalkSeeds (some (0, root))
+          (fun position name => published position name ∧ publicationAfter (some 1) position)) file := by
   refine ⟨.seed (Or.inr ⟨1, ⟨rfl, rfl⟩, Nat.zero_lt_succ 0⟩), ?_⟩
   intro reached
   cases reached with
   | seed member =>
-    rcases member with same | ⟨position, ⟨publishedAt, _⟩, after⟩
-    · exact distinct same
+    rcases member with ⟨observed, recordedRoot, same⟩ | ⟨position, ⟨⟨publishedAt, _⟩, after⟩, _⟩
+    · have equality := Option.some.inj recordedRoot
+      subst observed
+      exact distinct same
     · subst position
       exact Nat.lt_irrefl 1 after
   | edge _ impossible => exact impossible
