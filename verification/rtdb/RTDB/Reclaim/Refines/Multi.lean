@@ -53,6 +53,48 @@ theorem unchanged_revision_preserves_reach {Id : Type} (edges : EdgeRel) (roots 
       Reach edges (publicationRoots roots initial.referrers) := by
   rw [ReferenceRevision.an_unchanged_cut_preserves_the_reference_inventory initial events current]
 
+def retainedPublications (covered : Option Position) (published : Position → Names) : Names :=
+  fun file => ∃ position, published position file ∧
+    match covered with
+    | none => True
+    | some through => through < position
+
+def publicationWalkSeeds (walked : Option (Position × Name)) (published : Position → Names) : Names :=
+  fun file =>
+    (∃ observed, walked = some observed ∧ file = observed.2) ∨
+    retainedPublications (walked.map Prod.fst) published file
+
+theorem publication_handoff_preserves_live_files {edges : EdgeRel}
+    {walked : Option (Position × Name)} {published : Position → Names} {live : Names}
+    (complete : ∀ observed, walked = some observed → ∀ position, position ≤ observed.1 →
+      ∀ file, published position file → live file → Reach edges (· = observed.2) file) :
+    Subset (fun file => live file ∧ ∃ position, published position file)
+      (Reach edges (publicationWalkSeeds walked published)) := by
+  rintro file ⟨required, position, recorded⟩
+  cases walked with
+  | none => exact .seed (Or.inr ⟨position, recorded, trivial⟩)
+  | some observed =>
+    by_cases covered : position ≤ observed.1
+    · exact closure_mono (fun _ _ edge => edge)
+        (fun _ root => Or.inl ⟨observed, rfl, root⟩) _
+        (complete observed rfl position covered file recorded required)
+    · exact .seed (Or.inr ⟨position, recorded, Nat.lt_of_not_ge covered⟩)
+
+theorem unwitnessed_publication_cut_loses_file {root file : Name} (distinct : file ≠ root) :
+    let published : Position → Names := fun position name => position = 1 ∧ name = file
+    Reach (fun _ _ => False) (publicationWalkSeeds (some (0, root)) published) file ∧
+      ¬ Reach (fun _ _ => False)
+        (fun name => name = root ∨ retainedPublications (some 1) published name) file := by
+  refine ⟨.seed (Or.inr ⟨1, ⟨rfl, rfl⟩, Nat.zero_lt_succ 0⟩), ?_⟩
+  intro reached
+  cases reached with
+  | seed member =>
+    rcases member with same | ⟨position, ⟨publishedAt, _⟩, after⟩
+    · exact distinct same
+    · subst position
+      exact Nat.lt_irrefl 1 after
+  | edge _ impossible => exact impossible
+
 theorem unfinished_hosted_plan_blocks_grant {plan : HostedTrieRelease.State}
     {files : List Nat} {ledger : State} {file : Nat} (nameOf : Nat → Name)
     (history : HostedTrieRelease.History files plan) (remaining : file ∈ plan.remaining)
