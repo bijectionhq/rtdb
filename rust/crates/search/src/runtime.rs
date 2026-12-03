@@ -1184,7 +1184,7 @@ mod tests {
     #[test]
     fn arrow_build_live_pages_keep_the_delta_slice_and_its_charge() {
         use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, StoredEvent, StoredOperation, TableWrite};
-        use rtdb_types::{kernel::Pos, EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
+        use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
 
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(8 << 20);
@@ -1198,7 +1198,7 @@ mod tests {
             row(3, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("Audit report audit".into()))]))),
         ];
         let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
-        let write = StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, Pos(0),
+        let write = StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None,
             BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
         let live = LiveIndex::new(None, Default::default()).apply(&write).unwrap();
         let segment = &live.tables()[&table];
@@ -1393,7 +1393,7 @@ mod live_coverage_tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_index::{IndexBatch, LiveTable, TableWrite};
-    use rtdb_types::{kernel::Pos, EntityId, Interval, StructFields, TableRef, Timestamp, Value};
+    use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, Value};
 
     #[test]
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
@@ -1401,7 +1401,7 @@ mod live_coverage_tests {
         let memory = MemoryBudget::new(8 << 20);
         let runtime = SearchRuntime::new(4 << 20);
         let token = CancellationToken::new();
-        let root = LiveTable::new(TableRef::new("public", "docs"), Pos(0), Default::default());
+        let root = LiveTable::new(TableRef::new("public", "docs"), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {
             let identity = EntityId::Integer(id);
             let event = StoredEvent { position: None, origin: None, entity_key: None, iid: rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs")).of(&identity), system_from: Timestamp(id),

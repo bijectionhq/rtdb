@@ -1588,12 +1588,13 @@ mod tests {
         let missing = Anomaly::from(rtdb_storage::Error::MissingObject("search/missing".into()));
         assert!(matches!(classify_ranked_file_error(missing), RankedFileAction::RepairAndDecline));
 
-        let corrupt = Anomaly::fault("rtdb.search/corrupt-file", "bad footer");
+        let corrupt = crate::runtime::corrupt_file("bad footer");
         assert!(matches!(classify_ranked_file_error(corrupt), RankedFileAction::RepairAndDecline));
 
         for propagated in [
             Anomaly::from(rtdb_storage::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
             Anomaly::from(rtdb_storage::Error::ErasedUnderView),
+            Anomaly::fault("rtdb.search/corrupt-file", "untyped error"),
             search_cancelled(),
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/io", "transient io"),
         ] {
