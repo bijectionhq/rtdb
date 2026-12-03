@@ -201,8 +201,8 @@ The [retry controls](../../verification/rtdb/RTDB/Core/Controls.lean) cover conf
 [GatewayReplay.lean](../../verification/multi/lean/GatewayReplay.lean) proves effective-key preservation for a fixed application key or a private command key and ordinal.
 It also proves that any number of replacements preserve the first recovery cutoff.
 The [gateway model](../../verification/multi/tla/RTDBGatewayReplay.tla) checks a bounded single-command schedule with three weakened configurations.
-[Verus checks the production cutoff-selection step](../../verification/verus/replay_deadline/proof.rs).
-The full composition with the asynchronous gateway, SQL execution, and the durable journal remains open.
+The archived Verus proof checks the cutoff-selection step of the former gateway session. [Cutoff-selection proof](https://github.com/bijectionhq/rtdb/blob/42adfe0bbd0cf0479879c72fea21d6f02a33a65b/verification/verus/replay_deadline/proof.rs)
+Current retry composition starts from the committed engine receipt and needs separate evidence through client reconnect.
 The private engine replay study checks the shared cutoff, protected marker creation and durable outcome lookup.
 The deployed claim still requires the gateway to send the same permit on each attempt and to enforce writer compatibility and command eligibility. [Engine replay evidence](rtdb-engine-proof-evidence.md#private-replay-admission-and-marker-authority)
 [Recovery installation](../../verification/rtdb/RTDB/Recovery/Install.lean) proves that replaying the exact admitted suffix above a checkpoint gives the same result as folding the whole committed prefix through the requested basis.

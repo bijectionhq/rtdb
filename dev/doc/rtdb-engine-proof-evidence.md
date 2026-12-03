@@ -528,6 +528,7 @@ cargo kani -p rtdb-columnar --tests --output-format terse
 
 ### Gateway write replay
 
+This evidence describes the earlier gateway session, which was retired when the edge became a TLS splice and nodes began terminating the client connection. [Edge cutover](https://github.com/bijectionhq/rtdb/commit/c56a85b31c5d1f11fd0baf284bc86c40c1133d1a)
 Lean checks that resetting SQL settings preserves the effective transaction key and that reinstalling the same private command key and ordinal reproduces it.
 The model takes any string application key as a fixed input.
 It also proves that an arbitrary finite sequence of replacements retains the first recovery cutoff.
@@ -535,10 +536,11 @@ TLC checks a single unexpired command, a bounded clock, and an atomic duplicate 
 The model finds duplicate mutations when SQL settings own the key or malformed application metadata suppresses the fallback, and finds deadline renewal when writer loss resets the cutoff.
 Verus checks the exact Rust cutoff selector and rejects a mutation that replaces an existing cutoff.
 The native Pgwire regression runs both duplicate cases against a real engine, and the gateway tests check repeated replacement and legacy refusal.
-This earlier model abstracts marker retention and command eligibility. [Lean proof](../../verification/multi/lean/GatewayReplay.lean) · [TLA+ model](../../verification/multi/tla/RTDBGatewayReplay.tla) · [Verus checks](../../verification/verus/replay_deadline/area.json) · [Pgwire tests](../../rust/crates/pgwire/src/protocol.rs) · [Gateway tests](../../rust/crates/multi/src/session.rs)
+This earlier model abstracts marker retention and command eligibility. [Lean proof](../../verification/multi/lean/GatewayReplay.lean) · [TLA+ model](../../verification/multi/tla/RTDBGatewayReplay.tla) · [Archived Verus checks](https://github.com/bijectionhq/rtdb/blob/42adfe0bbd0cf0479879c72fea21d6f02a33a65b/verification/verus/replay_deadline/area.json) · [Archived Pgwire tests](https://github.com/bijectionhq/rtdb/blob/81c5b5fac3e6769febaaeb1a078433f4bb96a54c/rust/crates/pgwire/src/protocol.rs) · [Archived gateway tests](https://github.com/bijectionhq/rtdb/blob/42adfe0bbd0cf0479879c72fea21d6f02a33a65b/rust/crates/multi/src/session.rs)
 
 ### Replay permit and protected marker
 
+The gateway and live-cell results below describe the retired session path.
 The protected permit assigns one stable marker key and one exclusive cutoff to both the original submission and every replacement.
 An admitted submission compares its own clock with the cutoff before append.
 The marker is retained at least until that cutoff and cannot be written or deleted by ordinary SQL.
@@ -550,7 +552,7 @@ The Verus sources cover the production gateway's finite cutoff arithmetic and se
 The gateway requires the current protocol at startup and reconnect, and checks the permit cutoff before replay.
 The Rust wire fixture checks the exact nonce and cutoff encoding, while the Pgwire regression checks refusal before executing any replayed batch.
 The live-cell test withholds a committed reply, completes a writer move, and checks that the same client gets a reply and observes one mutation.
-The proof assumes the acknowledged journal prefix, single ordered resolver, and authentic writer capabilities. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayPermit.tla) · [Verus checks](../../verification/verus/replay_admission/area.json) · [Cell tests](../../rust/crates/multi/tests/cell.rs)
+The proof assumes the acknowledged journal prefix, single ordered resolver, and authentic writer capabilities. [Lean proof](../../verification/multi/lean/ReplayPermit.lean) · [TLA+ model](../../verification/multi/tla/RTDBReplayPermit.tla) · [Archived Verus checks](https://github.com/bijectionhq/rtdb/blob/42adfe0bbd0cf0479879c72fea21d6f02a33a65b/verification/verus/replay_admission/area.json) · [Archived cell tests](https://github.com/bijectionhq/rtdb/blob/81c5b5fac3e6769febaaeb1a078433f4bb96a54c/rust/crates/multi/tests/cell.rs)
 
 ### Replay at the ordered resolver
 
