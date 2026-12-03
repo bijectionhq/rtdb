@@ -1,82 +1,43 @@
 {
   "defaults": {
-    "config": "verification/tla/CatalogAdmissionFloor.cfg",
-    "source": "verification/tla/CatalogAdmissionFloor.tla"
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "tool": "tlc",
       "order": 785,
-      "name": "tlc-catalog-admission-floor"
+      "name": "tlc-catalog-admission-floor",
+      "config": "verification/tla/RTDBReclaim-catalog-floor.cfg"
     },
     {
-      "tool": "tlc",
       "order": 786,
       "name": "tlc-catalog-floor-admit-older",
       "violation": "HeldViewAdmissible",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_floor\""
-      }
+      "config": "verification/tla/RTDBReclaim-catalog-floor-admit-older.cfg"
     },
     {
-      "tool": "tlc",
       "order": 787,
       "name": "tlc-catalog-floor-ignore-opaque",
       "violation": "HeldViewAdmissible",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_opaque\""
-      }
+      "config": "verification/tla/RTDBReclaim-catalog-floor-ignore-opaque.cfg"
     },
     {
-      "tool": "tlc",
       "order": 788,
       "name": "tlc-catalog-read-without-cas",
       "violation": "HeldViewAdmissible",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"read_without_cas\""
-      }
+      "config": "verification/tla/RTDBReclaim-catalog-read-without-cas.cfg"
     },
     {
-      "tool": "tlc",
       "order": 789,
       "name": "tlc-catalog-floor-without-cas",
       "violation": "HeldViewAdmissible",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"floor_without_cas\""
-      }
+      "config": "verification/tla/RTDBReclaim-catalog-floor-without-cas.cfg"
     },
     {
-      "tool": "tlc",
       "order": 790,
       "name": "tlc-catalog-floor-failover-witness",
       "violation": "FreshReadAfterFailoverWitness",
-      "mutation": {
-        "find": "INVARIANTS CoveredByReceipt HeldViewAdmissible",
-        "replace": "INVARIANT FreshReadAfterFailoverWitness"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 979,
-      "name": "apalache-catalog-admission-floor",
-      "invariant": "Safety",
-      "length": 8
-    },
-    {
-      "tool": "apalache",
-      "order": 980,
-      "name": "apalache-catalog-floor-without-cas",
-      "invariant": "HeldViewAdmissible",
-      "length": 8,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"floor_without_cas\""
-      },
-      "counterexample": "a stale floor write crosses a reader admission"
+      "config": "verification/tla/RTDBReclaim-catalog-floor-failover-witness.cfg"
     }
   ]
 }

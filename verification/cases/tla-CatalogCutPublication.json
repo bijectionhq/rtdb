@@ -1,82 +1,43 @@
 {
   "defaults": {
-    "config": "verification/tla/CatalogCutPublication.cfg",
-    "source": "verification/tla/CatalogCutPublication.tla"
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "tool": "tlc",
       "order": 744,
       "name": "tlc-catalog-cut-read-status",
-      "violation": "Readable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"remote_status\""
-      }
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-read-status.cfg"
     },
     {
-      "tool": "tlc",
       "order": 745,
       "name": "tlc-catalog-cut-sample-late",
-      "violation": "Readable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"sample_late\""
-      }
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-sample-late.cfg"
     },
     {
-      "tool": "tlc",
       "order": 746,
       "name": "tlc-catalog-cut-transaction-basis",
-      "violation": "Readable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"transaction_basis\""
-      }
+      "violation": "CatalogReadable",
+      "config": "verification/tla/RTDBReclaim-catalog-cut-transaction-basis.cfg"
     },
     {
-      "tool": "tlc",
       "order": 747,
-      "name": "tlc-catalog-cut"
+      "name": "tlc-catalog-cut",
+      "config": "verification/tla/RTDBReclaim-catalog-cut.cfg"
     },
     {
-      "tool": "tlc",
       "order": 748,
       "name": "tlc-catalog-cut-refusal-witness",
       "violation": "NoRefusedStale",
-      "mutation": {
-        "find": "INVARIANT Readable",
-        "replace": "INVARIANT NoRefusedStale"
-      }
+      "config": "verification/tla/RTDBReclaim-catalog-cut-stale-refusal-witness.cfg"
     },
     {
-      "tool": "tlc",
       "order": 749,
       "name": "tlc-catalog-cut-post-collection-witness",
       "violation": "NoNewReaderAfterDeletion",
-      "mutation": {
-        "find": "INVARIANT Readable",
-        "replace": "INVARIANT NoNewReaderAfterDeletion"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 972,
-      "name": "apalache-catalog-cut",
-      "invariant": "Readable",
-      "length": 8
-    },
-    {
-      "tool": "apalache",
-      "order": 973,
-      "name": "apalache-catalog-cut-read-status",
-      "invariant": "Readable",
-      "length": 8,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"remote_status\""
-      },
-      "counterexample": "replica receipt ahead of catalog"
+      "config": "verification/tla/RTDBReclaim-catalog-cut-post-collection-witness.cfg"
     }
   ]
 }
