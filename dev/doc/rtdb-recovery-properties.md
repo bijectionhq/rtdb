@@ -205,14 +205,15 @@ The [gateway model](../../verification/multi/tla/RTDBGatewayReplay.tla) checks a
 The full composition with the asynchronous gateway, SQL execution, and the durable journal remains open.
 The private engine replay study checks the shared cutoff, protected marker creation and durable outcome lookup.
 The deployed claim still requires the gateway to send the same permit on each attempt and to enforce writer compatibility and command eligibility. [Engine replay evidence](rtdb-engine-proof-evidence.md#private-replay-admission-and-marker-authority)
-[CheckpointReplay.lean](../../verification/multi/lean/CheckpointReplay.lean) proves that replaying exactly the suffix above a checkpoint gives the same result as folding the whole committed prefix through the requested basis.
-It also proves that the abstract snapshot response uses the requested basis within the checkpoint's coverage.
-The production refinement must connect the packed catalog and bitemporal query state to this complete logical prefix.
-Run the proofs with [Lean 4.24.0](https://github.com/leanprover/lean4/releases/tag/v4.24.0).
+[Recovery installation](../../verification/rtdb/RTDB/Recovery/Install.lean) proves that replaying the exact admitted suffix above a checkpoint gives the same result as folding the whole committed prefix through the requested basis.
+The [recovery cursor](../../verification/rtdb/RTDB/Recovery/Cursor.lean) preserves that prefix through ordered delivery, including a retry of an already applied entry.
+The installation laws also prove that a covered snapshot response uses the requested basis, and the [readiness laws](../../verification/rtdb/RTDB/Recovery/Readiness.lean) bind an activated writer to the installed image at its sealed cut.
+The production refinement must connect the packed catalog and bitemporal query state to this logical prefix. [Clean Lean 4.35.0 build and audit](../../verification/rtdb/evidence/W2-fold-audit-lean.md)
+
+Run the standalone trim and quorum checks with [Lean 4.24.0](https://github.com/leanprover/lean4/releases/tag/v4.24.0).
 
 ```sh
 lean verification/multi/lean/CheckpointTrim.lean
-lean verification/multi/lean/CheckpointReplay.lean
 lean verification/multi/lean/Quorum.lean
 ```
 
@@ -260,11 +261,13 @@ Moving a restored installation preserves the cutoff and copies the required arch
 The local cell regression opens the restored installation and reads both the checkpoint row and the later transaction.
 It then moves the installation, removes the source archive, and reads the same logical result from the destination.
 
-Lean 4.36.0 checks two additional laws in [CheckpointReplay.lean](../../verification/multi/lean/CheckpointReplay.lean).
+The [archived restore-cutoff study](https://github.com/bijectionhq/rtdb/blob/a7a44125330237fa4c55f53a841b4cdaf8bf28cd/verification/multi/lean/CheckpointReplay.lean) checks two additional laws for that earlier replay design.
 Filtering physical notices through the cutoff preserves the logical fold for every replay suffix, assuming a compaction notice leaves logical history invariant.
 The model keeps a compaction strictly after the cutoff.
 Dropping old transactions fails the first theorem, and suppressing every compaction fails the second.
-These theorems depend on the abstract event classification. The cell test exercises the implementation with local storage and durable loopback journals.
+These theorems depend on the abstract event classification.
+The cell test exercises the earlier implementation with local storage and durable loopback journals.
+The current recovery design installs the resolved effects covered by the selected checkpoint and its admitted suffix. [Recovery boundary](../../verification/kernel/1-logfold.md)
 
 ## Transfer protocol study
 
