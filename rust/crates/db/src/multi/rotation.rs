@@ -1,10 +1,10 @@
-use rtdb_crypt::Generation;
+use rtdb_crypt::DestructionGrant;
 use rtdb_store::{ErasurePlan, Retirement};
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
 use super::{
     Anomaly, AnomalyCategory, Tenure, Lsn, MultiDatabase, Record, Result, Timestamp, erasure_pending,
-    no_writer,
+    flush::Trigger, fork::ForkMarker, no_writer,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,16 +57,53 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
-    /// Finishes a rotation already in the journal. A new rotation refuses: the retiring generation can be armed and
-    /// destroyed only under a reclamation grant, which is not wired yet.
+    /// Moves writes to the next generation: the newest root is re-announced under it, and the journal then trims to
+    /// roots under it. The old generation stays readable until `destroy_retired_generation`.
     pub async fn rotate_keys(&mut self) -> Result<RotationReceipt> {
         Box::pin(async move {
             self.refresh().await?;
-            self.authority()?;
-            if self.state().rotation.is_none() {
-                return Err(rtdb_store::retirement_unsupported());
+            let tenure = self.authority()?;
+            if self.state().rotation.is_some() {
+                return self.finish_key_rotation().await?.ok_or_else(missing_rotation);
             }
+            while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+            let (_, newest) = self.state().announces.clone()
+                .ok_or_else(|| rotation_busy("The database has no announced root to rotate under"))?;
+            let cut = self.state().head.0.checked_add(1).map(Lsn).ok_or_else(missing_rotation)?;
+            let generation = self.rotation_plan(self.state().generation, cut)?.next_generation();
+            self.stream.keys.create(generation.generation).await?;
+            self.append_control_in_generation(tenure, generation.generation, Record::Announce(newest.announce)).await?;
             self.finish_key_rotation().await?.ok_or_else(missing_rotation)
+        }).await
+    }
+
+    /// Destroys the generation the last rotation retired, under the reclamation grant that condemns it; repeatable.
+    /// Refuses while a retained root or a fork child's pinned root may still name pages or records sealed under it.
+    pub async fn destroy_retired_generation(&mut self, grant: &DestructionGrant) -> Result<RotationReceipt> {
+        Box::pin(async move {
+            self.refresh().await?;
+            let receipt = self.finish_key_rotation().await?.ok_or_else(|| Anomaly::incorrect(
+                "rtdb/no-retired-generation", "No key rotation has retired a generation"))?;
+            let mut armed = self.writer.as_ref().and_then(|writer| writer.rotation).ok_or_else(no_writer)?;
+            if !armed.destroyed {
+                let old = armed.retirement.generation();
+                let named = self.state().announces.iter()
+                    .flat_map(|(previous, newest)| previous.iter().chain([newest]))
+                    .any(|announced| announced.announce.keys.contains(&old));
+                if named {
+                    return Err(rotation_busy("A retained root still names the retired generation; flush first"));
+                }
+                let database = self.options.database;
+                if ForkMarker::all(&self.store).await?.iter()
+                    .any(|(_, marker)| marker.parent == database && Lsn(marker.pin.at) < armed.cut)
+                {
+                    return Err(rotation_busy("A fork child pins a root sealed under the retired generation"));
+                }
+                armed.retirement.destroy(&self.stream.keys, grant, (self.clock)().0).await?;
+                armed.destroyed = true;
+                self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
+            }
+            Ok(receipt)
         }).await
     }
 
@@ -94,7 +131,7 @@ impl MultiDatabase {
             .await?;
         }
         let keys = self.stream.keys.clone();
-        let mut armed = match self
+        let armed = match self
             .writer
             .as_ref()
             .and_then(|writer| writer.rotation)
@@ -111,8 +148,8 @@ impl MultiDatabase {
                         (observation.observed_at, retirement)
                     }
                     None => {
-                        // Sample only after seeing KeyRotate commit. Persist the observation
-                        // before arming the KMS so successors use the original deadline.
+                        // Sample only after seeing KeyRotate commit, and persist the observation so successors keep
+                        // the original deadline.
                         let observed_at = self.upper();
                         let retirement = plan.retirement(observed_at)?;
                         self.append_control(tenure, Record::KeyRetirement {
@@ -127,7 +164,6 @@ impl MultiDatabase {
                 };
                 self.require_authority(tenure)?;
                 self.token_keys.install(&keys, rotation.generation).await?;
-                retirement.arm(&keys).await?;
                 if !rotation.retirement_armed {
                     self.append_control(tenure, Record::KeyRetirement {
                         generation: rotation.generation,
@@ -141,17 +177,12 @@ impl MultiDatabase {
                 let armed = ArmedRotation {
                     cut: rotation.cut,
                     retirement,
-                    destroyed: false,
+                    destroyed: keys.destroyed(retirement.generation().generation).await?,
                 };
                 self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
                 armed
             }
         };
-        if !armed.destroyed && (self.clock)().0 >= armed.retirement.unreadable_by() {
-            armed.retirement.destroy(&keys).await?;
-            armed.destroyed = true;
-            self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
-        }
         Ok(Some(RotationReceipt {
             generation: rotation.generation,
             announce: rotation.cut,
@@ -196,10 +227,7 @@ impl MultiDatabase {
 
     fn rotation_plan(&self, old: u64, cut: Lsn) -> Result<ErasurePlan> {
         ErasurePlan::new(
-            Generation {
-                database: self.options.database,
-                number: old,
-            },
+            self.stream.keys.name(old),
             cut.0,
             self.stream.quiet_micros(),
             self.options.drift_micros as u64,

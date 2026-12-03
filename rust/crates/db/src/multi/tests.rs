@@ -103,13 +103,58 @@ impl Cell {
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
+fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::DestructionGrant {
+    use rtdb_storage::reclaim::kernel::{
+        EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
+    };
+    struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
+    impl SourceWatermarks for Empty {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
+    }
+    impl Edges for Empty {
+        fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
+    }
+    let producer = rtdb_types::kernel::Incarnation([99; 32]);
+    let name = Name::Key(generation);
+    let initial = install(&State::new(generation.domain), 1).unwrap();
+    let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
+        .unwrap();
+    let released = release_allocation(&allocated, producer, &name).unwrap();
+    let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
+    rtdb_crypt::DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+}
+
 #[tokio::test]
-async fn a_domain_key_service_cannot_enable_multi_row_custody() {
+async fn rotation_moves_writes_to_the_next_generation_and_a_grant_destroys_the_old_one_after_its_deadline() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
-    let database = cell.writer(DATABASE, &log, 1).await;
-    assert!(!database.write_features().contains(&rtdb_tx::transact::ROW_CUSTODY));
-    assert_eq!(database.with_row_custody().err().unwrap().code, "rtdb/row-custody");
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    let receipt = writer.rotate_keys().await.unwrap();
+    assert_eq!((receipt.generation, writer.state().generation), (2, 2));
+    let (old, keys) = (writer.stream.keys.name(1), writer.stream.keys.clone());
+    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb/key-rotation-pending",
+        "the re-announced root still names the old generation");
+
+    for key in [2, 3] {
+        writer.transact(&put(key, key, "after")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+    }
+    cell.at(receipt.unreadable_by.0 - 1);
+    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb.store/key-retirement-early");
+    cell.at(receipt.unreadable_by.0);
+    assert_eq!(writer.destroy_retired_generation(&condemn(keys.name(2))).await.unwrap_err().code, "rtdb.store/key-grant");
+    writer.destroy_retired_generation(&condemn(old)).await.unwrap();
+    writer.destroy_retired_generation(&condemn(old)).await.unwrap();
+    assert!(keys.destroyed(1).await.unwrap());
+    assert!(!keys.destroyed(2).await.unwrap());
+    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "rows written before the rotation read from roots under the new generation");
+
+    let writer = writer.with_row_custody().unwrap();
+    assert!(writer.write_features().contains(&rtdb_tx::transact::ROW_CUSTODY));
 }
 
 #[tokio::test]

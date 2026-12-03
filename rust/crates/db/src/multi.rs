@@ -323,9 +323,9 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
         }
         let token_keys = Arc::new(StoredTokenKeys::new(
-            Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.database, 1,
+            Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), stream.keys.domain(), 1,
         ));
-        let tokens = TokenAuthority::new(options.database, Arc::new(stream.keys.clone()), token_keys.clone());
+        let tokens = TokenAuthority::new(options.database, Arc::clone(stream.keys.service()), stream.keys.domain(), token_keys.clone());
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits,
@@ -367,21 +367,27 @@ impl MultiDatabase {
 
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
 
-    /// Row custody needs deadline-armed key retirement, which a domain key service does not offer.
-    pub fn with_row_custody(self) -> Result<Self> {
-        Err(Anomaly::unsupported("rtdb/row-custody", "Multi row custody requires durable key retirement"))
+    /// Row erasure completes by rotating past the generation that sealed the erased rows and destroying it under a
+    /// reclamation grant; custody groups are generations of their own in the same key service.
+    pub fn with_row_custody(mut self) -> Result<Self> {
+        self.row_custody = true;
+        Ok(self)
     }
 
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
 
-    pub async fn finish_token_rotation(&mut self, generation: u64, unreadable_by: i64) -> Result<()> {
+    /// Token key `n` lives and dies with data generation `n`: `rotate_keys` installs the next one, and
+    /// `destroy_retired_generation` destroys both together.
+    pub async fn finish_token_rotation(&mut self, generation: u64, _unreadable_by: i64) -> Result<()> {
         self.refresh().await?;
         if self.state().generation < generation { return Err(no_writer()); }
-        self.token_keys.rotate(&self.stream.keys, generation, unreadable_by).await
+        self.token_keys.install(&self.stream.keys, generation).await.map(drop)
     }
 
-    pub async fn destroy_retired_token_key(&self, generation: u64) -> Result<()> {
-        self.token_keys.destroy_retired(&self.stream.keys, generation).await
+    /// Token keys retire with their data generation, which only a reclamation grant destroys.
+    pub async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
+        Err(Anomaly::unsupported("rtdb/token-key-destruction",
+            "A token key is destroyed with its data generation, under a reclamation grant (destroy_retired_generation)"))
     }
 
     pub fn incarnation(&self) -> [u8; 16] {
