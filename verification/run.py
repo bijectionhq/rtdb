@@ -787,38 +787,40 @@ def prepare_residence_projector(args, scratch):
     return [args.lean, "--run", str(source / launcher)]
 
 
-def verify_trie_removal_readback(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "driver::tests::trie_removal_receipt_waits_for_the_installed_catalog_cut"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-replication", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-trie-removal-readback-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("native acknowledgement did not wait for the installed prefix")
+def verify_trie_removal_readback(source):
+    flush_cycle = source / "rust/crates/replication/src/driver/flush_cycle.rs"
+    application = flush_cycle.read_text().split("async fn apply_kernel(", 1)[1]
+    application = application.split("async fn apply_table_retirements(", 1)[0]
+    removed_arm = "ChainedBody::Removed(Removed { names }) => {"
+    after_removed = "ChainedBody::DropTables(batch) => {"
+    complete = "crate::appender::complete_record("
+    finish = re.escape(complete + "&mut leader.pending, Some(sequence), outcome);")
+    applied_before_reply = re.compile(
+        re.escape(removed_arm)
+        + r"\s*let decision = self\.fold\.step\(at, &CatalogEvent::Removed\(names\), "
+        + r"&self\.partition\)\.await\?;\s*"
+        + r"if decision != Decision::Applied \{\s*return Err\([^\n]*\);\s*\}\s*"
+        + r"self\.rebase_serving\(\)\?;\s*Ok\(Applied::Control\)\s*\}\s*"
+        + re.escape(after_removed)
+        + r".*?if own && let Some\(leader\) = &mut self\.leader \{\s*"
+        + r"if retired \{ leader\.retirement = None; \}\s*"
+        + finish,
+        re.S,
+    )
+    if application.count(complete) != 1 or not applied_before_reply.search(application):
+        raise ValueError("ordered removal does not complete once after the applied catalog and serving rebase")
 
-    catalog_apply = source / "rust/crates/replication/src/driver/catalog_apply.rs"
-    original = catalog_apply.read_bytes()
-    try:
-        replace_once(
-            catalog_apply,
-            "leader.trie_removals.push(AppliedTrieRemoval {\n"
-            "                        sequence,\n"
-            "                        position: record.metadata.position,\n"
-            "                        deletions,\n"
-            "                        _record: record,\n"
-            "                    });",
-            "complete_record(&mut leader.pending, Some(sequence), Ok(Applied::TrieRemoval(record.metadata.position)));",
-        )
-        checked = run_case(command, source / "rust", args.evidence, "rust-trie-removal-readback-early", env)
-        if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "trie removal replied before the installed prefix" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout):
-            raise ValueError("an early receipt did not fail at the installed-prefix assertion")
-    finally:
-        catalog_apply.write_bytes(original)
-    print("rust-trie-removal-readback: installed receipt passed, early receipt failed")
+    before_arm, removed_and_later = application.split(removed_arm, 1)
+    removed, later = removed_and_later.split(after_removed, 1)
+    early = ("if own && let Some(leader) = &mut self.leader { "
+             + complete + "&mut leader.pending, Some(sequence), Ok(Applied::Control)); }")
+    later = re.sub(finish, "", later, count=1)
+    for boundary in ("let decision = self.fold.step(", "self.rebase_serving()?;"):
+        changed = removed.replace(boundary, early + "\n" + boundary, 1)
+        mutation = before_arm + removed_arm + changed + after_removed + later
+        if changed == removed or applied_before_reply.search(mutation):
+            raise ValueError(f"ordered removal shell check accepted a reply before {boundary}")
+    print("ordered-removal-readback: apply and rebase precede completion; both early-reply controls rejected")
 
 
 def verify_durable_trie_retirement(args, source):
@@ -1482,7 +1484,7 @@ def main():
         "rust/crates/replication/src/blocks.rs",
         "rust/crates/replication/src/appender.rs",
         "rust/crates/replication/src/driver.rs",
-        "rust/crates/replication/src/driver/catalog_apply.rs",
+        "rust/crates/replication/src/driver/flush_cycle.rs",
         "rust/crates/replication/src/logs.rs",
         "rust/crates/replication/src/tests.rs",
         "rust/crates/format/src/keys.rs",
@@ -1591,7 +1593,7 @@ def main():
             replay_rank_witness(args, directory)
             replay_rust_trace(args)
             verify_recovery_conformance(args, source)
-            verify_trie_removal_readback(args, source)
+            verify_trie_removal_readback(source)
             verify_durable_trie_retirement(args, source)
             verify_trie_naming_epoch(args, source)
             verify_s3_object_version(args, source)

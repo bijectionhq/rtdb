@@ -447,6 +447,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The interval area checks per-fragment admission.
   The historical catalog reclamation checks covered the latest block and last held sibling. link:https://github.com/bijectionhq/rtdb/commit/1e335516330c50dcfd0a8f0fbfae7dc21891524d[Original catalog proof handoff].
   The maintained collection law protects every object reachable from a live root. link:rtdb/RTDB/Reclaim/Collection.lean[Collection laws].
+  The ordered removal shell check requires catalog application and serving rebase before the writer completes its read-back acknowledgement.
+  Its controls move completion before each boundary.
+  The original native regression is preserved with its pre-cutover caller. link:https://github.com/bijectionhq/rtdb/blob/4659be2450e121c917bd809e69f3334223023730/rust/crates/replication/src/tests.rs#L622[Archived native removal regression]
   The tiered publication area checks that all four serving siblings for the same block exist before the catalog retires the parent.
   Recovery selection now chooses among ordered announcements and installs the exact admitted suffix. link:rtdb/RTDB/Recovery/Select.lean[Selection], link:rtdb/RTDB/Recovery/Install.lean[Installation].
   The earlier listing retry and local repair anchor checks remain recorded with their original inputs and controls. link:rtdb/evidence/W9-checkpoint-listing-retirement.md[Listing retirement], link:rtdb/evidence/W9-local-repair-anchor.md[Anchor proof].
