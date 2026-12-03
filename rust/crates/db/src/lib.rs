@@ -19,6 +19,7 @@ pub use multi::{
 };
 pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkFrom, ForkPoint, RestorableRange};
+pub use multi::roots::{ColdImage, ColdRoot, ForkRoot, RootRef, newest_root};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;

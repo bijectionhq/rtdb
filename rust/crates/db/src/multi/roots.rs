@@ -1,0 +1,270 @@
+//! Root objects and the root a `Cold` head names (SPEC r4 §3.1, §6.1, §9 Q16 and Q17).
+//!
+//! Every root a writer cuts is also an object `db/<db>/roots/<through>`, with `through` zero-padded to a fixed width so
+//! that the newest root of an awake database is the last name one listing returns.
+//! A root carries the position its image is exact at and the last masking position at or below it, from which the next
+//! segment's genesis takes its `masking_base`.
+
+use bytes::{Buf, BufMut, Bytes, BytesMut};
+use rtdb_format::journal::Record;
+use rtdb_lineage::Digest;
+use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_stream_journal::{Lsn, log::Next};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::Announce};
+use uuid::Uuid;
+
+/// The format of a root object and of a `Cold` head's root bytes (L8).
+const FORMAT: u8 = 1;
+
+const EMPTY: u8 = 0;
+const ROOT: u8 = 1;
+const FORK: u8 = 2;
+
+/// A root: the catalog its `announce` names, exact at `through`, with `last_masking` the newest masking position at or
+/// below `through`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootRef {
+    pub announce: Announce,
+    pub through: Lsn,
+    pub last_masking: Lsn,
+}
+
+/// A fork child's root: `parent`'s root announced at `at` with top-page digest `root`, read as of `cap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForkRoot {
+    pub parent: Uuid,
+    pub at: u64,
+    pub root: Digest,
+    pub cap: Option<Timestamp>,
+}
+
+/// What a `Cold` head's root bytes decode to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColdRoot {
+    /// A database created empty.
+    Empty,
+    Root(RootRef),
+    Fork(ForkRoot),
+}
+
+/// The value of a `Cold` head, and what `seal(Cold { root, through })` installs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColdImage {
+    pub root: Bytes,
+    pub through: Lsn,
+}
+
+impl ColdImage {
+    pub fn of(root: &ColdRoot) -> Result<Self> {
+        Ok(Self { root: root.encode()?, through: root.through() })
+    }
+
+    pub fn decode(&self) -> Result<ColdRoot> {
+        let root = ColdRoot::decode(&self.root)?;
+        if root.through() != self.through {
+            return Err(malformed("the head's through is not its root's"));
+        }
+        Ok(root)
+    }
+
+    pub fn next(&self) -> Next {
+        Next::Cold { root: self.root.clone(), through: self.through }
+    }
+}
+
+impl ColdRoot {
+    /// The position the database's own log continues after: a fork child's log starts empty.
+    pub fn through(&self) -> Lsn {
+        match self {
+            Self::Empty | Self::Fork(_) => Lsn(0),
+            Self::Root(root) => root.through,
+        }
+    }
+
+    pub fn encode(&self) -> Result<Bytes> {
+        let mut bytes = BytesMut::new();
+        bytes.put_u8(FORMAT);
+        match self {
+            Self::Empty => bytes.put_u8(EMPTY),
+            Self::Root(root) => {
+                bytes.put_u8(ROOT);
+                bytes.put_slice(&root.encode()?);
+            }
+            Self::Fork(fork) => {
+                bytes.put_u8(FORK);
+                bytes.put_slice(fork.parent.as_bytes());
+                bytes.put_u64(fork.at);
+                bytes.put_slice(&fork.root);
+                match fork.cap {
+                    Some(cap) => {
+                        bytes.put_u8(1);
+                        bytes.put_i64(cap.0);
+                    }
+                    None => bytes.put_u8(0),
+                }
+            }
+        }
+        Ok(bytes.freeze())
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut bytes = bytes;
+        require_format(&mut bytes)?;
+        let tag = take_u8(&mut bytes)?;
+        match tag {
+            EMPTY if bytes.is_empty() => Ok(Self::Empty),
+            ROOT => RootRef::decode_body(bytes).map(Self::Root),
+            FORK => {
+                if bytes.remaining() < 16 + 8 + 32 + 1 {
+                    return Err(malformed("a fork root is truncated"));
+                }
+                let mut parent = [0; 16];
+                bytes.copy_to_slice(&mut parent);
+                let at = bytes.get_u64();
+                let mut root = [0; 32];
+                bytes.copy_to_slice(&mut root);
+                let cap = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, 0) => None,
+                    (1, 8) => Some(Timestamp(bytes.get_i64())),
+                    _ => return Err(malformed("a fork root's cap is malformed")),
+                };
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cap }))
+            }
+            _ => Err(malformed("unknown root kind")),
+        }
+    }
+}
+
+impl RootRef {
+    fn encode(&self) -> Result<Vec<u8>> {
+        let announce = Record::Announce(self.announce.clone()).encode()?;
+        let mut bytes = Vec::with_capacity(16 + announce.len());
+        bytes.extend_from_slice(&self.through.0.to_be_bytes());
+        bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
+        bytes.extend_from_slice(&announce);
+        Ok(bytes)
+    }
+
+    fn decode_body(mut bytes: &[u8]) -> Result<Self> {
+        if bytes.remaining() < 16 {
+            return Err(malformed("a root is truncated"));
+        }
+        let through = Lsn(bytes.get_u64());
+        let last_masking = Lsn(bytes.get_u64());
+        let Record::Announce(announce) = Record::decode(bytes)? else {
+            return Err(malformed("a root names no announcement"));
+        };
+        if last_masking > through {
+            return Err(malformed("a root's last masking position is past its through"));
+        }
+        Ok(Self { announce, through, last_masking })
+    }
+
+    /// The root object's bytes.
+    pub fn object(&self) -> Result<Bytes> {
+        let mut bytes = vec![FORMAT];
+        bytes.extend_from_slice(&self.encode()?);
+        Ok(bytes.into())
+    }
+
+    pub fn from_object(bytes: &[u8]) -> Result<Self> {
+        let mut bytes = bytes;
+        require_format(&mut bytes)?;
+        Self::decode_body(bytes)
+    }
+}
+
+fn roots_prefix(db: Uuid) -> String {
+    format!("db/{db}/roots")
+}
+
+/// The root object's name: `through` in twenty decimal digits, so names sort as positions do.
+pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
+}
+
+/// Writes `root` as `db`'s root object at its `through`. A repeat with the same bytes is a completed retry.
+pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) -> Result<()> {
+    store.put(&root_key(db, root.through)?, root.object()?).await?;
+    Ok(())
+}
+
+/// The newest root object of `db`, found by one listing.
+pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<RootRef>> {
+    let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
+    let Some(newest) = listed.into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str())) else {
+        return Ok(None);
+    };
+    let root = RootRef::from_object(&store.get(&newest).await?)?;
+    if root_key(db, root.through)? != newest {
+        return Err(malformed("a root object is named for another position"));
+    }
+    Ok(Some(root))
+}
+
+impl super::MultiDatabase {
+    /// The newest masking position the log holds, which bounds the last masking position at or below any root.
+    pub(super) async fn last_masking(&self) -> Result<Lsn> {
+        Ok(self.stream.head_lin().await.map_err(crate::journal::journal_error)?.last_masking)
+    }
+}
+
+fn require_format(bytes: &mut &[u8]) -> Result<()> {
+    match take_u8(bytes)? {
+        FORMAT => Ok(()),
+        format => Err(Anomaly::unsupported("rtdb/root-format", format!("Root format {format} is not known to this node"))),
+    }
+}
+
+fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
+    if bytes.is_empty() {
+        return Err(malformed("a root is truncated"));
+    }
+    Ok(bytes.get_u8())
+}
+
+fn malformed(detail: &str) -> Anomaly {
+    Anomaly::fault("rtdb/root-malformed", format!("Malformed root: {detail}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::kernel::Pos;
+
+    use super::*;
+
+    fn announce(through: u64) -> Announce {
+        Announce {
+            through: Pos(through), root: [3; 32], codec: 1, keys: Vec::new(), chain: [4; 32], fold: [5; 32],
+            t_through: Timestamp(17),
+        }
+    }
+
+    #[test]
+    fn cold_roots_round_trip_through_their_head_bytes() {
+        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8) });
+        let fork = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cap: Some(Timestamp(5)) });
+        for cold in [ColdRoot::Empty, root, fork] {
+            let image = ColdImage::of(&cold).unwrap();
+            assert_eq!(image.decode().unwrap(), cold);
+        }
+    }
+
+    #[test]
+    fn root_names_sort_as_their_positions() {
+        let db = Uuid::from_u128(1);
+        let (nine, ten) = (root_key(db, Lsn(9)).unwrap(), root_key(db, Lsn(10)).unwrap());
+        assert!(nine.as_str() < ten.as_str());
+    }
+
+    #[tokio::test]
+    async fn the_newest_root_is_the_last_one_listed() {
+        let store = rtdb_store::MemoryStore::default();
+        let db = Uuid::from_u128(1);
+        for through in [9, 10, 100] {
+            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0) };
+            put_root(&store, db, &root).await.unwrap();
+        }
+        assert_eq!(newest_root(&store, db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
+    }
+}

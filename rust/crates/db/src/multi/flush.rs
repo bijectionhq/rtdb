@@ -220,7 +220,20 @@ impl MultiDatabase {
         let chain = self.chain_at(through).await?;
         let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        self.append_group(tenure, vec![Record::Announce(announce)]).await
+        let at = self.append_group(tenure, vec![Record::Announce(announce.clone())]).await?;
+        if let Err(error) = self.put_root_object(announce).await {
+            tracing::warn!(code = %error.code, "The root object of an announced root was not written; the next root names a newer one");
+        }
+        Ok(at)
+    }
+
+    /// Writes the root an applied `Announce` names as `db/<db>/roots/<through>`, exact at the position of its
+    /// `FlushCut`, with the newest masking position at or below it.
+    async fn put_root_object(&self, announce: Announce) -> Result<()> {
+        let through = self.state().coordinates.lsn(announce.through.0)?;
+        let last_masking = self.last_masking().await?.min(through);
+        let root = super::roots::RootRef { announce, through, last_masking };
+        super::roots::put_root(self.store.as_ref(), self.options.database, &root).await
     }
 
     async fn announce_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
