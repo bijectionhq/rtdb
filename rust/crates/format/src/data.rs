@@ -85,6 +85,10 @@ impl<'a> EventCoordinates<'a> {
             ord: self.ordinals.value(row),
         })
     }
+
+    pub fn piece_key(&self, row: usize, iid: Iid, valid_from: Timestamp) -> Result<PieceKey> {
+        Ok(PieceKey::new(iid, self.at(row)?, valid_from))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1313,6 +1317,26 @@ pub fn append_origins(batch: &OwnedBatch, origins: impl IntoIterator<Item = Opti
     batch.with_inserted_column(index, event_origin_field(), Arc::new(column), lease)
 }
 
+/// Stores the assigned ordinal for each row in the same order as the event batch.
+pub fn append_event_ordinals(batch: &OwnedBatch, ordinals: &[u64], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    let rows = batch.batch().num_rows();
+    if ordinals.len() != rows {
+        return Err(invalid("Each event row requires one assigned ordinal"));
+    }
+    if batch.batch().schema_ref().index_of(EVENT_ORDINAL_FIELD).is_ok() {
+        return Err(invalid("Event page already has an ordinal column"));
+    }
+
+    let bound = rows.checked_mul(std::mem::size_of::<u64>())
+        .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
+    let mut lease = memory.reserve(bound)?;
+    let column = UInt64Array::from(ordinals.to_vec());
+    Arc::get_mut(&mut lease).expect("unpublished ordinal column owns its reservation").shrink_to(column.get_array_memory_size())?;
+    let output = batch.with_appended_column(event_ordinal_field(), Arc::new(column), lease)?;
+    EventCoordinates::new(output.batch())?;
+    Ok(output)
+}
+
 pub const EVENT_POSITION_FIELD: &str = "_event_position";
 
 pub fn event_position_field() -> Field {
@@ -1614,6 +1638,31 @@ mod tests {
         assert!(early < later);
         assert!(later < PieceKey::new(iid, older, Timestamp(19)));
         assert!(PieceKey::new(Iid::MIN, older, Timestamp(25)) < early);
+    }
+
+    #[test]
+    fn event_coordinates_round_trip_assigned_ordinals_under_the_column_budget() -> Result<()> {
+        let system_time = Arc::new(TimestampMicrosecondArray::from(vec![6, 6]).with_timezone("UTC"));
+        let schema = Arc::new(Schema::new(vec![Field::new("_system_from", event_time_type(), false)]));
+        let source = RecordBatch::try_new(schema, vec![system_time]).map_err(invalid)?;
+        let source = OwnedBatch::new(source, &MemoryBudget::new(1 << 20))?;
+        let memory = MemoryBudget::new(4096);
+        assert!(append_event_ordinals(&source, &[0], &memory).is_err());
+        assert!(append_event_ordinals(&source, &[0, 1, 2], &memory).is_err());
+        assert!(append_event_ordinals(&source, &[u64::MAX, 1], &MemoryBudget::new(1)).is_err());
+
+        let output = append_event_ordinals(&source, &[u64::MAX, 1], &memory)?;
+        assert!(memory.used_bytes() > 0);
+        assert!(append_event_ordinals(&output, &[0, 1], &memory).is_err());
+        let coordinates = EventCoordinates::new(output.batch())?;
+        let first = coordinates.piece_key(0, Iid::MIN, Timestamp(20))?;
+        let second = coordinates.piece_key(1, Iid::MIN, Timestamp(10))?;
+        assert!(first < second);
+        assert_eq!(coordinates.at(0)?, Coord { t: Timestamp(6), ord: u64::MAX });
+        assert_eq!(coordinates.at(1)?, Coord { t: Timestamp(6), ord: 1 });
+        drop(output);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
     }
 
     #[test]
