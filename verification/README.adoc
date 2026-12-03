@@ -136,14 +136,14 @@ It requires a fresh output directory.
 BIJECTION_LOCAL_EXECUTION=owner-authorized VERUS_Z3_PATH=/path/to/z3 \
   "$HOME/code/lk-kernel-wave/heavy.sh" python3 verification/run.py \
   --lean /path/to/lean --verus /path/to/verus \
-  --java /path/to/java --tlc /path/to/tla2tools.jar --alloy /path/to/alloy.jar \
+  --java /path/to/java --tlc /path/to/tla2tools.jar \
   --openjml /path/to/openjml \
   --rust-boundary \
   --evidence /path/to/new-evidence-directory
 ----
 
-The local toolchain for this study is Lean 4.36.0, Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0, and TLC 2026.11.19.180144 and Alloy 6.2.0 with Java 21.0.13.
-The release runner dispatches the remaining Lean, TLC and Alloy cases.
+The registered legacy studies use Lean 4.36.0, Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0, and TLC 2026.11.19.180144 with Java 21.0.13.
+The release runner loads the active Lean, TLC, residence and SMT cases from the registry.
 The historical comparison evidence records its source revisions.
 Pass `--openjml` to check the Java merge called by the production Kotlin trie.
 The recorded run used OpenJML 21.0.29 with its bundled Z3 5.1.0.

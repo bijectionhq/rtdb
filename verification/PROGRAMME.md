@@ -22,8 +22,9 @@ Every agent works in RTDB (`github.com/bijectionhq/rtdb`), not Bijection, and fo
 
 - **Worktree:** one private worktree per agent, created from a fresh `git fetch origin main`. Peers land several commits an hour, so refetch before every milestone and before pushing.
 - **Authorization:** the owner authorized local proofs, tests and builds for this programme. Start every such command with `BIJECTION_LOCAL_EXECUTION=owner-authorized` as its first token; a leading `cd` makes the guard hook refuse.
-- **Toolchain** (already installed in `/private/tmp/rtdb-formal.QMjPSJsX`): Verus and Z3 under `verus/verus-arm64-macos/`, `tla2tools.jar`, `alloy.jar`, `apalache-0.63.0/`, mCRL2 under `mcrl2-202607.0/mCRL2.app/Contents/bin`, AutoHyper and dotnet 8 under `autohyper-c94722d1/`.
-  The legacy studies use Lean 4.36.0 and Java 21.
+- **Toolchain.** The kernel gate reads its pins from `verification/rtdb/tools.env`.
+  Registered legacy studies use the separate release runner and its Lean 4.36.0 toolchain.
+  Historical tool versions are recorded with their original evidence.
 - **Runner:** `verification/run.py` with tool paths, `--rust-boundary` and a fresh `--evidence` directory.
   The invocation and the targeted kernel replay commands are in `verification/README.adoc`.
   A full pass takes about an hour.
