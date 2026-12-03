@@ -92,12 +92,16 @@ On a durable Default Local installation, export selects a retained plain checkpo
 Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local directory to enable RestoreDeployment and ForkDeployment on that installation.
 The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
-The separate `rtdb-multi` image hosts directory-managed deployments.
+The separate `rtdb-multi` image runs the Multi cell processes: `node` and `worker` per pool, `ingress` and `reconcile` per cell (Logkeeper `docs/endgame/SPEC.md` revision 3, §6.1).
 Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node configuration in `--config FILE`; `rtdb-multi --help` lists every command and flag.
+A node holds a database only while the keepers admit its `Writer` claim on the database's log; there is no lease, directory record or activation authority (link:../../dev/doc/control-plane-cutover.md[control-plane cutover]).
 The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
-Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`; the image builds the `aws` feature that the issuance function needs.
-`--table` selects the cell directory, `dynamodb:NAME` in the image.
-A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, a cache directory and the peer address (`--peer ADDR`) on which it accepts verified ingress, admin and reconciler requests.
+Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, the cell's issuance function; the image builds the `aws` feature that it needs.
+The certificate names `{node, cell, pool, role}` and never a database; `ingress` and `reconcile` certificates are cell-wide and carry the reserved pool `*`.
+Renewal installs a new chain over the same key, so holders never release because of it.
+`--table` selects the cell's table (names, route hints, members, workers and due items), `dynamodb:NAME` in the image.
+A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from ingress, other nodes and the reconciler, role-checked over mutual TLS, and the zone peer cache port (`--peer-cache-port`, 3003 by default).
+`--history-window SECONDS` (7 days by default, at most 35) is the history window a create or fork uses when its request names none, and `--fork-depth N` (`D_fork`, 8 by default) bounds a fork's lineage depth.
 The node's own pgwire and Flight listeners bind loopback; clients reach them through `rtdb-multi ingress`.
 Use `remotes` to configure external sources.
 The Multi configuration accepts no standalone primary log, storage, catalog skips or Default serving and erasure settings.
@@ -106,9 +110,8 @@ For `node`, `worker` and `ingress` it first writes the secrets that ECS injects 
 For `node` and `worker` it also passes `RTDB_CONFIGURATION` as `--config` and, under ECS, the task's own address as `--advertise-host`.
 Each variable is optional, and a flag given on the command line overrides the one it derives.
 Supply the ingress TLS certificate and key as files through `--tls-certificate` and `--tls-private-key`.
-Use the Logkeeper keeper image for the journal processes and Logkeeper repair for keeper placement.
-Protocol 230 requires the Cargo-locked Logkeeper release with the v3 private wire and freshly commissioned keeper storage.
-See link:../../dev/doc/rtdb-multi-writer-driven.md[the hosted application journal configuration] for the independent activation binding and generation key vault.
+Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the journal: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
+Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 
 Use the link:../conformance/README.adoc[packaged client runner] against the produced image and manifest.
 Backend, fault, storage-interoperability, performance and rollback receipts remain separate release requirements in the matrix.

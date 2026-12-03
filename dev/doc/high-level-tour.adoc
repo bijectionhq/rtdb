@@ -125,12 +125,12 @@ This is a lifecycle in itself 😃
 
 RTDB's target uses the journal epoch as the application write fence in both modes.
 Default mode claims a sequenced term on the replica log.
-Multi claims a Logkeeper writer epoch, typically with a keeper-local quiet guard.
-The candidate applies through the claimed head and installs the epoch in the reclamation ledger before appending or serving as writer.
+Multi claims a Logkeeper `Writer` tenure on the database's log. The keepers alone decide: they grant the claim at once after the previous holder's `release`, or after the genesis `q_W` of quiet, and refuse it otherwise.
+There is no lease, guard, directory assignment or activation authority; route hints in the cell's table only say where to try first.
+The candidate installs from the newest announced root, applies through the claimed head, and only then appends or serves as writer.
 An acknowledgement follows read-back of its admitted batch.
-A directory assignment or a keeper clock observation can affect when work is attempted.
-A bounded serving lease controls stale admission and acknowledgement at declared-loss publication, and stale disclosure at an erasure deadline.
-See link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] for the progress bounds and activation contract.
+A holder closes its bounded serving view (Λ) and stops appending before it sends a release, and never serves again under a released tenure.
+See Logkeeper `docs/endgame/SPEC.md` (revision 3) for the design and link:control-plane-cutover.md[the control-plane cutover] for what RTDB implements.
 
 === JVM log processor
 

@@ -2,6 +2,7 @@
 
 This AWS module provisions a private Arrow Flight endpoint for RTDB nodes.
 In default mode it also runs one ECS service of RTDB nodes behind it.
+In multi mode it deploys one RTDB Multi cell instead; see <<Multi mode>>.
 Pin `image` to an immutable Linux ARM64 image by digest.
 Default mode runs the `rtdb` runtime image and needs the Kafka and S3 backends, such as the `all-backends` runtime image.
 
@@ -33,12 +34,50 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-Multi mode provisions the storage behind one `domainStorage` section and runs no node task of its own.
-The Multi services come from the module's control-plane files (`multi*.tf`).
+Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/endgame/SPEC.md` revision 3, §6.1).
+One module instance is one cell.
+The cell's Logkeeper journal is a separate Logkeeper `logkeeper-cluster` instance; pass its journal ID, its keepers' discovery domain and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
 Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
 Every caller passes it, in either mode, because the module declares it as a configuration alias.
 
+=== Processes
+
+The services run the `rtdb-multi` image, built with the `aws` and `dynamodb` features (link:../../../rust/release/README.adoc[release packaging]).
+
+* Per pool in `multi.pools`: a node service (`<pool>-node`) and a worker service (`<pool>-worker`), each with its own task role, `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, and CPU target tracking within the pool's `min` and `max`.
+* Per cell: an ingress service behind a public Network Load Balancer (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU; and a reconcile service with `reconcile.count` tasks, at least two, which run without election.
+
+A node holds a database only while Logkeeper's keepers admit its `Writer` claim on the database's log.
+Nothing in the cell decides that: there is no lease, directory record, placer or activation authority (link:../../../dev/doc/control-plane-cutover.md[control-plane cutover]).
+Ingress resolves a name in the table, tries the hinted holder, and otherwise asks the next candidate by rendezvous over the pool's members to activate it.
+The reconciler fires due items (deadlines, lifecycle steps, disposal and erasure obligations) and runs the read-only drill over `drill_names`; it never claims, appends, ends or deletes.
+Workers create and read objects but never delete them; only nodes collect.
+
+=== Identity
+
+When `multi.identity` is null (the default), the module creates the cell's identity (`multi_identity.tf`):
+
+* an AWS Private CA in short-lived mode with an EC P-256 key: `ca.type = "ROOT"` (the default, self-signed, for preview cells) or `"SUBORDINATE"`, signed by `ca.parent_arn`, the regional root;
+* the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root, behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
+
+The function maps the caller's task role to the certificate's `{cell, pool, role}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
+A pool role names its pool; the cell-wide roles `ingress` and `reconcile` carry the reserved pool `*`.
+Certificates never name a database, and there are no per-database credentials.
+Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate chain.
+A supplied `multi.identity` (function URL and ARN, CA ARN, optional trust PEM) replaces both; its resource policy must then admit the `multi_task_roles` output.
+
+=== Table
+
+Unless `multi.table` names an existing table, the module creates the cell's one DynamoDB table (`multi_table.tf`): key `pk` and `sk`, the sparse `due` index (`due_shard`, `due_at`), TTL on `ttl`, on-demand capacity, point-in-time recovery, and deletion protection unless `table_deletion_protection` is false.
+It holds the names (`name#`), the holders' route hints (`route#<pool>#`), the members (`member#<pool>#`), the domain's workers (`worker#<domain>#`) and the due items (`due#<domain>#`).
+IAM leading keys confine a pool's nodes to `name#*`, their own pool's `route#` and `member#` keys and the domain's `due#` keys, and its workers to their pool's `member#` and the domain's `worker#` keys.
+Name keys carry no pool, so any node of the cell may write any name item.
+Ingress and reconcile write nothing.
+
+=== Storage
+
+Every pool shares the cell's one storage domain, `multi.storage.domain`.
 The module creates:
 
 * a multi-Region symmetric KMS domain key in the primary region, with rotation enabled, and its replica in the recovery region;
@@ -48,25 +87,22 @@ The module creates:
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and object uploads that ask for any other encryption or key.
 Both key policies leave the keys to the account's IAM policies.
 The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: the key service refuses a key bucket that has ever had them, because a destroyed key generation must leave no readable copy.
-Grant the Multi services' roles object access to the buckets and use of both keys.
+Node, worker and reconcile roles get object access to the buckets and use of both keys; only the node roles may delete.
+Nodes read the Logkeeper archive bucket (`multi.logkeeper.archive_bucket`) and never write it: keepers write a log's archive root themselves.
 
-The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_name`, their `_arn` counterparts, `kms_key_arn` and `replica_kms_key_arn` give a node's `domainStorage` settings: `bucket`, `keyService.primaryBucket`, `keyService.replicaBucket`, `keyService.kmsKeyArn` and `keyService.replicaKmsKeyArn`.
-In default mode they are null.
-link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
+The module renders each process's `domainStorage` section from `multi.storage` and these resources; link:../../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference] describes it.
+A supplied `node_configuration_secret` must keep the same `domainStorage` section.
+The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_name`, their `_arn` counterparts, `kms_key_arn` and `replica_kms_key_arn` name the storage; in default mode they are null.
 
-Nodes accept verified peer requests on port 3001 within the node security group.
+=== Network
+
+Nodes accept peer requests on port 3001 from ingress, other nodes and the reconciler, over mutual TLS with role checks per request.
+Workers accept jobs from nodes on port 3002.
 Nodes and workers serve their disk caches to each other on port 3003 (`--peer-cache-port`), open only between the node and worker security groups; the listener admits the cell's `node` and `worker` certificates only.
 
-=== Removed Multi node task
+=== Applying over a pre-cutover Multi cluster
 
-The Multi ECS task definition and service, the `multi_cell`, `domain_storage` and `multi_configuration_secret` inputs, the node role's `cell` policy and the task's `RTDB_CONFIGURATION`, `RTDB_STORAGE_*` and `RTDB_KEY_*` environment are removed.
-The task definition and service now exist only in default mode, at `aws_ecs_task_definition.node[0]` and `aws_ecs_service.node[0]`; Terraform moves an existing default-mode instance there itself.
-A plan against an existing Multi cluster destroys its node task and service.
-
-=== Removed EFS keys volume
-
-Multi mode no longer creates the EFS keys file system, its mount targets, access point, security group and policies, and no longer mounts it into the task.
-The `native_dependent_custody` and `original_private_replay_approvals` inputs and the `native_dependent_custody_target` output are removed with it.
-The keys file system was created with `prevent_destroy`, so a plan against an existing Multi cluster fails until an operator removes it from state.
-Drop it with `terraform state rm 'module.<name>.aws_efs_file_system.keys[0]'` before applying, and then delete the file system, after taking any copy you need, outside Terraform.
-Terraform destroys the remaining keys resources itself.
+Preview cells are rebuilt at the cutover with no data carried over (SPEC OD-SP20), so a fresh state is the normal path.
+A plan against an older Multi state destroys its single Multi node task and service. The `multi_cell`, `domain_storage` and `multi_configuration_secret` inputs no longer exist; default mode's task definition and service move to `aws_ecs_task_definition.node[0]` and `aws_ecs_service.node[0]` by themselves.
+The old EFS key vault (`aws_efs_file_system.keys`) was created with `prevent_destroy`, so such a plan fails until you drop it from state with `terraform state rm 'module.<name>.aws_efs_file_system.keys[0]'` and delete the file system, after taking any copy you need, outside Terraform.
+Terraform destroys the remaining vault resources itself.

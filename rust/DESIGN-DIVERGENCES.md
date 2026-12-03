@@ -240,7 +240,7 @@ Any database that executes `rtdb.v1` writes produces framed records that upstrea
 **What differs.**
 A native write that consumes an offered clock slot waits for the local clock to reach the slot's reading, up to 1.5 seconds.
 The replica appender's serving-leader clock lease and its promotion gate have been removed.
-Multi's ordered journal has its own [writer clock lease](../dev/doc/ordered-bytes-store.adoc) for bounded-drift sampling across writer handoffs.
+Multi has no writer or receiver clock lease: its signed time is Logkeeper's `stamp`, which `f + 1` members of the region anchor-set ensemble sign over a fresh challenge.
 
 **Why.**
 Funded native operations can name the offered clock reading before submitting the write that consumes it.
@@ -325,7 +325,7 @@ Offline repair and active standalone compaction work out of the box without a li
 ### 2.6 Additional log backends and native Kafka Connect plugin model
 
 **What differs.**
-Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB supports Classic Logkeeper quorum logs and commissioned signed Logkeeper streams for native Multi.
+Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB supports Classic Logkeeper quorum logs and, for Multi, Logkeeper virtual logs: one log per database incarnation, written by the node whose `Writer` claim the keepers admitted.
 For Kafka, RTDB uses `librdkafka`, translates supported Java client properties, and refuses `transactional.id`.
 The native adapter supports Kerberos login, unsecured OAuthBearer login for development, and client-credentials OIDC with token refresh.
 For OIDC, list the exact token endpoint in `RTDB_KAFKA_OAUTHBEARER_ALLOWED_URLS` before opening a broker client.
@@ -339,7 +339,6 @@ RTDB rejects custom Java Kafka Connect converters, transforms and OAuth callback
 Built-in Connect pipelines gain schema-registry data-contract rules and DLQ support without a JVM.
 
 **Where in the code.**
-- `RC/logkeeper/src/`
 - `RC/journal-logkeeper/src/`
 - `RC/kafka/src/config.rs`
 - `RC/kafka/src/connect/converter.rs`

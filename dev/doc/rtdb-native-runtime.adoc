@@ -86,6 +86,15 @@ The holder plans and dispatches its compaction and artefact jobs to the domain's
 Enabling it turns off core dumps for the process and locks the cache's memory with `mlock`.
 If `mlock` fails, for example under a low `RLIMIT_MEMLOCK`, the cache stays off with a warning unless `swapEncrypted` declares the node's swap encrypted; raise the limit to at least `memoryBytes`, or encrypt swap and set `swapEncrypted: true`.
 With `spillPath`, entries evicted for space spill to that directory, up to `spillBytes`, sealed under a key that lives only in the process's memory; the directory is emptied at startup, and a restart leaves anything left there unreadable.
+Only nodes collect: a worker's task role may create and read objects, never delete them.
+Reads of the domain's immutable units (data files, artefacts, catalog pages and roots, erasure notices) go through the process's disk cache, then a same-zone peer's disk cache, then S3.
+`peerCache: {enabled, timeout}` (enabled by default, 50 ms) controls the peer step; a process with `enabled: false` neither asks peers nor serves them.
+Nodes and workers serve their caches on `--peer-cache-port` (3003 by default) to the cell's `node` and `worker` certificates only, and find their zone's peers through the member and worker items in the cell's table.
+
+Each database's history window (7 days by default, at most 35) lives in its own log as a folded `HistoryWindow` record.
+As-of reads reach any committed position whose system time is at or above the database's readable floor, `newest t_through − history window`, which only ever rises.
+Compaction keeps every row version superseded inside the window, so the window costs storage.
+Point-in-time restore and fork are as-of forks over the current root, never replays of the archive; until arbitrary-cut restore lands (endgame workstream EG-W4) they land only on a retained root.
 
 [[signed-time]]
 == Signed time
