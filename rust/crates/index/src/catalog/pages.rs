@@ -847,6 +847,18 @@ impl BoundedCatalog {
     }
 
     /// The table's first ordered retirement, available without reading its file pages.
+    /// Whether any table's file lifetimes still name one of `names`, as a `Removed` step reads them: a `Removed`
+    /// naming none changes no table.
+    pub fn names_any_life(&self, names: &[ObjectName]) -> std::result::Result<bool, CatalogRefusal> {
+        for table in self.tables.keys() {
+            let cat = self.table_cat(table)?;
+            if names.iter().any(|name| cat.life_of(name).is_some()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
         self.tables.get(table)?.scalars.retired
     }
@@ -1832,6 +1844,7 @@ mod tests {
         let removed = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap();
         let current = removed.load_resident(&table()).await.unwrap().unwrap();
         assert!(current.cat.life_of(&retired).is_none());
+        assert_eq!(removed.names_any_life(&[retired]), Ok(false), "a repeated removal changes nothing");
         assert!(!removed.is_resident(&live_table));
         assert_eq!(removed.at(), Pos(5));
     }

@@ -1,4 +1,4 @@
-use rtdb_stream_journal::log::TimeWitness;
+use rtdb_stream_journal::{Lsn, log::TimeWitness};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 /// The time interval a timed or funded write is decided on; the decision clock and timed admission share the one
@@ -20,7 +20,11 @@ pub struct WitnessedTime {
 #[derive(Default)]
 struct Witnessed {
     latest: Option<TimeWitness>,
+    /// `latest` is not yet in a committed entry: every entry sealed until one is folds it, so an entry withdrawn
+    /// after sealing loses nothing.
     unfolded: bool,
+    /// The lowest position an entry carrying `latest` was sealed at.
+    carried_at: Option<Lsn>,
 }
 
 impl WitnessedTime {
@@ -31,6 +35,16 @@ impl WitnessedTime {
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
         state.latest = Some(TimeWitness { lo, ..witness });
         state.unfolded = true;
+        state.carried_at = None;
+    }
+
+    /// The entries at `from..=through` committed: if one of them carried `latest`, it is folded.
+    pub(crate) fn committed(&self, from: Lsn, through: Lsn) {
+        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.carried_at.is_some_and(|at| from <= at && at <= through) {
+            state.unfolded = false;
+            state.carried_at = None;
+        }
     }
 
     /// Resumes from the newest interval replay found folded in the log, which no append of this writer has witnessed yet.
@@ -41,10 +55,14 @@ impl WitnessedTime {
         }
     }
 
-    /// The interval the next signed entry folds, once per append.
-    pub(crate) fn unfolded(&self) -> Option<TimeWitness> {
+    /// The interval an entry sealed at `at` folds: the newest, until an entry carrying it commits.
+    pub(crate) fn unfolded(&self, at: Lsn) -> Option<TimeWitness> {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        std::mem::take(&mut state.unfolded).then(|| state.latest.clone()).flatten()
+        if !state.unfolded {
+            return None;
+        }
+        state.carried_at = Some(state.carried_at.map_or(at, |carried| carried.min(at)));
+        state.latest.clone()
     }
 
     pub fn latest(&self) -> Option<TimeWitness> {
@@ -74,4 +92,31 @@ pub(crate) async fn fresh(stamps: &dyn StampSource) -> Result<SignedTime> {
         return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The stamp does not answer the drawn challenge"));
     }
     Ok(stamp)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_stream_journal::log::KeeperId;
+
+    use super::*;
+
+    fn witness(lo: i64, hi: i64) -> TimeWitness {
+        TimeWitness { lo, hi, acks: vec![(KeeperId(1), lo), (KeeperId(2), hi)] }
+    }
+
+    #[test]
+    fn a_witness_whose_entry_was_withdrawn_folds_into_the_next_and_the_lower_bound_never_falls() {
+        let time = WitnessedTime::default();
+        time.witnessed(witness(1_000, 1_200));
+        assert_eq!(time.unfolded(Lsn(5)), Some(witness(1_000, 1_200)));
+
+        // The entry at 5 was withdrawn: the one sealed in its place still carries the witness.
+        assert_eq!(time.unfolded(Lsn(5)), Some(witness(1_000, 1_200)));
+        time.committed(Lsn(5), Lsn(5));
+        assert_eq!(time.unfolded(Lsn(6)), None, "a committed entry folded it");
+
+        time.witnessed(witness(900, 1_300));
+        assert_eq!(time.latest().map(|latest| (latest.lo, latest.hi)), Some((1_000, 1_300)));
+        assert_eq!(time.unfolded(Lsn(6)).map(|folded| folded.lo), Some(1_000));
+    }
 }

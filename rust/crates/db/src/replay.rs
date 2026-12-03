@@ -650,17 +650,23 @@ impl Committed {
         self.root.as_ref().is_some_and(|root| lsn <= root.at)
     }
 
-    /// Whether `event` at `lsn` is a publication the root object this state opened from already folds. A flush root's
-    /// object names its `FlushCut`, and the flush's own publications follow that cut before its `Announce`: the catalog
-    /// decides them `AlreadyApplied`, and stepping them again would refuse. A later writer's publication is never
-    /// already applied, so a root object that was never announced skips nothing of its successor's.
+    /// Whether `event` at `lsn` is a catalog record the root object this state opened from already folds. A flush
+    /// root's object names its `FlushCut`, and the flush's own records follow that cut before its `Announce`: the
+    /// catalog decides a folded publication `AlreadyApplied`, which stepping again would refuse, and a folded removal
+    /// names no lifetime it still holds, which stepping again would only move the catalog's position for. A later
+    /// writer's record is never already folded, so a root object that was never announced skips nothing of its
+    /// successor's.
     fn folded_into_opened_root(&self, lsn: Lsn, event: &CatalogEvent) -> Result<bool> {
         if !self.opened_before_announce {
             return Ok(false);
         }
-        let at = Pos(self.coordinates.position(lsn)?);
-        Ok(matches!(self.transactions.head().catalog.step(at, event),
-            Err(rtdb_index::catalog::CatalogRefusal(rtdb_index::catalog::Decision::AlreadyApplied))))
+        let catalog = &self.transactions.head().catalog;
+        Ok(match event {
+            CatalogEvent::Removed(names) => !catalog.names_any_life(names)
+                .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
+            _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
+                Err(rtdb_index::catalog::CatalogRefusal(rtdb_index::catalog::Decision::AlreadyApplied))),
+        })
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
@@ -831,7 +837,7 @@ impl Committed {
                 self.generation
             }
             Record::Removed { names } => {
-                if !self.rooted_catalog(lsn) {
+                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &CatalogEvent::Removed(names.clone()))? {
                     self.step_catalog(lsn, CatalogEvent::Removed(names.clone()))?;
                 }
                 self.generation

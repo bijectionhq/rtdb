@@ -292,7 +292,7 @@ impl Stream {
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
-        let witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded());
+        let witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded(lsn));
         let plaintext = encode_entry(entry.epoch.0, witnessed.as_ref(), &record);
         let context = Context::Journal { lsn: lsn.0 };
         let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
@@ -349,6 +349,7 @@ impl Stream {
                         }
                         appended => appended.map_err(|error| log_error(error, epoch)),
                     }?;
+                    seat.witnessed.committed(at, appended.end);
                     seat.witnessed.witnessed(appended.witnessed);
                     appended.end
                 }
