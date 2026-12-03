@@ -109,7 +109,7 @@ The hosted replay sends an installed release from the directory floor to the exa
 Source and external transaction resolution request a store catalog hold before evaluation.
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
-**Start from:** `storage/src/{lease_decision,io_region}.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
+**Start from:** `storage/src/io_region.rs` and `storage/src/reclaim/ledger/authenticated.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
 
 **Open obligations:**
 
@@ -129,6 +129,9 @@ Goal: a recovery always finds a complete, readable root and the replica suffix i
 **Kernel target:** A certified recovery root covers its checkpoint image closure, the journal suffix above its cut and all associated key generations.
 The recovery fold admits the checkpoint from its ordered announcement.
 The writer trims only to the bound derived from the active roots and a covering announcement.
+The [authenticated head comparison](../rust/crates/storage/src/reclaim/ledger/authenticated.rs) can record ordered holds and releases with the applied head in one ledger revision.
+The comparison uses the exact previous head and the edges from the new applied prefix.
+A stale predecessor leaves the ledger unchanged.
 LF L19 follows from RL-9 and ER-9.
 The [Kafka replay header law](rtdb/RTDB/System/Default/ReplayHeader.lean) preserves the previous digest and last effective announcement position across an inert slot.
 The next effective frame must carry the exact replay header at its physical position.
