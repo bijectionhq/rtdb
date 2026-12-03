@@ -33,6 +33,16 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn register_tables(&self, tables: impl IntoIterator<Item = TableRef>) {
+        let head = self.driver.partition.value().head().unwrap();
+        let registry = head.snapshot.table_catalog().with_entries_for(tables).unwrap();
+        self.driver.partition.install_head(
+            Arc::new(head.catalog.with_table_catalog(Arc::new(registry))),
+            head.meta,
+            Arc::clone(head.snapshot.trie_catalog_ref()),
+        );
+    }
+
     fn install_current_format(&mut self) {
         let installed = self.driver.fold.meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
         self.driver.fold.install_meta(Arc::new(installed));
@@ -428,6 +438,7 @@ async fn db_op_applies_a_typed_retirement_batch_at_the_admitted_position() {
     fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
 
     let tables = [TableRef::new("public", "first"), TableRef::new("public", "second")];
+    fixture.register_tables(tables.clone());
     let as_of = Timestamp(42);
     let batch = DropTableBatch::new(tables.to_vec(), as_of).unwrap();
     let frame = ChainedReplicaFrame {
@@ -457,6 +468,8 @@ async fn db_op_legacy_retirement_uses_the_ordered_catalog() {
     use rtdb_types::kernel::Pos;
 
     let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    let tables = [TableRef::new("public", "first"), TableRef::new("public", "second")];
+    fixture.register_tables(tables.clone());
     fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
     let empty = ReplicaBody::TablesRetired(proto::TablesRetired { table_names: vec![], as_of_micros: None });
     fixture.driver.consume(raw(1, 1, 1, empty)).await.unwrap();
@@ -470,7 +483,7 @@ async fn db_op_legacy_retirement_uses_the_ordered_catalog() {
 
     let head = fixture.driver.partition.value().head().unwrap();
     let as_of = Timestamp(42);
-    for table in [TableRef::new("public", "first"), TableRef::new("public", "second")] {
+    for table in tables {
         assert_eq!(head.catalog.retirement(&table), Some(TableRetirement { at: Pos(3), as_of }));
         assert_eq!(head.snapshot.trie_catalog().retired_as_of(&table), Some(as_of));
     }
@@ -484,6 +497,8 @@ async fn db_op_writer_acknowledges_the_exact_typed_table_retirement() {
     use rtdb_types::kernel::Pos;
 
     let fixture = fixture(ReplicationConfig { idle_heartbeat: false, ..Default::default() }, 1 << 20).await;
+    let tables: Vec<_> = (0..400).map(|id| TableRef::new("public", format!("retired_table_{id:03}"))).collect();
+    fixture.register_tables(tables.iter().cloned());
     let partition = Arc::clone(&fixture.driver.partition);
     let mut status = fixture.handle.watch_status();
     let driver = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(fixture.driver.run()));
@@ -491,10 +506,13 @@ async fn db_op_writer_acknowledges_the_exact_typed_table_retirement() {
     tokio::time::timeout(timeout, status.wait_for(|status| matches!(status.role, Role::Leading(_))))
         .await.unwrap().unwrap();
 
-    let tables: Vec<_> = (0..400).map(|id| TableRef::new("public", format!("retired_table_{id:03}"))).collect();
     let requested = tables.iter().rev().chain(tables.first()).cloned().collect();
     let as_of = Timestamp(42);
     let term = fixture.handle.term().unwrap();
+    let before = fixture.logs.latest_replica_position().unwrap();
+    let unregistered = term.publish_retirements(vec![TableRef::new("public", "absent")], as_of).await.unwrap_err();
+    assert_eq!(unregistered.code, "rtdb.replication/unregistered-table-retirement");
+    assert_eq!(fixture.logs.latest_replica_position().unwrap(), before);
     tokio::time::timeout(timeout, term.publish_retirements(requested, as_of)).await.unwrap().unwrap();
 
     let records = fixture.replica.read_range(LogOffset(0), LogOffset(10)).await.unwrap();

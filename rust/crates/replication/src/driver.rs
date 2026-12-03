@@ -1177,8 +1177,17 @@ impl ReplicationDriver {
             }
             Command::Publish { publication, completion, .. } => self.enqueue_publication(publication, completion),
             Command::Remove { removed, completion, .. } => self.enqueue_removed(removed, completion),
-            Command::Retire { batch, completion, .. } =>
-                leader.enqueue_kernel(ChainedBody::DropTables(batch), Some(completion), &self.resolve.memory).map(|_| ()),
+            Command::Retire { batch, completion, .. } => {
+                let value = self.partition.value();
+                if batch.tables().iter().any(|table| value.table_catalog().entry(table).is_none()) {
+                    let _ = completion.send(Err(Anomaly::incorrect(
+                        "rtdb.replication/unregistered-table-retirement",
+                        "A retirement must name tables registered in the applied catalog",
+                    )));
+                    return Ok(());
+                }
+                leader.enqueue_kernel(ChainedBody::DropTables(batch), Some(completion), &self.resolve.memory).map(|_| ())
+            }
             Command::External { mut writer, system_time, token, completion, .. } => {
                 if !self.config.external_source {
                     let _ = completion.send(Err(Anomaly::incorrect("xtdb/not-external-source", "External writes require an external-source database")));
