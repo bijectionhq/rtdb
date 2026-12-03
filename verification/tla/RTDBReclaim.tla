@@ -20,6 +20,7 @@ present == state.present
 latePut == state.latePut
 grantEpoch == state.grantEpoch
 grantUnder == state.grantUnder
+orphanGrantEpoch == state.orphanGrantEpoch
 
 Names == {"old", "new", "shared", "orphan"}
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
@@ -54,7 +55,8 @@ Init ==
              present |-> Names,
              latePut |-> FALSE,
              grantEpoch |-> 0,
-             grantUnder |-> 0]
+             grantUnder |-> 0,
+             orphanGrantEpoch |-> 0]
 
 Seal ==
     /\ Profile \in {"turnover", "composition"}
@@ -92,6 +94,7 @@ CommitGrant ==
                                  !.version = @ + 1],
                          !.grantEpoch = attempt.epoch,
                          !.grantUnder = ledger.epoch,
+                         !.orphanGrantEpoch = IF "orphan" \in attempt.candidates THEN attempt.epoch ELSE @,
                          !.attempt = NoAttempt]
 
 DiscardGrant ==
@@ -116,7 +119,8 @@ Trim ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.floor = 1, !.version = @ + 1]]
 
 OpenReader ==
-    /\ Profile \in {"reader", "composition"}
+    /\ Profile \in {"turnover", "reader", "composition", "authority"}
+    /\ (Profile # "authority" \/ head = 0)
     /\ reader = "none"
     /\ Needs(0) \cap ledger.granted = {}
     /\ state' = [state EXCEPT !.reader = "open",
@@ -161,14 +165,18 @@ Collect(x) ==
     /\ (x \in Candidates \/ (Mutation = "grant-reachable" /\ x \notin ledger.granted))
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.granted = @ \cup {x}, !.version = @ + 1],
                          !.grantEpoch = ledger.epoch,
-                         !.grantUnder = ledger.epoch]
+                         !.grantUnder = ledger.epoch,
+                         !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
     /\ state' = [state EXCEPT !.present = present \ {x}]
 
+SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
+
 Settle(x) ==
-    /\ x \in ledger.granted \ (ledger.dead \cup present)
+    /\ Mutation # "withhold-settlement"
+    /\ SettlementDue(x)
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1]]
 
 LatePut ==
@@ -215,14 +223,25 @@ TypeOK ==
     /\ attempt.candidates \subseteq Names
     /\ grantEpoch \in 0..term
     /\ grantUnder \in 0..term
+    /\ orphanGrantEpoch \in 0..term
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
+RetainsAdmittedIO == io = "active" => Needs(0) \subseteq present
+ReaderDependenciesAvailable == (reader = "open" \/ io = "active") => Needs(0) \subseteq present
+CurrentGenerationAvailable == Needs(head) \subseteq present
 RecoveryKept == ledger.recovery # {} /\ \A c \in ledger.recovery : ledger.floor <= c
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
 
 EventuallySettled ==
     \A x \in Names : (<>[](x \notin ActualReach)) => (<>[](x \in ledger.dead \ present))
+
+SettlementEnabled == \A x \in Names : SettlementDue(x) => ENABLED Settle(x)
+
+SuccessorCannotFinish ==
+    [][ (ledger.epoch = 2 /\ orphanGrantEpoch = 1 /\
+          "orphan" \in ledger.granted \ ledger.dead) =>
+        "orphan" \notin state'.ledger.dead ]_Vars
 
 =============================================================================

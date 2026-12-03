@@ -61,6 +61,16 @@
       "violation": "RecoveryKept"
     },
     {
+      "name": "tlc-rtdb-reclaim-withhold-settlement",
+      "config": "verification/tla/RTDBReclaim-withhold-settlement.cfg",
+      "violation": "SettlementEnabled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-successor-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-successor-settlement-witness.cfg",
+      "violation": "action:SuccessorCannotFinish"
+    },
+    {
       "name": "tlc-rtdb-reclaim-ignore-fork",
       "config": "verification/tla/RTDBReclaim-ignore-fork.cfg",
       "violation": "NoGrantInReach"
