@@ -642,6 +642,28 @@ async fn a_fork_child_opens_from_its_log_genesis_alone() {
 }
 
 #[tokio::test]
+async fn a_fork_keeps_its_position_offset_after_reopening_past_its_first_record() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "parent")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.park().await.unwrap();
+    assert!(child.retained_floor().unwrap() > Lsn(1));
+    child_log.release(Epoch(1), None).await.unwrap();
+
+    let mut reopened = cell.writer(CHILD, &child_log, 2).await;
+    let receipt = reopened.transact(&put(3, 3, "after reopen")).await.unwrap();
+    let head = child_log.head_lin().await.unwrap().head;
+    assert_eq!(receipt.basis.position(), at + head.0);
+}
+
+#[tokio::test]
 async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_announces() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

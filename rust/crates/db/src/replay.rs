@@ -10,16 +10,15 @@ use rtdb_index::{
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, Cut, Lineage, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
-/// Maps journal positions to transaction positions.
-/// Without in-database restores every database starts its positions at its own journal, so the offset is fixed at zero; the type stays so positions and LSNs are never mixed up.
-#[derive(Clone, Copy, Default)]
+/// Maps virtual journal positions to application positions, starting at the parent cut for a fork.
+#[derive(Clone, Copy)]
 pub(crate) struct JournalCoordinates {
     pub(crate) offset: u64,
 }
@@ -205,6 +204,9 @@ impl Committed {
     fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<Announced>) -> Self {
         let announces = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
+        let coordinates = JournalCoordinates {
+            offset: head.meta.lineage().map_or(0, |lineage| lineage.predecessor.through.0),
+        };
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory)),
             floor,
@@ -218,7 +220,7 @@ impl Committed {
             retained_bytes: 0,
             retained_bytes_complete: true,
             rotation: None,
-            coordinates: JournalCoordinates::default(),
+            coordinates,
             store_purge_floor: 0,
             store_holds: StoreHolds::default(),
             holds: Holds::default(),
@@ -401,12 +403,12 @@ impl Committed {
         if root.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
-        let (head, coordinates) = match (&root, forked) {
-            (Some(root), _) => (crate::head::open(root.root, &root.announce, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?, None),
-            (None, Some((parent, pin))) => (crate::head::open_fork(stream.database, parent, pin, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?, Some(JournalCoordinates { offset: pin.at })),
-            (None, None) => (crate::head::empty(stream.database, catalogs), None),
+        let head = match (&root, forked) {
+            (Some(root), _) => crate::head::open(root.root, &root.announce, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?,
+            (None, Some((parent, pin))) => crate::head::open_fork(stream.database, parent, pin, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?,
+            (None, None) => crate::head::empty(stream.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(root) = &state.root {
@@ -415,8 +417,7 @@ impl Committed {
             let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
-        if let Some(coordinates) = coordinates {
-            state.coordinates = coordinates;
+        if state.root.is_none() && forked.is_some() {
             // The child's first cut writes its pages as a delta over the inherited catalog.
             state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
         }
@@ -613,7 +614,14 @@ impl Committed {
                 self.generation
             }
             Record::Forked { parent, at, root } => {
-                if lsn != Lsn(1) || self.coordinates.offset != *at {
+                let expected = Lineage {
+                    predecessor: Cut {
+                        incarnation: crate::head::incarnation(*parent),
+                        through: Pos(*at),
+                    },
+                    evidence: *root,
+                };
+                if lsn != Lsn(1) || self.transactions.head().meta.lineage() != Some(expected) {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
                 self.forked = Some((*parent, ForkPin { at: *at, root: *root }));
