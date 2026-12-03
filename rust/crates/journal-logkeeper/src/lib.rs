@@ -454,9 +454,18 @@ impl LogHandle {
     /// The one claim. Keepers grant it at once after a release (to this node
     /// or to nobody), after `q_W` of quiet otherwise, and refuse `Active`.
     /// Returns the head, including adopted records, or `Ended{size}` for a
-    /// terminal log. Use [`LogHandle::claim_serving`] to confirm a serving claim.
+    /// terminal log. An ambiguous claim can recover the latter from a
+    /// terminal linearizable view. Use [`LogHandle::claim_serving`] to
+    /// confirm a serving claim.
     pub async fn claim(&self, epoch: Epoch, kind: ClaimKind) -> Result<Lsn> {
-        self.journal().claim(self.stream, epoch, kind).await
+        let result = self.journal().claim(self.stream, epoch, kind).await;
+        if matches!(result, Err(JournalError::Unavailable))
+            && let Ok(head) = self.head_lin().await
+            && head.ended
+        {
+            return Err(JournalError::Ended { size: head.head });
+        }
+        result
     }
 
     /// Claims a Writer tenure and confirms that this session holds it on a
@@ -669,6 +678,63 @@ mod tests {
             )
             .await,
             Ok(Lsn(1))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ambiguous_claim_recovers_the_size_only_from_a_terminal_head() {
+        use crate::testing::{Call, Fault, FaultJournal};
+
+        let scope = test_scope("writers");
+        let node = NodeId(1);
+        let reference = MemoryJournal::default();
+        let caller = Principal::node([1; 32], node, scope.clone());
+        let journal = Arc::new(FaultJournal::new(Arc::new(reference.handle(caller))));
+        let keepers = Keepers::over(
+            journal.clone(),
+            JournalId(1),
+            node,
+            scope.clone(),
+            CellLimits {
+                q_cell_ms: 60_000,
+                quota_bytes: 1_048_576,
+                max_record_bytes: 4096,
+                max_batch_bytes: 65_536,
+            },
+        );
+        let genesis = keepers
+            .genesis(LogSpec {
+                nonce: 31,
+                writer_scope: scope.clone(),
+                reader_scope: scope,
+                quiet_ms: None,
+                config: StreamConfig {
+                    read_fanout: 1,
+                    ..StreamConfig::default()
+                },
+                durability: Durability::Quorum,
+                fork: None,
+            })
+            .unwrap();
+        let log = keepers.create(genesis).await.unwrap();
+        log.claim(Epoch(1), Tenure::Writer).await.unwrap();
+        let record = Record {
+            bytes: Bytes::from_static(b"record"),
+            masking: false,
+        };
+        let size = log.append(Epoch(1), Lsn(1), vec![record]).await.unwrap();
+
+        journal.inject(Call::Claim, Fault::Unavailable);
+        assert_eq!(
+            log.claim(Epoch(2), Tenure::Writer).await,
+            Err(JournalError::Unavailable)
+        );
+
+        log.end(Epoch(1), size, false).await.unwrap();
+        journal.inject(Call::Claim, Fault::Unavailable);
+        assert_eq!(
+            log.claim(Epoch(2), Tenure::Writer).await,
+            Err(JournalError::Ended { size })
         );
     }
 
