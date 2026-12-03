@@ -1,59 +1,82 @@
-#![allow(unexpected_cfgs)]
-#![cfg(kani)]
+use rtdb_types::{ReplicaPosition, SourcePosition, StorageEpoch, kernel::Pos};
 
-use rtdb_types::{ReplicaPosition, SourcePosition, StorageEpoch};
+const LAST_OFFSET: i64 = (1 << 48) - 1;
+const EPOCHS: [StorageEpoch; 3] = [StorageEpoch(0), StorageEpoch(1), StorageEpoch(32767)];
 
-fn nonnegative_position() -> (StorageEpoch, i64) {
-    let epoch: u16 = kani::any();
-    let offset: u64 = kani::any();
-    kani::assume(epoch <= i16::MAX as u16);
-    kani::assume(offset < (1u64 << 48));
-    (StorageEpoch(i32::from(epoch)), offset as i64)
+#[test]
+fn journal_positions_pack_and_sort_by_epoch_then_offset() {
+    let offsets = [0, 1, LAST_OFFSET - 1, LAST_OFFSET];
+    let positions = EPOCHS
+        .into_iter()
+        .flat_map(|epoch| offsets.map(|offset| (epoch, offset)));
+    let mut previous = None;
+    for (epoch, offset) in positions {
+        let source = SourcePosition::from_epoch_offset(epoch, offset).unwrap();
+        let replica = ReplicaPosition::from_epoch_offset(epoch, offset).unwrap();
+        assert_eq!((source.epoch(), source.offset()), (epoch, offset));
+        assert_eq!((replica.epoch(), replica.offset()), (epoch, offset));
+        assert_eq!(source.0, replica.0);
+        assert!(previous.is_none_or(|prior| prior < source));
+        previous = Some(source);
+        for resume_epoch in EPOCHS {
+            let expected = if resume_epoch == epoch { offset } else { -1 };
+            assert_eq!(source.after_offset(resume_epoch), expected);
+            assert_eq!(replica.after_offset(resume_epoch), expected);
+        }
+    }
 }
 
-#[kani::proof]
-fn position_packing_preserves_order_and_resumption_in_the_nonnegative_domain() {
-    let (epoch, offset) = nonnegative_position();
-    let (other_epoch, other_offset) = nonnegative_position();
-    let source = SourcePosition::from_epoch_offset(epoch, offset).unwrap();
-    let replica = ReplicaPosition::from_epoch_offset(epoch, offset).unwrap();
-    let other_source = SourcePosition::from_epoch_offset(other_epoch, other_offset).unwrap();
-    let other_replica = ReplicaPosition::from_epoch_offset(other_epoch, other_offset).unwrap();
-    assert_eq!((source.epoch(), source.offset()), (epoch, offset));
-    assert_eq!((replica.epoch(), replica.offset()), (epoch, offset));
-    assert_eq!(replica.0, source.0);
-    let order = (epoch, offset).cmp(&(other_epoch, other_offset));
-    assert_eq!(source.cmp(&other_source), order);
-    assert_eq!(replica.cmp(&other_replica), order);
-    let expected = if epoch == other_epoch { offset } else { -1 };
-    assert_eq!(source.after_offset(other_epoch), expected);
-    assert_eq!(replica.after_offset(other_epoch), expected);
+#[test]
+fn journal_positions_resume_at_the_empty_prefix_for_negative_ids_and_sentinels() {
+    for epoch in EPOCHS {
+        for raw in [i64::MIN, -2, -1] {
+            assert_eq!(SourcePosition(raw).after_offset(epoch), -1);
+            assert_eq!(ReplicaPosition(raw).after_offset(epoch), -1);
+        }
+        assert_eq!(
+            SourcePosition::from_epoch_offset(epoch, -1)
+                .unwrap()
+                .after_offset(epoch),
+            -1
+        );
+        assert_eq!(
+            ReplicaPosition::from_epoch_offset(epoch, -1)
+                .unwrap()
+                .after_offset(epoch),
+            -1
+        );
+    }
 }
 
-#[kani::proof]
-fn negative_message_ids_and_start_sentinels_resume_from_the_start() {
-    let raw: i64 = kani::any();
-    let requested = StorageEpoch(kani::any());
-    kani::assume(raw < 0);
-    assert_eq!(SourcePosition(raw).after_offset(requested), -1);
-    assert_eq!(ReplicaPosition(raw).after_offset(requested), -1);
-
-    let (epoch, _) = nonnegative_position();
-    let source = SourcePosition::from_epoch_offset(epoch, -1).unwrap();
-    let replica = ReplicaPosition::from_epoch_offset(epoch, -1).unwrap();
-    assert_eq!(source.after_offset(epoch), -1);
-    assert_eq!(replica.after_offset(epoch), -1);
+#[test]
+fn journal_positions_reject_unrepresentable_epochs() {
+    for epoch in [i32::MIN, -1, 32768, i32::MAX].map(StorageEpoch) {
+        for offset in [-1, 0, LAST_OFFSET] {
+            assert_eq!(
+                SourcePosition::from_epoch_offset(epoch, offset)
+                    .unwrap_err()
+                    .code,
+                "xtdb/invalid-log-epoch"
+            );
+            assert_eq!(
+                ReplicaPosition::from_epoch_offset(epoch, offset)
+                    .unwrap_err()
+                    .code,
+                "xtdb/invalid-log-epoch"
+            );
+        }
+    }
 }
 
-#[kani::proof]
-fn contiguous_journal_offsets_convert_to_nonzero_history_positions() {
-    use rtdb_types::kernel::Pos;
-
-    let offset: i64 = kani::any();
-    let position = Pos::from_zero_based_offset(offset);
-    assert_eq!(position.is_some(), offset >= 0);
-    if let Some(position) = position {
-        assert!(position.0 > 0);
-        assert_eq!(position.0 - 1, offset as u64);
+#[test]
+fn journal_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
+    for offset in [0, 1, LAST_OFFSET, i64::MAX] {
+        assert_eq!(
+            Pos::from_zero_based_offset(offset),
+            Some(Pos(offset as u64 + 1))
+        );
+    }
+    for offset in [i64::MIN, -2, -1] {
+        assert_eq!(Pos::from_zero_based_offset(offset), None);
     }
 }

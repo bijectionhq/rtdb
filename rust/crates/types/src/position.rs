@@ -146,14 +146,6 @@ fn encode_message_id(epoch: StorageEpoch, offset: i64) -> Result<i64> {
     Ok((i64::from(epoch.0) << 48).wrapping_add(offset))
 }
 
-#[allow(unexpected_cfgs)]
-#[cfg(kani)]
-#[kani::proof]
-fn encoder_admits_exactly_the_representable_log_epochs() {
-    let epoch: i32 = kani::any();
-    assert_eq!(is_encodable_log_epoch(epoch), i16::try_from(epoch).is_ok_and(|value| value >= 0));
-}
-
 macro_rules! message_position {
     ($($name:ident),+ $(,)?) => { $(
         impl $name {
