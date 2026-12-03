@@ -129,6 +129,9 @@ impl MultiDatabase {
             let announced = self.announce_root(tenure, hi).await?;
             self.trim_to_recovery_roots(tenure).await?;
             self.register_roots(tenure, None).await?;
+            if let Err(error) = self.reclaim_keys().await {
+                tracing::warn!(code = %error.code, "Key reclamation after a flush did not finish; the next flush retries it");
+            }
             Ok(Some(announced))
         }).await
     }

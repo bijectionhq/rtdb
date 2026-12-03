@@ -136,6 +136,20 @@ impl DomainStorage {
                 roots.extend(decode_roots(&bytes)?.1.into_iter().map(|(through, digest)| root_ref(inc, through, digest)));
             }
         }
+        let now = (self.options.clock)();
+        let ledgers = format!("data/{}/ledger", self.domain.as_str());
+        let mut leased = BTreeSet::new();
+        for object in store.list(Some(&ObjectKey::new(ledgers.clone())?)).await? {
+            let inc = object.key.as_str().strip_prefix(&ledgers).and_then(|rest| rest.split('/').nth(1));
+            if let Some(inc) = inc.and_then(|inc| Uuid::try_parse(inc).ok()) {
+                leased.insert(inc);
+            }
+        }
+        for inc in leased {
+            for root in self.ledger(inc)?.leased_roots(now).await? {
+                roots.push(root_ref(root.inc, root.through, root.digest));
+            }
+        }
         for (child, marker) in ForkMarker::all(&self.store).await? {
             // A fork that raced the child's disposal leaves a marker nothing will remove.
             if super::disposed(store, child).await? {

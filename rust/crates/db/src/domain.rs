@@ -6,6 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
+use rtdb_storage::{reclaim::key_ledger::{KeyLedger, SessionLease}, sealing::cipher::Cipher};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -42,6 +43,17 @@ pub struct DomainOptions {
     /// How long an object stays unreachable before collection deletes it; longer than any flush cut takes to name
     /// the files it wrote in a registered root.
     pub collection_grace: Duration,
+    /// Seals the domain's key ledgers; the cell's tenure key, so that only a holder of the domain writes grants.
+    pub ledger_cipher: Arc<Cipher>,
+    /// How long past its retirement deadline a key generation stays before the holder condemns it.
+    pub retired_generation_grace: Duration,
+}
+
+/// Passive: the key ledgers a residence writes, its database's and its key domain's.
+pub struct Ledgers {
+    pub(crate) database: KeyLedger,
+    pub(crate) domain: KeyLedger,
+    pub(crate) grace: Duration,
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
@@ -73,10 +85,29 @@ impl DomainStorage {
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
             stamps: Arc::clone(&self.options.stamps),
+            ledgers: Arc::new(Ledgers {
+                database: self.ledger(inc)?,
+                domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), Arc::clone(&self.options.ledger_cipher))?,
+                grace: self.options.retired_generation_grace,
+            }),
         };
         let keys = DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc));
         let stream = Stream::new(inc, options.stream, log, keys);
         MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock), tenure)
+    }
+
+    pub(crate) fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
+        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&self.options.ledger_cipher))
+    }
+
+    /// Registers or renews `session`'s lease on the roots and keys of `inc` it holds; collection and key destruction
+    /// respect it until it expires.
+    pub async fn lease_session(&self, inc: Uuid, session: [u8; 16], lease: SessionLease) -> Result<()> {
+        self.ledger(inc)?.lease(session, lease).await
+    }
+
+    pub async fn end_session(&self, inc: Uuid, session: [u8; 16]) -> Result<()> {
+        self.ledger(inc)?.end_lease(session).await
     }
 
     /// The residence of `inc` under the Writer tenure the caller claimed at `epoch`. A fork child's first holder

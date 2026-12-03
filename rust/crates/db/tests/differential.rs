@@ -84,7 +84,7 @@ async fn default_route() -> [(Documents, Documents); 2] {
 struct NoStamps;
 #[async_trait::async_trait]
 impl StampSource for NoStamps {
-    async fn stamp(&self) -> Result<SignedTime> {
+    async fn stamp(&self, _challenge: [u8; 32]) -> Result<SignedTime> {
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))
     }
 }
@@ -111,7 +111,9 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         memory: Arc::clone(&memory),
         buffers: Arc::clone(&buffers),
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
-        collection_grace: Duration::from_secs(60),
+collection_grace: Duration::from_secs(60),
+ledger_cipher: Arc::new(rtdb_storage::sealing::cipher::Cipher::new(&[7; 32]).unwrap()),
+retired_generation_grace: Duration::from_secs(1),
         stamps: Arc::new(NoStamps),
     };
     let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options);

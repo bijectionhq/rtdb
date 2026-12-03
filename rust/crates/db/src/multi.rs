@@ -25,6 +25,7 @@ use crate::{
 
 mod flush;
 mod funded;
+mod key_reclaim;
 pub(crate) mod fork;
 pub(crate) mod hold;
 mod pipeline;
@@ -41,6 +42,7 @@ pub use pipeline::WritePipeline;
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
+pub use key_reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
@@ -184,6 +186,7 @@ pub struct MultiOptions {
     pub buffers: Arc<rtdb_storage::cache::BufferPool>,
     /// Signed time, which admits timed Store writes.
     pub stamps: Arc<dyn crate::StampSource>,
+    pub ledgers: Arc<crate::domain::Ledgers>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

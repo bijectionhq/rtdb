@@ -23,6 +23,10 @@ pub(super) struct ArmedRotation {
 }
 
 impl ArmedRotation {
+    pub(super) fn retired_generation(&self) -> rtdb_types::kernel::KeyName {
+        self.retirement.generation()
+    }
+
     pub(super) fn pending_destruction_at(&self) -> Option<i64> {
         (!self.destroyed).then(|| self.retirement.unreadable_by())
     }
@@ -86,19 +90,7 @@ impl MultiDatabase {
                 "rtdb/no-retired-generation", "No key rotation has retired a generation"))?;
             let mut armed = self.writer.as_ref().and_then(|writer| writer.rotation).ok_or_else(no_writer)?;
             if !armed.destroyed {
-                let old = armed.retirement.generation();
-                let named = self.state().announces.iter()
-                    .flat_map(|(previous, newest)| previous.iter().chain([newest]))
-                    .any(|announced| announced.announce.keys.contains(&old));
-                if named {
-                    return Err(rotation_busy("A retained root still names the retired generation; flush first"));
-                }
-                let database = self.options.database;
-                if ForkMarker::all(&self.store).await?.iter()
-                    .any(|(_, marker)| marker.parent == database && Lsn(marker.pin.at) < armed.cut)
-                {
-                    return Err(rotation_busy("A fork child pins a root sealed under the retired generation"));
-                }
+                self.require_retired_unnamed(armed).await?;
                 armed.retirement.destroy(&self.stream.keys, grant, (self.clock)().0).await?;
                 armed.destroyed = true;
                 self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
@@ -189,6 +181,25 @@ impl MultiDatabase {
             unreadable_by: Timestamp(armed.retirement.unreadable_by()),
         }))
         }).await
+    }
+
+    /// Refuses while a retained root or a fork child's pinned root may still name pages or records sealed under the
+    /// retired generation.
+    pub(super) async fn require_retired_unnamed(&self, armed: ArmedRotation) -> Result<()> {
+        let old = armed.retirement.generation();
+        let named = self.state().announces.iter()
+            .flat_map(|(previous, newest)| previous.iter().chain([newest]))
+            .any(|announced| announced.announce.keys.contains(&old));
+        if named {
+            return Err(rotation_busy("A retained root still names the retired generation; flush first"));
+        }
+        let database = self.options.database;
+        if ForkMarker::all(&self.store).await?.iter()
+            .any(|(_, marker)| marker.parent == database && Lsn(marker.pin.at) < armed.cut)
+        {
+            return Err(rotation_busy("A fork child pins a root sealed under the retired generation"));
+        }
+        Ok(())
     }
 
     pub(super) fn require_armed_rotation(&self) -> Result<()> {

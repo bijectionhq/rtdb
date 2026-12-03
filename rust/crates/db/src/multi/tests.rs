@@ -67,7 +67,9 @@ impl Cell {
             memory,
             buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20)),
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
-            collection_grace: Duration::from_secs(60),
+    collection_grace: Duration::from_secs(60),
+    ledger_cipher: Arc::new(rtdb_storage::sealing::cipher::Cipher::new(&[7; 32]).unwrap()),
+    retired_generation_grace: Duration::from_secs(1),
             stamps: stamps.clone(),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
@@ -471,6 +473,52 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     assert_eq!(writer.admit_timed(Timestamp(100), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
     signed(90, 99);
     assert_eq!(writer.admit_timed(Timestamp(130), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
+}
+
+#[tokio::test]
+async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs_its_key() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    let key = vault.generation(group);
+    let lease = crate::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [key].into() };
+    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+
+    writer.retained_root(None).await.unwrap();
+    assert!(vault.check_readable(group).await.is_ok(), "a live session lease keeps the key");
+    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
+
+    cell.at(1_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group], "the lease expired");
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a repeat finds it settled");
+}
+
+#[tokio::test]
+async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_naming_it_goes() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    let receipt = writer.rotate_keys().await.unwrap();
+    let keys = writer.stream.keys.clone();
+    cell.at(receipt.unreadable_by.0 + 2_000_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the re-announced root still names it");
+
+    for key in [2, 3] {
+        writer.transact(&put(key, key, "after")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+    }
+    assert!(keys.destroyed(1).await.unwrap(), "the flush that dropped the last root naming it destroyed it");
+    assert!(!keys.destroyed(2).await.unwrap());
+    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
+    assert!(writer.tx_status(&[1; 16]).await.is_ok());
 }
 
 /// The offer a booking issues runs from the signed reading 2s to its cutoff 3s.
