@@ -137,6 +137,33 @@ theorem hidden_batch_preserves_projected_count (allows : Label → Bool) (cut : 
     projectedBatchCount allows cut (batch :: batches) = projectedBatchCount allows cut batches := by
   simp [projectedBatchCount, hidden]
 
+def projectedCoordinates (allows : Label → Bool) (cut : Nat)
+    (batches : List (LabelledBatch Label)) : Nat × Int :=
+  let count := projectedBatchCount allows cut batches
+  (count, Int.ofNat count)
+
+theorem projected_coordinates_preserved_across_hidden_interval (allows : Label → Bool)
+    (first last : Nat) (ordered : first ≤ last) (batches : List (LabelledBatch Label))
+    (hidden : ∀ batch ∈ batches,
+      first < batch.position → batch.position ≤ last → batch.labels.any allows = false) :
+    projectedCoordinates allows last batches = projectedCoordinates allows first batches := by
+  have same :
+      batches.filter (fun batch => decide (batch.position ≤ last) && batch.labels.any allows) =
+        batches.filter (fun batch => decide (batch.position ≤ first) && batch.labels.any allows) := by
+    apply List.filter_congr
+    intro batch member
+    by_cases earlier : batch.position ≤ first
+    · have later := Nat.le_trans earlier ordered
+      simp [earlier, later]
+    · by_cases later : batch.position ≤ last
+      · have invisible := hidden batch member (Nat.lt_of_not_ge earlier) later
+        simp [earlier, invisible]
+      · simp [earlier, later]
+  simp [projectedCoordinates, projectedBatchCount, same]
+
+example : projectedCoordinates (fun label => label == (1 : Nat)) 2
+    [⟨1, [1]⟩, ⟨2, [1]⟩] ≠ (1, 1) := by decide
+
 example : projectHistory (fun label => label == 1) ([[.put 2 7]] : List (List (Winner Nat Nat))) =
     projectHistory (fun label => label == 1) [] := by decide
 
@@ -152,5 +179,6 @@ example : ([[.put 2 7]] : List (List (Winner Nat Nat))).length ≠ 0 := by decid
 #print axioms hidden_erasure_preserves_admitted_observations
 #print axioms projected_batch_count_splits_at_flush
 #print axioms hidden_batch_preserves_projected_count
+#print axioms projected_coordinates_preserved_across_hidden_interval
 
 end RTDB.Read.Visibility
