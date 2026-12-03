@@ -799,14 +799,9 @@ impl Writer for NodeWriter {
         self.serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
     }
 
-    /// The residence still holds the seat its open installed but has no writer: storage's adapter handoff withdrew it.
-    /// Storage reports a writer recovering an interrupted write the same way (`Role::Follower`), so a recovering writer
-    /// whose segment was fenced is released rather than resealed, and the next request or the `awake` timer seals the
-    /// head onward.
+    /// Storage's adapter handoff fenced and withdrew this writer (`MultiDatabase::handed_off`).
     fn withdrawn(&self) -> bool {
-        self.serving.database().try_lock().is_ok_and(|database| {
-            matches!(database.role(), rtdb_db::Role::Follower) && database.head_version().is_some()
-        })
+        self.serving.database().try_lock().is_ok_and(|database| database.handed_off())
     }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {

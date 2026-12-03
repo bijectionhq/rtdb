@@ -361,7 +361,7 @@ pub struct MultiDatabase {
     /// The tenure this residence was opened under; `None` for a scratch residence, which never appends.
     tenure: Option<Tenure>,
     /// The head this residence writes under, once `open_writer` installed it.
-    seat: Option<seat::WriterSeat>,
+    seat: seat::Seating,
     /// The head register a reader's fresh reads query, once the control plane handed it over.
     fresh: Option<FreshProbe>,
     token_keys: Arc<StoredTokenKeys>,
@@ -435,7 +435,7 @@ impl MultiDatabase {
             store,
             clock,
             tenure: None,
-            seat: None,
+            seat: seat::Seating::Unseated,
             fresh: None,
             token_keys,
             tokens,

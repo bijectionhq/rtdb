@@ -8,7 +8,7 @@ use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Incarnation};
 
-use super::{MultiDatabase, Role, no_writer};
+use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the journal it appends to and its tenure epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +86,10 @@ impl MultiDatabase {
     }
 
     /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and announces
-    /// the head, then withdraws this residence's writer so no submission bound to the departing epoch applies here
-    /// again. The successor claims its epoch through the cell lifecycle, as [`AdapterHandoff`] describes.
+    /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
+    /// residence's writer so no submission bound to the departing epoch applies here again. The successor claims its
+    /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
+    /// than after the keepers find this writer silent. The residence is then [`MultiDatabase::handed_off`].
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.refresh().await?;
         let epoch = match self.role() {
@@ -98,10 +100,14 @@ impl MultiDatabase {
             return Err(fenced(Some(epoch)));
         }
         self.park().await?;
+        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
         let cut = self.head().cut();
-        let version = self.seat.ok_or_else(no_writer)?.version.0;
-        let last_writer = self.stream.seat().ok_or_else(no_writer)?.segment.genesis.writer;
+        let version = self.seat.held().ok_or_else(no_writer)?.version.0;
+        let last_writer = seat.segment.genesis.writer;
+        self.tenure = None;
         self.withdraw_writer();
+        self.seat = Seating::HandedOff;
         Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }

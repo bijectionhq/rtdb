@@ -94,6 +94,26 @@ pub(crate) struct WriterSeat {
     pub(crate) opened: Lsn,
 }
 
+/// Where this residence stands on the head register, as a writer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Seating {
+    /// Not seated: a scratch residence, or one whose seat a move or a park ended.
+    Unseated,
+    Seated(WriterSeat),
+    /// An adapter handoff fenced this residence's segment and withdrew its writer. The head still names the segment
+    /// until a successor's claim seals over it; only [`MultiDatabase::open_writer`] here leaves this state.
+    HandedOff,
+}
+
+impl Seating {
+    pub(crate) fn held(self) -> Option<WriterSeat> {
+        match self {
+            Self::Seated(seat) => Some(seat),
+            Self::Unseated | Self::HandedOff => None,
+        }
+    }
+}
+
 impl MultiDatabase {
     /// Installs this residence as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
@@ -126,7 +146,7 @@ impl MultiDatabase {
             log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
-        self.seat = Some(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
+        self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
         self.clear_exact_mirror();
         let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
         self.install_committed(state);
@@ -158,7 +178,13 @@ impl MultiDatabase {
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
-        self.seat.map(|seat| seat.version)
+        self.seat.held().map(|seat| seat.version)
+    }
+
+    /// An adapter handoff ([`MultiDatabase::adapter_handoff`]) fenced this residence's segment and withdrew its writer,
+    /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
+    pub fn handed_off(&self) -> bool {
+        matches!(self.seat, Seating::HandedOff)
     }
 }
 

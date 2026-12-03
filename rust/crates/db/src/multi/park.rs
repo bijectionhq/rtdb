@@ -17,7 +17,7 @@ use super::{
     flush::{CutUpload, Trigger},
     no_writer,
     roots::{ColdImage, ColdRoot, RootRef, put_root},
-    seat::log_anomaly,
+    seat::{Seating, log_anomaly},
 };
 
 /// How many times a park folds a tail a second fencer recovered past its root before it gives up.
@@ -41,7 +41,7 @@ impl MultiDatabase {
         self.refresh().await?;
         let tenure = self.authority()?;
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
-        let opened = self.seat.ok_or_else(no_writer)?.opened;
+        let opened = self.seat.held().ok_or_else(no_writer)?.opened;
         self.parking = true;
         let parked = async {
             while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
@@ -66,7 +66,7 @@ impl MultiDatabase {
         let (end, _) = fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
         self.tenure = None;
         self.withdraw_writer();
-        self.seat = None;
+        self.seat = Seating::Unseated;
         Ok(end)
     }
 
@@ -76,13 +76,13 @@ impl MultiDatabase {
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
-        let writer = self.seat.ok_or_else(no_writer)?;
+        let writer = self.seat.held().ok_or_else(no_writer)?;
         let tenure = Tenure { epoch: rtdb_stream_journal::Epoch(writer.version.0) };
         let (mut cold, mut chain) = (parked.cold, parked.chain);
         for _ in 0..SEAL_ATTEMPTS {
             match seat.log.seal(writer.db, writer.version, cold.next(chain, Vec::new())).await {
                 Ok(head) => {
-                    self.seat = None;
+                    self.seat = Seating::Unseated;
                     return Ok(head);
                 }
                 Err(LogError::TailBeyondRoot { .. }) => {
@@ -188,7 +188,7 @@ impl MultiDatabase {
 /// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
 /// identities `log`'s verifier admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum
 /// signed could drop a record.
-fn fenced_end(log: &dyn Log, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+pub(super) fn fenced_end(log: &dyn Log, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum of signed replies");
     match certificate.check(segment, log.verifier()) {
         Ok((end, chain, true)) => Ok((end, chain)),

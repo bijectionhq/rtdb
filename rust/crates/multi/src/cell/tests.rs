@@ -1360,10 +1360,8 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
 // -------------------------------------------------------------------------------------------------
 // The adapter handoff: the successor's claim
 
-/// Storage's `adapter_handoff` on `node`, the writer of `db`: it withdraws the writer and replies the head version
-/// its seat stands at and its key (the successor's epoch is that version + 1). It also fences its own segment, as
-/// `fence_for_move` does, so the successor's seal need not wait out `q`: storage's handoff does not fence yet, and
-/// without it the claim is refused `NotSilent` until the keepers find the withdrawn writer silent.
+/// Storage's `adapter_handoff` on `node`, the writer of `db`: it fences its own segment, withdraws the writer and
+/// replies the head version its seat stands at and its key (the successor's epoch is that version + 1).
 async fn hand_off(storage: &FakeStorage, node: &Node, db: Db) -> (HeadVersion, WriterKey, SegmentRef) {
     let current = head(&node.log, db).await;
     let Head::Hot { writer, .. } = &current.head else { panic!("not awake") };

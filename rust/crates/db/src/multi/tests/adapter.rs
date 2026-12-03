@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use rtdb_stream_journal::log::{DbId, HeadVersion, Log, Next};
 use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_types::ADAPTER_FENCED;
@@ -106,6 +107,43 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
         "the successor's seal over the version the handoff names installs the epoch after it");
     assert_ne!(handed.last_writer, [0; 32]);
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
+}
+
+#[tokio::test]
+async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    assert!(!writer.handed_off());
+
+    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
+    assert!(writer.handed_off());
+    let head = cell.logs.head(DATABASE).await.unwrap();
+    assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
+    let segment = head.head.segment().expect("awake");
+    assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
+    assert!(writer.transact(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
+
+    let claimed = cell.logs.handle(2)
+        .seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(2) }).await
+        .expect("the successor's seal does not wait for the keepers to find the old writer silent");
+    assert_eq!(claimed.version, HeadVersion(handed.version + 1));
+    assert!(writer.handed_off(), "a successor's claim elsewhere leaves this residence handed off");
+}
+
+#[tokio::test]
+async fn a_writer_woken_again_on_a_handed_off_residence_is_no_longer_handed_off() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
+
+    let log: Arc<dyn Log> = Arc::new(cell.logs.handle(1));
+    let sealed = log.seal(DbId(DATABASE), HeadVersion(handed.version), Next::Hot { writer: LogCell::key(1) }).await.unwrap();
+    let won = Won::failover(log, cell.store.as_ref(), DbId(DATABASE), sealed).await.unwrap();
+    writer.open_writer(won).await.unwrap();
+    assert!(!writer.handed_off());
+    assert_eq!(writer.role(), Role::Writer(rtdb_stream_journal::Epoch(handed.version + 1)));
 }
 
 #[tokio::test]
