@@ -1779,6 +1779,8 @@ pub(crate) struct ScanCursor {
     completed_evidence: Option<ProjectionEvidence>,
     database: String,
     source: String,
+    /// The files the scanned partitions read under a fork's cap, whose accelerators stand aside until they are rewritten.
+    restoring_indexes: u64,
     memory: Arc<MemoryBudget>,
     join_iid_evidence: Option<crate::pushdown::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
@@ -1889,7 +1891,7 @@ impl ScanCursor {
                     let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
                     if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
                     let request = crate::ScanRequest { snapshot, bounds, verifier, ..request };
-                    for accelerator in context.accelerators_for(request.database)? {
+                    for accelerator in context.accelerators_for(request.database, request.snapshot)? {
                         if let Some(source) = accelerator.rank_source(request).await? { return Ok(Some(source)); }
                     }
                     Ok(None)
@@ -1917,7 +1919,7 @@ impl ScanCursor {
             let (partition, counts) = async move {
                 let mut parts = VecDeque::new();
                 let bounds = bounds(scan, snapshot, execution).await?;
-                let accelerators = execution.context.accelerators_for(name)?;
+                let accelerators = execution.context.accelerators_for(name, snapshot)?;
                 let mut ranking = ranking.clone();
                 // An unsatisfiable SQL interval leaves an explicit empty scan.
                 let mut candidate_iids = restricted_iids.filter(|_| scan.iids.is_none()).cloned();
@@ -2063,8 +2065,12 @@ impl ScanCursor {
             parts.extend(partition);
             verified_counts.add(counts);
         }
-        Ok(Self { parts, fragmenter, completed: verified_counts, completed_evidence: None, database: name, source, memory: Arc::clone(&execution.context.memory),
-            join_iid_evidence, _reservation: reservation })
+        let restoring_indexes = if accelerate && !execution.context.accelerators.is_empty() {
+            database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
+                .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
+        } else { 0 };
+        Ok(Self { parts, fragmenter, completed: verified_counts, completed_evidence: None, database: name, source, restoring_indexes,
+            memory: Arc::clone(&execution.context.memory), join_iid_evidence, _reservation: reservation })
     }
 }
 
@@ -2214,7 +2220,7 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
         candidate_iids: None, constants,
         verifier: &verifier, partitions: &database.partitions,
     };
-    for accelerator in context.accelerators_for(request.database)? {
+    for accelerator in context.accelerators_for(request.database, request.snapshot)? {
         if let Some(output) = accelerator.ordered(&request, window.clone(), projection).await? {
             return Ok(Some(output));
         }
@@ -2583,7 +2589,7 @@ impl ScanVerifier<'_> {
         let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         if resolved.is_none() {
             if let Some(pages) = &pages { pages.clear(); }
-            for accelerator in execution.context.accelerators_for(request.database)? {
+            for accelerator in execution.context.accelerators_for(request.database, request.snapshot)? {
                 resolved = accelerator.point_rows(&request, iids).await?;
                 if resolved.is_some() { break; }
             }
@@ -3028,7 +3034,7 @@ impl ScanVerifier<'_> {
             if reused_position(evaluated.id).is_some() { continue; }
             let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
             let live = if query.is_none() { None } else {
-                self.execution.context.accelerators_for(database)?.find_map(|accelerator| accelerator.live_search_terms(&request, &evaluated.column, evaluated.analyzer))
+                self.execution.context.accelerators_for(database, self.partition)?.find_map(|accelerator| accelerator.live_search_terms(&request, &evaluated.column, evaluated.analyzer))
             };
             matches.insert(evaluated.id, (&evaluated.column, query, live));
         }
@@ -3068,6 +3074,9 @@ impl BatchCursor for ScanCursor {
         }
         span.attribute("scan_db", rtdb_plan::TraceValue::Text(&self.database));
         span.attribute("scan_source", rtdb_plan::TraceValue::Text(&self.source));
+        if self.restoring_indexes != 0 {
+            span.attribute("scan_restoring_indexes", rtdb_plan::TraceValue::Unsigned(self.restoring_indexes));
+        }
         if let Some(evidence) = evidence {
             OperatorCounter::ScanDecodedBytes.record(span, evidence.decoded_bytes);
             OperatorCounter::ScanGatheredBytes.record(span, evidence.gathered_bytes);

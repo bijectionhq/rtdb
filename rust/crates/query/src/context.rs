@@ -662,12 +662,13 @@ impl QueryContext {
         self
     }
 
-    pub(crate) fn accelerators_for<'a>(&'a self, database: &str)
+    /// The accelerators a scan of `partition` of `database` may consult.
+    pub(crate) fn accelerators_for<'a>(&'a self, database: &str, partition: &Snapshot)
         -> Result<impl Iterator<Item = &'a Arc<dyn crate::ScanAccelerator>> + Clone + use<'a>> {
         let admitted = self.catalog.read_admission(database)?.is_some();
         // A derived index answers from every event of its files, so a fork reading an ancestor's files under a cap
         // resolves them in the primary scan until compaction has rewritten them.
-        let capped = self.catalog.database_capture(database)?.snapshot().partitions.iter().any(|partition| partition.trie_catalog().fork_capped());
+        let capped = partition.trie_catalog().fork_capped();
         Ok(self.accelerators.iter().filter(move |accelerator| !capped && (!admitted || accelerator.supports_captured_admission())))
     }
 
@@ -1379,4 +1380,52 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     assert_eq!(Arc::strong_count(&delivery_owner), 1);
     assert_eq!(Arc::strong_count(&storage), 1);
     Ok(())
+}
+
+#[cfg(test)]
+mod accelerator_tests {
+    use rtdb_format::keys::TrieKey;
+    use rtdb_index::{CatalogTrie, PartitionState, TrieCatalog};
+    use rtdb_types::{Iid, kernel::Pos};
+
+    use super::*;
+
+    struct Index;
+
+    #[async_trait::async_trait]
+    impl crate::ScanAccelerator for Index {
+        async fn candidate_iids(&self, _: &crate::ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> { Ok(None) }
+    }
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    fn view(capped: &[bool]) -> Arc<TrieCatalog> {
+        let tries = capped.iter().zip(1..).map(|(capped, through)| {
+            CatalogTrie::notification(TrieKey::l0(Pos(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+        });
+        Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
+    }
+
+    fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
+        let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions, storage })]), false).unwrap();
+        QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
+            .with_accelerators(Arc::from([Arc::new(Index) as Arc<dyn crate::ScanAccelerator>]))
+    }
+
+    #[test]
+    fn a_partitions_accelerators_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
+        let empty = PartitionState::empty(rtdb_trie::TrieConfig::default()).unwrap().value().snapshot();
+        let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
+        let before = context(vec![first.clone(), second.clone()]);
+        assert_eq!(before.accelerators_for("xtdb", &first).unwrap().count(), 0, "a capped partition reads without its accelerators");
+        assert_eq!(first.trie_catalog().restoring_indexes().table(&docs()), 1);
+
+        let first = first.with_trie_catalog(view(&[false, false]));
+        let after = context(vec![first.clone(), second.clone()]);
+        assert_eq!(after.accelerators_for("xtdb", &first).unwrap().count(), 1, "the rewritten partition has its accelerators back");
+        assert_eq!(after.accelerators_for("xtdb", &second).unwrap().count(), 0, "the other partition waits for its own rewrites");
+        assert!(first.trie_catalog().restoring_indexes().is_empty());
+        assert_eq!(second.trie_catalog().restoring_indexes().remaining(), 2);
+    }
 }

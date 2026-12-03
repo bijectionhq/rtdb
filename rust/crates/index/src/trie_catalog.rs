@@ -258,6 +258,8 @@ struct TableTries {
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
     directory: std::sync::Arc<crate::entity_directory::DirectoryManifest>,
+    /// How many of the files [`TrieCatalog::with_live_tries`] installed are read under a fork's cap.
+    capped: usize,
 }
 
 impl TableTries {
@@ -399,19 +401,31 @@ pub struct TrieCatalog {
     tables: imbl::OrdMap<TableRef, Arc<TableTries>>,
     file_size_target: i64,
     naming_epoch: u64,
-    /// Whether any file in the view is read under a fork's cap: an access path that answers from a file's metadata or
-    /// a derived index, rather than resolving its events, stands aside while one is.
-    fork_capped: bool,
+}
+
+/// The files of one view read under a fork's cap, per table: while a view holds any, an access path that answers from
+/// a file's metadata or a derived index, rather than resolving its events, stands aside for the scans that read it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoringIndexes(BTreeMap<TableRef, usize>);
+
+impl RestoringIndexes {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    /// The capped files left across every table.
+    pub fn remaining(&self) -> usize { self.0.values().sum() }
+    /// The capped files left in `table`.
+    pub fn table(&self, table: &TableRef) -> usize { self.0.get(table).copied().unwrap_or(0) }
+    /// Each table with capped files left, and how many.
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, usize)> { self.0.iter().map(|(table, capped)| (table, *capped)) }
 }
 
 impl Default for TrieCatalog {
-    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024, naming_epoch: 0, fork_capped: false } }
+    fn default() -> Self { Self { tables: imbl::OrdMap::new(), file_size_target: 100 * 1024 * 1024, naming_epoch: 0 } }
 }
 
 impl TrieCatalog {
     pub fn new(file_size_target: i64) -> Result<Self> {
         if file_size_target <= 0 { return Err(invalid("Trie file size target must be positive")); }
-        Ok(Self { tables: imbl::OrdMap::new(), file_size_target, naming_epoch: 0, fork_capped: false })
+        Ok(Self { tables: imbl::OrdMap::new(), file_size_target, naming_epoch: 0 })
     }
     fn table_or_default(&mut self, table: TableRef) -> &mut TableTries {
         Arc::make_mut(self.tables.entry(table).or_default())
@@ -421,14 +435,13 @@ impl TrieCatalog {
     }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
 
-    /// This view, marked as holding files read under a fork's cap or not.
-    pub fn with_fork_capped(mut self, capped: bool) -> Self {
-        self.fork_capped = capped;
-        self
-    }
-
     /// Whether any file in this view is read under a fork's cap.
-    pub fn fork_capped(&self) -> bool { self.fork_capped }
+    pub fn fork_capped(&self) -> bool { self.tables.values().any(|tries| tries.capped > 0) }
+
+    /// The files in this view read under a fork's cap, per table.
+    pub fn restoring_indexes(&self) -> RestoringIndexes {
+        RestoringIndexes(self.tables.iter().filter(|(_, tries)| tries.capped > 0).map(|(table, tries)| (table.clone(), tries.capped)).collect())
+    }
 
     /// The view with `table`'s entry replaced by exactly `tries`, each live, and the manifests their derived files record.
     /// No supersession runs: the bounded catalog has already decided which files are live.
@@ -437,6 +450,7 @@ impl TrieCatalog {
         let mut state = TableTries::default();
         let mut tries: Vec<_> = tries.into_iter().collect();
         tries.sort_by(|left, right| left.key.cmp(&right.key));
+        state.capped = tries.iter().filter(|trie| trie.fork_cap.is_some()).count();
         let mut directories = Vec::new();
         for mut trie in tries {
             state.install_derived(&mut trie, &mut directories, as_of)?;
@@ -456,7 +470,7 @@ impl TrieCatalog {
     /// The view of only the tables `keep` admits.
     pub fn retaining(&self, keep: impl Fn(&TableRef) -> bool) -> Self {
         let tables = self.tables.iter().filter(|(table, _)| keep(table)).map(|(table, tries)| (table.clone(), Arc::clone(tries))).collect();
-        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch, fork_capped: self.fork_capped }
+        Self { tables, file_size_target: self.file_size_target, naming_epoch: self.naming_epoch }
     }
 
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
@@ -786,5 +800,34 @@ mod published_tests {
         assert_eq!(trie.derived_files().iter().map(|(_, object)| object.name).collect::<Vec<_>>(), [name(11), name(12)]);
         assert_eq!(trie.artefact_key(&slug, search_run(2).metadata.as_ref().unwrap()).unwrap(),
             ObjectKey::new(published_object_key(name(12)).unwrap()).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod restoring_tests {
+    use super::*;
+
+    fn tries(capped: &[bool]) -> Vec<CatalogTrie> {
+        capped.iter().zip(1..).map(|(capped, through)| {
+            CatalogTrie::notification(TrieKey::l0(Pos(through)).unwrap(), 0, None).unwrap().with_fork_cap(capped.then_some(Timestamp(5)))
+        }).collect()
+    }
+
+    #[test]
+    fn the_restoring_status_counts_each_tables_capped_files_until_a_rewrite_replaces_them() {
+        let (docs, other, plain) = (TableRef::new("public", "docs"), TableRef::new("public", "other"), TableRef::new("public", "plain"));
+        let view = TrieCatalog::default()
+            .with_live_tries(docs.clone(), tries(&[true, true, false]), Timestamp(10)).unwrap()
+            .with_live_tries(other.clone(), tries(&[true]), Timestamp(10)).unwrap()
+            .with_live_tries(plain.clone(), tries(&[false]), Timestamp(10)).unwrap();
+        let restoring = view.restoring_indexes();
+        assert_eq!((restoring.table(&docs), restoring.table(&other), restoring.table(&plain), restoring.remaining()), (2, 1, 0, 3));
+        assert_eq!(restoring.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
+        assert!(view.retaining(|table| *table == docs).fork_capped(), "a view keeps the counts of the tables it retains");
+
+        let view = view.with_live_tries(docs.clone(), tries(&[false, false]), Timestamp(11)).unwrap();
+        assert_eq!(view.restoring_indexes().remaining(), 1);
+        let view = view.with_live_tries(other, tries(&[false]), Timestamp(11)).unwrap();
+        assert!(view.restoring_indexes().is_empty() && !view.fork_capped());
     }
 }

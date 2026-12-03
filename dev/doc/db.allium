@@ -3240,7 +3240,9 @@ rule ForkReincarnatesCatalog {
     -- Every file the child's catalog admitted at or before the root's position is an ancestor's, and its events above the cap belong to no state of the child; the child's own files are never capped, and a grandchild holds every cap above it.
     -- A capped child reads and writes from its first record: every read of an inherited file skips its assertions above the cap as it resolves them, its erases apart, so an as-of read in the child at any time in (c, the fork moment] returns the state at c.
     -- Shared file pages stay as the parent cached them; the cap applies in resolution, never to a page.
-    -- Statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so selection prunes nothing by time while a capped file is current, and derived indexes stand aside for the primary scan.
+    -- Statistics over hidden events only widen, but a capped file's recency counts versions its hidden events closed, so selection prunes nothing by time while a capped file is current.
+    -- Derived indexes stand aside for the primary scan per partition: a scan of a partition whose file view holds a capped file consults no accelerator, and one whose view holds none does, whatever the other partitions hold.
+    -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
     -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
     -- The child's cursor on its parent's erasure notices starts at c's position, so it applies every notice the parent wrote after c, those already folded into the pinned root included, which the cap hides as markers; an ancestor's cursor restarts where the child's parent took it.
     when: ForkReincarnatesCatalog(parent_root, child)

@@ -55,7 +55,6 @@ impl HeadState {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
             }
         }
-        let view = view.with_fork_capped(!meta.fork_caps().is_empty());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
     }
@@ -105,7 +104,6 @@ impl HeadState {
         for tries in &loaded {
             view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?, self.cut().system_time)?;
         }
-        let view = view.with_fork_capped(!self.meta.fork_caps().is_empty());
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
     }
@@ -147,8 +145,7 @@ impl HeadState {
                 let table = &record.publication().table;
                 let tries = catalog.resident_tries(table)
                     .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
-                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?
-                    .with_fork_capped(!self.meta.fork_caps().is_empty()))
+                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?, self.cut().system_time)?)
             }
             CatalogEvent::RetireTables(batch) => {
                 let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
