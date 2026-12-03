@@ -9,8 +9,9 @@
 //! after a release or after the genesis `q_W` of quiet; a release ends the
 //! tenure; `end` ends the log.
 //!
-//! [`LogHandle`] binds a handle to one log. It also implements the tenure
-//! port (`rtdb_tenure::FencedLog`, `TerminalLog`) for the writer session.
+//! [`LogHandle`] binds a handle to one log. Its claim, release and stamps
+//! remain only for storage's scratch databases and tests; the control plane
+//! writes through the head register ([`log::Log`], SPEC r4 §2).
 
 use std::{io, sync::Arc, time::Duration};
 
@@ -21,10 +22,8 @@ pub use journal_contract::{
     JournalId, KeyDigest, Lsn, MAX_APPEND_RECORDS, Mode, NodeId, Page, Placement, PoolId, Reader, Record,
     Result, Scope, ShareKey, StreamConfig, StreamId, Tenure, View,
 };
-pub use rtdb_tenure::{Classification, HeadView};
 
 pub mod log;
-mod port;
 pub mod proof;
 #[cfg(feature = "system-trace")]
 pub mod system_trace;
@@ -385,31 +384,6 @@ impl HeadLin {
             && self.kind == Some(ClaimKind::Writer)
     }
 
-    /// The tenure port's view of this head, relative to `epoch`.
-    pub fn view(&self, epoch: Epoch) -> HeadView<NodeId> {
-        HeadView {
-            head: rtdb_tenure::port::Head {
-                head: rtdb_tenure::port::Pos(self.head.0),
-                epoch: rtdb_tenure::port::Epoch(self.epoch.map_or(0, |epoch| epoch.0)),
-                tenure: self.kind.map(port::tenure_kind),
-                mine: self.holds(epoch),
-                ended: self.ended,
-            },
-            holder_node: self.holder_node.clone(),
-            released: self.released,
-            released_to: self.released_to.clone(),
-        }
-    }
-
-    /// Activation classification (SPEC §5.1 A6) for the candidate `me`.
-    pub fn classify(
-        &self,
-        epoch: Epoch,
-        me: &NodeId,
-        reachable: impl FnOnce(&NodeId) -> bool,
-    ) -> Classification<NodeId> {
-        rtdb_tenure::plan(&self.view(epoch), me, reachable)
-    }
 }
 
 /// One node's handle on one log. Every position is virtual: segment
@@ -437,8 +411,7 @@ impl LogHandle {
     /// or to nobody), after `q_W` of quiet otherwise, and refuse `Active`.
     /// Returns the head, including adopted records, or `Ended{size}` for a
     /// terminal log. An ambiguous claim can recover the latter from a
-    /// terminal linearizable view. Use [`LogHandle::claim_serving`] to
-    /// confirm a serving claim.
+    /// terminal linearizable view.
     pub async fn claim(&self, epoch: Epoch, kind: ClaimKind) -> Result<Lsn> {
         let result = self.journal().claim(self.stream, epoch, kind).await;
         if matches!(result, Err(JournalError::Unavailable))
@@ -448,14 +421,6 @@ impl LogHandle {
             return Err(JournalError::Ended { size: head.head });
         }
         result
-    }
-
-    /// Claims a Writer tenure and confirms that this session holds it on a
-    /// live log. `Ended{size}` if the log ended.
-    pub async fn claim_serving(&self, epoch: Epoch) -> Result<(Lsn, HeadLin)> {
-        let adopted = self.claim(epoch, ClaimKind::Writer).await?;
-        let head = self.head_lin().await?;
-        confirm_serving(epoch, adopted, head).map(|head| (adopted, head))
     }
 
     /// The tenure's own end, addressed to `to` or to nobody. Irrevocable: close
@@ -520,6 +485,9 @@ impl LogHandle {
     }
 }
 
+/// Whether a claim at `epoch` that adopted `adopted` serves on `head`: the
+/// system trace's check of a writer's claim.
+#[cfg(any(test, feature = "system-trace"))]
 fn confirm_serving(epoch: Epoch, adopted: Lsn, head: HeadLin) -> Result<HeadLin> {
     if head.ended {
         return Err(JournalError::Ended { size: head.head });
@@ -542,7 +510,6 @@ fn confirm_serving(epoch: Epoch, adopted: Lsn, head: HeadLin) -> Result<HeadLin>
 mod tests {
     use bytes::Bytes;
     use journal_contract::next::{MemoryJournal, Principal};
-    use rtdb_tenure::port::{ClaimRefusal, Epoch as TenureEpoch, FencedLog, Pos};
 
     use super::*;
 
@@ -635,20 +602,16 @@ mod tests {
             })
             .unwrap();
         let log = owner.create(genesis).await.unwrap();
-        assert_eq!(FencedLog::claim(&log, TenureEpoch(1)).await, Ok(Pos(0)));
+        assert_eq!(log.claim(Epoch(1), Tenure::Writer).await, Ok(Lsn(0)));
         let contender = contender.log(log.stream());
         assert_eq!(
             contender.claim(Epoch(2), Tenure::Writer).await,
             Err(JournalError::Active { quiet_ms: 60_000 })
         );
-        assert_eq!(
-            FencedLog::claim(&contender, TenureEpoch(2)).await,
-            Err(ClaimRefusal::Active)
-        );
         let reader = reader.log(log.stream());
         assert_eq!(
-            FencedLog::claim(&reader, TenureEpoch(2)).await,
-            Err(ClaimRefusal::Unauthorized)
+            reader.claim(Epoch(2), Tenure::Writer).await,
+            Err(JournalError::Unauthorized)
         );
         assert_eq!(
             log.append(

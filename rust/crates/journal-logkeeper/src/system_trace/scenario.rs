@@ -301,8 +301,6 @@ fn scheduled_keeper_handoff_replays_a_lost_reply_and_terminal_head() -> io::Resu
 }
 
 async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
-    use rtdb_tenure::port::{ClaimRefusal, Epoch as TenureEpoch, FencedLog, Pos};
-
     use crate::JournalError;
 
     let fixture = fixture::Fixture::start(effects).await?;
@@ -315,10 +313,7 @@ async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
     let successor = successor.log(stream);
     let observer = observer.log(stream);
     let (first, second) = (Epoch(1), Epoch(2));
-    assert_eq!(
-        FencedLog::claim(&owned, TenureEpoch(first.0)).await,
-        Ok(Pos(0))
-    );
+    assert_eq!(owned.claim(first, Tenure::Writer).await, Ok(Lsn(0)));
     assert_eq!(
         successor.claim(second, Tenure::Writer).await,
         Err(JournalError::Active {
@@ -326,8 +321,8 @@ async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
         })
     );
     assert_eq!(
-        FencedLog::claim(&observer, TenureEpoch(second.0)).await,
-        Err(ClaimRefusal::Unauthorized)
+        observer.claim(second, Tenure::Writer).await,
+        Err(JournalError::Unauthorized)
     );
     let payload = Bytes::from_static(b"acknowledged on the surviving quorum");
     assert_eq!(
@@ -350,10 +345,7 @@ async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
     let old = owned.head_lin().await.map_err(io::Error::other)?;
     assert!(old.released && !old.holds(first));
     assert_eq!(old.released_to, Some(candidate.node));
-    assert_eq!(
-        FencedLog::claim(&successor, TenureEpoch(second.0)).await,
-        Ok(Pos(1))
-    );
+    assert_eq!(successor.claim(second, Tenure::Writer).await, Ok(Lsn(1)));
     let page = observer
         .read(Lsn(1), 1, Duration::ZERO)
         .await
@@ -365,81 +357,12 @@ async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
         .map_err(io::Error::other)?;
     let terminal = successor.head_lin().await.map_err(io::Error::other)?;
     assert!(terminal.ended && !terminal.holds(second));
-    assert_eq!(
-        FencedLog::claim(&successor, TenureEpoch(3)).await,
-        Err(ClaimRefusal::Ended)
-    );
+    assert!(matches!(
+        successor.claim(Epoch(3), Tenure::Writer).await,
+        Err(JournalError::Ended { .. })
+    ));
     fixture.close().await?;
     Ok(page)
-}
-
-#[test]
-fn scheduled_custody_preserves_a_batch_with_a_lost_acknowledgement() -> io::Result<()> {
-    use crate::{
-        JournalError,
-        testing::{Call, Fault, FaultJournal},
-    };
-
-    scheduled(
-        43,
-        None,
-        |_| Outcome::Complete,
-        |effects| async move {
-            let fixture = fixture::Fixture::start(effects).await?;
-            let (owner, writer) = fixture.session(WRITER, "writers");
-            let (successor, candidate) = fixture.session(CONTROL, "writers");
-            let (_, reader) = fixture.session(READER, "readers");
-            let steward = fixture.steward();
-            let genesis = genesis(&owner, 100, 3, &writer, &reader)?;
-            let stream = genesis.stream_id();
-            let owned = owner.create(genesis).await.map_err(io::Error::other)?;
-            let parked = steward.log(stream);
-            let successor = successor.log(stream);
-            assert_eq!(owned.claim(Epoch(1), Tenure::Writer).await, Ok(Lsn(0)));
-            let journal = FaultJournal::new(owner.contract().clone());
-            journal.inject(Call::Append, Fault::DropReply);
-            let records = [Bytes::from_static(b"one"), Bytes::from_static(b"two")];
-            assert_eq!(
-                journal
-                    .append(
-                        stream,
-                        Epoch(1),
-                        Lsn(1),
-                        records.iter().cloned().map(Record::plain).collect()
-                    )
-                    .await,
-                Err(JournalError::Unavailable)
-            );
-            owned
-                .release(Epoch(1), Some(*steward.node()))
-                .await
-                .map_err(io::Error::other)?;
-            assert_eq!(parked.claim(Epoch(2), Tenure::Custody).await, Ok(Lsn(2)));
-            let view = successor.head_lin().await.map_err(io::Error::other)?;
-            assert_eq!((view.kind, view.head), (Some(Tenure::Custody), Lsn(2)));
-            assert!(!view.holds(Epoch(2)));
-            parked
-                .release(Epoch(2), Some(candidate.node))
-                .await
-                .map_err(io::Error::other)?;
-            let (adopted, serving) = successor
-                .claim_serving(Epoch(3))
-                .await
-                .map_err(io::Error::other)?;
-            assert_eq!(adopted, Lsn(2));
-            assert!(serving.holds(Epoch(3)));
-            let page = successor
-                .read(Lsn(1), 2, Duration::ZERO)
-                .await
-                .map_err(io::Error::other)?;
-            assert_eq!(
-                page.records,
-                vec![(Lsn(1), records[0].clone()), (Lsn(2), records[1].clone())]
-            );
-            fixture.close().await
-        },
-    )
-    .map(|_| ())
 }
 
 #[test]

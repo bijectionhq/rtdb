@@ -76,6 +76,8 @@ impl Fixture {
         }
         let keepers = Arc::new(keepers);
         let roster = scope("writers");
+        // Logkeeper's own administrator (its kernel's `Role::Steward`), which initializes the keeper journal; not an
+        // RTDB role.
         let administrator = LocalTransport {
             keepers: Arc::downgrade(&keepers),
             effects: effects.clone(),
@@ -117,16 +119,6 @@ impl Fixture {
         };
         let keepers = self.client(caller.clone());
         (keepers, caller)
-    }
-
-    pub(super) fn steward(&self) -> Keepers {
-        self.client(Caller {
-            key: [100; 32],
-            node: NodeId(100),
-            role: Role::Steward,
-            scope: scope("writers"),
-            journal: Some(HOME),
-        })
     }
 
     fn client(&self, caller: Caller) -> Keepers {
