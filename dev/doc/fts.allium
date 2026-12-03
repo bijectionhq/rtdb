@@ -256,11 +256,9 @@ rule SearchJobRuns {
     -- A store that requires immutable provider evidence admits a new run only with a physical version or an enrolled terminal publication.
     -- Native local Classic admits runs under the terminal-name contract of its recovery-locked store.
     -- A captured catalog routes each required term using the authenticated locator of each eligible run.
-    -- A logical run open resolves the root locator and checks the decoded tree cache before expanding any inline root.
+    -- A logical run open resolves the root locator and checks the decoded tree cache before reading the root.
     -- A cached tree must match the requested root location and index identity.
-    -- On a cache miss, the reader admits inline expansion before allocating its buffers and authenticates the result before Arrow decode.
-    -- An unusable inline root falls back to the persisted root.
-    -- Fresh verification authenticates the persisted root directly.
+    -- A root is read from the stored object, whose sealed unit authenticates it, since its locator names its byte range alone.
     -- A tree page is authenticated and its uncompressed Arrow record layout is inspected before decoding.
     -- Exact tree views admit their selected posting and run pages, visibility pages, and retained manifest descriptors.
     -- A captured catalog can hold one complete term directory for each format 16 definition and analyzer generation.
@@ -413,7 +411,7 @@ rule RepairUnreadableSearchFile {
 -- The merge compacts sparse surviving token slices before releasing their source page.
 -- Batched term routing uses one passage through each reached directory page and propagates a failed page read.
 -- Dense posting runs expand score-bounded windows in priority order.
--- A missing or unreadable term directory schedules repair and uses each run's authenticated locator for term membership.
+-- A missing or unreadable term directory schedules repair and opens each run to learn its term membership.
 --
 -- A point scan whose rows feed only projections and then a bounded descending SEARCH_SCORE sort, with a MATCH on the same column, can rank at one query frontier.
 --
@@ -500,14 +498,13 @@ contract SearchFileLayout {
         -- Every node that runs the same job writes the same object.
 
     @invariant BoundedArrowDirectory
-        -- The format 14 artefact record locates a bounded Arrow root by byte range and SHA-256 digest.
+        -- The format 14 artefact record locates a bounded Arrow root by byte range alone, and the sealed object it is read from authenticates it.
         -- The root describes independently addressable term, posting, document and IID visibility trees.
         -- A term directory records short rank summaries inline and refers to rank pages for larger postings.
         -- Each rank branch bounds the scores of its descendant windows and may prove the first identity at its exact maximum.
         -- Each directory edge authenticates its child byte range.
         -- Decoded child fences, including inline routes, share the Arrow buffers that hold them and retain any backing reservation.
         -- Ordinal traversal releases its references to a directory's fence buffers after selecting that directory's children.
-        -- A negative discovery synopsis excludes term nominations; IID visibility can still read the same file.
         -- Per-storage cache entries hold authenticated immutable pages and share concurrent reads.
         -- Readers with prepaid cache allocations hold search range leases within those allocations.
         -- Coalesced remote reads retain only the selected ranges in the decoded page cache.
@@ -515,13 +512,19 @@ contract SearchFileLayout {
 
     @invariant PackedDirectoriesAndVersions
         -- Format 15 authenticates term, posting, rank and IID visibility data against the root named by the held catalog.
-        -- A bounded root may travel in that catalog receipt, with terminal range references that eliminate intermediate directory reads.
-        -- Table routing is computed from one held catalog and uses negative term or time evidence only to omit nominations.
+        -- The root's terminal range references eliminate intermediate directory reads once the root is read.
+        -- Table routing is computed from one held catalog and uses negative time evidence only to omit nominations.
         -- Routing reads the pack's lifespan sections from the same catalog IPC stream as the first accepted member's root locator.
         -- Each member's receipt must name the expected format and file length and agree with the pack's root locator.
         -- A pack with invalid lifespan sections remains eligible for term nomination.
         -- Every primary event has its logical version, valid interval, operation, member and primary Arrow position in the visibility directory.
         -- A physical rewrite may change the member and Arrow position of an event while preserving its logical version.
+
+    @invariant CatalogRecordsRevealNoTerm
+        -- A derived-file record and a search run name a tree's root by its byte range alone: never a digest of the root's plaintext, a synopsis of its terms or a copy of the root.
+        -- Catalog pages and log records are never punctured, so anything there that a term derives would confirm a guess at an erased term after the erase punctures the file's unit.
+        -- A planner therefore learns whether a file holds a term only by opening it.
+        -- An erase's audit fails while a reachable record of an erased table names more than its root's position.
 
     @invariant OneDocPerRun
         -- A search file has one document per text run of each column in each member's data file, so a version changing one column adds no posting to another.

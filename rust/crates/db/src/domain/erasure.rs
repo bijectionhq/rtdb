@@ -227,6 +227,9 @@ pub struct EraseAudit {
     pub search_runs: usize,
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
+    /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
+    /// the file's sealed unit: a search locator naming more than its root's position.
+    pub value_bearing_records: usize,
     /// Whether the pass's page budget ran out before the audit read every object it had to.
     pub unfinished: bool,
 }
@@ -235,7 +238,9 @@ impl EraseAudit {
     pub fn passed(&self) -> bool { *self == Self::default() }
 
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
-    pub fn failed(&self) -> bool { self.data_files > 0 || self.search_runs > 0 || self.sketch_pages > 0 }
+    pub fn failed(&self) -> bool {
+        self.data_files > 0 || self.search_runs > 0 || self.sketch_pages > 0 || self.value_bearing_records > 0
+    }
 }
 
 /// What reading one object for an erase's subjects found.
@@ -358,6 +363,11 @@ impl<'a> ContentAudit<'a> {
         }
         Ok(read_runs)
     }
+}
+
+/// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures.
+fn value_bearing(file: &publication::File) -> bool {
+    file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(rtdb_search::record_reveals_terms)
 }
 
 /// The key `file`'s data object is read under, where it has one.
@@ -563,7 +573,7 @@ impl DomainStorage {
     /// now: see [`EraseAudit`].
     async fn audit(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
-        let (mut files, mut runs) = (BTreeSet::new(), BTreeSet::new());
+        let (mut files, mut runs, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
         let members = self.members().await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
@@ -586,12 +596,16 @@ impl DomainStorage {
                             files.extend(data_key(descriptor, &slug)?);
                         }
                         runs.extend(content.holding_runs(table, &slug, descriptor).await?);
+                        if value_bearing(descriptor) {
+                            bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
+                        }
                     }
                 }
             }
         }
         audit.data_files = files.len();
         audit.search_runs = runs.len();
+        audit.value_bearing_records = bearing.len();
         audit.unfinished = content.unfinished;
         Ok(audit)
     }

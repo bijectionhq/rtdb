@@ -34,9 +34,8 @@ impl Pack {
         }).map(|(&member, trie)| (member, trie.clone())).collect()
     }
 
-    pub fn can_nominate(&self, bounds: TemporalBounds, column: usize, query: &rtdb_text::Query) -> bool {
+    pub fn can_nominate(&self, bounds: TemporalBounds) -> bool {
         self.sections.as_ref().is_none_or(|sections| sections.iter().any(|section| section.meets(bounds)))
-            && query.terms().iter().all(|term| self.locator.might_contain(column as u32, term))
     }
 }
 
@@ -85,7 +84,7 @@ impl TableRouting {
                 let Some(member) = owner.tries().iter().position(|key| key == &trie.key) else { continue; };
                 let key = ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?;
                 let pack = packs.entry(key.clone()).or_insert_with(|| {
-                    bytes = bytes.saturating_add(stats.len()).saturating_add(768).saturating_add(locator.inline_root_bytes());
+                    bytes = bytes.saturating_add(stats.len()).saturating_add(768);
                     Pack { key, owner, artefact_id: record.artefact_id(), locator: locator.clone(),
                         members: BTreeMap::new(), sections: stats_reader.sections() }
                 });
@@ -115,8 +114,8 @@ mod tests {
         let tries = keys.iter().map(|key| CatalogTrie::notification(key.clone(), 10, None).unwrap());
         let catalog = TrieCatalog::new(20).unwrap().with_tries(table.clone(), tries, Timestamp(1)).unwrap();
         let pack_members: Vec<_> = keys.iter().map(ToString::to_string).collect();
-        let locator = format!("v15:128:16:8:0:{}", "00".repeat(32));
-        let other_locator = format!("v15:128:32:8:0:{}", "00".repeat(32));
+        let locator = "v15:128:16:8:0".to_owned();
+        let other_locator = "v15:128:32:8:0".to_owned();
         let section = Section { class: 0, valid_from: 0, valid_to: 1, system_from: 0, system_to: 1, birth: 0, death: 1 };
         let record = |sections: &[Section], locator: &str, file_size| ArtefactRecord {
             kind: Some(KIND.into()), definition_ordinal: Some(definition.ordinal), encoding: Some(definition.artefact_id_for(PACKED_FORMAT_VERSION).encoding),
@@ -138,6 +137,6 @@ mod tests {
         assert_eq!(pack.members, BTreeMap::from([(0, keys[0].clone()), (1, keys[1].clone())]));
         assert_eq!(pack.sections, None);
         let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
-        assert!(pack.can_nominate(bounds, 0, &rtdb_text::Query::parse("report")));
+        assert!(pack.can_nominate(bounds));
     }
 }

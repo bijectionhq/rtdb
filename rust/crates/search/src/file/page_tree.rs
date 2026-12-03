@@ -13,7 +13,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 use rtdb_types::AnomalyKind;
 use tokio::sync::OnceCell;
 
-use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, Table, Writer, schema, table}};
+use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, RootSpan, Table, Writer, schema, table}};
 
 const FANOUT: usize = 128;
 const MAX_HEIGHT: u8 = 8;
@@ -326,12 +326,19 @@ impl TreeReader {
             packed: format >= super::PACKED_FORMAT_VERSION, memory }
     }
 
-    pub fn inline_page(&self, page: PageRef, bytes: bytes::Bytes) -> Result<RecordBatch> {
-        self.decode(page.authenticate(Buffer::from(bytes))?, None, false)
-    }
-
-    pub fn authenticated_page(&self, page: AuthenticatedPage) -> Result<RecordBatch> {
-        self.decode(page, None, false)
+    /// The root page, read whole and kept by the tree that opens it rather than by the page cache.
+    pub async fn root(&self, root: RootSpan) -> Result<RecordBatch> {
+        let range = root.range()?;
+        if range.end > self.length { return Err(corrupt("Search root points outside its object")); }
+        let len = usize::try_from(range.end - range.start).map_err(fault)?;
+        let bytes = match &self.source {
+            PageSource::Local { bytes, .. } => bytes.slice_with_length(usize::try_from(range.start).map_err(fault)?, len),
+            PageSource::Remote(owner) => {
+                observe_request(PageKind::Root, range.end - range.start);
+                Buffer::from(bytes::Bytes::from_owner(owner.storage()?.get_scan_range(&owner.object, range).await?))
+            }
+        };
+        self.decode(root.admit(bytes)?, None, false)
     }
 
     fn decode(&self, page: AuthenticatedPage, cache: Option<&PageCache>, detach: bool) -> Result<RecordBatch> {

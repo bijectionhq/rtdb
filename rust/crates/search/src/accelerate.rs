@@ -136,7 +136,7 @@ impl ScanAccelerator for SearchAccelerator {
                 request.current_time, request.cancellation).await?;
             let Some(definition) = definitions.iter().find(|definition| &definition.table == table
                 && !definition.columns.is_empty() && crate::lane::LogicalIndex::supports(definition)) else { return Ok(None); };
-            let sources = tree::RecordedTree::select(&self.runtime, request, definition, 0, &Query::analyzed(definition.analyzer, ""), true, true)?;
+            let sources = tree::RecordedTree::select(&self.runtime, request, definition, true, true)?;
             let history = point::PackedVisibility::new(request, table, &sources, 0, true);
             history.resolve(&self.runtime, request, definition, &sources, iids).await
                 .map(|result| result.map(|rows| rows.into_iter().map(|row| row.row).collect()))

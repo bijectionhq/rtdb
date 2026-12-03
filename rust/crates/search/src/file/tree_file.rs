@@ -6,15 +6,13 @@ use std::sync::Arc;
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt32Type}};
 use arrow_buffer::{Buffer, MutableBuffer};
-use bytes::Bytes;
 use rtdb_storage::{ObjectKey, cache::BufferPool};
 use rtdb_types::{EventHeader, Iid, Interval, MemoryBudget, MemoryReservation, Result, Timestamp};
-use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
 use crate::term_directory::TermSummaries;
 
-use super::{LOGICAL_FORMAT_VERSION, PACKED_FORMAT_VERSION, TREE_FORMAT_VERSION, TextRevision, artefact_digest, corrupt, fault, layout::{AuthenticatedPage, PageRef, Table, Writer, item_of, list, table},
+use super::{LOGICAL_FORMAT_VERSION, PACKED_FORMAT_VERSION, TREE_FORMAT_VERSION, TextRevision, artefact_digest, corrupt, fault, layout::{PageRef, RootSpan, Table, Writer, item_of, list, table},
     page_tree::{self, Child, DecodedChild, DirectoryRef, PageCache, PageKind, PageOwner, PageSource, TreeReader, inline_routes, read_inline_routes, read_root, root_table, write_directory}, paged::PostingPlan, rank_tree};
 
 #[cfg(test)]
@@ -30,7 +28,6 @@ const TERM_ROWS: usize = 32;
 pub(super) const DOCUMENT_ROWS: usize = 256;
 const EVENT_ROWS: usize = 1024;
 pub(crate) const MAX_ROOT_BYTES: u64 = 64 * 1024;
-const INLINE_ROOT_BYTES: usize = 8 * 1024;
 const SYNOPSIS_BYTES: usize = 512;
 
 fn page_kind(directory: u8) -> PageKind {
@@ -270,53 +267,47 @@ pub(super) fn write(writer: &mut Writer<impl Write>, mut fields: Vec<(Table, Str
         }
         fields.push((Table::Routes, inline_routes(&direct)?));
     }
-    let (page, raw) = writer.root_page(fields)?;
-    let range = page.range()?;
+    let root = writer.root_page(fields)?;
+    let range = root.range()?;
     if range.end - range.start > MAX_ROOT_BYTES { return Err(fault("Search root exceeds its read budget")); }
-    let inline = raw.map(|root| lz4_flex::block::compress(&root)).filter(|root| root.len() <= INLINE_ROOT_BYTES);
-    Ok((summaries, WrittenRoot { page, synopsis, inline }))
+    Ok((summaries, WrittenRoot { root }))
 }
 
 pub(super) struct WrittenRoot {
-    page: PageRef,
-    synopsis: [u8; SYNOPSIS_BYTES],
-    inline: Option<Vec<u8>>,
+    root: RootSpan,
 }
 
 impl WrittenRoot {
     pub(super) fn finish(self, length: u64, format: i32) -> WrittenTree {
-        WrittenTree { root: self, length, format }
+        WrittenTree { root: self.root, length, format }
     }
 }
 
 pub(crate) struct WrittenTree {
-    root: WrittenRoot,
+    root: RootSpan,
     length: u64,
     format: i32,
 }
 
 impl WrittenTree {
     pub(crate) fn encode(self) -> EncodedTreeLocator {
-        let WrittenRoot { page, synopsis, inline } = self.root;
-        let locator = TreeLocator { length: self.length, page, synopsis: Some(Arc::new(synopsis)),
-            format: self.format, inline_root: None };
-        EncodedTreeLocator { length: self.length, text: locator.encode_with_inline_root(|| inline) }
+        let locator = TreeLocator { length: self.length, root: self.root, format: self.format };
+        EncodedTreeLocator { length: self.length, text: locator.encode() }
     }
 }
 
+/// Where a search tree's root lies in its object: positions alone, which no term the tree holds derives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TreeLocator {
     pub length: u64,
-    page: PageRef,
-    synopsis: Option<Arc<[u8; SYNOPSIS_BYTES]>>,
+    root: RootSpan,
     format: i32,
-    inline_root: Option<Bytes>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TreeLocation {
     length: u64,
-    page: PageRef,
+    root: RootSpan,
     format: i32,
 }
 
@@ -337,61 +328,24 @@ impl EncodedTreeLocator {
         let batches = footer.recordBatches().filter(|batches| !batches.is_empty())
             .ok_or_else(|| corrupt("Search tree has no root batch"))?;
         let block = batches.get(batches.len() - 1);
-        let mut page = PageRef { offset: u64::try_from(block.offset()).map_err(fault)?,
-            metadata: u32::try_from(block.metaDataLength()).map_err(fault)?, body: u64::try_from(block.bodyLength()).map_err(fault)?, digest: [0; 32] };
-        let range = page.range()?;
+        let root = RootSpan { offset: u64::try_from(block.offset()).map_err(fault)?,
+            metadata: u32::try_from(block.metaDataLength()).map_err(fault)?, body: u64::try_from(block.bodyLength()).map_err(fault)? };
+        let range = root.range()?;
         if range.end > locator.start as u64 || range.end - range.start > MAX_ROOT_BYTES {
             return Err(corrupt("Search root range is invalid"));
         }
-        input.seek(SeekFrom::Start(range.start)).map_err(fault)?;
-        let mut bytes = vec![0; (range.end - range.start) as usize];
-        input.read_exact(&mut bytes).map_err(fault)?;
-        page.digest = Sha256::digest(&bytes).into();
-        let decoder = arrow_ipc::reader::FileDecoder::new(Arc::clone(super::layout::schema(format)), arrow_ipc::MetadataVersion::V5);
-        let bytes = Bytes::from(bytes);
-        let inline_root = (format >= PACKED_FORMAT_VERSION).then(|| lz4_flex::block::compress(&bytes))
-            .filter(|root| root.len() <= INLINE_ROOT_BYTES);
-        let root = page.decode(Buffer::from(bytes), &decoder)?;
-        let synopsis = table(&root, Table::Synopsis);
-        let bits = synopsis.column(0).as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().expect("search synopsis layout");
-        if bits.len() != 1 || bits.is_null(0) { return Err(corrupt("Search root has no complete term synopsis")); }
-        let synopsis = bits.value(0).try_into().map_err(fault)?;
-        Ok(WrittenRoot { page, synopsis, inline: inline_root }.finish(locator.length as u64, format).encode())
+        Ok(WrittenRoot { root }.finish(locator.length as u64, format).encode())
     }
 }
 
 impl TreeLocator {
     pub fn encode(&self) -> String {
-        self.encode_with_inline_root(|| self.inline_root.as_ref().map(|root| lz4_flex::block::compress(root)))
-    }
-
-    fn encode_with_inline_root(&self, compressed_root: impl FnOnce() -> Option<Vec<u8>>) -> String {
-        let digest = encode_hex(&self.page.digest);
         let prefix = match self.format { LOGICAL_FORMAT_VERSION => "v16:", PACKED_FORMAT_VERSION => "v15:", _ => "" };
-        let header = format!("{prefix}{}:{}:{}:{}:{digest}", self.length, self.page.offset, self.page.metadata, self.page.body);
-        let Some(bits) = self.synopsis.as_deref() else { return header; };
-        let check = synopsis_digest(&self.page.digest, bits);
-        let mut encoded = format!("{header}:{}:{}", encode_hex(bits), encode_hex(&check));
-        if let Some(root) = compressed_root() {
-            encoded.push(':');
-            encoded.push_str(&encode_hex(&root));
-        }
-        encoded
+        format!("{prefix}{}:{}:{}:{}", self.length, self.root.offset, self.root.metadata, self.root.body)
     }
 
+    /// The locator `value` encodes; `None` for one that carries more than the root's position.
     pub fn decode(value: &str) -> Option<Self> {
-        let (mut locator, inline) = Self::decode_route_with_inline(value)?;
-        let expected = locator.page.metadata as usize + locator.page.body as usize;
-        locator.inline_root = inline.and_then(|hex| expand_inline_root(hex, expected))
-            .filter(|bytes| <[u8; 32]>::from(Sha256::digest(bytes)) == locator.page.digest).map(Bytes::from);
-        Some(locator)
-    }
-
-    pub fn decode_route(value: &str) -> Option<Self> {
-        Self::decode_route_with_inline(value).map(|(locator, _)| locator)
-    }
-
-    pub fn decode_route_with_inline(value: &str) -> Option<(Self, Option<&str>)> {
         let (format, value) = if let Some(value) = value.strip_prefix("v16:") { (LOGICAL_FORMAT_VERSION, value) }
             else if let Some(value) = value.strip_prefix("v15:") { (PACKED_FORMAT_VERSION, value) }
             else { (TREE_FORMAT_VERSION, value) };
@@ -400,79 +354,22 @@ impl TreeLocator {
         let offset = fields.next()?.parse().ok()?;
         let metadata = fields.next()?.parse().ok()?;
         let body = fields.next()?.parse().ok()?;
-        let digest = decode_hex(fields.next()?)?;
-        let page = PageRef { offset, metadata, body, digest };
-        let range = page.range().ok()?;
+        if fields.next().is_some() { return None; }
+        let root = RootSpan { offset, metadata, body };
+        let range = root.range().ok()?;
         if range.end > length || range.end - range.start > MAX_ROOT_BYTES { return None; }
-        let synopsis = fields.next().and_then(decode_hex::<SYNOPSIS_BYTES>).zip(fields.next().and_then(decode_hex::<32>))
-            .filter(|(bits, check)| synopsis_digest(&digest, bits) == *check).map(|(bits, _)| Arc::new(bits));
-        let root = if format >= PACKED_FORMAT_VERSION { fields.next().filter(|hex| !hex.is_empty()) } else { None };
-        Some((Self { length, page, synopsis, format, inline_root: None }, root))
+        Some(Self { length, root, format })
     }
 
-    fn admit_inline_root(&self, hex: &str, memory: &Arc<MemoryBudget>) -> Result<Option<AuthenticatedPage>> {
-        if hex.len() > INLINE_ROOT_BYTES * 2 || hex.len() % 2 != 0 { return Ok(None); }
-        let expected = self.page.metadata as usize + self.page.body as usize;
-        let mut reservation = match memory.reserve(expected + hex.len() / 2) {
-            Ok(reservation) => reservation,
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let Some(bytes) = expand_inline_root(hex, expected) else { return Ok(None); };
-        Arc::get_mut(&mut reservation).expect("Inline root expansion owns its reservation").shrink_to(bytes.capacity())?;
-        let bytes = rtdb_columnar::retain_buffer(&Buffer::from_vec(bytes), &reservation);
-        Ok(self.page.authenticate(bytes).ok())
-    }
-
-    pub fn location(&self) -> TreeLocation { TreeLocation { length: self.length, page: self.page, format: self.format } }
+    pub fn location(&self) -> TreeLocation { TreeLocation { length: self.length, root: self.root, format: self.format } }
     pub fn format(&self) -> i32 { self.format }
-    pub(crate) fn inline_root_bytes(&self) -> usize { self.inline_root.as_ref().map_or(0, |root| root.len()) }
-
-    pub fn without_inline_root(&self) -> Self {
-        Self { inline_root: None, ..self.clone() }
-    }
-
-    pub fn might_contain(&self, column: u32, term: &str) -> bool {
-        self.synopsis.as_ref().is_none_or(|synopsis| synopsis_bits(&term_key(column, term))
-            .all(|bit| synopsis[bit / 8] & (1 << (bit % 8)) != 0))
-    }
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        text.push(DIGITS[(byte >> 4) as usize] as char);
-        text.push(DIGITS[(byte & 0x0f) as usize] as char);
-    }
-    text
-}
-
-fn expand_inline_root(hex: &str, expected: usize) -> Option<Vec<u8>> {
-    if hex.len() > INLINE_ROOT_BYTES * 2 || hex.len() % 2 != 0 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
-    let mut compressed = Vec::with_capacity(hex.len() / 2);
-    for position in (0..hex.len()).step_by(2) {
-        compressed.push(u8::from_str_radix(&hex[position..position + 2], 16).ok()?);
-    }
-    let mut bytes = vec![0; expected];
-    let written = lz4_flex::block::decompress_into(&compressed, &mut bytes).ok()?;
-    (written == expected).then_some(bytes)
-}
-
-fn decode_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
-    if hex.len() != N * 2 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) { return None; }
-    let mut bytes = [0; N];
-    for (position, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[2 * position..2 * position + 2], 16).ok()?;
-    }
-    Some(bytes)
-}
-
-fn synopsis_digest(root: &[u8; 32], bits: &[u8; SYNOPSIS_BYTES]) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(root);
-    digest.update(bits);
-    digest.finalize().into()
+/// Whether `value` carries more than a root's position: a digest of the root's plaintext, a synopsis of the tree's
+/// terms or an inline copy of its root, each of which confirms a guessed term without the tree's unit key.
+pub(crate) fn locator_reveals_terms(value: &str) -> bool {
+    let value = value.strip_prefix("v16:").or_else(|| value.strip_prefix("v15:")).unwrap_or(value);
+    value.split(':').count() > 4
 }
 
 pub(crate) struct TreeFile {
@@ -503,43 +400,33 @@ pub(crate) struct LogicalDocument {
 
 impl TreeFile {
     pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>, locator: &TreeLocator,
-        columns: &[String], identity: &str, version: i64, inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
-        Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, Some(columns), identity, version, inline, memory).await
+        columns: &[String], identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
+        Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, Some(columns), identity, version, memory).await
     }
 
     pub async fn local(bytes: Buffer, cache: Option<(Arc<BufferPool>, ObjectKey, Arc<PageCache>)>, locator: &TreeLocator,
-        columns: &[String], identity: &str, version: i64, inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
+        columns: &[String], identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
         if bytes.len() as u64 != locator.length { return Err(corrupt("Search root size disagrees with the object")); }
         let owner = cache.map(|(storage, object, cache)| PageOwner::new(&storage, object, cache));
-        Self::open(PageSource::Local { bytes, owner }, locator, Some(columns), identity, version, inline, memory).await
+        Self::open(PageSource::Local { bytes, owner }, locator, Some(columns), identity, version, memory).await
     }
 
     /// A tree held in memory, opened under the columns its root records rather than its definition's: for a reader
     /// that holds only the run's record, which names its identity and version but not its columns.
     pub(crate) async fn under_recorded_columns(bytes: Buffer, locator: &TreeLocator, identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
         if bytes.len() as u64 != locator.length { return Err(corrupt("Search root size disagrees with the object")); }
-        Self::open(PageSource::Local { bytes, owner: None }, locator, None, identity, version, None, memory).await
+        Self::open(PageSource::Local { bytes, owner: None }, locator, None, identity, version, memory).await
     }
 
     async fn open(source: PageSource, locator: &TreeLocator, columns: Option<&[String]>, identity: &str, version: i64,
-        inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
+        memory: Arc<MemoryBudget>) -> Result<Self> {
         let reader = TreeReader::new(source, locator.length, locator.format, memory);
-        let root = if let Some((hex, memory)) = inline && let Some(page) = locator.admit_inline_root(hex, memory)? {
-            match reader.authenticated_page(page) {
-                Ok(root) => root,
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => reader.page(locator.page, PageKind::Root).await?,
-                Err(error) => return Err(error),
-            }
-        } else if let Some(bytes) = &locator.inline_root {
-            reader.inline_page(locator.page, bytes.clone())?
-        } else {
-            reader.page(locator.page, PageKind::Root).await?
-        };
+        let root = reader.root(locator.root).await?;
         Self::check_root_identity(&root, locator.format, columns, identity, version)?;
         let directories = read_root(&root)?;
         if !directories.keys().copied().eq([POSTING, TERM, DOCUMENT, VISIBILITY, PAGE_ROWS].into_iter()
             .chain((locator.format == LOGICAL_FORMAT_VERSION).then_some(ERASES)))
-            || directories.values().any(|dir| dir.page.offset >= locator.page.offset) {
+            || directories.values().any(|dir| dir.page.offset >= locator.root.offset) {
             return Err(corrupt("Search tree root has incomplete directories"));
         }
         let routes = if locator.format >= PACKED_FORMAT_VERSION { read_inline_routes(&root, &directories)? } else { BTreeMap::new() };
@@ -998,10 +885,9 @@ mod tests {
         let mut bytes = Vec::new();
         let (_, _, written) = write_group_as(columns, [[Ok(Revised(rows))]], &identity, Some(1), None, &mut bytes, None,
             LOGICAL_FORMAT_VERSION, BuildMode::Postings)?;
-        let encoded = written.unwrap().encode(false);
-        let (locator, inline) = TreeLocator::decode_route_with_inline(&encoded.text).unwrap();
-        assert!(inline.is_some());
-        let range = locator.page.range()?;
+        let encoded = written.unwrap().encode();
+        let locator = TreeLocator::decode(&encoded.text).unwrap();
+        let range = locator.root.range()?;
         run.digest = Some(Sha256::digest(&bytes).to_vec());
         run.file_size = Some(encoded.length as i64);
         run.locator = Some(encoded.text.into_bytes());
@@ -1011,7 +897,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn logical_inline_root_warm_reuse_checks_identity() -> Result<()> {
+    async fn a_warm_logical_tree_reuse_checks_identity() -> Result<()> {
         let columns = ["body".to_owned()];
         let (slug, mut run, _, _) = logical_run(&columns)?;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
@@ -1027,9 +913,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn logical_fresh_and_unusable_inline_roots_read_the_persisted_root() -> Result<()> {
+    async fn a_logical_root_is_read_from_the_stored_object_and_a_fresh_read_takes_its_replacement() -> Result<()> {
         let columns = ["body".to_owned()];
-        let (slug, mut run, bytes, range) = logical_run(&columns)?;
+        let (slug, run, bytes, range) = logical_run(&columns)?;
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let runtime = crate::SearchRuntime::with_logical_search(1 << 20);
@@ -1038,22 +924,49 @@ mod tests {
         let mut corrupted = bytes.clone();
         corrupted[range.start] ^= 1;
         store.put(&key, corrupted.into()).await?;
-        let opened = runtime.logical_file(&storage, &slug, &run, &columns).await?;
-        let fresh = runtime.open_logical(&storage, &slug, &run, &columns, true).await;
-        assert_eq!(fresh.err().unwrap().code, "rtdb.search/corrupt-file");
-        drop(opened);
+        let opened = runtime.logical_file(&storage, &slug, &run, &columns).await;
+        assert_eq!(opened.err().unwrap().code, "rtdb.search/corrupt-file");
         store.delete(&key).await?;
         store.put(&key, bytes.clone().into()).await?;
         runtime.open_logical(&storage, &slug, &run, &columns, true).await?;
 
         let constrained = crate::SearchRuntime::with_logical_search(0);
         constrained.logical_file(&storage, &slug, &run, &columns).await?;
+        Ok(())
+    }
 
-        let mut wrong_root = bytes[range.clone()].to_vec();
-        wrong_root[0] ^= 1;
-        let (prefix, _) = std::str::from_utf8(run.locator()).unwrap().rsplit_once(':').unwrap();
-        run.locator = Some(format!("{prefix}:{}", encode_hex(&lz4_flex::block::compress(&wrong_root))).into_bytes());
-        runtime.logical_file(&storage, &slug, &run, &columns).await?;
+    #[test]
+    fn a_locator_names_its_root_by_position_alone() -> Result<()> {
+        let columns = ["body".to_owned()];
+        let (_, run, bytes, range) = logical_run(&columns)?;
+        let text = std::str::from_utf8(run.locator()).unwrap();
+        assert_eq!(text, format!("v16:{}:{}:{}:{}", bytes.len(), range.start, TreeLocator::decode(text).unwrap().root.metadata,
+            TreeLocator::decode(text).unwrap().root.body));
+        assert!(!locator_reveals_terms(text));
+        let root_digest: [u8; 32] = Sha256::digest(&bytes[range]).into();
+        assert!(locator_reveals_terms(&format!("{text}:{}", root_digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())));
+        assert_eq!(TreeLocator::decode(&format!("{text}:00")), None, "a locator carrying more than its root's position is refused");
+        Ok(())
+    }
+
+    #[test]
+    fn two_trees_differing_only_in_a_term_record_the_same_stats() -> Result<()> {
+        use super::super::{BuildMode, SearchRow, write_group_as};
+
+        let columns = ["body".to_owned()];
+        let stats = |term: &str| -> Result<Vec<u8>> {
+            let rows = vec![SearchRow {
+                position: None, identity: None, iid: [1; 16], system_from: 1, valid_from: 0, valid_to: i64::MAX,
+                op: EventOp::Put, values: vec![Some(tokens(term))],
+            }];
+            let mut bytes = Vec::new();
+            let (sections, _, written) = write_group_as(&columns, [[Ok(rows)]], "erased", Some(1), None, &mut bytes, None,
+                PACKED_FORMAT_VERSION, BuildMode::Combined)?;
+            super::super::encode_tree_stats(&sections, written.unwrap().encode().text)
+        };
+        let erased = stats("salary")?;
+        assert!(!erased.windows(b"salary".len()).any(|window| window == b"salary"));
+        assert_eq!(erased, stats("salarz")?, "a leaf page's record confirms no guess at an erased term");
         Ok(())
     }
 
@@ -1158,12 +1071,10 @@ mod tests {
         let encoded = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         assert_eq!(locator.encode(), encoded.text);
-        assert!(locator.might_contain(0, "report"));
-        assert!(!locator.might_contain(0, "unpublished-term"));
         file.rewind().unwrap();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
-        let tree = Arc::new(TreeFile::local(Buffer::from_vec(bytes), None, &locator, &columns, "tree", 42, None, MemoryBudget::new(64 << 20)).await.unwrap());
+        let tree = Arc::new(TreeFile::local(Buffer::from_vec(bytes), None, &locator, &columns, "tree", 42, MemoryBudget::new(64 << 20)).await.unwrap());
         let found = tree.events(rows[900].iid).await.unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].system_from, 1);
@@ -1217,10 +1128,10 @@ mod tests {
         file.rewind().unwrap();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
-        let tree = TreeFile::local(Buffer::from_vec(bytes.clone()), None, &locator, &columns, "sparse", 1, None, MemoryBudget::new(64 << 20)).await?;
+        let tree = TreeFile::local(Buffer::from_vec(bytes.clone()), None, &locator, &columns, "sparse", 1, MemoryBudget::new(64 << 20)).await?;
         let skipped = tree.page_reference_for_test(DOCUMENT, &ordinal(DOCUMENT_ROWS)).await?.unwrap();
         bytes[skipped.range()?.start as usize] ^= 1;
-        let tree = TreeFile::local(Buffer::from_vec(bytes), None, &locator, &columns, "sparse", 1, None, MemoryBudget::new(64 << 20)).await?;
+        let tree = TreeFile::local(Buffer::from_vec(bytes), None, &locator, &columns, "sparse", 1, MemoryBudget::new(64 << 20)).await?;
         let query = Query::parse("\"overdue invoice\"");
         let memory = MemoryBudget::new(16 << 20);
         let exact = Arc::new(tree.exact(&columns, 0, &[&query], false, &memory).await?);
@@ -1244,7 +1155,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pack_authenticates_inline_routes_and_finds_versions_in_both_members() {
+    async fn a_pack_authenticates_its_routes_and_finds_versions_in_both_members() {
         let columns = ["body".to_owned()];
         let row = |iid, system_from, op, value: Option<&str>| super::super::SearchRow {
             position: None,
@@ -1272,23 +1183,13 @@ mod tests {
         assert_eq!((encoded.length, &encoded.text), (readback.length, &readback.text));
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         assert_eq!(locator.encode(), encoded.text);
-        assert_eq!(TreeLocator::decode_route(&encoded.text), Some(locator.without_inline_root()));
-
-        let mut corrupt_root = locator.inline_root.as_ref().unwrap().to_vec();
-        assert_eq!(locator.inline_root_bytes() as u64, locator.page.metadata as u64 + locator.page.body);
-        corrupt_root[0] ^= 1;
-        let (prefix, _) = encoded.text.rsplit_once(':').unwrap();
-        let corrupted = format!("{prefix}:{}", encode_hex(&lz4_flex::block::compress(&corrupt_root)));
-        let fallback = TreeLocator::decode(&corrupted).unwrap();
-        assert_eq!(fallback, locator.without_inline_root());
 
         file.rewind().unwrap();
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).unwrap();
         let bytes = Buffer::from_vec(bytes);
-        let tree = TreeFile::local(bytes.clone(), None, &locator, &columns, "pack", 1, None, MemoryBudget::new(64 << 20)).await.unwrap();
+        let tree = TreeFile::local(bytes, None, &locator, &columns, "pack", 1, MemoryBudget::new(64 << 20)).await.unwrap();
         tree.verify().await.unwrap();
-        TreeFile::local(bytes, None, &fallback, &columns, "pack", 1, None, MemoryBudget::new(64 << 20)).await.unwrap().verify().await.unwrap();
         let first = Iid([1; 16]);
         let second = Iid([9; 16]);
         let queried = BTreeSet::from([first, second, Iid([5; 16])]);
@@ -1351,7 +1252,7 @@ mod tests {
             file.rewind().map_err(fault)?;
             let mut bytes = Vec::new();
             file.read_to_end(&mut bytes).map_err(fault)?;
-            let tree = TreeFile::local(Buffer::from_vec(bytes), None, &locator, columns, "history", 1, None, MemoryBudget::new(64 << 20)).await?;
+            let tree = TreeFile::local(Buffer::from_vec(bytes), None, &locator, columns, "history", 1, MemoryBudget::new(64 << 20)).await?;
             tree.verify().await?;
             let page_sizes = tree.all(VISIBILITY).await?.iter().map(|batch| table(batch, Table::Events).len()).collect::<Vec<_>>();
             assert_eq!(page_sizes, [EVENT_ROWS, 2]);

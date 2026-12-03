@@ -23,12 +23,12 @@ pub(super) struct RecordedTree {
 
 impl RecordedTree {
     pub(super) fn select(runtime: &crate::SearchRuntime, request: &ScanRequest<'_>, definition: &SearchDefinition,
-        column: usize, matching: &Query, include_packs: bool, history: bool) -> Result<Vec<Self>> {
+        include_packs: bool, history: bool) -> Result<Vec<Self>> {
         let routing = runtime.table_routing(request.snapshot, definition, request.storage, include_packs, history)?;
         Ok(routing.packs().filter_map(|pack| {
             let members = pack.visible_members(request.bounds);
             (!members.is_empty()).then(|| Self { pack: Arc::clone(pack), members,
-                discovery: !history && pack.can_nominate(request.bounds, column, matching), opened: OnceCell::new(), _routing: Arc::clone(&routing) })
+                discovery: !history && pack.can_nominate(request.bounds), opened: OnceCell::new(), _routing: Arc::clone(&routing) })
         }).collect())
     }
 
@@ -150,11 +150,6 @@ impl LogicalCoverage<'_> {
     }
 }
 
-fn run_can_match(run: &rtdb_format::log::proto::SearchRun, field: usize, query: &Query) -> bool {
-    let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode_route)
-        .filter(|locator| locator.format() == crate::file::LOGICAL_FORMAT_VERSION && locator.length == run.file_size() as u64);
-    locator.is_none_or(|locator| query.terms().iter().all(|term| locator.might_contain(field as u32, term)))
-}
 fn seed_logical<'a>(runs: impl Iterator<Item = (usize, &'a rtdb_format::log::proto::SearchRun)>,
     directory: Option<&TermRoutes>) -> Vec<(RankKey, usize)> {
     match directory {
@@ -192,8 +187,7 @@ impl SearchAccelerator {
         let mut charge = request.memory.reserve(4096)?;
         let mut examined = 0usize;
         if let Some(table) = request.snapshot.table_entry(&definition.table) {
-            let runs = coverage.runs.iter().copied().enumerate()
-                .filter(|(_, run)| run_can_match(run, field, query));
+            let runs = coverage.runs.iter().copied().enumerate();
             for (_, index) in seed_logical(runs, routes.as_ref()) {
                 let run = coverage.runs[index];
                 if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
@@ -284,7 +278,7 @@ impl<'a> PartitionRankSource<'a> {
         let include_packs = !options.omit_packs;
         let logical = if points.is_none() && include_packs && !options.omit_logical { logical_runs(&search.runtime, &request, &definition) } else { None };
         let mut sources = if points.is_none() {
-            RecordedTree::select(&search.runtime, &request, &definition, column_index, &matching, include_packs, logical.is_some())?
+            RecordedTree::select(&search.runtime, &request, &definition, include_packs, logical.is_some())?
         } else { Vec::new() };
         let prefer_paged = !matching.phrases().is_empty() && !sources.is_empty()
             && sources.iter().all(|source| source.pack.locator.format() == TREE_FORMAT_VERSION)
@@ -320,7 +314,7 @@ impl<'a> PartitionRankSource<'a> {
             None => (Vec::new(), BTreeSet::new(), false),
         };
         let logical_ranks = (0..logical.len()).map(|_| None).collect();
-        let runs = logical.iter().copied().enumerate().filter(|(_, run)| run_can_match(run, column_index, &matching));
+        let runs = logical.iter().copied().enumerate();
         let directory = routes.as_ref();
         let logical_seed = seed_logical(runs, directory);
         let segments = request.snapshot.iter_segments(&request.scan.table.name.table).collect();

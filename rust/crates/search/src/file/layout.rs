@@ -268,7 +268,6 @@ struct DigestWriter<W> {
     position: usize,
     prefix: [u8; 8],
     captured: usize,
-    root: Option<Vec<u8>>,
 }
 
 impl<W: Write> Write for DigestWriter<W> {
@@ -278,13 +277,6 @@ impl<W: Write> Write for DigestWriter<W> {
         let copied = written.min(self.prefix.len() - self.captured);
         self.prefix[self.captured..self.captured + copied].copy_from_slice(&buf[..copied]);
         self.captured += copied;
-        if let Some(root) = &mut self.root {
-            if written <= super::MAX_ROOT_BYTES as usize - root.len() {
-                root.extend_from_slice(&buf[..written]);
-            } else {
-                self.root = None;
-            }
-        }
         self.position += written;
         Ok(written)
     }
@@ -331,6 +323,30 @@ impl PageRef {
     pub fn decode(self, bytes: Buffer, decoder: &FileDecoder) -> Result<RecordBatch> {
         self.authenticate(bytes)?.decode(decoder)
     }
+}
+
+/// Where a search tree's root page lies, without its digest: the catalog and the log carry the locator, and are never
+/// punctured, so a digest of the root's plaintext there would confirm a guess at the terms it routes.
+/// The root is authenticated by the sealed object it is read from, and every other page by the digest its parent holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct RootSpan {
+    pub offset: u64,
+    pub metadata: u32,
+    pub body: u64,
+}
+
+impl RootSpan {
+    pub fn of(page: PageRef) -> Self { Self { offset: page.offset, metadata: page.metadata, body: page.body } }
+
+    pub fn range(self) -> Result<Range<u64>> { self.page([0; 32]).range() }
+
+    /// The root read as `bytes`, whose digest its children's are taken under.
+    pub fn admit(self, bytes: Buffer) -> Result<AuthenticatedPage> {
+        let digest = Sha256::digest(bytes.as_slice()).into();
+        self.page(digest).authenticate(bytes)
+    }
+
+    fn page(self, digest: [u8; 32]) -> PageRef { PageRef { offset: self.offset, metadata: self.metadata, body: self.body, digest } }
 }
 
 pub(crate) fn inspect_uncompressed_record(bytes: &[u8], metadata: usize, body: usize,
@@ -412,7 +428,7 @@ impl AuthenticatedPage {
 impl<W: Write> Writer<W> {
     pub(super) fn new(output: W, format: i32) -> Result<Self> {
         let mut writer = FileWriter::try_new(DigestWriter {
-            writer: output, digest: Sha256::new(), position: 0, prefix: [0; 8], captured: 0, root: None,
+            writer: output, digest: Sha256::new(), position: 0, prefix: [0; 8], captured: 0,
         }, schema(format)).map_err(fault)?;
         writer.get_mut().digest.reset();
         Ok(Self { writer, checksums: String::new(), format })
@@ -423,13 +439,8 @@ impl<W: Write> Writer<W> {
         self.write_batch(&batch)
     }
 
-    pub(super) fn root_page(&mut self, populated: impl IntoIterator<Item = (Table, StructArray)>)
-        -> Result<(PageRef, Option<Vec<u8>>)> {
-        // Packed locators may inline the exact bytes of the written root page.
-        self.writer.get_mut().root = (self.format >= super::PACKED_FORMAT_VERSION).then(Vec::new);
-        let page = self.page(populated);
-        let root = self.writer.get_mut().root.take();
-        Ok((page?, root))
+    pub(super) fn root_page(&mut self, populated: impl IntoIterator<Item = (Table, StructArray)>) -> Result<RootSpan> {
+        self.page(populated).map(RootSpan::of)
     }
 
     pub(super) fn write_batch(&mut self, batch: &RecordBatch) -> Result<PageRef> {

@@ -267,6 +267,19 @@ impl<'a> CatalogStatsReader<'a> {
     }
 }
 
+/// Whether a derived-file record carries, outside its search file's sealed unit, bytes derived from the terms the file
+/// holds: a tree locator that names more than its root's position, in the record's stats or in the run it records.
+/// An erase's audit fails while a reachable record of an erased table carries one.
+pub fn record_reveals_terms(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
+    let stats = record.stats.as_deref().and_then(CatalogStatsReader::open)
+        .and_then(|reader| reader.0.schema().metadata().get(ROOT_LOCATOR).cloned());
+    let run = (record.kind() == rtdb_format::search_manifest::RECORD_KIND)
+        .then(|| rtdb_format::log::proto::SearchRunChange::from_artefact(record).ok()).flatten()
+        .and_then(|change| change.run).and_then(|run| run.locator);
+    stats.is_some_and(|locator| tree_file::locator_reveals_terms(&locator))
+        || run.is_some_and(|locator| std::str::from_utf8(&locator).is_ok_and(tree_file::locator_reveals_terms))
+}
+
 pub(crate) fn decode_footer_locator(bytes: &[u8]) -> Option<FooterLocator> {
     CatalogStatsReader::open(bytes)?.footer_locator()
 }
@@ -875,6 +888,18 @@ mod tests {
     fn run(file: &SearchFile, row: u32) -> Option<u32> { match file.manifest.row_doc(1, row) { RowDoc::Run(doc) => Some(doc), _ => None } }
 
     #[test]
+    fn a_record_whose_locator_names_more_than_its_root_reveals_terms() {
+        let section = Section { class: 0, valid_from: 0, valid_to: 1, system_from: 0, system_to: 1, birth: 0, death: 1 };
+        let record = |locator: &str| rtdb_format::log::proto::ArtefactRecord {
+            kind: Some(crate::KIND.into()), stats: Some(encode_tree_stats(&[section], locator.into()).unwrap()), ..Default::default()
+        };
+        assert!(!record_reveals_terms(&record("v15:128:16:8:0")));
+        assert!(record_reveals_terms(&record(&format!("v15:128:16:8:0:{}", "ab".repeat(32)))),
+            "a digest of the root's plaintext confirms a guessed root");
+        assert!(!record_reveals_terms(&rtdb_format::log::proto::ArtefactRecord::default()));
+    }
+
+    #[test]
     fn arrow_query_build_matches_the_typed_pages_on_disk() -> Result<()> {
         let columns = columns();
         let memory = rtdb_columnar::MemoryBudget::new(8 << 20);
@@ -1421,7 +1446,7 @@ mod tests {
         store.put(&key, bytes.clone().into()).await.unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), 16 << 20));
         let cache = Arc::new(PageCache::new(4 << 20));
-        let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), &locator, &columns, "remote-v14", 42, None, MemoryBudget::new(64 << 20)).await.unwrap());
+        let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), &locator, &columns, "remote-v14", 42, MemoryBudget::new(64 << 20)).await.unwrap());
         let term = Query::parse("invoice");
         let scoring = Arc::new(Scorer::new(term.clone(), None)).for_ranking().unwrap();
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
@@ -1466,7 +1491,7 @@ mod tests {
         damaged[term_ref.offset as usize + term_ref.metadata as usize] ^= 1;
         let bad_key = ObjectKey::new("search/bad-tree").unwrap();
         store.put(&bad_key, damaged.into()).await.unwrap();
-        let bad = Arc::new(TreeFile::remote(pool.clone(), bad_key, cache, &locator, &columns, "remote-v14", 42, None, MemoryBudget::new(64 << 20)).await.unwrap());
+        let bad = Arc::new(TreeFile::remote(pool.clone(), bad_key, cache, &locator, &columns, "remote-v14", 42, MemoryBudget::new(64 << 20)).await.unwrap());
         assert!(TreeRanked::open(bad, 0, &term, &scoring, at(2, 2), TreeRankOrder::Integer, &memory).await.is_err());
     }
 
