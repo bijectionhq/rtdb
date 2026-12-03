@@ -149,7 +149,7 @@ impl MultiServing {
                     None => database.fresh_view().await?,
                 };
                 head.meta.require_local_custody()?;
-                let cut = crate::serving::cut::resolve(&head, source.at).await?;
+                let cut = crate::serving::cut::resolve(&head, &self.storage, source.at).await?;
                 let publication = if ranked_source(source)
                     && !head.meta.has_custody_groups()
                     && !head.meta.has_visibility_history()
@@ -286,7 +286,7 @@ fn query_view(snapshot: Snapshot, cut: Cut, generation: u64) -> QueryView {
         claim: None,
         custody_groups: BTreeSet::new(),
         custody_contributors: Some(BTreeSet::new()),
-        scoped_source_basis: None,
+        scoped_source_basis: None, label_filter: None,
         key_generation: Some(generation),
     }
 }

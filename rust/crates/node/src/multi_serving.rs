@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
+use rtdb_storage::cache::BufferPool;
 use rtdb_db::{ChangeHistory, MultiDatabase, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, Role, ServingAuthority, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
@@ -89,6 +90,7 @@ pub struct MultiServing {
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
+    storage: Arc<BufferPool>,
     placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     route: Option<Arc<dyn MultiWriteRoute>>,
     ranked_schedule: Mutex<Option<Instant>>,
@@ -145,8 +147,8 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let at = self.confirmed(at).await?;
                 let (head, generation) = self.follower_head().await?;
-                let selected = cut::resolve(&head, at).await?;
-                let page = crate::serving::store_page(&head, selected, &read, &self.serving.memory).await?;
+                let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+                let page = crate::serving::store_page(&head, &self.serving.storage, selected, &read).await?;
                 let database = self.serving.database.lock().await;
                 database.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 database.check_generation(generation).await?;
@@ -259,10 +261,10 @@ impl MultiFollower {
                     return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
                 }
                 let (head, generation) = self.follower_head().await?;
-                let selected = cut::resolve(&head, at).await?;
+                let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected)?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, key_generation: Some(generation),
+                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -272,7 +274,7 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let (head, _) = self.follower_head().await?;
-                cut::exact(&head, basis).await?;
+                cut::exact(&head, &self.serving.storage, basis).await?;
                 self.serving.database.lock().await.check_generation(generation).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -670,6 +672,7 @@ impl MultiServing {
         ]);
         let generations = database.generation_checker();
         let exact_mirror = database.exact_mirror();
+        let storage = database.storage();
         let database = Arc::new(Mutex::new(database));
         let writes = WritePipeline::start(Arc::clone(&database));
         Self {
@@ -678,6 +681,7 @@ impl MultiServing {
             tokens,
             features,
             database,
+            storage,
             generations,
             exact_mirror,
             writes,
@@ -774,7 +778,7 @@ impl MultiServing {
                 if head.meta.has_custody_groups() {
                     return Err(crate::serving::custody::protected_scan_pending());
                 }
-                let selected = cut::resolve(head, source.at).await?;
+                let selected = cut::resolve(head, &self.storage, source.at).await?;
                 let snapshot = cut::snapshot(head, selected)?;
                 drop(reply);
                 let claim = if track {
@@ -788,7 +792,7 @@ impl MultiServing {
                 self.generations.check(generation).await?;
                 Ok(QueryView {
                     snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, key_generation: Some(generation),
+                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1027,7 +1031,7 @@ impl ServingDriver for MultiServing {
                     applied.mark_seen();
                     let (head, generation) = self.recovered_database().await?.fresh_view().await?;
                     head.meta.require_local_custody()?;
-                    match scope.query(&head, source, now).await {
+                    match scope.query(&head, &self.storage, &self.memory, source, now).await {
                         Ok((mut view, raw)) => {
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
@@ -1126,7 +1130,7 @@ impl ServingDriver for MultiServing {
                     if history.head.meta.has_custody_groups() {
                         return Err(crate::serving::custody::protected_scan_pending());
                     }
-                    let mut page = scope.changes(change_source(&history), &request, &self.memory).await?;
+                    let mut page = scope.changes(change_source(&history, &self.storage), &request, &self.memory).await?;
                     let generation = history.generation;
                     drop(database);
                     let remaining = request.wait.saturating_sub(start.elapsed());
@@ -1155,8 +1159,8 @@ impl ServingDriver for MultiServing {
                 if at == At::Linearizable { self.confirm_linearizable().await?; }
                 let (head, generation) = self.recovered_database().await?.fresh_view().await?;
                 require_unlabelled_store(&head.meta)?;
-                let selected = cut::resolve(&head, at).await?;
-                let page = crate::serving::store_page(&head, selected, &read, &self.memory).await?;
+                let selected = cut::resolve(&head, &self.storage, at).await?;
+                let page = crate::serving::store_page(&head, &self.storage, selected, &read).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -1205,7 +1209,7 @@ impl ServingDriver for MultiServing {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 let (head, generation) = self.recovered_database().await?.fresh_view().await?;
-                let sizes = crate::serving::store_size_snapshot(&head, epoch, now, cancellation).await?;
+                let sizes = crate::serving::store_size_snapshot(&head, &self.storage).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(sizes)
             }).await.ok_or_else(interrupted)?
@@ -1256,7 +1260,7 @@ impl ServingDriver for MultiServing {
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
-                let selected = crate::serving::cut::exact(&head, basis).await?;
+                let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
                 let snapshot = crate::serving::cut::snapshot(&head, selected)?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
@@ -1265,7 +1269,7 @@ impl ServingDriver for MultiServing {
                     claim: None,
                     custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()),
-                    scoped_source_basis: None,
+                    scoped_source_basis: None, label_filter: None,
                     key_generation: Some(generation),
                 })
             }).await.ok_or_else(interrupted)?
@@ -1297,7 +1301,7 @@ impl ServingDriver for MultiServing {
                 }
                 let until = request.until;
                 request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = change_page(change_source(&history), &request, &self.memory).await?;
+                let mut page = change_page(change_source(&history, &self.storage), &request).await?;
                 if until.is_some_and(|until| until > cut) { page.complete = false; }
                 page.key_generation = Some(history.generation);
                 Ok(page)
@@ -1423,7 +1427,7 @@ impl ServingDriver for MultiServing {
         cancellation.run_until_cancelled(async {
             let (head, _) = self.recovered_database().await?.fresh_view().await?;
             head.meta.require_local_custody()?;
-            crate::serving::custody::reconcile_revocations(&head, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
+            crate::serving::custody::reconcile_revocations(&head, &self.storage, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
         }).await.ok_or_else(interrupted)?
     }
 
@@ -1501,7 +1505,7 @@ impl ServingDriver for MultiServing {
                         if history.head.meta.has_custody_groups() {
                             return Err(crate::serving::custody::protected_scan_pending());
                         }
-                        let page = change_page(change_source(&history), &request, &self.memory).await?;
+                        let page = change_page(change_source(&history, &self.storage), &request).await?;
                         drop(database);
                         let remaining = request.wait.saturating_sub(start.elapsed());
                         if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
@@ -1527,8 +1531,9 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
 }
 
 
-fn change_source(history: &ChangeHistory) -> crate::serving::ChangeSource<'_> {
+fn change_source<'a>(history: &'a ChangeHistory, storage: &'a Arc<BufferPool>) -> crate::serving::ChangeSource<'a> {
     crate::serving::ChangeSource {
+        storage,
         head: &history.head, batches: &history.batches, floor: history.after_floor, through: history.through,
         generation: Some(history.generation),
     }

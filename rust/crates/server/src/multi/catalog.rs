@@ -2,7 +2,6 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_crypt::tokens::DeploymentErasureEvidence;
 use rtdb_db::{DeploymentRetirement, MultiDatabase};
-use rtdb_query::read_set::ReadKey;
 use rtdb_tx::transact::{Cell, Guard, Op, Outcome, Receipt, Row, Transact, Version, Window};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value,
@@ -200,11 +199,8 @@ impl Catalog {
     }
 
     pub(super) async fn read_deployment(&self, name: &str, database: Uuid) -> Result<Deployment> {
-        let id = EntityId::String(name.to_owned());
-        let key = ReadKey::Point { table: table(), iid: id.iid() };
-        let [(written, cells)] = <[_; 1]>::try_from(current(&mut *self.database.lock().await, key).await?)
-            .map_err(|_| conflict())?;
-        check_identity(decode_deployment(written, &cells)?, database)
+        let entries = read(&mut *self.database.lock().await).await?;
+        check_identity(entries.get(name).cloned().ok_or_else(conflict)?, database)
     }
 
     /// Selects a stable incarnation before any provisioner opens its data stream.
@@ -533,29 +529,18 @@ pub(super) fn identity(kind: &[u8], namespace: Uuid, name: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-/// The deployment catalog is a few rows per deployment, so a whole-table range read stays inside its reservation.
-const CATALOG_READ_BYTES: usize = 8 << 20;
-
 async fn read(control: &mut MultiDatabase) -> Result<BTreeMap<String, Deployment>> {
-    let key = ReadKey::Range { table: table(), lo: Vec::new(), hi: Vec::new() };
+    let (head, generation) = control.fresh_view().await?;
+    let images = rtdb_node::serving::current_images(&head, &control.storage(), &table()).await?;
+    control.check_generation(generation).await?;
     let mut entries = BTreeMap::new();
-    for (written, cells) in current(control, key).await? {
+    for (written, cells) in images {
         let Some(Value::Utf8(name)) = cells.get("_id") else {
             return Err(invalid_catalog());
         };
         entries.insert(name.clone(), decode_deployment(written, &cells)?);
     }
     Ok(entries)
-}
-
-async fn current(control: &mut MultiDatabase, key: ReadKey) -> Result<Vec<(Basis, Arc<StructFields<Value>>)>> {
-    let (head, generation) = control.fresh_view().await?;
-    let memory = rtdb_types::MemoryBudget::new(CATALOG_READ_BYTES);
-    let images = rtdb_node::serving::current_images(
-        &head, std::collections::BTreeSet::from([key]), CATALOG_READ_BYTES as u64, &memory,
-    ).await?;
-    control.check_generation(generation).await?;
-    Ok(images)
 }
 
 fn decode_deployment(written: Basis, cells: &StructFields<Value>) -> Result<Deployment> {

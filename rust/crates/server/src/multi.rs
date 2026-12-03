@@ -2335,7 +2335,7 @@ mod tests {
                 range: rtdb_index::store::KeyRange { start: b"authorization".to_vec(), end: Some(b"authorizatioo".to_vec()) },
                 after: None, limit: 1, projection: rtdb_index::store::Projection::Values, filter: None, reverse: false,
             };
-            let page = rtdb_node::serving::store_page(&head, head.cut(), &read, &rtdb_types::MemoryBudget::new(8 << 20)).await.unwrap();
+            let page = rtdb_node::serving::store_page(&head, &database.storage(), head.cut(), &read).await.unwrap();
             assert_eq!(page.entries[0].value.as_deref(), Some(result.evidence.original.payload_sha256.as_slice()));
         }
         assert_eq!(residence().tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);

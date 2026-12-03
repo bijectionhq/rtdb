@@ -10,7 +10,9 @@ use rtdb_index::{
     store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes},
 };
 use rtdb_index::store::watch::StoreWatchIndex;
-use rtdb_query::read_set::{Admission, ReadKey, ReadSet, prefetch};
+use rtdb_index::store::{StoreReads, StoreView};
+use rtdb_query::read_set::{ReadKey, ReadSet};
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 #[cfg(feature = "multi")]
 pub use rtdb_db::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
@@ -25,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
+mod reads;
 pub(crate) mod default;
 pub mod ranked_ivf;
 mod store_changes;
@@ -58,6 +61,8 @@ pub struct QueryView {
     pub custody_groups: BTreeSet<CustodyGroupId>,
     pub custody_contributors: Option<custody_release::CustodyContributors>,
     pub scoped_source_basis: Option<Basis>,
+    /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
+    pub label_filter: Option<visibility::ScopedLabels>,
     pub key_generation: Option<u64>,
 }
 
@@ -183,6 +188,7 @@ pub struct ChangeRow {
 /// the log above it, with the head that their before images are read against.
 pub(crate) struct ChangeSource<'a> {
     pub head: &'a HeadState,
+    pub storage: &'a Arc<BufferPool>,
     pub batches: &'a [ChangedBatch],
     pub floor: u64,
     pub through: u64,
@@ -192,11 +198,7 @@ pub(crate) struct ChangeSource<'a> {
 /// The bytes one change group may prefetch for its before images.
 pub(crate) const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
 
-pub(crate) async fn change_page(
-    source: ChangeSource<'_>,
-    request: &Changes,
-    memory: &Arc<rtdb_types::MemoryBudget>,
-) -> Result<ChangePage> {
+pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
     let incarnation = source.head.cut().basis.incarnation();
     let position = |basis: Basis| {
         if basis.incarnation() != incarnation {
@@ -239,12 +241,12 @@ pub(crate) async fn change_page(
             break;
         }
         let before = point_histories(
-            source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-            CHANGE_IMAGE_READ_BYTES, memory,
+            source.head, source.storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+            CHANGE_IMAGE_READ_BYTES,
         ).await?;
         let mut rows = Vec::new();
         for write in writes {
-            let previous = before.point(&write.table, write.event.iid);
+            let previous = before.point(&write.table, write.event.iid)?;
             append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
@@ -682,54 +684,54 @@ pub trait ServingDriver: Send + Sync {
     ) -> Result<ChangePage>;
 }
 
-pub(crate) async fn store_size_snapshot(
-    head: &HeadState, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<StorageSizes> {
+/// The byte balances of the whole store at the head, read in one range bounded by `STORE_PAGE_READ_BYTES`.
+pub(crate) async fn store_size_snapshot(head: &HeadState, storage: &Arc<BufferPool>) -> Result<StorageSizes> {
     require_unlabelled_store(&head.meta)?;
-    rtdb_index::store::sizes::measure(head, now, epoch, || {
-        if cancellation.is_cancelled() {
-            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"));
-        }
-        Ok(())
-    }).await
+    let cut = head.cut();
+    let whole = KeyRange { start: Vec::new(), end: None };
+    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: Vec::new(), hi: Vec::new() };
+    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
+    StoreView::new(&reads, &head.meta, cut).storage_sizes(&whole)
 }
 
 /// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.
 const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
 
 /// One Store page at `cut`, read as a prefetched range of the store relation.
-pub async fn store_page(
-    head: &HeadState, at: Cut, read: &StoreRead, memory: &Arc<rtdb_types::MemoryBudget>,
-) -> Result<StorePage> {
-    let keys = rtdb_index::store::read_keys(read);
-    let mut admission = Admission::reserve(memory, STORE_PAGE_READ_BYTES)?;
-    let reads = prefetch(head, &keys, at, &mut admission).await?;
-    rtdb_index::store::page(&reads, read, at)
+pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, read: &StoreRead) -> Result<StorePage> {
+    let range = &read.range;
+    let key = ReadKey::Range {
+        table: rtdb_index::store::store_table(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default(),
+    };
+    let reads = reads::read(head, storage, &BTreeSet::from([key]), at, STORE_PAGE_READ_BYTES).await?;
+    StoreView::new(&reads, &head.meta, at).store_page(read)
 }
 
 /// Every version of the given entities visible at `at`, newest first per entity.
 pub(crate) async fn point_histories(
-    head: &HeadState, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>, bytes: u64,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    head: &HeadState, storage: &Arc<BufferPool>, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
+    bytes: u64,
 ) -> Result<ReadSet> {
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    let mut admission = Admission::reserve(memory, bytes)?;
-    prefetch(head, &keys, at, &mut admission).await
+    reads::read(head, storage, &keys, at, bytes).await
 }
 
-/// The current image at the head of every entity `keys` reach, with the basis of the batch that wrote it.
-/// Small system relations (the deployment catalog, recovery cursors) read this way instead of through SQL.
+/// The bytes a whole small system relation may read.
+const SYSTEM_RELATION_READ_BYTES: u64 = 8 << 20;
+
+/// The current image at the head of every entity in `table`, with the basis of the batch that wrote it.
+/// Small system relations (the deployment catalog) read this way instead of through SQL.
 pub async fn current_images(
-    head: &HeadState, keys: BTreeSet<ReadKey>, bytes: u64, memory: &Arc<rtdb_types::MemoryBudget>,
+    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
 ) -> Result<Vec<(Basis, Arc<StructFields<Value>>)>> {
     let cut = head.cut();
-    let mut admission = Admission::reserve(memory, bytes)?;
-    let reads = prefetch(head, &keys, cut, &mut admission).await?;
+    let key = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, SYSTEM_RELATION_READ_BYTES).await?;
     let mut images = Vec::new();
-    for history in reads.histories() {
+    for (_, history) in reads.range(table, &[], &[])? {
         let Some(current) = history.iter().find(|event| event.valid_time.contains(cut.system_time)) else { continue };
         let StoredOperation::Put(cells) = &current.operation else { continue };
-        let written = Basis::new(cut.basis.incarnation(), head.batch_at(current.system_from).await?);
+        let written = Basis::new(cut.basis.incarnation(), reads::batch_at(head, storage, current.system_from).await?);
         images.push((written, Arc::new(cells.clone())));
     }
     Ok(images)

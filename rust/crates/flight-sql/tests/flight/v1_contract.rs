@@ -2957,7 +2957,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         Ok(rtdb_node::serving::QueryView {
             custody_groups: Default::default(),
             custody_contributors: None,
-            scoped_source_basis: None,
+            scoped_source_basis: None, label_filter: None,
             key_generation: None,
             snapshot: rtdb_node::serving::cut::snapshot(&head, cut)?,
             cut,

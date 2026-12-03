@@ -492,9 +492,7 @@ impl DatabaseFactory {
                 .with_placed_transfer(opened_logs.placed_transfer)?;
             // Open reads the newest Announce at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let recovered = rtdb_replication::open_from_root(
-                &logs, Arc::clone(&storage), Arc::clone(&memory), self.options.trie, self.clock.now(), &cancellation,
-            ).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, Arc::clone(&storage), self.options.trie, &cancellation).await?;
             if let Some(install) = &default_restore {
                 install.seed.validate_root(recovered.root(), logs.latest_source_position()?, logs.latest_replica_position()?)?;
             }

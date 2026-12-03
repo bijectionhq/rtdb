@@ -1,0 +1,73 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_index::{
+    catalog::{Admission, Limits, UnannouncedBudget},
+    head::{Cut, HeadState},
+};
+use rtdb_query::read_set::{ReadKey, ReadSet, prefetch, projected_basis};
+use rtdb_storage::cache::BufferPool;
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{Basis, LabelScope}};
+
+/// A serving read is not an admitted batch, so it does not draw on the holder's `U`.
+/// It takes a budget of its own, sized to the read: past `bytes` the read refuses `Overloaded` before it returns.
+fn admission(bytes: u64) -> Result<Admission> {
+    UnannouncedBudget::new(Limits { unannounced_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)
+}
+
+pub(crate) async fn read(
+    head: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
+) -> Result<ReadSet> {
+    prefetch(head, storage, keys, at, &mut admission(bytes)?).await
+}
+
+/// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
+const BATCH_TIME_READ_BYTES: u64 = 64 << 10;
+
+pub(crate) async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    let key = ReadKey::BatchTime { pos: position };
+    let reads = read(head, storage, &BTreeSet::from([key]), head.cut(), BATCH_TIME_READ_BYTES).await?;
+    reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
+        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
+    ))
+}
+
+/// The last batch at or before `time`. Batch times rise with position, so this bisects `[1, head]`.
+pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+    let current = head.cut();
+    if time >= current.system_time { return Ok(current.basis.position()); }
+    let (mut low, mut high) = (0, current.basis.position());
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+    }
+    Ok(low)
+}
+
+/// The projected basis `scope` sees at `cut`.
+pub(crate) async fn projected(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
+) -> Result<Basis> {
+    Ok(Basis::new(cut.basis.incarnation(), projected_basis(head, storage, memory, cut, scope).await?))
+}
+
+/// The raw cut at which `scope` first sees `projected` batches. Projection rises with position, so this bisects.
+pub(crate) async fn source_cut(
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+) -> Result<Cut> {
+    let current = head.cut();
+    if projected.incarnation() != current.basis.incarnation() {
+        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
+    }
+    let at = |position: u64| async move {
+        let basis = Basis::new(current.basis.incarnation(), position);
+        let cut = if position == current.basis.position() { current } else { Cut { basis, system_time: batch_time(head, storage, position).await? } };
+        Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
+    };
+    if at(current.basis.position()).await?.1 < projected.position() { return Err(super::cut::basis_ahead()); }
+    let (mut low, mut high) = (0, current.basis.position());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if at(middle).await?.1 >= projected.position() { high = middle } else { low = middle + 1 }
+    }
+    Ok(at(low).await?.0)
+}

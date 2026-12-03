@@ -1,14 +1,30 @@
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{fold_meta::Visibility, head::{Cut, HeadState}};
-use rtdb_query::visibility::{projected_basis, source_cut};
+use rtdb_index::{fold_meta::Visibility, head::{Cut, HeadState}, store::StoreReads};
+use rtdb_query::LabelFilter;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::ScopedTransact;
-use rtdb_types::{Anomaly, MemoryBudget, rtdb_v1::LabelScope};
+use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
+
+use super::reads::{projected, source_cut};
 
 use super::*;
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
+
+/// The scope a read was opened under and the label column of each table it governs at the read's cut.
+#[derive(Clone, Debug)]
+pub struct ScopedLabels {
+    pub scope: LabelScope,
+    pub governed: Vec<(TableRef, Visibility)>,
+}
+
+impl ScopedLabels {
+    pub fn filter(&self, database: impl Into<String>) -> LabelFilter {
+        LabelFilter::new(database, &self.scope, self.governed.iter().cloned())
+    }
+}
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -25,28 +41,33 @@ impl ServingScope {
 
     /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
     /// Returns the view, whose cut is projected, and the raw basis it reads.
-    pub async fn query(&self, head: &HeadState, source: QuerySource, now: Timestamp) -> Result<(QueryView, Basis)> {
+    pub async fn query(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
+    ) -> Result<(QueryView, Basis)> {
         if head.meta.has_custody_groups() {
             return Err(if self.custody_evidence { super::custody::protected_scan_pending() } else { protected_read_required() });
         }
         let raw = match source.at {
             At::Latest | At::Linearizable => head.cut(),
             At::AtLeast(projected) => {
-                source_cut(head, &self.labels, projected).await?;
+                source_cut(head, storage, memory, &self.labels, projected).await?;
                 head.cut()
             }
-            At::Exactly(projected) => source_cut(head, &self.labels, projected).await?,
-            At::AsOf(_) => super::cut::resolve(head, source.at).await?,
+            At::Exactly(projected) => source_cut(head, storage, memory, &self.labels, projected).await?,
+            At::AsOf(_) => super::cut::resolve(head, storage, source.at).await?,
         };
-        let projected = projected_basis(head, &self.labels, raw).await?;
+        let basis = projected(head, storage, memory, &self.labels, raw).await?;
         if let Some(hold) = self.hold {
-            head.meta.check_scoped_hold_view(hold, self.receipt_namespace, now, projected)?;
+            head.meta.check_scoped_hold_view(hold, self.receipt_namespace, now, basis)?;
         }
-        let snapshot = super::cut::snapshot(head, raw)?.with_label_scope(self.labels.clone());
+        let governed = head.meta.tables(raw.basis)
+            .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
+            .collect();
         let view = QueryView {
-            snapshot, cut: Cut { basis: projected, system_time: raw.system_time }, claim: None,
+            snapshot: super::cut::snapshot(head, raw)?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
-            scoped_source_basis: Some(raw.basis), key_generation: None,
+            scoped_source_basis: Some(raw.basis),
+            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), key_generation: None,
         };
         Ok((view, raw.basis))
     }
@@ -57,8 +78,8 @@ impl ServingScope {
         if request.limit == 0 {
             return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
         }
-        let head = source.head;
-        let projected_head = projected_basis(head, &self.labels, head.cut()).await?;
+        let (head, storage) = (source.head, source.storage);
+        let projected_head = projected(head, storage, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
             if basis.incarnation() != projected_head.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
@@ -80,20 +101,20 @@ impl ServingScope {
             Box::new(source.batches.iter())
         };
         for batch in ordered {
-            let projected = projected_basis(head, &self.labels, batch.cut).await?;
+            let projected = projected(head, storage, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = batch.writes.iter()
                 .filter(|write| request.tables.is_empty() || request.tables.contains(&write.table))
                 .collect::<Vec<_>>();
             if writes.is_empty() { continue; }
             let before = super::point_histories(
-                head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-                CHANGE_IMAGE_READ_BYTES, memory,
+                head, storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+                CHANGE_IMAGE_READ_BYTES,
             ).await?;
             let mut rows = Vec::new();
             for write in writes {
-                let visibility = head.meta.visibility(&write.table);
-                let visible_before = before.point(&write.table, write.event.iid).iter()
+                let visibility = head.meta.table(&write.table).and_then(|table| table.visibility.as_ref());
+                let visible_before = before.point(&write.table, write.event.iid)?.iter()
                     .filter(|event| visible(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
                 let written = if visible(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
                     write.event.clone()

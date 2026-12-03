@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_crypt::CustodyVault;
 use rtdb_index::{fold_meta::FoldMeta, head::HeadState};
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyPayload};
 use rtdb_types::{Anomaly, Result, StructFields, Timestamp, Value};
 
@@ -28,9 +29,11 @@ pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups
     Ok(())
 }
 
-pub(crate) async fn reconcile_revocations(head: &HeadState, vault: &CustodyVault, now: Timestamp) -> Result<()> {
+pub(crate) async fn reconcile_revocations(
+    head: &HeadState, storage: &Arc<BufferPool>, vault: &CustodyVault, now: Timestamp,
+) -> Result<()> {
     for (group, basis) in head.meta.custody_revocations() {
-        let deadline = head.batch_time(basis.position()).await?;
+        let deadline = super::reads::batch_time(head, storage, basis.position()).await?;
         vault.retire(group, deadline.0).await?;
         if now >= deadline && head.meta.custody_releases_drained(group) {
             vault.destroy(group).await?;

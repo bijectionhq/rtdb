@@ -36,7 +36,7 @@ impl DefaultServing {
 
     fn change_source<'a>(&self, view: &'a NativeServingView) -> ChangeSource<'a> {
         ChangeSource {
-            head: &view.head, batches: &view.batches, floor: view.floor.position(),
+            head: &view.head, storage: &self.storage, batches: &view.batches, floor: view.floor.position(),
             through: view.head.cut().basis.position(), generation: view.key_generation,
         }
     }
@@ -100,13 +100,13 @@ impl DefaultServing {
                 return Err(Anomaly::unsupported("rtdb/classic-query-scope", "The Classic catalog only serves untracked queries"));
             }
             let (snapshot, cut) = self.handle.classic_read(source.at, cancellation).await?;
-            return Ok(QueryView { snapshot, cut, claim: None, custody_groups: BTreeSet::new(), custody_contributors: None, scoped_source_basis: None, key_generation: None });
+            return Ok(QueryView { snapshot, cut, claim: None, custody_groups: BTreeSet::new(), custody_contributors: None, scoped_source_basis: None, label_filter: None, key_generation: None });
         }
         let selected = self.handle.view(source.at, cancellation).await?;
         if selected.head.meta.has_custody_groups() {
             return Err(super::custody::protected_scan_pending());
         }
-        let cut = cut::resolve(&selected.head, source.at).await?;
+        let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
         let claim = if track {
             Some(self.tokens.authority().await?.seal_claim(&ClaimEvidence {
                 scope: claim_scope(cut.basis),
@@ -131,7 +131,7 @@ impl DefaultServing {
         };
         Ok(QueryView {
             snapshot, cut, claim, custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
-            scoped_source_basis: None, key_generation: selected.key_generation,
+            scoped_source_basis: None, label_filter: None, key_generation: selected.key_generation,
         })
     }
 }
@@ -161,8 +161,8 @@ impl ServingDriver for DefaultServing {
         &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<StorePage> {
         let view = self.store_snapshot(at, cancellation).await?;
-        let selected = cut::resolve(&view.head, at).await?;
-        super::store_page(&view.head, selected, &read, &self.memory).await
+        let selected = cut::resolve(&view.head, &self.storage, at).await?;
+        super::store_page(&view.head, &self.storage, selected, &read).await
     }
 
     async fn read_store_batch(
@@ -171,10 +171,10 @@ impl ServingDriver for DefaultServing {
     ) -> Result<Vec<StorePage>> {
         if reads.len() == 0 { return Ok(Vec::new()); }
         let view = self.store_snapshot(at, cancellation).await?;
-        let selected = cut::resolve(&view.head, at).await?;
+        let selected = cut::resolve(&view.head, &self.storage, at).await?;
         let mut pages = Vec::with_capacity(reads.len());
         for read in reads {
-            pages.push(super::store_page(&view.head, selected, &read, &self.memory).await?);
+            pages.push(super::store_page(&view.head, &self.storage, selected, &read).await?);
         }
         Ok(pages)
     }
@@ -194,7 +194,7 @@ impl ServingDriver for DefaultServing {
             return Err(Anomaly::unsupported("rtdb.store/unsupported", "This database does not serve the ordered-bytes store"));
         }
         let snapshot = self.handle.view(At::Latest, cancellation).await?;
-        super::store_size_snapshot(&snapshot.head, epoch, now, cancellation).await
+        super::store_size_snapshot(&snapshot.head, &self.storage).await
     }
 
     async fn query_ranked_artefacts(
@@ -218,14 +218,14 @@ impl ServingDriver for DefaultServing {
         if meta.has_custody_groups() || meta.has_visibility_history() {
             return Err(ranked_ivf::unsupported());
         }
-        let cut = cut::resolve(&selected.head, source.at).await?;
+        let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
         let declaration = meta.table(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
             .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
             .ok_or_else(ranked_ivf::uncovered)?;
         let physical = self.handle.ranked_catalog(&selected, cut).ok_or_else(ranked_ivf::uncovered)?;
         let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
         let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
-            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, key_generation: selected.key_generation };
+            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: selected.key_generation };
         let catalog = ranked_ivf::Catalog { target: target.clone(), declaration: declaration.clone(),
             physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
         Ok((view, catalog))
@@ -292,7 +292,7 @@ impl ServingDriver for DefaultServing {
         let view = self.handle.view(At::Linearizable, cancellation).await?;
         if !view.head.meta.has_custody_groups() { return Ok(()); }
         let vault = self.tokens.authority().await?.custody_vault();
-        super::custody::reconcile_revocations(&view.head, &vault, self.clock.now()).await
+        super::custody::reconcile_revocations(&view.head, &self.storage, &vault, self.clock.now()).await
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
@@ -307,7 +307,7 @@ impl ServingDriver for DefaultServing {
         let at = if source.at == At::Linearizable { At::Linearizable } else { At::Latest };
         let mut snapshot = self.handle.view(at, cancellation).await?;
         loop {
-            match scope.query(&snapshot.head, source, now).await {
+            match scope.query(&snapshot.head, &self.storage, &self.memory, source, now).await {
                 Ok((mut view, raw)) => {
                     view.key_generation = snapshot.key_generation;
                     if let Some(custody) = snapshot.read_custody.clone() {
@@ -409,7 +409,7 @@ impl ServingDriver for DefaultServing {
         loop {
             let view = self.handle.view(At::Latest, cancellation).await?;
             let head = view.head.cut().basis;
-            let page = change_page(self.change_source(&view), &request, &self.memory).await?;
+            let page = change_page(self.change_source(&view), &request).await?;
             if !page.groups.is_empty()
                 || request.until.is_some_and(|until| until <= head)
                 || tokio::time::Instant::now() >= deadline
