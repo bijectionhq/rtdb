@@ -524,7 +524,7 @@ impl Agent {
         // as a failed arm and keeps serving. The cache is left unknown either way: a park that goes ends the tenancy,
         // and one that stays rewrites every reason at its next arm.
         let Some((ticket, armed)) = self.begin_arm(inc, epoch) else { return Ok(()) };
-        let arm = self.arm_owed(inc, &self.pool, &parked.obligations, armed, false).await;
+        let arm = self.arm_owed(inc, &self.pool, &parked.obligations.obligations, armed, false).await;
         let last = self.end_arm(inc, epoch, ticket, None);
         if let Err(error) = arm.and_then(|_| if last { Ok(()) } else { Err(owed::contended()) }) {
             self.run_jobs(inc, &serving).await;

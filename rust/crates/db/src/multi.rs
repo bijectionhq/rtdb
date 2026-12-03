@@ -31,7 +31,7 @@ pub(crate) mod notices;
 mod obligations;
 mod obligation_sink;
 pub use obligation_sink::ObligationSink;
-pub use obligations::{Obligation, ObligationReason};
+pub use obligations::{Obligation, ObligationReason, ObligationSet};
 pub use notices::{DescendantWaker, WakeReason};
 pub(crate) mod fork;
 pub(crate) mod hold;

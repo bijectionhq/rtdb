@@ -15,6 +15,17 @@ pub struct Obligation {
     pub reason: ObligationReason,
 }
 
+/// What a database owes, folded at the head whose journal position is `through`.
+///
+/// Positions grow across epochs, so a successor holder's folds order after its predecessor's, and the newest fold is
+/// the one with the highest `through`. Two sets at the same `through` differ only in time-dependent wakes
+/// (`WakeLaggards`), so a conditional put that admits `through` at or above the stored one is correct.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ObligationSet {
+    pub through: u64,
+    pub obligations: Vec<Obligation>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObligationReason {
     /// An erase committed but its key rotation has not recorded the retirement deadline, which counts from when the
@@ -34,10 +45,12 @@ impl MultiDatabase {
     /// What the database owes from its folded head: nothing once its last retired generation is destroyed and no erase
     /// awaits its rotation. Reads the key service's destruction state and the descendants' registered roots, and writes
     /// nothing.
-    pub async fn obligations(&self) -> Result<Vec<Obligation>> {
+    pub async fn obligations(&self) -> Result<ObligationSet> {
+        let state = self.state();
+        let through = state.coordinates.position(state.head)?;
         let mut obligations = self.custody_obligations().await?;
         obligations.extend(self.rotation_obligations().await?);
-        Ok(obligations)
+        Ok(ObligationSet { through, obligations })
     }
 
     /// The legal destroy deadline of each revoked custody group's key this database created and has not destroyed.

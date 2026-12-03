@@ -149,7 +149,7 @@ impl DomainStorage {
 
     /// What `inc` owes while parked, folded from its newest root and journal tail by a scratch residence, as an orderly
     /// park at that head would have reported; for a database whose holder did not park.
-    pub async fn obligations(&self, inc: Uuid, log: LogHandle) -> Result<Vec<crate::Obligation>> {
+    pub async fn obligations(&self, inc: Uuid, log: LogHandle) -> Result<crate::ObligationSet> {
         let mut database = self.scratch(inc, Some(log)).await?;
         database.open_from_root().await?;
         database.obligations().await

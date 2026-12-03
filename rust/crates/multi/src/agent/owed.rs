@@ -116,8 +116,8 @@ impl std::fmt::Debug for OwedSink {
 }
 
 impl rtdb_db::ObligationSink for OwedSink {
-    fn arm(&self, database: Uuid, obligations: &[Obligation]) -> Fut<'_, ()> {
-        let obligations = obligations.to_vec();
+    fn arm(&self, database: Uuid, set: &rtdb_db::ObligationSet) -> Fut<'_, ()> {
+        let obligations = set.obligations.clone();
         Box::pin(async move {
             let agent = self.agent.get().and_then(Weak::upgrade).ok_or_else(|| {
                 Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/owed-unbound", "The node's agent is not running yet")
@@ -165,7 +165,7 @@ impl Agent {
             else { return Ok(()) };
             let database = Arc::clone(serving.database());
             drop(serving);
-            let mut owed = database.lock().await.obligations().await?;
+            let mut owed = database.lock().await.obligations().await?.obligations;
             if attempt == 0 && (reclaim || owed.iter().any(|obligation| due_ms(obligation) <= now_ms())) {
                 // Applies ancestors' notices, wakes laggard descendants and destroys what is due; the obligations left are
                 // what the next pass or the next park owes.
@@ -179,7 +179,7 @@ impl Agent {
                 let Some(arms) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.epoch == epoch).map(|tenancy| tenancy.arms)
                 else { return Ok(()) };
                 seen = arms;
-                owed = database.lock().await.obligations().await?;
+                owed = database.lock().await.obligations().await?.obligations;
             }
             drop(database);
             let turn = self.turn(inc);
@@ -250,10 +250,10 @@ impl Agent {
     pub(crate) async fn owed_at_end(&self, inc: Inc, serving: &MultiServing, log: &LogHandle) -> Result<Vec<Obligation>> {
         let live = serving.database().lock().await.obligations().await;
         match live {
-            Ok(owed) => Ok(owed),
+            Ok(owed) => Ok(owed.obligations),
             Err(error) => {
                 tracing::warn!(%inc, code = %error.code, "The closed holding could not fold its obligations; folding them from storage");
-                self.residences.storage().obligations(inc.0, log.clone()).await
+                Ok(self.residences.storage().obligations(inc.0, log.clone()).await?.obligations)
             }
         }
     }

@@ -889,33 +889,34 @@ async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and
     let (cell, mut parent, _child, _keys, deadline, log) = erased_after_a_fork().await;
     let folded = cell.storage.obligations(DATABASE, log).await.unwrap();
     let parked = parent.park().await.unwrap();
-    assert_eq!(folded, parked.obligations, "a crash leaves the control plane what an orderly park would have");
+    assert_eq!(folded.obligations, parked.obligations.obligations, "a crash leaves the control plane what an orderly park would have");
+    assert!(folded.through <= parked.obligations.through, "the park folds at a later head than the storage fold before it");
     let erasure = deadline + 60_000_000;
-    assert!(parked.obligations.contains(&Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline }));
-    assert!(parked.obligations.contains(&Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline }));
-    assert!(parked.obligations.iter().any(|obligation| obligation.reason == ObligationReason::WakeLaggards && obligation.at.0 <= erasure),
+    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline }));
+    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline }));
+    assert!(parked.obligations.obligations.iter().any(|obligation| obligation.reason == ObligationReason::WakeLaggards && obligation.at.0 <= erasure),
         "the child that has not applied the notice is woken again before the deadline");
 
     let quiet = Cell::new();
     let log = quiet.log(DATABASE).await;
     let mut writer = quiet.writer(DATABASE, &log, 1).await;
     writer.transact(&put(1, 1, "nothing owed")).await.unwrap();
-    assert!(writer.park().await.unwrap().obligations.is_empty());
+    assert!(writer.park().await.unwrap().obligations.obligations.is_empty());
 }
 
 /// A durable stub of the control plane's due items: the last set armed for each database, which outlives any holder.
 #[derive(Default)]
 struct DueItems {
-    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, Vec<crate::Obligation>>>,
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, crate::ObligationSet>>,
     failing: std::sync::atomic::AtomicBool,
 }
 
 impl crate::ObligationSink for DueItems {
-    fn arm(&self, database: Uuid, obligations: &[crate::Obligation]) -> futures::future::BoxFuture<'_, Result<()>> {
+    fn arm(&self, database: Uuid, set: &crate::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
         let armed = if self.failing.load(Ordering::SeqCst) {
             Err(Anomaly::new(AnomalyCategory::Unavailable, "test/due-items", "The due items are unavailable"))
         } else {
-            self.armed.lock().unwrap().insert(database, obligations.to_vec());
+            self.armed.lock().unwrap().insert(database, set.clone());
             Ok(())
         };
         Box::pin(async move { armed })
@@ -923,8 +924,12 @@ impl crate::ObligationSink for DueItems {
 }
 
 impl DueItems {
+    fn set(&self, database: Uuid) -> Option<crate::ObligationSet> {
+        self.armed.lock().unwrap().get(&database).cloned()
+    }
+
     fn armed(&self, database: Uuid) -> Vec<crate::Obligation> {
-        self.armed.lock().unwrap().get(&database).cloned().unwrap_or_default()
+        self.set(database).map(|set| set.obligations).unwrap_or_default()
     }
 
     fn at(&self, database: Uuid, reason: crate::ObligationReason) -> Option<i64> {
@@ -945,7 +950,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erasure
     let armed = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the erase's reply waits for the armed deadline");
     let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     assert_eq!(armed, deadline + 60_000_000);
-    assert_eq!(due.armed(DATABASE), writer.obligations().await.unwrap(), "the sink holds the full set, not a delta");
+    assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()), "the sink holds the full set, not a delta");
 }
 
 #[tokio::test]
@@ -965,7 +970,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     due.failing.store(false, Ordering::SeqCst);
     writer.reclaim_keys().await.unwrap();
     assert!(due.at(DATABASE, ObligationReason::ErasureDeadline).is_some(), "the next reclaim pass arms what the erase owes");
-    assert_eq!(due.armed(DATABASE), writer.obligations().await.unwrap());
+    assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()));
 }
 
 #[tokio::test]
@@ -988,7 +993,34 @@ async fn an_erasure_deadline_armed_at_commit_outlives_its_holder_and_a_holder_wo
     let mut woken = cell.writer(DATABASE, &log, 2).await;
     woken.reclaim_keys().await.unwrap();
     assert!(keys.destroyed(retired).await.unwrap(), "the erasure deadline destroys the retired generation");
-    assert!(woken.obligations().await.unwrap().is_empty(), "the woken holder settles what the database owed");
+    assert!(woken.obligations().await.unwrap().obligations.is_empty(), "the woken holder settles what the database owed");
+}
+
+#[tokio::test]
+async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.obligation_sink = Some(due.clone());
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let before = writer.obligations().await.unwrap();
+    writer.transact(&erase(2, 1)).await.unwrap();
+    let armed = due.set(DATABASE).expect("the erase armed its set");
+    assert!(armed.through > before.through, "the erase's set is folded at a later head");
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let folded = cell.storage.obligations(DATABASE, log.clone()).await.unwrap();
+    assert!(folded.through >= armed.through, "storage folds at the head the holder left");
+    let mut successor = cell.writer(DATABASE, &log, 2).await;
+    successor.options.obligation_sink = Some(due.clone());
+    let taken = successor.obligations().await.unwrap();
+    assert!(taken.through >= folded.through, "the successor's folds order after its predecessor's");
+    successor.transact(&put(3, 3, "after the takeover")).await.unwrap();
+    assert!(successor.obligations().await.unwrap().through > taken.through);
+    successor.reclaim_keys().await.unwrap();
+    assert!(due.set(DATABASE).expect("the reclaim pass armed").through >= taken.through);
 }
 
 #[tokio::test]
@@ -1001,7 +1033,7 @@ async fn a_park_right_after_an_erase_hands_over_its_erasure_deadline() {
     writer.transact(&erase(2, 1)).await.unwrap();
     let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     let parked = writer.park().await.unwrap();
-    assert!(parked.obligations.contains(&Obligation { at: Timestamp(deadline + 60_000_000), reason: ObligationReason::ErasureDeadline }));
+    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(deadline + 60_000_000), reason: ObligationReason::ErasureDeadline }));
 }
 
 #[tokio::test]
@@ -1016,14 +1048,14 @@ async fn a_rotation_that_crashed_before_recording_its_deadline_is_owed_from_stor
     drop(writer);
     log.release(Epoch(1), None).await.unwrap();
 
-    let owed = cell.storage.obligations(DATABASE, log.clone()).await.unwrap();
+    let owed = cell.storage.obligations(DATABASE, log.clone()).await.unwrap().obligations;
     let at = |reason| owed.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0);
     assert!(at(ObligationReason::FinishRotation).is_some(), "the control plane wakes the database to record the deadline");
     let floor = at(ObligationReason::ErasureDeadline).expect("the erasure deadline is owed before it is recorded");
 
     let mut successor = cell.writer(DATABASE, &log, 2).await;
     let deadline = successor.finish_key_rotation().await.unwrap().expect("the successor finished the rotation").unreadable_by.0;
-    let erasure = successor.park().await.unwrap().obligations.into_iter()
+    let erasure = successor.park().await.unwrap().obligations.obligations.into_iter()
         .find(|obligation| obligation.reason == ObligationReason::ErasureDeadline).expect("the recorded deadline").at.0;
     assert_eq!(erasure, deadline + 60_000_000);
     assert!(floor <= erasure, "the deadline owed before it was recorded is never later than the recorded one");
@@ -2536,7 +2568,7 @@ async fn an_erasers_generation_is_destroyed_at_the_legal_deadline_when_its_rotat
     let unreadable_by = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     assert!(unreadable_by + bound * 2 > erase_by.0, "the rotation's own erasure deadline would land after the legal one");
     assert_eq!(writer.erasure_deadline(rtdb_types::kernel::Pos(receipt.basis.position())).unwrap(), erase_by);
-    assert_eq!(owed(&writer.obligations().await.unwrap(), ObligationReason::ErasureDeadline), Some(erase_by.0));
+    assert_eq!(owed(&writer.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
 
     cell.at(erase_by.0 - 1);
     writer.reclaim_keys().await.unwrap();
@@ -2569,10 +2601,10 @@ async fn a_child_that_applies_a_notice_late_keeps_its_ancestors_legal_deadline()
     let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
     cell.at(erase_by.0 - 1_000_000);
     child.reclaim_keys().await.unwrap();
-    let erasure = owed(&child.obligations().await.unwrap(), ObligationReason::ErasureDeadline).expect("the applied erase is owed");
+    let erasure = owed(&child.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline).expect("the applied erase is owed");
     assert_eq!(erasure, erase_by.0, "δ_e is the ancestor's legal deadline, not the apply time plus the child's own δ_e");
     let parked = child.park().await.unwrap();
-    assert_eq!(owed(&parked.obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
+    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
 }
 
 #[tokio::test]
@@ -2590,7 +2622,7 @@ async fn a_grandchild_inherits_the_ancestors_legal_deadline_through_its_parents_
     cell.at(erase_by.0 - 1_000_000);
     grandchild.reclaim_keys().await.unwrap();
     assert!(applied(&grandchild, CHILD) > child_at, "the grandchild applied its parent's notice");
-    assert_eq!(owed(&grandchild.obligations().await.unwrap(), ObligationReason::ErasureDeadline), Some(erase_by.0),
+    assert_eq!(owed(&grandchild.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(erase_by.0),
         "the child's notice carries the original deadline on");
 }
 
@@ -2607,5 +2639,5 @@ async fn a_revoked_custody_groups_key_is_owed_at_its_legal_deadline_when_the_dat
     let revoked = writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     let parked = writer.park().await.unwrap();
-    assert_eq!(owed(&parked.obligations, ObligationReason::CustodyDestroy), Some(revoked.system_time.0 + bound));
+    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::CustodyDestroy), Some(revoked.system_time.0 + bound));
 }

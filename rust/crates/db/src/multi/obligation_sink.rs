@@ -4,16 +4,16 @@ use futures::future::BoxFuture;
 use rtdb_types::Result;
 use uuid::Uuid;
 
-use super::{MultiDatabase, Obligation};
+use super::{MultiDatabase, ObligationSet};
 
 /// Arms the control plane's due items for a database. A holder calls it after each durable commit that changes what
 /// the database owes (an erase, the start of a key rotation, a `KeyRetirement`, an applied erasure notice, a custody
 /// revocation) and before that commit is acknowledged to its caller.
 pub trait ObligationSink: Send + Sync {
-    /// `obligations` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner
-    /// sets each `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later
-    /// deadline would skip an earlier one.
-    fn arm(&self, database: Uuid, obligations: &[Obligation]) -> BoxFuture<'_, Result<()>>;
+    /// `set` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner sets each
+    /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
+    /// would skip an earlier one.
+    fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;
 }
 
 impl MultiDatabase {
@@ -22,7 +22,7 @@ impl MultiDatabase {
     pub(super) async fn arm_obligations(&self) {
         let Some(sink) = self.options.obligation_sink.clone() else { return };
         let armed = match self.obligations().await {
-            Ok(obligations) => sink.arm(self.options.database, &obligations).await,
+            Ok(set) => sink.arm(self.options.database, &set).await,
             Err(error) => Err(error),
         };
         if let Err(error) = armed {

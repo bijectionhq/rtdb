@@ -48,7 +48,7 @@ pub struct Parked {
     pub root: ObjectRef,
     pub announce_at: Pos,
     /// What the control plane must wake the database for while it is parked.
-    pub obligations: Vec<super::Obligation>,
+    pub obligations: super::ObligationSet,
 }
 
 impl FlushCut {
