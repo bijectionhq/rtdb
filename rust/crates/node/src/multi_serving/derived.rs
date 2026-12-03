@@ -14,7 +14,7 @@ impl MultiServing {
     /// collection rather than failing the pass. Without a writer tenure, as over a scratch residence, the pass is idle.
     pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder>], cancellation: &CancellationToken) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }
-        let (head, _) = self.writes.confirmed_head().await?;
+        let head = self.writes.confirmed_head().await?;
         let tables = head.catalog.tables().cloned().collect::<Vec<TableRef>>();
         let head = head.make_resident(&tables).await?;
         let base = head.catalog.at();
@@ -23,7 +23,7 @@ impl MultiServing {
         for builder in builders {
             let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
             for job in available_artefact_jobs(value.trie_catalog(), &definitions) {
-                builder.build_derived(&job, ArtefactSource::Stored, &value, base, &self.writes, cancellation).await?;
+                builder.build_derived(&job, ArtefactSource::Stored, &value, base, self.writes.as_ref(), cancellation).await?;
             }
         }
         Ok(())

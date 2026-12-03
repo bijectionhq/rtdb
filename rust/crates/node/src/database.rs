@@ -662,7 +662,7 @@ impl DatabaseFactory {
                 (None, true) => None,
             };
             let (compactor, compaction) = match publisher { None => (None, None), Some(publisher) => {
-                let executor = Arc::new(TimedCompaction { executor: SegmentCompactor::new(Arc::clone(&resources.store), Arc::clone(&snapshots), Arc::clone(&self.memory), resources.storage_version, resources.storage_epoch, self.options.compaction.clone())?.with_artefacts(builders.iter().map(|(_, builder)| Arc::clone(builder)).collect()), observer: self.execution_observer.clone() });
+                let executor = Arc::new(TimedCompaction { executor: SegmentCompactor::new(Arc::clone(&resources.store), Arc::clone(&snapshots), Arc::clone(&self.memory), resources.storage_version, resources.storage_epoch, self.options.compaction.clone())?, observer: self.execution_observer.clone() });
                 let catalogs = Arc::new(PartitionCatalog { partition: Arc::clone(&partition), opened: Arc::clone(&opened_catalog) });
                 let (driver, handle) = CompactionDriver::new(catalogs, executor, publisher, self.options.compaction_threads, self.options.command_capacity, !self.options.automatic_compaction)?;
                 let driver = match &self.compaction_slots {
