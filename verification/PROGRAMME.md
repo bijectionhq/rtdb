@@ -279,7 +279,17 @@ The [proof audit](rtdb/evidence/W0-W10-kafka-ack-publication-fences.md) records 
 
 **Already in place:** Verus checks replica admission, system-time assignment (including the bound by the log clock) and the first-required-offset rule; compiler controls reject forging the admission witness; TLC compares serialized, validated and blind resolution.
 
-Enrolled Classic journals sign the exact candidate digest with retained Ed25519 keys. The writer acknowledges after quorum installation, and authenticated fresh probes can stabilize a decision on journals that lack its bytes. Replay checks the actual digest or a local original vote. The directory records portable coverage with a checkpoint and checks that coverage on startup and trim. Sealed recovery checks retained decisions before copying the selected history. The ordered provider binds its protected barrier to the reader's enrollment and invocation. The Classic successor verifies the predecessor quorum's exact cut, checkpoint and destination roster before activation. A cold ordered reader proves its enrollment and its retained replay hold before storage and Flight service. Ordinary Flight release verifies authenticated range evidence at a protected applied cut. The correspondence between those implementation paths and the full applied answer remains open.
+Enrolled Classic journals signed the candidate digest and acknowledged after quorum installation.
+Their fresh probes could stabilize a decision across journals, and the Classic successor used portable coverage to check the predecessor cut, checkpoint and destination roster.
+The historical active read index model records these observations. [Classic runtime retirement](https://github.com/bijectionhq/rtdb/commit/68aec27a3f3e86bb41d3630ebdf29a924d3c5ffa) · [Active read index study](tla/ActiveLogletReadIndex.tla)
+
+| Retained active read-index property | Corresponding kernel law and remaining release observation |
+|---|---|
+| `StableCutCovered`, `ReadReadMonotone` | `fresh_read_covers` uses a head observation that covers earlier acknowledgements. The gate needs two successful reads across a takeover without regressing the earlier cut. [Fresh reads](rtdb/RTDB/Read/Fresh.lean) |
+| `ExactDecision`, `ProtectedAppliedCapture`, `HoldAtExposure` | The exact read-back, equal applied-cut and live feed-hold laws constrain the selected state. Native qualification needs the same frame and protection through provider delivery. [Read-back](rtdb/RTDB/Read/Readback.lean) · [Applied state](rtdb/RTDB/System/Execution.lean) · [Feed holds](rtdb/RTDB/System/Execution/FeedHolds.lean) |
+| `ActiveAuthority`, `ActivationContinuity`, `PortableActivation` | The activation laws require one published incarnation and an exact successor cut. The joined gate needs the predecessor certificate, durable root and destination roster in the same activation. [Activation](rtdb/RTDB/Multi/Activation.lean) |
+| `ReadStabilized`, `StableWitnessRetained` | The release gate must preserve the admitted proof through trim and reach the stalled-publisher and reader-stabilization witnesses with the replacement read path. [Registered witnesses](cases/tla-ActiveLogletReadIndex.json) |
+| `StrictOriginalAcceptance`, `PermanentExclusion`, `ClosedWhileUnknown` | The guarded tail still needs native replay of copied or cutoff-equal inputs, silence and an expired unresolved original, with the original append witness and terminal ordering. [Registered controls](cases/tla-ActiveLogletReadIndex.json) |
 
 The revision 4 Logkeeper append reply includes its acknowledging keepers and the minimum and maximum of their recorded times.
 RTDB's writer carries each raw interval in a subsequent journal entry, together with the last position of the append that produced it.
