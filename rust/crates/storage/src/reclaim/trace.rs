@@ -1,6 +1,6 @@
 use rtdb_reclaim::{
-    Cuts, Epoch, Grant, Incarnation, LocalId, Name, Position, Settled, SourcePosition, Src,
-    erase::TerminalReadback,
+    Cuts, DisposalImage, Epoch, Grant, Incarnation, LocalId, Name, Position, Settled,
+    SourcePosition, Src, erase::TerminalReadback,
 };
 use rtdb_types::{
     Result, dst_trace,
@@ -19,6 +19,10 @@ pub(super) enum CasChange {
         attempt: u64,
         deadline_micros: i64,
         acknowledged: bool,
+    },
+    TerminalDisposal {
+        marker: DisposalImage,
+        applied_at_micros: i64,
     },
     TrimReplica(Position),
     TrimSource {
@@ -73,14 +77,46 @@ impl CasChange {
             Self::Other(label) => label,
             Self::Session { transition, .. } => transition.label(),
             Self::TerminalArm { .. } => "erasure_disposal_arm",
+            Self::TerminalDisposal { .. } => "erasure_dispose",
             Self::TrimReplica(_) => "trim_replica",
             Self::TrimSource { .. } => "trim_source",
         }
     }
 
+    fn terminal_fields(&self, expected_revision: u64) -> Option<Value> {
+        match self {
+            Self::TerminalArm {
+                terminal,
+                attempt,
+                deadline_micros,
+                acknowledged,
+            } => {
+                let mut fields = terminal_identity(terminal);
+                fields["attempt"] = json!(attempt);
+                fields["deadline_micros"] = json!(deadline_micros);
+                fields["acknowledged"] = json!(acknowledged);
+                Some(fields)
+            }
+            Self::TerminalDisposal {
+                marker,
+                applied_at_micros,
+            } => {
+                let mut fields = terminal_identity(&marker.terminal);
+                fields["acknowledged_deadline_micros"] = json!(marker.deadline);
+                fields["applied_at_micros"] = json!(applied_at_micros);
+                fields["arm_readback_revision"] = json!(expected_revision);
+                Some(fields)
+            }
+            _ => None,
+        }
+    }
+
     fn trim_fields(&self) -> Option<Value> {
         match self {
-            Self::Other(_) | Self::Session { .. } | Self::TerminalArm { .. } => None,
+            Self::Other(_)
+            | Self::Session { .. }
+            | Self::TerminalArm { .. }
+            | Self::TerminalDisposal { .. } => None,
             Self::TrimReplica(through) => Some(json!({"replica": {"through": through}})),
             Self::TrimSource { source, through } => {
                 let identity = match source {
@@ -115,6 +151,15 @@ pub(super) fn observe_cas(
     dst_trace::record("reclamation_cas", || {
         cas_fields(context, expected, replacement, result)
     });
+}
+
+fn terminal_identity(terminal: &TerminalReadback) -> Value {
+    json!({
+        "incarnation": incarnation(terminal.incarnation),
+        "final_position": terminal.final_database_position,
+        "last_record_digest": dst_trace::hex(&terminal.last_record_digest),
+        "terminal_digest": dst_trace::hex(&terminal.terminal_digest),
+    })
 }
 
 fn cas_fields(
@@ -158,22 +203,8 @@ fn cas_fields(
                 })).collect::<Vec<_>>(),
             });
         }
-        if let CasChange::TerminalArm {
-            terminal,
-            attempt,
-            deadline_micros,
-            acknowledged,
-        } = &context.change
-        {
-            event["terminal"] = json!({
-                "incarnation": incarnation(terminal.incarnation),
-                "final_position": terminal.final_database_position,
-                "last_record_digest": dst_trace::hex(&terminal.last_record_digest),
-                "terminal_digest": dst_trace::hex(&terminal.terminal_digest),
-                "attempt": attempt,
-                "deadline_micros": deadline_micros,
-                "acknowledged": acknowledged,
-            });
+        if let Some(fields) = context.change.terminal_fields(expected) {
+            event["terminal"] = fields;
         }
         event["grants"] = json!(
             context
@@ -437,6 +468,44 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn ledger_trace_disposal_binds_the_terminal_readback_and_arm_revision() {
+        let database = Incarnation([4; 32]);
+        let context = CasObservation {
+            database,
+            epoch: Some(1),
+            head: 12,
+            change: CasChange::TerminalDisposal {
+                marker: DisposalImage {
+                    terminal: rtdb_reclaim::erase::TerminalReadback {
+                        incarnation: database,
+                        final_database_position: 12,
+                        last_record_digest: [5; 32],
+                        terminal_digest: [6; 32],
+                    },
+                    deadline: 120,
+                },
+                applied_at_micros: 123,
+            },
+            session: None,
+            grants: Vec::new(),
+        };
+        let event = cas_fields(Some(&context), 20, 21, &Ok(true));
+        assert_eq!(event["change"], "erasure_dispose");
+        assert_eq!(
+            event["terminal"],
+            json!({
+                "incarnation": "04".repeat(32),
+                "final_position": 12,
+                "last_record_digest": "05".repeat(32),
+                "terminal_digest": "06".repeat(32),
+                "acknowledged_deadline_micros": 120,
+                "applied_at_micros": 123,
+                "arm_readback_revision": 20,
+            })
+        );
     }
 
     #[test]
