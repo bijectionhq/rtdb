@@ -303,8 +303,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
   It checks recovery with a newer checkpoint and reaches a separate loss between the probe and tail opening.
 * `tla/PublishedCheckpoint.tla` checks that a directory-admitted checkpoint and a replay retry keep the authorized journal and advance both coordinates.
   `lean/PublishedCheckpoint.lean` proves the coordinate relationship for arbitrary retry histories.
-  `verus/checkpoint_discovery` checks the exact Rust predicate for the admitted boundary and a valid successor.
-  Native replays exercise a mismatched checkpoint, a different journal, a prefix gap and successful recovery from a later boundary.
+  The historical Verus area checked the exact journal boundary and retry progress. link:rtdb/evidence/W9-checkpoint-repair-coverage.md[Archived verifier evidence]
+  The native replays exercised a mismatched checkpoint, a different journal, a prefix gap and recovery from a later boundary. link:results/2026-11-21.adoc[Historical replay results]
+  The maintained recovery laws select eligible announcements from the retained journal and bind the authenticated image to the exact replay suffix. link:rtdb/RTDB/Recovery/Select.lean[Announcement selection] · link:rtdb/RTDB/System/Execution.lean[Recovery installation]
 * `tla/CheckpointTableManifest.tla` checks publication after table writes and acceptance only when the observed bytes match the checkpoint bindings.
   `lean/CheckpointTableManifest.lean` proves registry coverage and preservation of derived dependencies under the stated digest premise.
   The Rust replays check exact OID coverage and refusal when valid bytes for a different table appear under the expected path.

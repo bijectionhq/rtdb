@@ -1119,59 +1119,6 @@ def verify_checkpoint_replay_closure(args, source):
     print("rust-checkpoint-replay-closure: three replays passed and four controls failed")
 
 
-def verify_published_checkpoint_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-replication", "--lib"]
-    test = "driver::tests::hosted_checkpoint_recovery_preserves_its_admitted_journal_boundary"
-    witness = "driver::tests::hosted_checkpoint_recovery_can_use_a_later_boundary_after_prefix_collection"
-    for name, case in (("baseline", test), ("advance-witness", witness)):
-        checked = run_case([*command, case, "--", "--exact"], source / "rust",
-                           args.evidence, f"rust-published-checkpoint-{name}", env)
-        if checked.returncode or f"{case} ... ok" not in checked.stdout or "1 passed; 0 failed" not in checked.stdout:
-            raise ValueError(f"the hosted checkpoint replay {name} failed")
-
-    blocks = "rust/crates/replication/src/blocks.rs"
-    step = "rust/crates/replication/src/checkpoint_discovery.rs"
-    controls = {
-        "changed-exact-boundary": (
-            step, "Some(boundary) if loaded_block == published_block => boundary == published_boundary,",
-            "Some(_) if loaded_block == published_block => true,",
-            "the exact snapshot must match the boundary the directory admitted",
-        ),
-        "foreign-epoch": (
-            blocks, ".map(|position| position.after_offset(self.boundary.epoch()))",
-            ".map(|position| position.offset())",
-            "a replay retry must reject a successor from a different journal",
-        ),
-        "forget-retry-anchor": (
-            blocks, "let published = recovered.published_checkpoint;",
-            "let published = None;",
-            "a replay retry must reject a successor from a different journal",
-        ),
-        "open-wrong-journal": (
-            blocks, "if recovered.published_checkpoint.is_some_and(|checkpoint| checkpoint.boundary.epoch() != logs.replica_epoch) {",
-            "if false && recovered.published_checkpoint.is_some_and(|checkpoint| checkpoint.boundary.epoch() != logs.replica_epoch) {",
-            "the admitted snapshot cannot be installed against a different replica journal",
-        ),
-    }
-    for name, (relative, before, after, failure) in controls.items():
-        path = source / relative
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case([*command, test, "--", "--exact"], source / "rust", args.evidence,
-                               f"rust-published-checkpoint-{name}", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"hosted checkpoint control {name} missed its declared assertion")
-        finally:
-            path.write_bytes(original)
-    print("rust-published-checkpoint: both replays passed and four journal controls failed")
-
-
 def verify_checkpoint_trie_retention(args, source):
     env = os.environ | {
         "CARGO_TARGET_DIR": str(ROOT / "target"),
@@ -2011,7 +1958,6 @@ def main():
             verify_retained_repair(args, source, repair_checker)
             verify_replayed_reset(args, source, repair_checker)
             verify_reset_retirement(args, source)
-            verify_published_checkpoint_replay(args, source)
             verify_checkpoint_table_manifest_replay(args, source)
             verify_checkpoint_replay_closure(args, source)
             verify_checkpoint_trie_retention(args, source)

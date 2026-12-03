@@ -166,7 +166,9 @@ Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
 Administrative paths still need verification across old snapshots, overlapping provider effects and live hosted dependencies.
 
-**Start from:** `replication/src/{checkpoint_discovery,blocks}.rs`, `replication/src/replay_floor.rs`, `multi/src/{archive,recovery_holds,replica_retention}.rs`; models `tla/{RecoveryReplay,InstalledCheckpoint,Checkpoint,ResidenceRetirement}.tla`, `mcrl2/CheckpointDiscovery.mcrl2`.
+The bounded open reads the newest retained announcement, loads its named root and checks the installed catalog against the announced cut. [Replication open](../rust/crates/replication/src/open.rs)
+The recovery proof binds the selected announcement to its committed frame and the exact installed suffix. [Announcement selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
+The listing and retry studies remain available in `tla/{RecoveryReplay,InstalledCheckpoint,Checkpoint,ResidenceRetirement}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
 
 **Open obligations:**
 

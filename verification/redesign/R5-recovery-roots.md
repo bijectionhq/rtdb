@@ -39,9 +39,10 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
 - The L0 replacement plan has been removed. The default reset verifies the installed checkpoint's primary inventory and relocates the selected compacted pairs into the replacement epoch.
 - The `rtdb.replication/invalid-trie-removal` restriction on L0 deletions in the replication driver.
 
-## State on main (2026-11-21)
+## State on 2026-11-21
 
-- Discovery already advances to a newer advertised root when collection removes the selected root or a table block during startup, and recovery admits its replica cursor before installing a checkpoint (`rust/crates/replication/src/checkpoint_discovery.rs`, `replay_floor.rs`).
+- The earlier listing-based discovery advanced to a newer advertised root when collection removed the selected root or a table block during startup.
+  Recovery admitted its replica cursor before installing the checkpoint. [Archived discovery proof](../rtdb/evidence/W9-checkpoint-repair-coverage.md)
 - Ordinary hosted recovery validates the directory's admitted block and replica boundary against the stored catalog before loading table metadata.
   Successor selection and replay retries preserve the journal and advance both coordinates.
   This binds the recovery coordinate. The manifest for its data and artefact dependencies remains open.

@@ -609,7 +609,7 @@ It retries only on a strictly greater reported block index.
 An unchanged, older or empty listing returns the missing-object error.
 The existing native test still fails closed on a malformed catalog or a missing table block with no replacement, before opening the log.
 
-Link:../verus/checkpoint_discovery/proof.rs[The Verus area] checks four obligations, including strict decrease of the distance to the largest representable index.
+https://github.com/bijectionhq/rtdb/blob/f8fe52cb61c997edd1470add06608ac4d986163d/verification/verus/checkpoint_discovery/proof.rs[The Verus area] checks four obligations, including strict decrease of the distance to the largest representable index.
 The single and joint controls reject retrying the same index and refusing a newer one.
 Link:../lean/CheckpointDiscovery.lean[Lean] proves that attempts form a strictly increasing sequence for any list of observations and that its retry count is bounded by the remaining index range.
 The same-index mutation fails both general theorems and a concrete witness.
@@ -2210,7 +2210,7 @@ Archive restore retains its explicit checkpoint and replay cutoff.
 
 The Verus checkpoint-discovery area verified nine functions and rejected eight single and joint controls at their declared sites.
 The checked Rust function operates on boundary offsets normalized to the admitted journal by the loader.
-The Verus run is under `/private/tmp/rtdb-formal.QMjPSJsX/published-checkpoint-verus-gvrwmrr9/`. link:../verus/checkpoint_discovery/proof.rs[Production inclusion]
+The Verus run is under `/private/tmp/rtdb-formal.QMjPSJsX/published-checkpoint-verus-gvrwmrr9/`. https://github.com/bijectionhq/rtdb/blob/a005600ff215078428a8acb85d79458de2bc380d/verification/verus/checkpoint_discovery/proof.rs[Production inclusion]
 TLC explored 21 distinct states with one published checkpoint, six candidate observations, two journal epochs and one replay restart.
 Four controls failed at the expected safety properties, and the reachability witness opened a later boundary after a prefix gap.
 Apalache checked five transitions and independently caught a retry that discarded its last accepted boundary.

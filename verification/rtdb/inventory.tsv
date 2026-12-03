@@ -216,7 +216,7 @@ rust/crates/replication/src/admission_step.rs	replica_admission	verus	keep	r-w2-
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 rust/crates/replication/src/catalog_cut.rs	fold	verus	keep	r-w2-replication	fold	design	active
-rust/crates/replication/src/checkpoint_discovery.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/replication/src/checkpoint_discovery.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 rust/crates/replication/src/maintenance_class.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 rust/crates/replication/src/promotion.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/replication/src/readback_identity.rs	fold	verus	keep	r-w2-replication	fold	design	active
@@ -944,12 +944,12 @@ verification/verus/certified_checkpoint/laws.rs	-	verus	keep	r-w2-fold	RTDB.Reco
 verification/verus/certified_checkpoint/laws.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/certified_checkpoint/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/certified_checkpoint/proof.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/checkpoint_discovery/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/checkpoint_discovery/area.json	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/checkpoint_discovery/area.json	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+verification/verus/checkpoint_discovery/area.json	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
+verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
