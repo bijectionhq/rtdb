@@ -202,7 +202,7 @@ rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	RTDB.Reclaim	design	active
@@ -1113,12 +1113,12 @@ verification/verus/rank_cutoff/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design
 verification/verus/rank_cutoff/laws.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/rank_cutoff/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/rank_cutoff/proof.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
-verification/verus/read_lease/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/read_lease/area.json	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/read_lease/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/read_lease/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/read_lease/area.json	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/area.json	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/laws.rs	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/laws.rs	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/proof.rs	-	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
+verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w3-storage	tenure::lease::valid via activation link_fresh and Serve.Lease.valid	design	retired
 verification/verus/readback_identity/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/area.json	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/projection.rs	-	verus	keep	r-w2-fold	RTDB.Read.Ack	design	active
