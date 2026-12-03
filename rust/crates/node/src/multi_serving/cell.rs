@@ -92,7 +92,7 @@ impl TestCell {
         let keepers = self.keepers(1);
         let genesis = keepers.genesis(LogSpec {
             nonce: inc.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
-            config: StreamConfig::default(), durability: Durability::default(),
+            config: StreamConfig::default(), durability: Durability::default(), fork: None,
         }).unwrap();
         keepers.create(genesis).await.unwrap()
     }

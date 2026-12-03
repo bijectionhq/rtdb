@@ -122,7 +122,7 @@ retired_generation_grace: Duration::from_secs(1),
         rtdb_stream_journal::JournalId(1), NodeId(1), scope(), LIMITS);
     let genesis = keepers.genesis(LogSpec {
         nonce: DATABASE.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
-        config: StreamConfig::default(), durability: Durability::default(),
+        config: StreamConfig::default(), durability: Durability::default(), fork: None,
     }).unwrap();
     let log: LogHandle = keepers.create(genesis).await.unwrap();
     log.claim(Epoch(1), ClaimKind::Writer).await.unwrap();

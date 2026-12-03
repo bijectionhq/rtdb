@@ -35,8 +35,17 @@
 //! retired child's `dispose` item, whose disposal removes any `forks/<child>`
 //! marker the parent's `fork` wrote. `fork` also writes the domain's
 //! `forks/<child>` marker; the child's first residence
-//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from it,
-//! so the child's genesis carries nothing of the parent.
+//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from it.
+//!
+//! The child's genesis carries the recorded basis as its `ForkBasis{parent
+//! log, at, image: root}` (SPEC §5.7), and that basis is part of the log id,
+//! so the incarnation id commits to it: two children of the same nonce and
+//! different bases are different logs. Every path that builds a child's
+//! genesis builds it from the recorded [`Basis`]: a fork's request chooses
+//! the nonce and the basis together, and a restore's `Successor` step
+//! rebuilds `restore_nonce(from, cut, lineage)` with the intent's basis, so a
+//! redo lands on the same log. The `forks/<child>` marker is a cache of that
+//! basis, to be checked against the child genesis's `ForkBasis`.
 
 use std::{sync::Arc, time::Duration};
 
@@ -45,7 +54,7 @@ use rtdb_directory::{
     Table, Transacted, Versioned, names, now_ms,
 };
 use rtdb_journal_logkeeper::{
-    CellId, Durability, Genesis, JournalError, Keepers, LogSpec, PoolId, Scope, StreamConfig, StreamId,
+    CellId, Durability, ForkBasis, Genesis, JournalError, Keepers, LogSpec, Lsn, PoolId, Scope, StreamConfig, StreamId,
 };
 use rtdb_lineage::{
     Digest, Driver, Finish, Inc, Log, Seen, Step, fresh_nonce, may_end, plan, restore_nonce, validate_deployment_name,
@@ -194,7 +203,7 @@ impl Lifecycle {
             // Another request chose that genesis; its item binds or aborts it.
             return Ok(pending(name, observed));
         }
-        let genesis = self.genesis(fresh_nonce(), &pool)?;
+        let genesis = self.genesis(fresh_nonce(), &pool, None)?;
         let inc = incarnation(&genesis);
         let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, None, 0, pool, self.cell.clone())?;
         self.begin(name, observed.as_ref(), next, self.timing.lifecycle).await?;
@@ -232,9 +241,13 @@ impl Lifecycle {
         };
         let (at, root) = holding.retained_root(at).await?;
         drop(holding);
-        let genesis = self.genesis(fresh_nonce(), &self.pool)?;
-        let inc = incarnation(&genesis);
+        // The basis is in the child's genesis and so in its id: the intent
+        // records the same basis the genesis carries. Only this request knows
+        // the nonce, so only it creates the log; a deadline driver that finds
+        // the intent without it takes the orphan abort.
         let basis = Basis { parent: parent_inc, at, root };
+        let genesis = self.genesis(fresh_nonce(), &self.pool, Some(&basis))?;
+        let inc = incarnation(&genesis);
         let depth = parent_item.value.depth.saturating_add(1);
         let next = NameItem::creating(
             observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, self.pool.clone(), self.cell.clone(),
@@ -297,8 +310,13 @@ impl Lifecycle {
                     Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
                     Activation::Gone => return Err(unknown(name)),
                 };
-                let to = incarnation(&self.genesis(restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool)?);
+                // `to` commits to the basis (its genesis carries it): the
+                // `Successor` step rebuilds this genesis from the recorded
+                // basis and the same nonce, and checks it is `to`.
                 let basis = Basis { parent: from, at, root };
+                let to = incarnation(&self.genesis(
+                    restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
+                )?);
                 let next = observed.value.restoring(to, cut, Some(basis), None)?;
                 self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
                 from
@@ -419,18 +437,20 @@ impl Lifecycle {
                         Activation::Gone => return self.wait(name, &key, driver, observed.as_ref()).await,
                     };
                     let item = &observed.as_ref().ok_or_else(|| unknown(name))?.value;
-                    let genesis = self.genesis(restore_nonce(from, cut, item.lineage.len()), &item.pool)?;
+                    // Step 0 found and held the basis; `fork` pins it. The
+                    // successor's genesis carries it, so `to` is rebuilt
+                    // from the same nonce and the recorded basis.
+                    let NameState::Restoring { basis: Some(basis), .. } = &item.state else {
+                        return Err(Anomaly::fault("rtdb.multi/restore-basis", "The restore's intent records no basis"));
+                    };
+                    let basis = *basis;
+                    let genesis = self.genesis(restore_nonce(from, cut, item.lineage.len()), &item.pool, Some(&basis))?;
                     if incarnation(&genesis) != to {
                         return Err(Anomaly::fault(
                             "rtdb.multi/restore-successor",
                             "The restore's successor is not the genesis its intent determines",
                         ));
                     }
-                    // Step 0 found and held the basis; `fork` pins it.
-                    let Some(NameState::Restoring { basis: Some(basis), .. }) = observed.as_ref().map(|observed| &observed.value.state) else {
-                        return Err(Anomaly::fault("rtdb.multi/restore-basis", "The restore's intent records no basis"));
-                    };
-                    let basis = *basis;
                     if basis.parent != from || !self.pinned(holding.as_ref(), to, &basis).await? {
                         // Before `end(from)`, so the restore may still abort:
                         // `from` serves again and `to` is retired.
@@ -602,9 +622,10 @@ impl Lifecycle {
         }
     }
 
-    /// The genesis of a new incarnation written and read by `pool`. The
-    /// incarnation id is its stream id, known before any I/O.
-    fn genesis(&self, nonce: u128, pool: &Pool) -> Result<Genesis> {
+    /// The genesis of a new incarnation written and read by `pool`, with the
+    /// fork basis `basis` for a fork or restore child. The incarnation id is
+    /// its stream id, known before any I/O, and it commits to the basis.
+    fn genesis(&self, nonce: u128, pool: &Pool, basis: Option<&Basis>) -> Result<Genesis> {
         let invalid = || Anomaly::incorrect("rtdb.multi/lifecycle-scope", "Invalid cell or pool name");
         let scope = Scope {
             cell: CellId::new(self.cell.as_str()).ok_or_else(invalid)?,
@@ -618,6 +639,7 @@ impl Lifecycle {
                 quiet_ms: None,
                 config: StreamConfig::default(),
                 durability: Durability::default(),
+                fork: basis.map(fork_basis),
             })
             .map_err(|error| Anomaly::incorrect("rtdb.multi/lifecycle-genesis", error.to_string()))
     }
@@ -643,6 +665,15 @@ fn creating_basis(observed: Option<&Versioned<NameItem>>) -> Option<Basis> {
     }
 }
 
+/// A recorded basis as the child genesis's `ForkBasis` (SPEC §5.7): the
+/// parent incarnation's log, the announced position and the root's top-page
+/// digest.
+fn fork_basis(basis: &Basis) -> ForkBasis {
+    ForkBasis { parent: StreamId(basis.parent.0.as_u128()), at: Lsn(basis.at), image: basis.root }
+}
+
+/// The incarnation a genesis names: its stream id, which covers the nonce
+/// and the fork basis.
 fn incarnation(genesis: &Genesis) -> Incarnation {
     Incarnation(Uuid::from_u128(genesis.stream_id().0))
 }

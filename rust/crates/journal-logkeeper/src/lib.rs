@@ -18,8 +18,8 @@ use bytes::Bytes;
 use signed_logkeeper::stream::{transport, writer};
 
 pub use journal_contract::{
-    BoxFuture, CellId, Durability, Epoch, Genesis, GenesisSpec, Journal, JournalError, JournalId,
-    KeyDigest, Lsn, MAX_APPEND_RECORDS, Mode, NodeId, Page, Placement, PoolId, Reader, Result,
+    BoxFuture, CellId, Durability, Epoch, ForkBasis, Genesis, GenesisSpec, Journal, JournalError,
+    JournalId, KeyDigest, Lsn, MAX_APPEND_RECORDS, Mode, NodeId, Page, Placement, PoolId, Reader, Result,
     Scope, ShareKey, StreamConfig, StreamId, Tenure, View,
 };
 pub use rtdb_tenure::{Classification, HeadView};
@@ -62,6 +62,11 @@ pub struct LogSpec {
     /// `{share, read_fanout}`, changed later by a holder-committed `Config` record.
     pub config: StreamConfig,
     pub durability: Durability,
+    /// SPEC §5.7: a fork or restore child's basis `{parent log, at, image}`;
+    /// `None` for a log created empty. It is part of the root genesis and so
+    /// of the log id: a redo must give the same basis to land on the same
+    /// log. Keepers check only its shape (`ForkBasis::well_formed`).
+    pub fork: Option<ForkBasis>,
 }
 
 /// The genesis nonce of an incarnation: the first 16 bytes of its id.
@@ -195,6 +200,12 @@ impl Keepers {
                 "q_W is below the cell floor Q_cell",
             ));
         }
+        if spec.fork.is_some_and(|fork| !fork.well_formed()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a fork basis names a nonzero parent log and a position of at least 1",
+            ));
+        }
         Ok(Genesis::new(
             self.home,
             GenesisSpec {
@@ -207,6 +218,7 @@ impl Keepers {
                 max_record_bytes: self.limits.max_record_bytes,
                 max_batch_bytes: self.limits.max_batch_bytes,
                 durability: spec.durability,
+                fork: spec.fork,
             },
         ))
     }
@@ -263,6 +275,9 @@ pub struct HeadLin {
     /// The highest position confirmed on object storage. Monotone.
     pub archived: Lsn,
     pub retained_bytes: Option<u64>,
+    /// The root genesis's fork basis (SPEC §5.7), read from the log: what a
+    /// fork or restore child starts from. `None` for a log created empty.
+    pub fork: Option<ForkBasis>,
 }
 
 impl From<View> for HeadLin {
@@ -281,6 +296,7 @@ impl From<View> for HeadLin {
             writer_scope: view.writer_scope,
             archived: view.archived,
             retained_bytes: view.retained_bytes,
+            fork: view.fork,
         }
     }
 }

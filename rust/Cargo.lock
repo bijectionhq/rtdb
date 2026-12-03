@@ -3213,7 +3213,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#9875c7da413481096c7bc532368393c60542a3b2"
 dependencies = [
  "bytes",
  "serde",
@@ -3223,7 +3223,7 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#9875c7da413481096c7bc532368393c60542a3b2"
 dependencies = [
  "journal-contract",
  "ring",
@@ -3409,7 +3409,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#57444a46a27132e053660c9cba33ca2d1c7f9a4e"
+source = "git+https://github.com/bijectionhq/logkeeper.git?branch=main#9875c7da413481096c7bc532368393c60542a3b2"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
