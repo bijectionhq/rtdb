@@ -40,13 +40,9 @@ impl HealthChecks {
         let mut unhealthy = 0usize;
         let mut critical = Vec::new();
         for (name, database) in &databases {
-            let error = database.progress().fault();
-            let lag = database.block_lag().await?;
-            if error.is_some() || lag > 5 {
+            if let Some(error) = database.progress().fault() {
                 unhealthy += 1;
-                if database.is_critical() {
-                    critical.push(match error { Some(error) => format!("{name} (ingestion error: {error})"), None => format!("{name} (block lag: {lag})") });
-                }
+                if database.is_critical() { critical.push(format!("{name} (ingestion error: {error})")); }
             }
         }
         let mut response = if critical.is_empty() { HealthResponse::text(200, "Alive.") }

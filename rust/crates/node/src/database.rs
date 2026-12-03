@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, atomic::{AtomicI64, AtomicU64, Ordering}};
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{database::proto::{DatabaseConfig, database_config}, keys::TrieKey, log::proto::{ArtefactsAdded, ArtefactsRemoved, TriesAdded}};
-use rtdb_index::PartitionState;
-use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, ArtefactPublisher, BlockCollector, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource, TrieCollector, TrieDeletionPublisher};
+use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey, log::proto::{ArtefactsAdded, ArtefactsRemoved}};
+use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}};
+use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, ArtefactPublisher, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, TableRef, Term, TransactionKey};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, TransactionKey};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -63,8 +63,6 @@ pub struct Database {
     pub(crate) await_authority: crate::AwaitAuthority,
     transaction_admission: RwLock<parking_lot::Mutex<Option<SourcePosition>>>,
     submitted_bytes: AtomicU64,
-    /// The highest block this database has seen in the store, or -1; `block_lag` probes forward from it.
-    latest_stored_block: AtomicI64,
     query_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     fragment_residence: Option<rtdb_query::FragmentResidence>,
     compaction: Option<CompactionHandle>,
@@ -300,19 +298,6 @@ impl Database {
         Ok(self.progress().current().tx_key)
     }
 
-    /// Blocks in the store beyond the one this database has adopted.
-    /// The leader is the only block writer, so it has adopted every block there is; a follower probes forward from the highest block it has adopted or seen,
-    /// listing `blocks/` only when it knows of no block that is still stored.
-    pub async fn block_lag(&self) -> Result<i64> {
-        let status = self.status();
-        if matches!(status.role, Role::Leading(_)) { return Ok(0); }
-        let current = status.adopted_block.as_ref().map_or(-1, |block| block.block_index().0);
-        let known = self.latest_stored_block.load(Ordering::Relaxed).max(current);
-        let known = (known >= 0).then_some(rtdb_types::BlockIndex(known));
-        let latest = rtdb_replication::latest_stored_block(self.storage.object_store().as_ref(), known).await?.map_or(-1, |index| index.0);
-        self.latest_stored_block.fetch_max(latest, Ordering::Relaxed);
-        Ok(latest.saturating_sub(current).max(0))
-    }
     pub fn external_source(&self) -> bool { self.configuration.external_source.is_some() }
     pub fn progress(&self) -> &Arc<ProgressMonitor> { self.replication.progress() }
     pub fn status(&self) -> rtdb_replication::DriverStatus { self.replication.status() }
@@ -343,9 +328,9 @@ impl Database {
         Ok(permit)
     }
     /// Publishes a compaction produced elsewhere, as this database's writer.
-    pub async fn publish_compaction(&self, notification: TriesAdded, cancellation: &CancellationToken) -> Result<SourcePosition> {
+    pub async fn publish_compaction(&self, publication: PublishRecord) -> Result<Decision> {
         self.require_writable()?;
-        self.replication.publish_compaction(notification, cancellation).await
+        self.replication.term().ok_or_else(not_leading)?.publish(publication).await
     }
     pub fn trie_catalog(&self) -> Arc<rtdb_index::TrieCatalog> { Arc::clone(self.partition.value().trie_catalog()) }
     pub fn writes_event_history(&self) -> bool { self.writes_event_history }
@@ -413,13 +398,13 @@ pub(crate) struct DatabaseFactory {
 /// Publishes a compaction a read-only database produced through the database's writer, which alone may append it.
 #[async_trait]
 pub trait CompactionRelay: Send + Sync {
-    async fn publish(&self, database: &str, notification: TriesAdded) -> Result<SourcePosition>;
+    async fn publish(&self, database: &str, publication: PublishRecord) -> Result<Decision>;
 }
 
 struct RelayCompaction { relay: Arc<dyn CompactionRelay>, database: String }
 #[async_trait]
 impl CompactionPublisher for RelayCompaction {
-    async fn publish(&self, notification: TriesAdded) -> Result<SourcePosition> { self.relay.publish(&self.database, notification).await }
+    async fn publish(&self, publication: PublishRecord) -> Result<Decision> { self.relay.publish(&self.database, publication).await }
 }
 
 pub(crate) struct OpenedDatabase {
@@ -449,10 +434,6 @@ impl DatabaseFactory {
         placed_serving: Option<PlacedServingAttachment>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
         Box::pin(async move {
         self.validate(&name, &configuration)?;
-        let default_restore = crate::node::default_restore::read_install(&name, &configuration)?;
-        if default_restore.is_some() && (!self.resources.supports_default_local_restore() || !self.options.replication.enabled) {
-            return Err(crate::node::default_restore::unsupported());
-        }
         let read_only = self.options.read_only || configuration.mode.unwrap_or(0) == 1;
         let cancellation = parent.child_token();
         let log_cancellation = CancellationToken::new();
@@ -479,23 +460,53 @@ impl DatabaseFactory {
             } else {
                 self.resources.open_logs(&name, &configuration, access, log_cancellation.clone(), &resources).await?
             };
-            if default_restore.is_some() && (opened_logs.placed_transfer.is_some() || opened_logs.source.checkpoint_key_retirement().is_some()
-                || opened_logs.replica.checkpoint_key_retirement().is_some())
-            { return Err(crate::node::default_restore::unsupported()); }
             if sealed_local_erasure && (opened_logs.placed_transfer.is_some()
                 || opened_logs.source.checkpoint_key_retirement().is_none()
                 || opened_logs.replica.checkpoint_key_retirement().is_none())
             { return Err(local_erasure_unavailable()); }
-            let journal_lineage = opened_logs.replica.journal_lineage();
             let logs = PartitionLogs::new(opened_logs.source, opened_logs.replica, opened_logs.source_epoch, opened_logs.replica_epoch,
                 resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory))?
                 .with_placed_transfer(opened_logs.placed_transfer)?;
+            let application_placement = placed_serving.as_ref().map(|attachment| attachment.placement);
+            let journal_native_sql = application_placement.is_some() || self.resources.journal_native_sql();
+            let mut serving = match placed_serving {
+                Some(attachment) => Some(attachment.driver),
+                None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
+            };
+            let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
+            if sealed_local_erasure && (!can_attach_native || !self.options.default_v1_serving || self.options.owned_relations) {
+                return Err(local_erasure_unavailable());
+            }
+            let native_authority = if can_attach_native {
+                self.resources.native_serving_authority(&name, &configuration)?
+            } else {
+                None
+            };
+            if sealed_local_erasure && native_authority.is_some() { return Err(local_erasure_unavailable()); }
+            let incarnation = serving.as_ref().map(|driver| driver.incarnation())
+                .or_else(|| native_authority.as_ref().map(|authority| authority.incarnation))
+                .map(uuid::Uuid::from_bytes);
+            let tokens = Arc::new(tokens::DatabaseTokens::new(&name, &configuration, read_only, Arc::clone(storage.object_store()),
+                self.resources.token_kms(), Arc::clone(&self.clock), incarnation));
+            let native_authority = match native_authority {
+                None if can_attach_native && self.options.default_v1_serving && name == "xtdb" => {
+                    let incarnation = *tokens.incarnation().await?.as_bytes();
+                    let checkpoints = self.resources.native_checkpoint_kms().map(|kms|
+                        crate::serving::NativeCheckpointAuthority { kms, generation: 1 });
+                    Some(crate::serving::NativeServingAuthority {
+                        incarnation, checkpoints,
+                    })
+                }
+                authority => authority,
+            };
+            let incarnation = match (&native_authority, &serving) {
+                (Some(authority), _) => authority.incarnation,
+                (None, Some(driver)) => driver.incarnation(),
+                (None, None) => *tokens.incarnation().await?.as_bytes(),
+            };
             // Open reads the newest Announce at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let recovered = rtdb_replication::open_from_root(&logs, Arc::clone(&storage), self.options.trie, &cancellation).await?;
-            if let Some(install) = &default_restore {
-                install.seed.validate_root(recovered.root(), logs.latest_source_position()?, logs.latest_replica_position()?)?;
-            }
+            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(CATALOG_PAGE_BYTES), self.options.trie, &cancellation).await?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,
@@ -503,8 +514,9 @@ impl DatabaseFactory {
                 "node_allocated_bytes": self.memory.used_bytes(),
                 "node_limit_bytes": self.memory.limit_bytes(),
             }));
-            let secondaries = recovered.secondary_databases().clone();
+            let secondaries = BTreeMap::new();
             let partition = Arc::clone(&recovered.partition);
+            let opened_catalog = Arc::clone(&recovered.catalog);
             let progress = ProgressMonitor::new(recovered.progress.clone());
             let resolve = Arc::new(ResolveContext {
                 footprint_grants: self.options.footprint_grants,
@@ -531,12 +543,7 @@ impl DatabaseFactory {
             let (replication, replica_driver) = ReplicationDriver::new_with_clock(replication_options, Arc::clone(&logs), recovered, progress, Arc::clone(&resolve), effects, cancellation.clone(), replication_clock)?;
             let snapshots: Arc<dyn SnapshotSource> = partition.clone();
             let mut builders = if read_only || sealed_local_erasure || self.options.artefact_threads == 0 { Vec::new() } else {
-                let history = match self.resources.table_history(&configuration)? {
-                    Some(hosted) => Some(hosted),
-                    None if native_history => journal_lineage.map(|lineage|
-                        Arc::new(NativeTableReplay { logs: Arc::clone(&logs), lineage }) as Arc<dyn rtdb_maintenance::TableHistorySource>),
-                    None => None,
-                };
+                let history = self.resources.table_history(&configuration)?;
                 self.artefact_kinds.iter().map(|kind| {
                     let clock = Arc::clone(&self.clock);
                     Ok((Arc::clone(kind), kind.builder(ArtefactDatabase { name: name.clone(), store: Arc::clone(&resources.store), storage: Arc::clone(&storage), memory: Arc::clone(&self.memory),
@@ -558,13 +565,14 @@ impl DatabaseFactory {
             } else { replica_driver };
             let publisher: Option<Arc<dyn CompactionPublisher>> = match (&self.compaction_relay, read_only) {
                 _ if sealed_local_erasure || self.options.compaction_threads == 0 => None,
-                (_, false) => Some(Arc::new(PublishCompaction { replication: replication.clone(), cancellation: cancellation.clone() })),
+                (_, false) => Some(Arc::new(PublishCompaction { replication: replication.clone() })),
                 (Some(relay), true) => Some(Arc::new(RelayCompaction { relay: Arc::clone(relay), database: name.clone() })),
                 (None, true) => None,
             };
             let (compactor, compaction) = match publisher { None => (None, None), Some(publisher) => {
                 let executor = Arc::new(TimedCompaction { executor: SegmentCompactor::new(Arc::clone(&resources.store), Arc::clone(&snapshots), Arc::clone(&self.memory), resources.storage_version, resources.storage_epoch, self.options.compaction.clone())?.with_artefacts(builders.iter().map(|(_, builder)| Arc::clone(builder)).collect()), observer: self.execution_observer.clone() });
-                let (driver, handle) = CompactionDriver::new(Arc::clone(&snapshots), executor, publisher, self.options.compaction_threads, self.options.command_capacity, !self.options.automatic_compaction)?;
+                let catalogs = Arc::new(PartitionCatalog { partition: Arc::clone(&partition), opened: Arc::clone(&opened_catalog) });
+                let (driver, handle) = CompactionDriver::new(catalogs, executor, publisher, self.options.compaction_threads, self.options.command_capacity, !self.options.automatic_compaction)?;
                 let driver = match &self.compaction_slots {
                     Some(slots) => driver.with_job_slots(Arc::clone(slots)),
                     None => driver,
@@ -591,78 +599,16 @@ impl DatabaseFactory {
             let ordered_cycle = ordered_worker.as_ref().map(|_| watch::channel(None).0);
             let mut maintenance_options = self.options.clone();
             if sealed_local_erasure { maintenance_options.automatic_gc = false; }
-            let supervisor = MaintenanceSupervisor { database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&self.memory), logs: Arc::clone(&logs), store: resources.store, partition: Arc::clone(&partition), replication: replication.clone(), compaction: compaction.clone(), artefacts: artefacts.clone(),
-                observer: Arc::clone(&self.observer), options: maintenance_options, source, ordered_worker, ordered_cycle: ordered_cycle.clone() };
+            let supervisor = MaintenanceSupervisor { replication: replication.clone(), compaction: compaction.clone(), artefacts: artefacts.clone(),
+                options: maintenance_options, source, ordered_worker, ordered_cycle: ordered_cycle.clone() };
             let fragment_residence = resources.fragment_storage.map(|storage| rtdb_query::FragmentResidence {
                 storage, replica_epoch: logs.replica_epoch.0,
             });
-            let application_placement = placed_serving.as_ref().map(|attachment| attachment.placement);
-            let journal_native_sql = application_placement.is_some() || self.resources.journal_native_sql();
-            let mut serving = match placed_serving {
-                Some(attachment) => Some(attachment.driver),
-                None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
-            };
-            let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
-            if default_restore.is_some() && !can_attach_native { return Err(crate::node::default_restore::unsupported()); }
-            if sealed_local_erasure && (!can_attach_native || !self.options.default_v1_serving || self.options.owned_relations) {
-                return Err(local_erasure_unavailable());
-            }
-            let native_authority = if can_attach_native {
-                self.resources.native_serving_authority(&name, &configuration)?
-            } else {
-                None
-            };
-            if sealed_local_erasure && native_authority.is_some() { return Err(local_erasure_unavailable()); }
-            let incarnation = serving.as_ref().map(|driver| driver.incarnation())
-                .or_else(|| native_authority.as_ref().map(|authority| authority.incarnation))
-                .or_else(|| default_restore.as_ref().map(|install| install.seed.basis.incarnation()))
-                .map(uuid::Uuid::from_bytes);
-            let tokens = Arc::new(tokens::DatabaseTokens::new(&name, &configuration, read_only, Arc::clone(storage.object_store()),
-                self.resources.token_kms(), Arc::clone(&self.clock), incarnation));
-            let native_authority = match native_authority {
-                Some(authority) if default_restore.as_ref().is_some_and(|install| authority.incarnation != install.seed.basis.incarnation() || authority.checkpoints.is_some()) => {
-                    return Err(crate::node::default_restore::unsupported());
-                }
-                None if default_restore.is_some() => default_restore.as_ref().map(|install| crate::serving::NativeServingAuthority {
-                    incarnation: install.seed.basis.incarnation(), checkpoints: None,
-                }),
-                None if can_attach_native && self.options.default_v1_serving && name == "xtdb" => {
-                    let incarnation = *tokens.incarnation().await?.as_bytes();
-                    let checkpoints = self.resources.native_checkpoint_kms().map(|kms|
-                        crate::serving::NativeCheckpointAuthority { kms, generation: 1 });
-                    Some(crate::serving::NativeServingAuthority {
-                        incarnation, checkpoints,
-                    })
-                }
-                authority => authority,
-            };
             let mut default_native_handle = None;
             if let Some(authority) = &native_authority {
                 let mut write_features = rtdb_replication::NATIVE_WRITE_FEATURES.to_vec();
-                if sealed_local_erasure {
-                    let checkpoint = authority.checkpoints.as_ref().ok_or_else(local_erasure_unavailable)?;
-                    let fence = rtdb_replication::LocalDefaultErasureReadFence::open(
-                        &logs, Arc::clone(&checkpoint.kms), Arc::clone(&io), uuid::Uuid::from_bytes(authority.incarnation),
-                    ).await?;
-                    replica_driver = replica_driver.with_local_default_erasure_read_fence(Arc::new(fence));
-                    write_features.push(rtdb_tx::transact::PHYSICAL_ERASURE);
-                }
-                if authority.checkpoints.is_some() && !read_only {
-                    // Default erasure keeps the prior generation readable for the garbage window after it observes the
-                    // retirement: a reader that captured the prior catalog is protected for that window and no longer,
-                    // as XTDB keeps an erased row in superseded files until the window lets them go.
-                    // A negative lifetime, which XTDB accepts, keeps nothing past the observation.
-                    let grant = self.options.garbage.garbage_lifetime.num_microseconds()
-                        .ok_or_else(|| Anomaly::incorrect("rtdb.node/garbage-lifetime", "The garbage lifetime exceeds the timestamp range"))?
-                        .max(0);
-                    let grant = if sealed_local_erasure {
-                        grant.max(rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW.as_micros() as i64)
-                    } else {
-                        grant
-                    };
-                    replica_driver = replica_driver.with_default_erasure_grant(grant as u64);
-                }
-                let handle = replica_driver.attach_native_serving(replication.clone(), authority.clone(), self.options.automatic_gc && !sealed_local_erasure).await?;
+                if sealed_local_erasure { return Err(local_erasure_unavailable()); }
+                let handle = replica_driver.attach_native_serving(replication.clone(), authority.clone()).await?;
                 if handle.supports_row_custody() && tokens.supports_persistent_custody() {
                     write_features.push(rtdb_tx::transact::ROW_CUSTODY);
                 }
@@ -678,7 +624,7 @@ impl DatabaseFactory {
                 installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
-                transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0), latest_stored_block: AtomicI64::new(-1),
+                transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),
                 query_cpu, fragment_residence, compaction, artefacts, ordered_cycle, cancellation: cancellation.clone(), io: Arc::clone(&io) });
             let driver = DatabaseDriver { database: Arc::clone(&database), replication: replica_driver, compactor,
                 artefacts: artefact_drivers, live_artefacts, supervisor, logs: opened_logs.drivers, log_cancellation };
@@ -698,34 +644,6 @@ impl DatabaseFactory {
         if opened.is_err() { io.close_and_wait().await; }
         opened
         }).await
-    }
-}
-
-struct NativeTableReplay {
-    logs: Arc<PartitionLogs>,
-    lineage: uuid::Uuid,
-}
-
-#[async_trait::async_trait]
-impl rtdb_maintenance::TableHistorySource for NativeTableReplay {
-    async fn visit_table(&self, read: rtdb_maintenance::HistoryRead<'_>, visit: &mut rtdb_maintenance::HistoryVisitor<'_>)
-        -> Result<Option<rtdb_maintenance::HistoryCoverage>> {
-        use rtdb_maintenance::{HistoryCoverage, HistoryRow};
-        use rtdb_replication::RetainedHistory;
-
-        let Some(target) = read.snapshot.table_catalog().block() else { return Ok(None); };
-        let Some(through) = target.boundary_replica_position() else { return Ok(None); };
-        let Some(mut replay) = rtdb_replication::RetainedTableReplay::open(&self.logs, target, read.table).await? else { return Ok(None); };
-        while replay.next_history_block(read.cancellation, read.blocks, |block, history| {
-            match history {
-                RetainedHistory::Page(batch) => {
-                    for row in 0..batch.len() { visit(block, HistoryRow::Stored { batch, row })?; }
-                    Ok(())
-                }
-                RetainedHistory::Header { header, origin, page_row } => visit(block, HistoryRow::Header { header, origin, page_row }),
-            }
-        }).await?.is_some() {}
-        Ok(Some(HistoryCoverage::Native { lineage: format!("native/{}", self.lineage), through }))
     }
 }
 
@@ -841,12 +759,12 @@ impl DatabaseDriver {
     }
 }
 
-struct PublishCompaction { replication: ReplicationHandle, cancellation: CancellationToken }
+struct PublishCompaction { replication: ReplicationHandle }
 /// Times each completed compaction job into `compactor.job.timer`; the reference stops its job timer only once the job returns.
 struct TimedCompaction { executor: SegmentCompactor, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>> }
 #[async_trait]
 impl CompactionExecutor for TimedCompaction {
-    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<TriesAdded> {
+    async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let started = std::time::Instant::now();
         let added = self.executor.execute(job, cancellation).await?;
         if let Some(observer) = &self.observer { observer.record_duration(rtdb_plan::ExecutionTimer::CompactorJob, started.elapsed()); }
@@ -856,37 +774,34 @@ impl CompactionExecutor for TimedCompaction {
 
 #[async_trait]
 impl CompactionPublisher for PublishCompaction {
-    async fn publish(&self, notification: TriesAdded) -> Result<SourcePosition> { self.replication.publish_compaction(notification, &self.cancellation).await }
+    async fn publish(&self, publication: PublishRecord) -> Result<Decision> {
+        self.replication.term().ok_or_else(not_leading)?.publish(publication).await
+    }
+}
+
+/// The catalog compaction plans over: the partition's installed head.
+struct PartitionCatalog { partition: Arc<PartitionState>, opened: Arc<BoundedCatalog> }
+impl CatalogSource for PartitionCatalog {
+    fn catalog(&self) -> Arc<BoundedCatalog> {
+        self.partition.value().head().map_or_else(|_| Arc::clone(&self.opened), |head| head.catalog)
+    }
 }
 struct PublishArtefacts { replication: ReplicationHandle, cancellation: CancellationToken }
 #[async_trait]
 impl ArtefactPublisher for PublishArtefacts {
     async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition> { self.replication.publish_artefacts(message, &self.cancellation).await }
-    async fn remove(&self, message: ArtefactsRemoved) -> Result<SourcePosition> { self.replication.remove_artefacts(message, &self.cancellation).await }
-    async fn remove_with_recovery_gate(&self, message: ArtefactsRemoved, gate: Arc<dyn Send + Sync>) -> Result<SourcePosition> {
-        self.replication.remove_artefacts_retaining(message, &self.cancellation, Some(gate)).await
+    /// A derived file leaves the catalog with the trie it extends, so there is no removal record to append.
+    async fn remove(&self, _message: ArtefactsRemoved) -> Result<SourcePosition> {
+        Err(Anomaly::unsupported("rtdb.node/artefact-removal", "Derived files leave the catalog with the trie they extend"))
     }
 }
-pub(crate) struct PublishDeletions(pub(crate) TermHandle);
 #[async_trait]
-impl TrieDeletionPublisher for PublishDeletions {
-    async fn publish(&self, table: TableRef, keys: Vec<TrieKey>) -> Result<ReplicaPosition> { self.0.publish_deletions(table, keys).await }
-}
-
-struct GarbageCycle {
-    trie: Arc<TrieCollector>,
-    blocks: Arc<BlockCollector>,
-}
-
-#[async_trait]
-impl CycleWorker for GarbageCycle {
-    async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.trie.collect(cancellation).await?;
-        self.blocks.collect(cancellation).await
+impl DerivedPublisher for PublishArtefacts {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+        self.replication.term().ok_or_else(not_leading)?.publish(record).await
     }
 }
-
-struct TermRegion { term: Term, cancellation: CancellationToken, garbage: CycleHandle, ordered: Option<CycleHandle>, tasks: JoinSet<Result<()>> }
+struct TermRegion { term: Term, cancellation: CancellationToken, ordered: Option<CycleHandle>, tasks: JoinSet<Result<()>> }
 impl TermRegion {
     async fn join(mut self) -> Result<()> {
         self.cancellation.cancel();
@@ -897,41 +812,22 @@ impl TermRegion {
 }
 
 struct MaintenanceSupervisor {
-    database: String,
-    storage: Arc<BufferPool>,
-    memory: Arc<MemoryBudget>,
-    store: Arc<dyn ObjectStore>,
-    partition: Arc<PartitionState>,
     replication: ReplicationHandle,
     compaction: Option<CompactionHandle>,
     artefacts: Vec<ArtefactHandle>,
-    observer: Arc<dyn CollectionObserver>,
     options: NodeOptions,
     source: Option<Box<dyn ExternalSource>>,
     ordered_worker: Option<Arc<OrderedIndexMaintenance>>,
     ordered_cycle: Option<OrderedIndexCycle>,
-    logs: Arc<PartitionLogs>,
 }
 
 impl MaintenanceSupervisor {
     async fn start_term(&mut self, handle: TermHandle, parent: &CancellationToken) -> Result<TermRegion> {
         let cancellation = parent.child_token();
-        let publisher = Arc::new(PublishDeletions(handle.clone()));
-        let artefacts = Arc::new(PublishArtefacts { replication: self.replication.clone(), cancellation: cancellation.clone() });
-        let trie_collector = Arc::new(TrieCollector::new(Arc::clone(&self.store), Arc::clone(&self.partition), publisher, Arc::clone(&self.observer), self.options.garbage.clone())?
-            .with_entity_directories(artefacts.clone(), self.logs.storage_version, self.logs.storage_epoch)
-            .with_search(artefacts, self.logs.storage_version, self.logs.storage_epoch).with_retirements(Arc::new(crate::table_retirement::RetiredRelations {
-            database: self.database.clone(), partition: Arc::clone(&self.partition), storage: Arc::clone(&self.storage),
-            memory: Arc::clone(&self.memory), term: handle.clone(),
-        })));
-        let block_collector = Arc::new(BlockCollector::new(Arc::clone(&self.store), self.partition.clone(), Arc::clone(&self.observer), self.options.garbage.clone())?);
-        let garbage_cycle: Arc<dyn CycleWorker> = Arc::new(GarbageCycle { trie: trie_collector, blocks: block_collector });
-        let (garbage_driver, garbage) = CycleDriver::new(garbage_cycle, self.options.automatic_gc, self.options.command_capacity)?;
         let source = match &mut self.source {
             Some(source) => Some(source.assign().await?), None => None,
         };
         let mut tasks = JoinSet::new();
-        tasks.spawn(garbage_driver.run(cancellation.clone()));
         if let Some(source) = source {
             let term = handle.clone();
             let after = self.replication.progress().current().external_token;
@@ -947,7 +843,7 @@ impl MaintenanceSupervisor {
             Some(handle)
         } else { None };
         if let Some(cycle) = &self.ordered_cycle { cycle.send_replace(ordered.clone()); }
-        Ok(TermRegion { term: handle.term(), cancellation, garbage, ordered, tasks })
+        Ok(TermRegion { term: handle.term(), cancellation, ordered, tasks })
     }
     async fn run(mut self, cancellation: CancellationToken) -> Result<()> {
         let mut status = self.replication.watch_status();
@@ -966,21 +862,18 @@ impl MaintenanceSupervisor {
                         _ = cancellation.cancelled() => break Ok(()),
                         changed = status.changed() => { if changed.is_err() { break Err(closed()); } continue; }
                         started = self.start_term(handle, &cancellation) => match started {
-                            Ok(next) => { next.garbage.signal(); region = Some(next); }
+                            Ok(next) => region = Some(next),
                             Err(error) => break Err(error),
                         },
                     }
                 }
             }
-            let next = current.adopted_block.as_ref().map(|block| block.block_index());
+            let next = Some(current.flush_cuts);
             if next != adopted {
                 adopted = next;
                 if let Some(compaction) = &self.compaction { compaction.signal_block(); }
                 for lane in &self.artefacts { lane.signal_block(); }
-                if let Some(region) = &region {
-                    region.garbage.signal();
-                    if let Some(ordered) = &region.ordered { ordered.signal(); }
-                }
+                if let Some(ordered) = region.as_ref().and_then(|region| region.ordered.as_ref()) { ordered.signal(); }
             }
             tokio::select! {
                 biased;
@@ -1023,6 +916,13 @@ mod assertion_interval_tests {
         assert_eq!(assertion_interval(Some(&database_config::Log::OtherLog(Default::default())), base), Duration::from_secs(1));
     }
 }
+
+fn not_leading() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, crate::node::NOT_HELD, "This node does not lead the database's writer term")
+}
+
+/// The decoded catalog leaves one database keeps resident.
+const CATALOG_PAGE_BYTES: usize = 64 << 20;
 
 fn local_erasure_unavailable() -> Anomaly {
     Anomaly::unsupported("rtdb/local-erasure-provider", "Sealed Local erasure requires its original Native serving and journal providers")
