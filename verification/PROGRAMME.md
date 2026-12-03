@@ -156,6 +156,13 @@ A model compares exact physical and whole-residence source holds and records the
 Archive and independent fork preparation now carry each planned provider version through the exact copy read, including for inherited packs and repairs.
 Durable repair archive admission now covers serving, recapture and transfer. Local copies keep the existing maintenance witness through provider completion.
 The S3 adapter now executes and settles a removal addressed to an exact immutable object version.
+
+Multi checkpoint export pins a root under the requested name and time.
+Its CBOR manifest carries the read cap, the table definitions at that time, the sealed file identities and the domain's key generations. [Export manifest](../rust/crates/db/src/multi/backup.rs)
+The Multi pin lasts until explicit release even when the export request supplies `retain_until_micros`.
+The Flight admin surface offers export, and the release helper currently has no production caller. [Serving path](../rust/crates/node/src/multi_serving.rs) · [Flight admin contract](../rust/proto/rtdb.admin.v1.proto)
+G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
+
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
