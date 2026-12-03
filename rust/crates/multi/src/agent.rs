@@ -79,6 +79,10 @@ pub struct AgentOptions {
     pub collection_every: Duration,
     /// How often each holding plans and dispatches its compaction jobs (`domainStorage.jobInterval`).
     pub job_every: Duration,
+    /// The member item's `cache` and `peer_cache`: this node's disk-cache lifetime and where it serves that cache to
+    /// its zone's peers (`process::start_node` fills both).
+    pub cache: Option<String>,
+    pub peer_cache: Option<String>,
 }
 
 impl Default for AgentOptions {
@@ -97,6 +101,8 @@ impl Default for AgentOptions {
             reach_timeout: Duration::from_millis(500),
             collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
+            cache: None,
+            peer_cache: None,
         }
     }
 }

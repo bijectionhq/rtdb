@@ -35,11 +35,15 @@ pub struct WorkerSettings {
     pub zone: String,
     pub formats: Vec<u32>,
     pub member_ttl: Duration,
+    /// The member item's `cache` and `peer_cache`: the worker's disk-cache lifetime and where it serves that cache to
+    /// its zone's peers (`zone_peers`), when it has a disk cache.
+    pub cache: Option<String>,
+    pub peer_cache: Option<String>,
 }
 
 /// Runs a worker until cancelled, then withdraws its member item.
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
-    let WorkerSettings { identity, table, jobs, listener, addr, zone, formats, member_ttl } = settings;
+    let WorkerSettings { identity, table, jobs, listener, addr, zone, formats, member_ttl, cache, peer_cache } = settings;
     let pool = crate::candidates::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     let domain = jobs.domain();
@@ -48,6 +52,7 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
         role,
         zone: zone.clone(), addr: addr.clone(), revision: crate::agent::ENGINE_VERSION.into(), formats: formats.clone(),
         state, utilization: 0.0, expires_at: now_ms() + member_ttl.as_millis() as i64,
+        cache: cache.clone(), peer_cache: peer_cache.clone(),
     };
     let refresh = {
         let (table, pool, domain, node, cancellation) = (Arc::clone(&table), pool.clone(), domain.clone(), node.clone(), cancellation.clone());

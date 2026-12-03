@@ -43,6 +43,7 @@ locals {
 
   multi_peer_port    = 3001
   multi_jobs_port    = 3002
+  multi_cache_port   = 3003
   multi_pgwire_port  = 5432
   multi_flight_port  = 3000
   multi_cache        = "/var/lib/rtdb/cache"
@@ -122,6 +123,7 @@ locals {
       "--config", "config.yaml",
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",
+      "--peer-cache-port", tostring(local.multi_cache_port),
       "--q-cell-ms", tostring(local.multi_config.limits.q_cell_ms),
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),
       "--max-record-bytes", tostring(local.multi_config.limits.max_record_bytes),
@@ -131,6 +133,8 @@ locals {
       "--table", local.multi_table,
       "--config", "config.yaml",
       "--listen", "0.0.0.0:${local.multi_jobs_port}",
+      "--cache", local.multi_cache,
+      "--peer-cache-port", tostring(local.multi_cache_port),
     ])
     ingress = concat(["ingress"], local.multi_identity_arguments, [
       "--table", local.multi_table,
@@ -190,8 +194,8 @@ locals {
   }, {})
 
   multi_ports = {
-    node      = [local.multi_peer_port]
-    worker    = [local.multi_jobs_port]
+    node      = [local.multi_peer_port, local.multi_cache_port]
+    worker    = [local.multi_jobs_port, local.multi_cache_port]
     ingress   = concat([local.multi_pgwire_port], local.multi_flight ? [local.multi_flight_port] : [])
     reconcile = []
   }
@@ -288,6 +292,7 @@ resource "aws_ecs_service" "multi" {
     aws_lb_listener.multi_ingress,
     aws_vpc_security_group_ingress_rule.multi_peer,
     aws_vpc_security_group_ingress_rule.multi_jobs,
+    aws_vpc_security_group_ingress_rule.multi_peer_cache,
     aws_vpc_security_group_ingress_rule.multi_ingress,
     aws_vpc_security_group_egress_rule.multi,
   ]

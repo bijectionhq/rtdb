@@ -214,6 +214,56 @@ P6's issuer is deployable code:
   `name#` keys carry no pool, so every node of the cell may write every name item; IAM cannot narrow them. Ingress and reconcile write nothing.
   The node's delete grant (`multi_node_disposal`) is attached to every pool's node role.
 
+### The zone peer cache and placement identity
+
+Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_storage::peer_cache::ZonePeers`, is implemented here, in `multi/src/zone_peers.rs`.
+
+- **Roster.** `RosterPeers` reads two P4 sets: `member#<pool>#*` for this process's pool (its nodes and workers), and `worker#<domain>#*` for the storage domain's workers.
+  It keeps the members in this process's zone that are `Serving` and advertise `peer_cache`. It reuses the list for 5 s, like `RosterWorkers`, and filters `expires_at` by its own clock on every call.
+  `peers()` runs on the read path and never waits. A stale list starts one background refresh and is served in the meantime. A failed read keeps the previous list.
+- **Member items.** `MemberItem` gains two optional fields, `cache` (the disk-cache lifetime, a UUID) and `peer_cache` (`IP:PORT`).
+  `zone` was already there: `rtdb-multi` takes `--zone`, and the ECS launcher passes the task's `AvailabilityZone` from the task metadata endpoint.
+  `MemberItem` is `deny_unknown_fields`, so a binary from before this change refuses member items that carry the new fields. Every reader of a cell's table must run this revision before any writer does.
+- **`NodeId`.** The peer cache's `NodeId(u128)` is `Uuid::as_u128` of the member's `cache` (falling back to its node id), via `zone_peers::peer_node`.
+  `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_affinity::rank` breaks ties on all sort the same way.
+- **Wiring.** Nodes and workers with a disk cache call `attach_peer_cache` and spawn `serve_peer_cache` on `--peer-cache-port`. The port defaults to `zone_peers::PEER_CACHE_PORT = 3003`, after peer 3001 and jobs 3002. It binds on the IP of `--peer` (node) or `--listen` (worker), and `0` picks a free port.
+  Both directions use the job protocol's mTLS: `identity.client_config` and `server_config`, each with `admit_roles(cell, [Node, Worker])`.
+  `peerCache.enabled: false` leaves a process out entirely: it neither asks peers nor serves them, and it advertises no `peer_cache`.
+  The worker now takes `--cache PATH` (1 GiB when the configuration names no `diskCache`). It opens the cache itself and closes it after its listeners stop.
+- **Terraform.** `multi_network.tf` adds `aws_vpc_security_group_ingress_rule.multi_peer_cache` on port 3003, one rule for each (listener, source) pair of `node` and `worker`, so traffic is allowed in both directions and from no other group. `multi.tf` maps the port on both task definitions, passes `--peer-cache-port`, and gives workers `--cache`. `terraform fmt` and `validate` pass on a scratch copy (validated through a wrapper root module, because the module declares `aws.replica`).
+- **Gap: nothing reads domain objects through the disk cache.** `rtdb_server::multi::domain_storage` opens the domain's S3 store directly. `DomainStorage` and worker jobs never consult `DiskCache`. So today the peer cache serves only what the node's configured-remote paths put in its disk cache, and a worker's cache stays empty.
+  The peer cache pays off for the multi path only once storage reads the domain's objects through the disk cache (`DomainOptions` taking it). That is a storage change.
+
+### Placement gaps
+
+1. **The writer outside the reader set.** After a move, drain or overload, the holder can sit outside `rank(inc)[..read_fanout]`.
+   **Choice:** the holder stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(inc, route, members, now, read_fanout)` returns the holder first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
+   Reasons:
+   - The holder is the one reader that never catches up.
+   - A rebind costs a tenure handoff. It would also fight the drain or overload that moved the holder: `rank[0]` may be the node that shed it.
+   - A quiet database already returns to `rank[0]` without a new mechanism. It parks after `park_after`, and its next activation walks `rank`.
+
+   The holder takes the last rank slot, so the set never exceeds `read_fanout`, and the keepers' bound on reader sessions, tail reads and `Observe` rounds is unchanged. `rank[0]`, the failover candidate, stays in the set whenever `read_fanout` ≥ 2.
+   Ingress does not route reads to readers yet (stateless readers, boundary 4 L14). The function is the one place that routing will call.
+2. **Rolling deploys reset cache warmth.** A process's node id is its ECS task id. The issuance function sets it from the caller's session name, the certificate's CN and URI SAN carry it, and the caller can never choose it.
+   So the id cannot outlive the task, and the certificate subject cannot follow a persisted id without giving up that property.
+   The cache instead gets its own identity:
+   - `zone_peers::cache_lifetime` keeps a UUID in `<cache>/.rtdb-cache-id`, written only once `DiskCache::open` holds the cache's exclusive lock, and reuses it when present.
+   - Members advertise it as `cache`. `candidates::rank_key` orders members by `MemberItem::rank_id`, which is `cache`, else the node id.
+   - What `rank` returns still names each member by its certificate's node id, so `successor`, `release(to)`, route hints and every authority check are unchanged.
+
+   A restart that keeps its NVMe cache therefore keeps its place in holder placement, collection, and the peer cache.
+   On the current Fargate services, task storage does not survive a task replacement, so every lifetime is new there. The persisted id pays off on hosts that keep the cache directory.
+   Not done: `RosterWorkers` (job dispatch, `application/residence.rs`) still ranks workers by node id. It should rank by `rank_id` too, but that file was being edited in parallel.
+3. **`read_fanout` and demand-driven `k_d`.** SPEC P1 puts `read_fanout` in genesis `config`, changed by a holder-committed `Config` record. Boundary 4 §2.7 wants `k_d` to grow with measured read demand.
+   **Proposed owner: the holder.** It is the only process that may commit `Config`, and it is always in the reader set (gap 1).
+   Ingress spreads reads over the `k` readers least-loaded first, so the holder sees about `1/k` of the demand. Its own read rate times the current `read_fanout` estimates the total without any reader reporting to it.
+   The holder raises `read_fanout` when that estimate stays above a per-reader target, lowers it after a sustained quiet period (with hysteresis), and caps it by configuration.
+   Not implemented, because it is not small:
+   - The adapter has no `Config` record append, and no fold of it.
+   - Genesis writes `StreamConfig::default()` (`application/lifecycle.rs`).
+   - Nothing reads `read_fanout` yet: ingress learns no config from the preamble, and reads are not routed to readers.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |

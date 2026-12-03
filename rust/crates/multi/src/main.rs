@@ -22,7 +22,9 @@ use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings, ReconcileProcess};
 use rtdb_multi::reconcile::ReconcileSettings;
 use rtdb_multi::worker::{WorkerSettings, run_worker};
-use rtdb_server::config::NodeConfiguration;
+use rtdb_multi::zone_peers;
+use rtdb_server::config::{DiskCacheSettings, NodeConfiguration};
+use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
@@ -34,8 +36,9 @@ Usage: rtdb-multi --build-info\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
                   [--zone ZONE] [--formats N,N] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--fork-depth N] [--history-window SECONDS]\n\
+                  [--fork-depth N] [--history-window SECONDS] [--peer-cache-port PORT]\n\
        rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE] [--formats N,N]\n\
+                  [--cache PATH] [--peer-cache-port PORT]\n\
        rtdb-multi ingress IDENTITY --table TABLE --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi reconcile IDENTITY --table TABLE --domains D,D [--drill-names NAME,NAME --config FILE]\n\
@@ -44,7 +47,9 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi lifecycle IDENTITY --node ADDR --request JSON\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
-TABLE is file:PATH, or dynamodb:NAME (needs the `dynamodb` feature; RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local).\n";
+TABLE is file:PATH, or dynamodb:NAME (needs the `dynamodb` feature; RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local).\n\
+A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
+the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 
 const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
 
@@ -156,11 +161,13 @@ async fn node(arguments: &Arguments) -> Result<()> {
         history_window,
         ..lifecycle_defaults
     };
+    let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
         identity, table, keepers, standing, residences, configuration, allocation_limit_bytes, memory,
         domain,
-        peer: arguments.address("peer")?,
+        peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
+        peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
         agent,
@@ -176,19 +183,54 @@ async fn node(arguments: &Arguments) -> Result<()> {
 async fn worker(arguments: &Arguments) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments).await?;
     let table = table(arguments.required("table")?).await?;
-    let configuration = configuration(arguments)?;
+    let mut configuration = configuration(arguments)?;
+    // `--cache`, like the node's, when the configuration names no disk cache.
+    if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
+        configuration.disk_cache = Some(DiskCacheSettings { path: path.into(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5 });
+    }
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
-    let addr = process::advertised(listener.local_addr().map_err(io)?, arguments.optional("advertise-host"))?;
+    let listening = listener.local_addr().map_err(io)?;
+    let addr = process::advertised(listening, arguments.optional("advertise-host"))?;
     let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
     let jobs = rtdb_multi::application::jobs(&configuration, &identity, &memory).await?;
+    let zone = arguments.optional("zone").unwrap_or("local").to_owned();
+    let cancellation = cancel_on_signal();
+    // The worker's disk cache: its lifetime orders the worker in `rank`, and the zone's peers read it over mTLS.
+    let mut peer_tasks = tokio::task::JoinSet::new();
+    let (mut cache, mut peer_cache, mut disk) = (None, None, None);
+    if let Some(settings) = &configuration.disk_cache {
+        let opened = DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?;
+        let lifetime = zone_peers::cache_lifetime(&settings.path)?;
+        cache = Some(lifetime.hyphenated().to_string());
+        let peer = zone_peers::PeerCache {
+            identity: &identity, table: Arc::clone(&table), domain: jobs.domain(), zone: zone.clone(),
+            settings: &configuration.peer_cache, cache: Arc::clone(&opened), lifetime, memory: &memory,
+            bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
+        };
+        peer_cache = zone_peers::join(peer, cancellation.clone(), &mut peer_tasks).await?;
+        disk = Some(opened);
+    }
     let settings = WorkerSettings {
-        identity, table, jobs, listener, addr,
-        zone: arguments.optional("zone").unwrap_or("local").to_owned(),
+        identity, table, jobs, listener, addr, zone,
         formats: formats(arguments)?,
         member_ttl: AgentOptions::default().member_ttl,
+        cache, peer_cache,
     };
-    let cancellation = cancel_on_signal();
-    run_worker(settings, cancellation).await
+    let served = run_worker(settings, cancellation.clone()).await;
+    cancellation.cancel();
+    while let Some(joined) = peer_tasks.join_next().await {
+        if let Ok(Err(error)) = joined { tracing::warn!(code = %error.code, "The peer cache listener stopped in error"); }
+    }
+    if let Some(disk) = disk { disk.close_and_wait().await; }
+    served
+}
+
+/// A worker's disk cache when `--cache` gives only its path.
+const WORKER_CACHE_BYTES: u64 = 1 << 30;
+
+/// `--peer-cache-port`, else `zone_peers::PEER_CACHE_PORT`.
+fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
+    arguments.number("peer-cache-port", zone_peers::PEER_CACHE_PORT)
 }
 
 async fn ingress(arguments: &Arguments) -> Result<()> {
@@ -398,9 +440,9 @@ impl Arguments {
             "node" => &[
                 "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
                 "max-batch-bytes", "zone", "formats", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
-                "drain-per-second", "no-local-compaction", "memory-limit", "fork-depth", "history-window",
+                "drain-per-second", "no-local-compaction", "memory-limit", "fork-depth", "history-window", "peer-cache-port",
             ],
-            "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats", "memory-limit"],
+            "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[
                 "table", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",

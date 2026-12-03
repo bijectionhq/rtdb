@@ -55,6 +55,7 @@ In default mode they are null.
 link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
 
 Nodes accept verified peer requests on port 3001 within the node security group.
+Nodes and workers serve their disk caches to each other on port 3003 (`--peer-cache-port`), open only between the node and worker security groups; the listener admits the cell's `node` and `worker` certificates only.
 
 === Removed Multi node task
 

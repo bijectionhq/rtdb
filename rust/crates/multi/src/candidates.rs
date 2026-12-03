@@ -60,10 +60,30 @@ pub fn rank(inc: Inc, members: &[Member], now: Millis, floor: Option<FormatVersi
     rank_key(&crate::peer::catalog_name(inc), members, now, floor)
 }
 
-/// `rank` for any key, such as a storage domain whose collector a pool's nodes pick.
+/// `rank` for any key, such as a storage domain whose collector a pool's nodes pick. Members are ordered by their
+/// cache lifetime (`MemberItem::rank_id`), so a node that restarts with its disk cache keeps its place in every order;
+/// what `rank` returns still names each member by the node id its certificate carries.
 pub fn rank_key<'a>(key: &str, members: &'a [Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&'a Member> {
     let eligible: Vec<&Member> = members.iter().filter(|member| member.item.is_candidate(now, floor)).collect();
-    rtdb_affinity::rank(key, &eligible, |member| member.node.as_str()).into_iter().copied().collect()
+    rtdb_affinity::rank(key, &eligible, |member| member.item.rank_id(&member.node)).into_iter().copied().collect()
+}
+
+/// The reader set of `inc` (`read_fanout`, SPEC P1 config): the holder first when the route names an unexpired member,
+/// then `rank` without it, `read_fanout` members in all.
+///
+/// After a move, a drain or an overload the holder can sit outside `rank(inc)[..read_fanout]`. It stays in the set
+/// rather than being rebound toward `rank[0]`: it is the one reader that never catches up, a rebind costs a tenure
+/// handoff and would fight the drain or overload that moved it, and a quiet database already returns to `rank[0]` when
+/// it parks (`park_after`) and its next activation walks `rank`. The holder takes the last rank slot, so the set never
+/// exceeds `read_fanout` and the keepers' bound on reader sessions and tail reads is unchanged; `rank[0]`, the failover
+/// candidate, stays in the set whenever `read_fanout` is at least 2.
+pub fn readers<'a>(inc: Inc, route: Option<&RouteItem>, members: &'a [Member], now: Millis, read_fanout: usize) -> Vec<&'a Member> {
+    let ranked = rank(inc, members, now, None);
+    let holder = route.and_then(|route| members.iter().find(|member| member.node == route.node && member.item.is_candidate(now, None)));
+    holder.into_iter()
+        .chain(ranked.into_iter().filter(|member| holder.is_none_or(|holder| holder.node != member.node)))
+        .take(read_fanout.max(1))
+        .collect()
 }
 
 /// Ingress candidates (A2): the route hint's node if it is an unexpired member, then `rank` with the first fallback

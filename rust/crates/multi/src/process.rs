@@ -47,6 +47,10 @@ pub struct NodeSettings {
     pub peer: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
+    /// Where the node serves its disk cache to its zone's nodes and workers (`--peer-cache-port`, default
+    /// `zone_peers::PEER_CACHE_PORT`, on the peer listener's IP); `None` keeps it out of the peer cache.
+    /// `peerCache.enabled: false` does too.
+    pub peer_cache: Option<SocketAddr>,
     pub cache_dir: PathBuf,
     /// Whether this node's holders compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
@@ -74,6 +78,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
     // Validates the adjusted configuration; the budget itself was sized before the residences were built.
     settings.configuration.node_options(settings.allocation_limit_bytes)?;
+    let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
+    let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let fence = Arc::new(FenceSlot::default());
     let vouches = Arc::new(Vouches::default());
@@ -92,14 +98,28 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
     let peer_address = peer.local_addr().map_err(io)?;
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
+    let cancellation = CancellationToken::new();
+    let mut tasks = JoinSet::new();
+    // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
+    let mut agent_options = settings.agent;
+    if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
+        let lifetime = crate::zone_peers::cache_lifetime(&root)?;
+        agent_options.cache = Some(lifetime.hyphenated().to_string());
+        if let Some(bind) = settings.peer_cache {
+            let peer = crate::zone_peers::PeerCache {
+                identity: &settings.identity, table: Arc::clone(&settings.table), domain: settings.domain.clone(),
+                zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
+                bind, advertise_host: settings.advertise_host.as_deref(),
+            };
+            agent_options.peer_cache = crate::zone_peers::join(peer, cancellation.clone(), &mut tasks).await?;
+        }
+    }
     let agent = Agent::new(
         settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), settings.residences,
-        server.node().clone(), addr, settings.standing, settings.agent,
+        server.node().clone(), addr, settings.standing, agent_options,
     )?;
     let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);
     let _ = fence.agent.set(Arc::downgrade(&agent));
-    let cancellation = CancellationToken::new();
-    let mut tasks = JoinSet::new();
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), lifecycle, listeners, vouches });

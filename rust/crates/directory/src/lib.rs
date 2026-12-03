@@ -348,9 +348,22 @@ pub struct MemberItem {
     pub utilization: f64,
     /// The advertisement lapses here by the reader's clock; the table's TTL deletion is cleanup only.
     pub expires_at: Millis,
+    /// The lifetime of the member's disk cache, a UUID kept next to the cache, so a restart that keeps the cache keeps
+    /// it. `rank` orders members by it (see [`MemberItem::rank_id`]); authority never reads it. Absent: the node id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<String>,
+    /// Where the member serves its disk cache to its zone's peers (`peerCache`), `IP:PORT`. Absent: it serves none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_cache: Option<String>,
 }
 
 impl MemberItem {
+    /// The identity `rank` orders this member by: its cache lifetime when advertised, else `node`, the key it is
+    /// stored under. Placement stays a hint either way; the keepers check the certificate's node id.
+    pub fn rank_id<'a>(&'a self, node: &'a NodeId) -> &'a str {
+        self.cache.as_deref().unwrap_or(node.as_str())
+    }
+
     /// The two hard filters before `rank`: serving and unexpired, and able to read the format floor if known.
     pub fn is_candidate(&self, now: Millis, floor: Option<FormatVersion>) -> bool {
         self.state == MemberState::Serving && self.expires_at > now

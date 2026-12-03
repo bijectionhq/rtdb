@@ -24,6 +24,8 @@ impl Agent {
             state: if self.is_draining() { MemberState::Draining } else { MemberState::Serving },
             utilization,
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
+            cache: self.options.cache.clone(),
+            peer_cache: self.options.peer_cache.clone(),
         }
     }
 

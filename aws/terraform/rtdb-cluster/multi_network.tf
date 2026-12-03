@@ -2,6 +2,8 @@
 #   clients ─► public NLB (TCP pass-through: ingress reads the SNI name and terminates TLS itself) ─► ingress
 #   ingress, node, reconcile ─► node peer listener (3001)      the node's pgwire and Flight listen on loopback only
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
+#   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
+#                                                                 cell's `node` and `worker` certificates only
 # The reconciler accepts no connections. Every task keeps open egress for AWS APIs, keepers and peers.
 
 locals {
@@ -11,6 +13,11 @@ locals {
     flight = { port = 443, container_port = local.multi_flight_port, enabled = local.multi_flight }
   } : name => { port = listener.port, container_port = listener.container_port } if local.multi_services && listener.enabled }
   multi_peer_sources = local.multi_services ? toset(["ingress", "node", "reconcile"]) : toset([])
+  # Peer-cache listeners: every (listening role, source role) pair of nodes and workers, both directions.
+  multi_peer_cache_pairs = local.multi_services ? { for pair in setproduct(["node", "worker"], ["node", "worker"]) : "${pair[0]}-from-${pair[1]}" => {
+    listener = pair[0]
+    source   = pair[1]
+  } } : {}
 }
 
 resource "aws_security_group" "multi" {
@@ -49,6 +56,16 @@ resource "aws_vpc_security_group_ingress_rule" "multi_jobs" {
   ip_protocol                  = "tcp"
   from_port                    = local.multi_jobs_port
   to_port                      = local.multi_jobs_port
+}
+
+# The peer-cache listener of nodes and workers (zone_peers.rs): other nodes and workers only, in both directions.
+resource "aws_vpc_security_group_ingress_rule" "multi_peer_cache" {
+  for_each                     = local.multi_peer_cache_pairs
+  security_group_id            = aws_security_group.multi[each.value.listener].id
+  referenced_security_group_id = aws_security_group.multi[each.value.source].id
+  ip_protocol                  = "tcp"
+  from_port                    = local.multi_cache_port
+  to_port                      = local.multi_cache_port
 }
 
 resource "aws_security_group" "multi_nlb" {
