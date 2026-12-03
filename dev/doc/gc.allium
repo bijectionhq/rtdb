@@ -72,10 +72,24 @@ entity ForkPin {
 
 entity ForkEdge {
     -- An edge from a parent to a fork child's name in the parent's lineage manifest, opened by compare-and-swap before the fork reads the root the child starts from.
+    -- A second compare-and-swap records on the edge each root its fork reads; an edge with none is pending.
+    -- Collection walks every root an edge records, so the edge pins it until the fork settles.
+    -- A pending edge needs no walk of its own: its fork reads a registered root of the parent, or flushes and registers a new one, and the pass walks both.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
     -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root)
     parent: Bytes
     child: String
+    roots: Set<RootRef>
+}
+
+entity UnrootedPublication {
+    -- Objects a `Publish` names, recorded with the position the record takes before the holder appends it.
+    -- Collection keeps them until a walked root of the database reaches that position, then drops the entry: that root names them, or a later publication retired them, or the append never landed.
+    -- A database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
+    -- See: db/src/domain/unrooted.rs, db/src/multi/flush.rs (publish_derived)
+    database: Bytes
+    at: Integer
+    objects: Set<StoredObject>
 }
 
 entity CandidateLedger {

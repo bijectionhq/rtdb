@@ -428,3 +428,11 @@ A member advertises `reads_up_to`, the highest record and page format its build 
 `rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node residence.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the tenure `rtdb.fold/format-gate-closed` (Busy).
 Every build today writes the first format, so no log's floor is raised yet; the gate first matters for the first build that writes format 2.
+
+### 11.5 Pending edges and unrooted publications (SPEC r4 Q12, Q13)
+
+A fork records the root it reads on its edge by a second compare-and-swap, and collection walks every root an edge records, so the edge pins it until the fork settles.
+A pending edge is safe without a walk of its own: its fork reads a registered root of the parent, or flushes and registers a new one, and the pass walks both.
+Before it appends a `Publish`, a holder records the publication's objects with the record's position in `unrooted/<db>`.
+Collection keeps them until a walked root of the database reaches that position, so a database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
+The grace still applies on top, and so does its window between the last catch-up and a deletion; worker uploads not yet published have only the grace, until objects carry tenure tags (SPEC r4 §6.3).

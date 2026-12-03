@@ -507,6 +507,7 @@ impl DomainStorage {
         let prefixes = [
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
             format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), super::lineage::manifest_prefix(inc),
+            super::unrooted::manifest_prefix(inc),
         ];
         // Unit keys leave through `collect`'s marks, as unreachable published files do.
         let (mut deleted, mut kept) = (0, false);
@@ -602,7 +603,35 @@ impl DomainStorage {
                 roots.push(root_ref(root.inc, root.through, root.digest));
             }
         }
+        // A pending edge needs nothing here: its fork reads a registered root of the parent, or flushes and registers a
+        // new one, and the pass walks both.
+        for (parent, edges) in super::lineage::all_edges(self.store.as_ref()).await? {
+            for edge in edges.values() {
+                roots.extend(edge.roots.iter().map(|(at, digest)| root_ref(parent, *at, *digest)));
+            }
+        }
         Ok(roots)
+    }
+
+    /// The objects a database's log names beyond every root of it the pass walks, settling the entries one reaches.
+    async fn unrooted(&self) -> Result<BTreeSet<ObjectKey>> {
+        let store = self.store.as_ref();
+        let newest: BTreeMap<Uuid, u64> = self.walked_roots().await?.into_iter()
+            .filter_map(|(inc, roots)| roots.iter().map(|(through, _, _)| *through).max().map(|through| (inc, through)))
+            .collect();
+        let mut kept = BTreeSet::new();
+        for (database, entries) in super::unrooted::all(store).await? {
+            let through = newest.get(&database).copied();
+            if let Some(through) = through && entries.iter().any(|entry| entry.at <= through) {
+                super::unrooted::settle(store, database, through).await?;
+            }
+            for entry in entries.iter().filter(|entry| through.is_none_or(|through| entry.at > through)) {
+                for object in &entry.objects {
+                    kept.insert(ObjectKey::new(object.clone())?);
+                }
+            }
+        }
+        Ok(kept)
     }
 
     /// The incarnations with a lease register.
@@ -675,6 +704,7 @@ impl DomainStorage {
         let roots = self.roots().await?;
         let mut reachable = BTreeSet::new();
         self.reach(&roots, &mut reachable).await?;
+        reachable.extend(self.unrooted().await?);
         Ok(Collection { storage: self, walked: roots.iter().map(identity).collect(), reachable, listed })
     }
 }
@@ -738,6 +768,7 @@ impl Collection<'_> {
             .filter(|root| !self.walked.contains(&identity(root))).collect();
         self.storage.reach(&fresh, &mut self.reachable).await?;
         self.walked.extend(fresh.iter().map(identity));
+        self.reachable.extend(self.storage.unrooted().await?);
         Ok(())
     }
 }

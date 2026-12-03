@@ -22,14 +22,17 @@ mod grant_signature;
 mod jobs;
 mod ledger_key;
 mod lineage;
+mod unrooted;
 mod versioned;
 
 pub use collection::{Collected, DisposalProgress};
 pub use ledger_key::ledger_generation;
 pub use lineage::ForkEdges;
-pub(crate) use lineage::{close_edge, open_edge};
+pub use lineage::ForkEdge;
+pub(crate) use lineage::{close_edge, open_edge, root_edge};
 #[cfg(test)]
 pub(crate) use lineage::edges as fork_edges;
+pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
 pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, Retention, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, unregister_roots};

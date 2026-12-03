@@ -31,16 +31,18 @@ pub enum ForkFrom {
 
 impl MultiDatabase {
     /// The root a fork of `child` starts from, read only once the edge from this database to `child` is in its lineage
-    /// manifest (IDEAL §7 steps 1 and 2): a collection pass either lists the edge or computed its deletions before the
-    /// root was read. A repeat keeps the edge.
+    /// manifest (IDEAL §7 steps 1 and 2), and then recorded on the edge, which pins it until the fork settles (SPEC r4
+    /// Q13). A repeat keeps the edge and adds the root it reads.
     pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkPoint> {
         Box::pin(async move {
             self.authority()?;
             crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0).await?;
-            match from {
-                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None }),
-                ForkFrom::AsOf(time) => self.fork_point(time).await,
-            }
+            let point = match from {
+                ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None })?,
+                ForkFrom::AsOf(time) => self.fork_point(time).await?,
+            };
+            crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.at, point.root).await?;
+            Ok(point)
         }).await
     }
 

@@ -263,6 +263,7 @@ impl MultiDatabase {
                 Some(erase) => Some((erase, self.superseded_ancestor_files(&record).await?)),
                 None => None,
             };
+            crate::domain::record_unrooted(self.store.as_ref(), self.options.database, at.0, &published_keys(&record)?).await?;
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
             if let Some((erase, files)) = copies {
                 // Unknown, as for an erase inherited through a fork, is due now, as the pipeline admits it.
@@ -478,4 +479,12 @@ pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCach
 
 pub(crate) fn cut_in_progress() -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be announced")
+}
+
+/// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.
+fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
+    record.wire().outputs.iter().flat_map(|file| file.object_names())
+        .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
+        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?) })
+        .collect()
 }

@@ -3662,7 +3662,7 @@ async fn a_fork_opens_its_edge_before_it_reads_a_root_through_its_cut_and_its_se
     assert_eq!(point.cap, Some(cut));
     assert!(point.at >= parent.head().cut().basis.position(), "the root is cut through the head, past the fork's cut");
     let edges = crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert!(edges.contains_key("copy"), "the edge is in the parent's lineage manifest");
+    assert_eq!(edges["copy"].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
 
     parent.close_fork_edge("copy").await.unwrap();
@@ -3688,4 +3688,53 @@ async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names(
     let mut child = cell.reader(CHILD, &child_log).await;
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "the file written before the pass is still there");
     assert!(child.tx_status(&[2; 16]).await.is_ok(), "and so is the one the fork's root added after it");
+}
+
+#[tokio::test]
+async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_nothing_that_root_names() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the edge")).await.unwrap();
+    parent.flush().await.unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0).await.unwrap();
+    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()["copy"].roots.is_empty(), "the edge is pending");
+    let pass = cell.storage.walk().await.unwrap();
+    parent.transact(&put(2, 2, "after the pass computed its deletions")).await.unwrap();
+    let point = parent.fork_root("copy", crate::ForkFrom::Root(None)).await.unwrap();
+    cell.at(10 + 60_000_005);
+    pass.finish().await.unwrap();
+    cell.storage.collect().await.unwrap();
+
+    parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
+    let mut child = cell.reader(CHILD, &child_log).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok());
+    assert!(child.tx_status(&[2; 16]).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_it() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "rooted")).await.unwrap();
+    writer.flush().await.unwrap();
+    let rooted = writer.head().cut().basis.position();
+    let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
+    cell.store.put(&file, bytes::Bytes::from_static(b"published")).await.unwrap();
+    crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
+
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_005);
+    cell.storage.collect().await.unwrap();
+    assert!(cell.store.get_fresh(&file).await.is_ok(), "no root reaches the publication's position yet");
+
+    writer.transact(&put(2, 2, "past the publication")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(writer.head().cut().basis.position() > rooted);
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 2 * 60_000_005);
+    cell.storage.collect().await.unwrap();
+    assert!(cell.store.get_fresh(&file).await.is_err(), "a root past the position names it or proves nothing does");
 }
