@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use prost::Message;
 use rtdb_types::{kernel::Pos, Anomaly, Result};
 
-use crate::{keys::TableSlug, log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt}};
+use crate::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt};
 
 pub const RECORD_KIND: &str = "logical-search";
 pub const MAX_RUN_BLOCKS: usize = 256;
@@ -56,18 +56,14 @@ impl SearchRun {
         self.blocks.iter().map(|&source| Pos(source as u64))
     }
 
-    pub fn pending_key(&self, slug: &TableSlug) -> Result<String> {
-        let name = self.object_key(slug)?;
-        Ok(name.replace("/search-runs/", "/search-pending/"))
-    }
-
-    pub fn object_key(&self, slug: &TableSlug) -> Result<String> {
+    /// The store key of the object the run was published as: a fresh allocation, so the name carries neither the
+    /// run's digest nor its table.
+    /// A run not yet published as a derived file of a trie has no object to read.
+    pub fn object_key(&self) -> Result<String> {
         self.validate()?;
-        if let Some(object) = self.object.clone() {
-            return crate::keys::published_object_key(object.try_into()?);
-        }
-        let digest = self.identity()?;
-        Ok(run_key(slug, digest, self.allocation.is_some()))
+        let object = self.object.clone().ok_or_else(|| Anomaly::incorrect("rtdb.format/unpublished-search-run",
+            "A search run is read only from the object it was published as"))?;
+        crate::keys::published_object_key(object.try_into()?)
     }
 }
 
@@ -143,29 +139,6 @@ impl StagedSearchRun {
     }
 }
 
-pub fn pending_prefix(slug: &TableSlug) -> String { format!("{}/search-pending", slug.table_prefix()) }
-
-pub fn run_prefix(slug: &TableSlug) -> String { format!("{}/search-runs", slug.table_prefix()) }
-
-fn run_key(slug: &TableSlug, digest: [u8; 32], allocated: bool) -> String {
-    let name: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    let suffix = if allocated { ".f16.arrow" } else { ".arrow" };
-    format!("{}/{name}{suffix}", run_prefix(slug))
-}
-
-pub fn is_run_key(key: &str) -> bool {
-    run_key_has_suffix(key, ".f16.arrow") || run_key_has_suffix(key, ".arrow")
-}
-
-pub fn is_ranged_run(key: &str) -> bool { run_key_has_suffix(key, ".f16.arrow") }
-
-fn run_key_has_suffix(key: &str, suffix: &str) -> bool {
-    key.strip_prefix("tables/").and_then(|tail| tail.split_once("/search-runs/"))
-        .and_then(|(slug, file)| Some((slug, file.strip_suffix(suffix)?)))
-        .is_some_and(|(slug, name)| TableSlug::recorded(slug).is_ok() && name.len() == 64
-            && name.bytes().all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch)))
-}
-
 impl SearchRunChange {
     pub fn from_artefact(record: &ArtefactRecord) -> Result<Self> {
         let decoded = Self::decode(record.stats()).map_err(invalid)?;
@@ -200,4 +173,27 @@ impl SearchRunChange {
 
 fn invalid(reason: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/search-manifest", reason.to_string())
+}
+
+#[cfg(test)]
+mod naming_tests {
+    use super::*;
+    use crate::keys::PhysicalObjectName;
+
+    fn run() -> SearchRun {
+        SearchRun {
+            definition_id: Some("docs-body".into()), definition_version: Some(1), blocks: vec![0], digest: Some(vec![0xab; 32]),
+            locator: Some(vec![1]), file_size: Some(1), source_rows: Some(1), ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_search_run_is_read_only_from_its_published_object_whose_name_reveals_no_digest() {
+        assert_eq!(run().object_key().unwrap_err().code, "rtdb.format/unpublished-search-run");
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let published = SearchRun { object: Some(producer.history_name().into()), ..run() };
+        let key = published.object_key().unwrap();
+        assert_eq!(key, crate::keys::published_object_key(producer.history_name()).unwrap());
+        assert!(!key.contains(&"ab".repeat(32)) && !key.contains("docs"));
+    }
 }

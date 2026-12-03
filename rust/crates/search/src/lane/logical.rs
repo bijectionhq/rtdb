@@ -569,13 +569,12 @@ impl SearchBuilder {
         if index.term_directory(&snapshot).is_some() && !self.runtime.term_directory_suspect(&self.database, &index.table, &index.id, index.version) {
             return Ok(());
         }
-        let entry = snapshot.table_entry(&index.table).ok_or_else(|| fault("Term directory has no table slug"))?;
         let hold = self.hold_logical_input(&snapshot).await?;
         let (root, basis, file) = IoRegion::reading(hold, async {
             let (root, basis) = self.prepare_term_directory(index, columns, &snapshot, DirectoryUpdate::Rebuild, cancellation).await?;
             let directory = tempfile::tempdir().map_err(fault)?;
             let path = directory.path().join("postings.arrow");
-            download(self.store.as_ref(), &self.memory, &ObjectKey::new(run.object_key(&entry.slug)?)?, &path, cancellation).await?;
+            download(self.store.as_ref(), &self.memory, &ObjectKey::new(run.object_key()?)?, &path, cancellation).await?;
             Ok::<_, rtdb_types::Anomaly>((root, basis, RunFile { _dir: directory, path }))
         }).await?;
         let change = SearchRunChange { run: Some(SearchRun { object: None, ..run.clone() }), replaces: vec![run.digest().to_vec()],
@@ -1492,7 +1491,7 @@ mod tests {
         let snapshot = published.partition.value().snapshot();
         let runs = index.records(&snapshot);
         assert_eq!(runs.iter().map(|run| run.blocks.clone()).collect::<Vec<_>>(), [vec![0]]);
-        assert!(builder.store.head(&ObjectKey::new(runs[0].object_key(&slug).unwrap()).unwrap()).await.is_ok());
+        assert!(builder.store.head(&ObjectKey::new(runs[0].object_key().unwrap()).unwrap()).await.is_ok());
         assert!(index.term_directory(&snapshot).unwrap().covers([runs[0].identity().unwrap()]));
     }
 

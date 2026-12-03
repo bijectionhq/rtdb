@@ -2014,7 +2014,7 @@ async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings
         }
     }
     for run in runs {
-        let key = ObjectKey::new(run.object_key(&entry.slug).unwrap()).unwrap();
+        let key = ObjectKey::new(run.object_key().unwrap()).unwrap();
         database.object_store().head(&key).await.unwrap();
         database.storage().invalidate(&key).await.unwrap();
         database.object_store().delete(&key).await.unwrap();
@@ -2152,14 +2152,12 @@ async fn check_missing_logical_run_repair() {
     let mut runs: Vec<_> = catalog.search_runs(&table).cloned().collect();
     runs.sort_unstable_by_key(|run| std::cmp::Reverse(run.blocks.len()));
     assert_eq!(runs.len(), 2);
-    let slug = database.snapshot().table_entry(&table).unwrap().slug.clone();
-    let missing = rtdb_storage::ObjectKey::new(runs[0].object_key(&slug).unwrap()).unwrap();
+    let missing = rtdb_storage::ObjectKey::new(runs[0].object_key().unwrap()).unwrap();
     database.storage().invalidate(&missing).await.unwrap();
     database.object_store().delete(&missing).await.unwrap();
 
     let uuid_table = TableRef::new("public", "uuid_docs");
-    let uuid_slug = database.snapshot().table_entry(&uuid_table).unwrap().slug.clone();
-    let missing_uuid = catalog.search_runs(&uuid_table).next().unwrap().object_key(&uuid_slug).unwrap();
+    let missing_uuid = catalog.search_runs(&uuid_table).next().unwrap().object_key().unwrap();
     let missing_uuid = rtdb_storage::ObjectKey::new(missing_uuid).unwrap();
     database.storage().invalidate(&missing_uuid).await.unwrap();
     database.object_store().delete(&missing_uuid).await.unwrap();
@@ -2209,13 +2207,13 @@ async fn check_missing_logical_run_repair() {
 
     database.build_artefacts().await.unwrap();
     let repaired = database.trie_catalog();
-    let active: Vec<_> = repaired.search_runs(&table).map(|run| (run.blocks.clone(), run.object_key(&slug).unwrap())).collect();
+    let active: Vec<_> = repaired.search_runs(&table).map(|run| (run.blocks.clone(), run.object_key().unwrap())).collect();
     let replacement = repaired.search_runs(&table).find(|run| runs[0].blocks.iter().all(|block| run.blocks.contains(block)))
         .unwrap_or_else(|| panic!("the damaged extent is covered again: {active:?}"));
-    assert_ne!(replacement.object_key(&slug).unwrap(), runs[0].object_key(&slug).unwrap());
+    assert_ne!(replacement.object_key().unwrap(), runs[0].object_key().unwrap());
     let directory = repaired.term_directory(&table, replacement.definition_id(), replacement.definition_version()).unwrap();
     assert_eq!(directory.runs(), active.len() as i64);
-    assert!(database.object_store().head(&rtdb_storage::ObjectKey::new(replacement.object_key(&slug).unwrap()).unwrap()).await.is_ok());
+    assert!(database.object_store().head(&rtdb_storage::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
     for (accelerated, oracle) in queries {
         assert_eq!(rows(session.query_sql(accelerated, vec![]).await.unwrap()).await, rows(session.query_sql(oracle, vec![]).await.unwrap()).await);
     }

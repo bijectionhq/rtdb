@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs2::FileExt;
-use rtdb_format::{keys::is_compacted_primary_file, search_manifest::is_ranged_run};
+use rtdb_format::keys::is_compacted_primary_file;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, StorageEpoch};
 
 use crate::{AppleSync, Error};
 
 pub(crate) fn terminal_name(key: &str) -> bool {
-    is_compacted_primary_file(key) || is_ranged_run(key)
+    is_compacted_primary_file(key)
 }
 
 /// The retirement and erasure ledger of one local storage root, shared by every process on that filesystem.

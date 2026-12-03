@@ -29,7 +29,6 @@ pub fn framed(key: &ObjectKey) -> bool {
         || key.parse::<rtdb_format::keys::PhysicalObjectName>().is_ok()
         || rtdb_format::entity_history::is_ranged_artefact(key)
         || rtdb_format::keys::is_ranged_spatial_artefact(key)
-        || rtdb_format::search_manifest::is_ranged_run(key)
         || rtdb_format::term_directory::page_digest(key).is_some()
 }
 
@@ -478,10 +477,6 @@ mod tests {
         assert!(framed(&key(
             "artefacts/l00-rc-b00/search/docs_body~a1f16w-v1.bin"
         )));
-        let digest = "a".repeat(64);
-        assert!(framed(&key(&format!("search-runs/{digest}.f16.arrow"))));
-        assert!(!framed(&key(&format!("search-runs/{digest}.arrow"))));
-        assert!(!framed(&key(&format!("search-pending/{digest}.f16.arrow"))));
     }
 
     use super::*;

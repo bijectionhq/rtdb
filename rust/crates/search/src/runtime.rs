@@ -756,7 +756,7 @@ impl SearchRuntime {
 
     pub(crate) async fn open_logical(&self, storage: &Arc<BufferPool>, slug: &rtdb_format::keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun, columns: &[String], fresh: bool) -> Result<Arc<crate::file::TreeFile>> {
-        let key = ObjectKey::new(run.object_key(slug)?)?;
+        let key = ObjectKey::new(run.object_key()?)?;
         let (locator, inline) = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode_route_with_inline)
             .filter(|(locator, _)| locator.format() == crate::file::LOGICAL_FORMAT_VERSION && locator.length == run.file_size() as u64)
             .ok_or_else(|| corrupt_file("Search run has no matching root locator"))?;

@@ -997,6 +997,8 @@ mod tests {
         run.digest = Some(Sha256::digest(&bytes).to_vec());
         run.file_size = Some(encoded.length as i64);
         run.locator = Some(encoded.text.into_bytes());
+        let producer: rtdb_format::keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        run.object = Some(producer.history_name().into());
         Ok((slug, run, bytes, range.start as usize..range.end as usize))
     }
 
@@ -1023,7 +1025,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let runtime = crate::SearchRuntime::with_logical_search(1 << 20);
-        let key = ObjectKey::new(run.object_key(&slug)?)?;
+        let key = ObjectKey::new(run.object_key()?)?;
 
         let mut corrupted = bytes.clone();
         corrupted[range.start] ^= 1;

@@ -169,7 +169,7 @@ RTDB publishes a streamed fill after validating the response length and a clean 
 
 **What differs.**
 Upstream XTDB stores only blocks, table data/meta tries, and oversized payloads in the bucket, deletes eligible tries directly during GC, and never deletes L0 trie files.
-RTDB adds bucket prefixes for RTDB-only subsystems (`~trie-retirements/`, `ordered-index/v2/`, `tables/<slug>/artefacts/`, `search-runs/`, `search-pending/`, term/entity directories, `tables/<slug>/spatial/`, `~rtdb-v1/`, `.tmp/catalog-ledger`, `.tmp/upload-*`).
+RTDB adds bucket prefixes for RTDB-only subsystems (`~trie-retirements/`, `ordered-index/v2/`, `tables/<slug>/artefacts/`, term directories, `tables/<slug>/spatial/`, `~rtdb-v1/`, `.tmp/catalog-ledger`, `.tmp/upload-*`).
 On remote stores with catalog-ledger coordination, level >= 1 trie releases go through retirement intents and delete exact S3 object versions.
 For RTDB's expiring receipt tables (`xt.idempotency_receipts`, `xt.bounded_retry_receipts`, `xt.rtdb_replay_keys`, and placed-attempt tables), compaction folds every L0 into L1 and GC deletes their L0 files (framed for XTDB refusal).
 

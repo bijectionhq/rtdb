@@ -64,7 +64,7 @@ pub fn replay_artefact_file(
         let change = crate::log::proto::SearchRunChange::from_artefact(record)?;
         if change.retire_only() { return Ok(None); }
         let run = change.run.ok_or_else(|| invalid("Search publication has no replay run"))?;
-        return Ok(Some(run.object_key(slug)?));
+        return Ok(Some(run.object_key()?));
     }
     Ok(Some(slug.recorded_artefact_key(trie, record)?))
 }

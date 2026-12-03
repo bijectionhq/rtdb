@@ -228,7 +228,7 @@ pub fn is_ranged_spatial_artefact(key: &str) -> bool {
 
 /// Serving catalog paths covered by the bounded exact reader inventory.
 pub fn is_catalog_retirement_file(key: &str) -> bool {
-    is_compacted_catalog_file(key) || crate::search_manifest::is_run_key(key)
+    is_compacted_catalog_file(key)
 }
 
 /// The data and metadata objects of an engine receipt table.

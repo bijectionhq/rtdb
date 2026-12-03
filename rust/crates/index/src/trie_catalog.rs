@@ -750,7 +750,7 @@ mod published_tests {
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
         let slug = TableSlug::recorded("docs").unwrap();
-        let mut keys: Vec<_> = catalog.search_runs(&table).map(|run| run.object_key(&slug).unwrap()).collect();
+        let mut keys: Vec<_> = catalog.search_runs(&table).map(|run| run.object_key().unwrap()).collect();
         keys.sort();
         assert_eq!(keys, [published_object_key(name(11)).unwrap(), published_object_key(name(12)).unwrap()]);
         let trie = CatalogTrie::published(&descriptor).unwrap();

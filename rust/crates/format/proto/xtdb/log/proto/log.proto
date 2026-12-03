@@ -264,8 +264,7 @@ message SearchRun {
   bytes allocation = 11;
   reserved 12;
   SourceReceipt source_receipt = 13;
-  // The object the run is stored under, when it was published as a derived file of a trie; absent, the run is stored
-  // under its table's slug, named by its digest.
+  // The object the run is stored under once it was published as a derived file of a trie; a run is read only from it.
   Publication.ObjectName object = 14;
 }
 
