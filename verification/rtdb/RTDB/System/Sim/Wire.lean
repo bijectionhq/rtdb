@@ -58,8 +58,8 @@ private def decodeFault (row : Json) (sequence : Nat) (phase : Option Phase) :
   | "healed" => return .healed fault
   | state => throw s!"unknown fault state {state}"
 
-private def decodeRows (expected : Nat) (phase : Option Phase) (events : List FaultEvent) :
-    List String → Except String (List FaultEvent)
+private def decodeBody (expected : Nat) (rows : List Json) :
+    List String → Except String (List Json)
   | [] => .error "trace has no finish row"
   | line :: rest => do
     let row ← Json.parse line
@@ -69,17 +69,11 @@ private def decodeRows (expected : Nat) (phase : Option Phase) (events : List Fa
     match ← row.getObjValAs? String "kind" with
     | "start" => throw "trace has a second start row"
     | "finish" =>
-      if rest.isEmpty then return events.reverse
+      if rest.isEmpty then return rows.reverse
       else throw "trace has rows after finish"
-    | "phase" =>
-      let next ← parsePhase (← row.getObjValAs? String "phase")
-      decodeRows (expected + 1) (some next) (.phase sequence next :: events) rest
-    | "fault" =>
-      let fault ← decodeFault row sequence phase
-      decodeRows (expected + 1) phase (fault :: events) rest
-    | _ => decodeRows (expected + 1) phase events rest
+    | _ => decodeBody (expected + 1) (row :: rows) rest
 
-def decodeFaultEvents (input : String) : Except String (List FaultEvent) := do
+def decodeFramedBody (input : String) : Except String (List Json) := do
   let lines := input.splitOn "\n"
   let lines := match lines.reverse with
     | "" :: rest => rest.reverse
@@ -91,7 +85,25 @@ def decodeFaultEvents (input : String) : Except String (List FaultEvent) := do
   let _ ← start.getObjValAs? Nat "seed"
   unless kind == "start" && version == 2 do
     throw "expected a version 2 trace start row"
-  decodeRows 1 none [] rows
+  decodeBody 1 [] rows
+
+private def decodeFaultRow (scan : Option Phase × List FaultEvent) (row : Json) :
+    Except String (Option Phase × List FaultEvent) := do
+  let (phase, events) := scan
+  match ← row.getObjValAs? String "kind" with
+  | "phase" =>
+    let next ← parsePhase (← row.getObjValAs? String "phase")
+    let sequence ← row.getObjValAs? Nat "seq"
+    return (some next, .phase sequence next :: events)
+  | "fault" =>
+    let fault ← decodeFault row (← row.getObjValAs? Nat "seq") phase
+    return (phase, fault :: events)
+  | _ => return scan
+
+def decodeFaultEvents (input : String) : Except String (List FaultEvent) := do
+  let rows ← decodeFramedBody input
+  let (_, reversed) ← rows.foldlM decodeFaultRow (none, [])
+  return reversed.reverse
 
 def traceFaultCoverage (input : String) : Except String FaultCoverage := do
   let events ← decodeFaultEvents input
