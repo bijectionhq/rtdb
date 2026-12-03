@@ -13,7 +13,9 @@
 //! * a crash has no RTDB route: the holder's process is gone, Logkeeper's steward never tells RTDB, and the RT reconciler
 //!   observes due items only, never idle incarnations. So a holder keeps its items armed while it serves
 //!   ([`Agent::run_owed`], every [`TEND_EVERY`]), no sooner than [`COVER`] ahead, and a crash leaves them armed. They fire
-//!   `Activate`, the activation fails the tenure over, and the new holder settles them.
+//!   `Activate`, the activation fails the tenure over, and the new holder settles them. A commit that changes what the
+//!   database owes arms the full set before it is acknowledged ([`OwedSink`]), so an obligation does not wait for the
+//!   next pass; when that arm fails, storage raises an incident and the next pass arms it.
 //!
 //! The holder owns the items. A woken holder runs a reclaim pass (`reclaim_keys`: apply ancestors' notices, wake
 //! laggards, destroy what is due), then re-arms or clears each item ([`Agent::tend`]); the reconciler only fires them, so
@@ -21,17 +23,19 @@
 //! database that then owes nothing, and is cleared.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use rtdb_db::{Obligation, ObligationReason};
 use rtdb_directory::{Domain, DueItem, DueKey, Millis, Obligation as Due, OwedReason, Pool};
-use rtdb_journal_logkeeper::LogHandle;
+use rtdb_journal_logkeeper::{Epoch, LogHandle};
 use rtdb_node::MultiServing;
-use rtdb_types::Result;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::Agent;
+use crate::application::port::Fut;
 use crate::candidates::now_ms;
 use crate::peer::{Inc, incarnation};
 
@@ -40,6 +44,10 @@ pub(crate) const TEND_EVERY: Duration = Duration::from_secs(60);
 /// How far ahead a serving holder arms an obligation already due or about to be: it does the work itself while it
 /// serves, so the item only covers its crash. A crash delays such an obligation by at most this plus `q_W`.
 pub(crate) const COVER: Duration = Duration::from_secs(300);
+
+/// How many times `tend` folds and writes again when commit-time arms keep overlapping it, before it leaves the
+/// holding to the next pass.
+const ARM_ATTEMPTS: usize = 3;
 
 /// The due time this tenancy last wrote for each reason, as far as it knows. `None` on a `Tenancy` means unknown (a
 /// fresh install): the next arm clears every reason not owed.
@@ -81,6 +89,49 @@ pub(crate) fn plan(owed: &[Obligation], stored: Option<&Armed>, now: Millis, awa
     writes
 }
 
+/// The holder's `rtdb_db::ObligationSink`: storage hands it a database's full obligations once a commit that changes
+/// them is durable and before its reply (an erase, a rotation's start, a `KeyRetirement`, the end of a reclaim pass, a
+/// custody revocation), and it arms them as [`Agent::arm_at_commit`]. This closes the crash window `tend` leaves: an
+/// obligation is armed before anyone learns of the commit that made it.
+///
+/// The holders' residences are built before the agent (`process::start_node`), so the agent is bound late. Before it
+/// is, an arm fails: storage logs the incident, and the install's `tend` arms the items.
+pub struct OwedSink {
+    agent: OnceLock<Weak<Agent>>,
+}
+
+impl OwedSink {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { agent: OnceLock::new() })
+    }
+
+    /// Binds the agent whose holdings this sink arms for. Only the first call binds.
+    pub fn bind(&self, agent: &Arc<Agent>) {
+        let _ = self.agent.set(Arc::downgrade(agent));
+    }
+}
+
+impl std::fmt::Debug for OwedSink {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("OwedSink") }
+}
+
+impl rtdb_db::ObligationSink for OwedSink {
+    fn arm(&self, database: Uuid, obligations: &[Obligation]) -> Fut<'_, ()> {
+        let obligations = obligations.to_vec();
+        Box::pin(async move {
+            let agent = self.agent.get().and_then(Weak::upgrade).ok_or_else(|| {
+                Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/owed-unbound", "The node's agent is not running yet")
+            })?;
+            agent.arm_at_commit(Inc(database), &obligations).await
+        })
+    }
+}
+
+/// `tend` kept giving way to commit-time arms; the next pass tends the holding.
+pub(super) fn contended() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/owed-contended", "Commit-time arms kept overlapping this pass")
+}
+
 impl Agent {
     /// Tends every holding's obligations every `TEND_EVERY`, so that a crash leaves them armed.
     pub(crate) async fn run_owed(self: Arc<Self>, cancellation: CancellationToken) {
@@ -102,32 +153,96 @@ impl Agent {
     /// One pass over a holding's obligations: fold them, run a reclaim pass when `reclaim` (a fresh install) or when one
     /// is due, then arm them as a serving holder does. Runs the reclaim outside the holding's turn, so activations keep
     /// answering; arms under it, so a park or release that ends the holding meanwhile has the last word.
+    ///
+    /// A commit-time arm ([`OwedSink`]) may run at any point of this, since it runs inside the commit, outside the turn.
+    /// Its set is fresher than a fold taken before its commit, so this pass gives way to it: when one started after the
+    /// fold, the pass folds again rather than write a set that may lack what the commit added; when one started while
+    /// this pass was writing, its writes may have been overwritten, so the pass folds and writes again.
     pub(crate) async fn tend(&self, inc: Inc, reclaim: bool) -> Result<()> {
-        let Some((serving, epoch)) = self.holdings.lock().get(&inc).map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch))
-        else { return Ok(()) };
-        let database = Arc::clone(serving.database());
-        drop(serving);
-        let mut owed = database.lock().await.obligations().await?;
-        if reclaim || owed.iter().any(|obligation| due_ms(obligation) <= now_ms()) {
-            // Applies ancestors' notices, wakes laggard descendants and destroys what is due; the obligations left are
-            // what the next pass or the next park owes.
-            let reclaimed = database.lock().await.reclaim_keys().await;
-            match reclaimed {
-                Ok(reclaimed) => tracing::debug!(target: "rtdb_multi::owed", %inc, ?reclaimed, "Reclaim pass"),
-                Err(error) => tracing::warn!(%inc, code = %error.code, "A reclaim pass failed; the next pass retries it"),
+        for attempt in 0..ARM_ATTEMPTS {
+            let Some((serving, epoch, mut seen)) = self.holdings.lock().get(&inc)
+                .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch, tenancy.arms))
+            else { return Ok(()) };
+            let database = Arc::clone(serving.database());
+            drop(serving);
+            let mut owed = database.lock().await.obligations().await?;
+            if attempt == 0 && (reclaim || owed.iter().any(|obligation| due_ms(obligation) <= now_ms())) {
+                // Applies ancestors' notices, wakes laggard descendants and destroys what is due; the obligations left are
+                // what the next pass or the next park owes.
+                let reclaimed = database.lock().await.reclaim_keys().await;
+                match reclaimed {
+                    Ok(reclaimed) => tracing::debug!(target: "rtdb_multi::owed", %inc, ?reclaimed, "Reclaim pass"),
+                    Err(error) => tracing::warn!(%inc, code = %error.code, "A reclaim pass failed; the next pass retries it"),
+                }
+                // The reclaim pass armed its own result through the commit-time hook before it returned; the fold below
+                // is at least as fresh, so this pass does not give way to that arm.
+                let Some(arms) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.epoch == epoch).map(|tenancy| tenancy.arms)
+                else { return Ok(()) };
+                seen = arms;
+                owed = database.lock().await.obligations().await?;
             }
-            owed = database.lock().await.obligations().await?;
+            drop(database);
+            let turn = self.turn(inc);
+            let _turn = turn.lock().await;
+            let Some(arms) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.epoch == epoch).map(|tenancy| tenancy.arms)
+            else { return Ok(()) };
+            if arms != seen {
+                continue;
+            }
+            let Some((ticket, stored)) = self.begin_arm(inc, epoch) else { return Ok(()) };
+            let armed = self.arm_owed(inc, &self.pool, &owed, stored, true).await;
+            let last = self.end_arm(inc, epoch, ticket, armed.as_ref().ok().cloned());
+            armed?;
+            if last {
+                return Ok(());
+            }
         }
-        drop(database);
-        let turn = self.turn(inc);
-        let _turn = turn.lock().await;
-        let Some(stored) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.epoch == epoch).map(|tenancy| tenancy.armed.clone())
-        else { return Ok(()) };
-        let armed = self.arm_owed(inc, &self.pool, &owed, stored, true).await;
-        if let Some(tenancy) = self.holdings.lock().get_mut(&inc).filter(|tenancy| tenancy.epoch == epoch) {
-            tenancy.armed = armed.as_ref().ok().cloned();
-        }
+        Err(contended())
+    }
+
+    /// The commit-time arm ([`OwedSink`]): the holder has made a commit that changes what `inc` owes durable, and hands
+    /// the full set before acknowledging it. The holding is held and serving, so this is `tend`'s arm with `awake`.
+    /// Not held here, or held at another epoch than when it started: nothing to do, the holder of the tenure owns the
+    /// items.
+    ///
+    /// It writes every reason (`stored = None`) rather than plan against the holding's cache. The cache is what this
+    /// node last wrote; a `tend` running beside this arm writes too, so the cache can say `X` while the table holds `Y`,
+    /// and a plan against it would skip the write this commit needs (a later item left armed when an earlier one is
+    /// owed). The set it holds is the freshest there is, so writing all of it makes it the correct last writer, and
+    /// `tend` gives way to it (see there). It does not serialize with `tend` under the holding's turn instead: it runs
+    /// inside the commit, and the turn's holders wait on commits (`park` drains the writes, `owes_notices` and `tend`
+    /// itself commit through `reclaim_keys`), so taking the turn here would deadlock. Two commit-time arms that overlap
+    /// may land in either order, since storage folds each set before calling; the later one leaves the cache unknown
+    /// (`end_arm`), so the next `tend` rewrites every reason from a fresh fold.
+    pub(crate) async fn arm_at_commit(&self, inc: Inc, owed: &[Obligation]) -> Result<()> {
+        let Some(epoch) = self.holdings.lock().get(&inc).map(|tenancy| tenancy.epoch) else { return Ok(()) };
+        let Some((ticket, _)) = self.begin_arm(inc, epoch) else { return Ok(()) };
+        let armed = self.arm_owed(inc, &self.pool, owed, None, true).await;
+        self.end_arm(inc, epoch, ticket, armed.as_ref().ok().cloned());
         armed.map(|_| ())
+    }
+
+    /// Starts an arm of the holding of `inc` at `epoch`: takes the next ticket and the cache, leaving the cache unknown
+    /// while the arm writes. A tenure end that snapshots the cache meanwhile then rewrites every reason. `None` when
+    /// the holding is gone or held at another epoch.
+    pub(super) fn begin_arm(&self, inc: Inc, epoch: Epoch) -> Option<(u64, Option<Armed>)> {
+        let mut holdings = self.holdings.lock();
+        let tenancy = holdings.get_mut(&inc).filter(|tenancy| tenancy.epoch == epoch)?;
+        tenancy.arms += 1;
+        Some((tenancy.arms, tenancy.armed.take()))
+    }
+
+    /// Ends the arm with `ticket`: stores `armed` as the cache when no other arm started since, and says whether none
+    /// did. When one did, the cache stays unknown, so the next arm writes every reason.
+    pub(super) fn end_arm(&self, inc: Inc, epoch: Epoch, ticket: u64, armed: Option<Armed>) -> bool {
+        let mut holdings = self.holdings.lock();
+        match holdings.get_mut(&inc).filter(|tenancy| tenancy.epoch == epoch) {
+            Some(tenancy) if tenancy.arms == ticket => {
+                tenancy.armed = armed;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// What a holding owes at a tenure end that is not a park, once its view is closed and its writer stopped: folded by

@@ -19,7 +19,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, AgentOptions, Residences};
+use crate::agent::{Agent, AgentOptions, OwedSink, Residences};
 use crate::ingress::{Ingress, IngressOptions};
 use crate::peer::Dialer;
 use crate::reconcile::{LifecycleHandler, ReconcileSettings, Reconciler, RequestActs};
@@ -96,10 +96,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
     // The holders' residences are built once the node is open, so that a forced erasure reaches the node's
-    // `ErasureObserver` (the metric `Node::metrics_provider` publishes).
+    // `ErasureObserver` (the metric `Node::metrics_provider` publishes). Their commit-time arms go through the agent,
+    // which needs the residences: the sink is bound to it once it exists, and fails each arm before then.
+    let owed_sink = OwedSink::new();
     let residences = match crate::application::residences(
         &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, Arc::clone(&settings.table),
-        server.node().erasure_observer(), server.disk_cache(),
+        server.node().erasure_observer(), server.disk_cache(), Arc::clone(&owed_sink) as Arc<dyn rtdb_db::ObligationSink>,
     ).await {
         Ok(residences) => residences,
         Err(error) => {
@@ -134,6 +136,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     )?;
     let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);
     let _ = fence.agent.set(Arc::downgrade(&agent));
+    owed_sink.bind(&agent);
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), lifecycle, listeners, vouches });

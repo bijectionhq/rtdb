@@ -28,17 +28,23 @@ use crate::worker::JobService;
 /// each incarnation an erasure deadline leaves unreadable, and wake a parked
 /// descendant that owes one of their erasure notices with `Activate` in its
 /// pool (`waker::PoolWaker`, as `DomainStorage::with_waker`, which every
-/// residence's `MultiOptions.waker` copies). Scratch residences and worker jobs
-/// keep `domain_storage`, with neither.
+/// residence's `MultiOptions.waker` copies). Its holders also arm what a
+/// database owes when a commit changes it, before acknowledging the commit,
+/// through `obligation_sink` (`agent::OwedSink`, as
+/// `DomainStorage::with_obligation_sink`). Scratch residences and worker jobs
+/// keep `domain_storage`, with none of these.
+#[allow(clippy::too_many_arguments)]
 pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>,
     table: Arc<dyn Table>, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>, cache: Option<&Arc<DiskCache>>,
+    obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
     let waker = crate::waker::PoolWaker::new(identity, table, keepers.clone())?;
     let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer, cache)
         .await?
-        .with_waker(waker);
+        .with_waker(waker)
+        .with_obligation_sink(obligation_sink);
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
 }
 

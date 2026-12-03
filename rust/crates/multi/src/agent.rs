@@ -13,6 +13,8 @@ mod member;
 mod owed;
 mod watch;
 
+pub use owed::OwedSink;
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -150,8 +152,11 @@ struct Tenancy {
     in_use: usize,
     /// When the watchdog last confirmed the tenure at the keepers.
     confirmed: Instant,
-    /// The owed items this tenancy last armed (`owed`); `None` until it first arms them.
+    /// The owed items this tenancy last armed (`owed`); `None` until it first arms them, and while an arm writes.
     armed: Option<owed::Armed>,
+    /// Tickets of the arms of this tenancy's items, by `tend`, a park or a commit (`owed::begin_arm`): an arm stores
+    /// its result in `armed` only when no other arm started after it.
+    arms: u64,
 }
 
 /// Keeps a holding in use while a splice or call runs on it.
@@ -392,7 +397,7 @@ impl Agent {
         self.run_jobs(inc, &serving).await;
         let now = Instant::now();
         self.holdings.lock().insert(inc, Tenancy {
-            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now, armed: None,
+            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now, armed: None, arms: 0,
         });
         // A wake may be for what the database owes (`owed`): `open_from_root` finishes a pending erasure but runs no
         // reclaim pass, so one runs now, off the activation's path, and the owed items are settled after it.
@@ -494,8 +499,8 @@ impl Agent {
     pub async fn park(&self, inc: Inc) -> Result<()> {
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        let Some((serving, epoch, armed)) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.in_use == 0)
-            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch, tenancy.armed.clone())) else { return Ok(()) };
+        let Some((serving, epoch)) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.in_use == 0)
+            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch)) else { return Ok(()) };
         // `MultiServing::park` stops the holding's job loop first, then parks between ordered writes.
         let parked = match serving.park().await {
             Ok(parked) => parked,
@@ -513,10 +518,15 @@ impl Agent {
         }
         // Each obligation becomes a due item before the tenure goes; without them the parked database would miss its
         // erasure deadline. An arm that fails keeps the holding serving.
-        if let Err(error) = self.arm_owed(inc, &self.pool, &parked.obligations, armed, false).await {
-            if let Some(tenancy) = self.holdings.lock().get_mut(&inc).filter(|tenancy| tenancy.epoch == epoch) {
-                tenancy.armed = None;
-            }
+        // The cache is read only now: commits made during the park's flush armed through the commit-time hook
+        // (`owed::OwedSink`) and updated it. A commit-time arm that starts while this one writes (a `tend`'s reclaim pass
+        // commits outside the turn) may have overwritten these exact times with covering ones, so the park counts that
+        // as a failed arm and keeps serving. The cache is left unknown either way: a park that goes ends the tenancy,
+        // and one that stays rewrites every reason at its next arm.
+        let Some((ticket, armed)) = self.begin_arm(inc, epoch) else { return Ok(()) };
+        let arm = self.arm_owed(inc, &self.pool, &parked.obligations, armed, false).await;
+        let last = self.end_arm(inc, epoch, ticket, None);
+        if let Err(error) = arm.and_then(|_| if last { Ok(()) } else { Err(owed::contended()) }) {
             self.run_jobs(inc, &serving).await;
             return Err(error);
         }
@@ -532,6 +542,9 @@ impl Agent {
     /// a park armed them already), before the release. When an arm fails nothing is released: the tenure fails over
     /// after `q_W`, and the items this holder armed while serving stand.
     async fn end_tenancy(&self, inc: Inc, tenancy: Tenancy, to: Option<NodeId>, parked: bool) -> Result<()> {
+        // `armed` is coherent with the table: a commit-time arm writing when the holding was removed had left it
+        // unknown (`owed::begin_arm`), so the arm below rewrites every reason, and one starting after the removal finds
+        // the holding gone and writes nothing. `shutdown_writer` and the fold below wait out the in-flight one.
         let Tenancy { epoch, log, serving, armed, .. } = tenancy;
         self.close_view(inc).await;
         if !parked {
