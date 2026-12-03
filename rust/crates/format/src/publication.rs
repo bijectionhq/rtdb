@@ -103,9 +103,9 @@ impl TryFrom<proto::Publication> for kernel::Publication {
             table: TableRef::new(table.schema.ok_or_else(|| missing("publication table schema"))?,
                 table.name.ok_or_else(|| missing("publication table name"))?),
             base: Pos(wire.base.ok_or_else(|| missing("publication base"))?),
-            inputs: wire.inputs.into_iter().map(TryInto::try_into).collect::<Result<_>>()?,
+            inputs: wire.inputs.into_iter().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
             tail,
-            outputs: wire.outputs.into_iter().map(TryInto::try_into).collect::<Result<_>>()?,
+            outputs: wire.outputs.into_iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: wire.drop_markers_below.map(Pos),
             absorbs_erase: wire.absorbs_erase.map(Pos),
         })
@@ -122,7 +122,7 @@ impl TryFrom<proto::Removed> for kernel::Removed {
     type Error = Anomaly;
 
     fn try_from(wire: proto::Removed) -> Result<Self> {
-        Ok(Self { names: wire.names.into_iter().map(TryInto::try_into).collect::<Result<_>>()? })
+        Ok(Self { names: wire.names.into_iter().map(kernel::ObjectName::try_from).collect::<Result<_>>()? })
     }
 }
 
