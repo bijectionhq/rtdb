@@ -1,5 +1,5 @@
 {
-  "summary": "Reclamation admission, fencing, reachability decisions and the exact-version S3 adapter precondition.",
+  "summary": "Reclamation admission, fencing, reachability, the S3 version-ID precondition, catalog retention, and retirement decisions.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -9,7 +9,23 @@
     "--verify-module",
     "provider_version",
     "--verify-module",
-    "provider_laws"
+    "provider_laws",
+    "--verify-module",
+    "catalog_retention",
+    "--verify-module",
+    "catalog_retention_laws",
+    "--verify-module",
+    "reset_retirement",
+    "--verify-module",
+    "reset_retirement_laws",
+    "--verify-module",
+    "trie_removal_receipt",
+    "--verify-module",
+    "trie_removal_receipt_laws",
+    "--verify-module",
+    "trie_retirement_intent",
+    "--verify-module",
+    "trie_retirement_intent_laws"
   ],
   "required_functions": {
     "proof::production::grantable": "rust/crates/reclaim/src/decision.rs",
@@ -40,7 +56,25 @@
     "proof::provider_version::valid_object_version": "rust/crates/storage/src/remote_version_step.rs",
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
-    "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
+    "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::catalog_retention::block_is_eligible": "rust/crates/maintenance/src/retention.rs",
+    "proof::catalog_retention::all_held_members_scheduled": "rust/crates/maintenance/src/retention.rs",
+    "proof::catalog_retention_laws::latest_block_stays": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
+    "proof::catalog_retention_laws::a_retained_sibling_keeps_the_group": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
+    "proof::reset_retirement::reset_allows_retirement": "rust/crates/format/src/reset_retirement_step.rs",
+    "proof::reset_retirement_laws::a_checkpoint_from_the_pre_reset_epoch_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_block_before_the_planned_reset_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_retained_name_cannot_be_released": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::reset_retirement_laws::a_covering_adoption_authorizes_a_withdrawn_name": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+    "proof::trie_removal_receipt::confirms_removal": "rust/crates/replication/src/retirement_receipt.rs",
+    "proof::trie_removal_receipt_laws::an_unrecognized_prefix_refuses": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+    "proof::trie_removal_receipt_laws::a_prefix_before_the_removal_refuses": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+    "proof::trie_removal_receipt_laws::a_required_trie_refuses": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+    "proof::trie_removal_receipt_laws::an_installed_removal_confirms": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+    "proof::trie_retirement_intent::receipt_follows_selection": "rust/crates/format/src/trie_retirement_step.rs",
+    "proof::trie_retirement_intent_laws::a_later_receipt_from_another_journal_refuses": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+    "proof::trie_retirement_intent_laws::an_equal_or_older_receipt_refuses": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+    "proof::trie_retirement_intent_laws::a_later_receipt_in_this_journal_confirms": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs"
   },
   "controls": {
     "grant_skips_reach": {
@@ -293,6 +327,429 @@
           "file": "rust/crates/reclaim/src/decision.rs",
           "function": "recovery_suffix",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_reclamation_collect_latest": {
+      "defect": "A zero-retention setting allows selection of the latest block.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "block != latest && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "function": "block_is_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_reclamation_collect_latest_with_weakened_contract": {
+      "defect": "The implementation and its contract agree that zero retention permits selection of the latest block.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "block != latest && ",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "block < latest && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
+          "function": "latest_block_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "catalog_reclamation_ignore_last_bucket": {
+      "defect": "The fourth held member is ignored when deciding whether the shared artefact can be collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "\n        && members[3] != Some(false)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "function": "all_held_members_scheduled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "catalog_reclamation_ignore_last_bucket_with_weakened_contract": {
+      "defect": "The implementation and its contract both ignore the fourth held member.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "\n        && members[3] != Some(false)",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/maintenance/src/retention.rs",
+          "find": "0 <= i < 4",
+          "replace": "0 <= i < 3"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
+          "function": "a_retained_sibling_keeps_the_group",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_retirement_use_pre_reset_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && !still_retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_use_pre_reset_checkpoint_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && !still_retained\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_block >= required_block && !still_retained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_checkpoint_from_the_pre_reset_epoch_cannot_authorize_release",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_retirement_use_earlier_block": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_epoch >= required_epoch && !still_retained\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_use_earlier_block_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_epoch >= required_epoch && !still_retained\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_epoch >= required_epoch && !still_retained),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_block_before_the_planned_reset_cannot_authorize_release",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reset_retirement_release_retained_name": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "function": "reset_allows_retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_retirement_release_retained_name_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained\n}",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch\n}"
+        },
+        {
+          "file": "rust/crates/format/src/reset_retirement_step.rs",
+          "find": "adopted_block >= required_block && adopted_epoch >= required_epoch && !still_retained),",
+          "replace": "adopted_block >= required_block && adopted_epoch >= required_epoch),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
+          "function": "a_retained_name_cannot_be_released",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_removal_receipt_unrecognized": {
+      "defect": "The driver encountered an unrecognized prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    installed >= removal && !required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "function": "confirms_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_removal_receipt_unrecognized_and_contract": {
+      "defect": "The function and contract change together. The driver encountered an unrecognized prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    installed >= removal && !required\n}"
+        },
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "out <==> (recognized && installed >= removal && !required)",
+          "replace": "out <==> (installed >= removal && !required)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+          "function": "an_unrecognized_prefix_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_removal_receipt_not_installed": {
+      "defect": "The installed prefix stops before the removal record.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && !required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "function": "confirms_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_removal_receipt_not_installed_and_contract": {
+      "defect": "The function and contract change together. The installed prefix stops before the removal record.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && !required\n}"
+        },
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "out <==> (recognized && installed >= removal && !required)",
+          "replace": "out <==> (recognized && !required)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+          "function": "a_prefix_before_the_removal_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_removal_receipt_retained_trie": {
+      "defect": "The current catalog or its checkpoint still holds a trie from the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && installed >= removal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "function": "confirms_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_removal_receipt_retained_trie_and_contract": {
+      "defect": "The function and contract change together. The current catalog or its checkpoint still holds a trie from the batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && installed >= removal\n}"
+        },
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "out <==> (recognized && installed >= removal && !required)",
+          "replace": "out <==> (recognized && installed >= removal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+          "function": "a_required_trie_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_removal_receipt_exclusive_prefix": {
+      "defect": "The driver incorrectly requires a later record after the removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && installed > removal && !required\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "function": "confirms_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_removal_receipt_exclusive_prefix_and_contract": {
+      "defect": "The function and contract change together. The driver incorrectly requires a later record after the removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "    recognized && installed >= removal && !required\n}",
+          "replace": "    recognized && installed > removal && !required\n}"
+        },
+        {
+          "file": "rust/crates/replication/src/retirement_receipt.rs",
+          "find": "out <==> (recognized && installed >= removal && !required)",
+          "replace": "out <==> (recognized && installed > removal && !required)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs",
+          "function": "an_installed_removal_confirms",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_retirement_intent_ignore_journal": {
+      "defect": "A later receipt may come from a different replica journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected < installed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "function": "receipt_follows_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_retirement_intent_ignore_journal_and_contract": {
+      "defect": "The function and contract change together. A later receipt may come from a different replica journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected < installed\n}"
+        },
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "out <==> selected_epoch == installed_epoch && selected < installed",
+          "replace": "out <==> selected < installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+          "function": "a_later_receipt_from_another_journal_refuses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "trie_retirement_intent_allow_equal": {
+      "defect": "The selection position is mistaken for its later installed removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected_epoch == installed_epoch && selected <= installed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "function": "receipt_follows_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_retirement_intent_allow_equal_and_contract": {
+      "defect": "The function and contract change together. The selection position is mistaken for its later installed removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "    selected_epoch == installed_epoch && selected < installed\n}",
+          "replace": "    selected_epoch == installed_epoch && selected <= installed\n}"
+        },
+        {
+          "file": "rust/crates/format/src/trie_retirement_step.rs",
+          "find": "out <==> selected_epoch == installed_epoch && selected < installed",
+          "replace": "out <==> selected_epoch == installed_epoch && selected <= installed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs",
+          "function": "an_equal_or_older_receipt_refuses",
+          "category": "assertion failed"
         }
       ]
     }
