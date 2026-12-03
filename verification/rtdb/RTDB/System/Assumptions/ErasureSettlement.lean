@@ -128,6 +128,35 @@ theorem first_receipt_revision_is_a_committed_settlement {Value : Type} {backend
   obtain ⟨time, _, withinBound, operation⟩ := projected_settlement_revision run (List.mem_filterMap.mpr ⟨_, present, committed⟩)
   exact ⟨time, by simpa using withinBound, operation⟩
 
+/-- A completed terminal disposal names the actual key settlements on the marker's incarnation. -/
+theorem terminal_disposal_completion_uses_committed_revisions {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (ledgerName : String) (through : Nat) (arm : TerminalMarker)
+    {committed : Option TerminalMarker} {now : Int} {destroyed : List Core.KeyName}
+    {settled : Core.KeyName → Bool} {revisions : List Nat}
+    (completed : disposalCompletion ledgerName (settlementObservations run arm.incarnation ledgerName 0 through)
+      committed (some arm) now destroyed settled = some revisions) :
+    committed = some arm ∧ arm.deadline ≤ now ∧
+      ∀ key ∈ destroyed, settled key = true ∧ ∃ revision ∈ revisions, ∃ time < through,
+        ∃ node expected epoch,
+          run.action time = .ledger arm.incarnation node (.update expected epoch (.settle (.key key))) ∧
+          ledgerRevision (run.state time) arm.incarnation = expected ∧
+          ledgerRevision (run.state (time + 1)) arm.incarnation = revision ∧ revision = expected + 1 := by
+  obtain ⟨marker, matched, stored, due, keys, reported⟩ := disposal_completion_reopens_same_terminal completed
+  cases matched
+  refine ⟨stored, due, ?_⟩
+  intro key member
+  obtain ⟨isSettled, revision, recorded⟩ := keys key member
+  refine ⟨isSettled, revision, ?_, first_receipt_revision_is_a_committed_settlement run arm.incarnation
+    ledgerName through recorded⟩
+  rw [reported]
+  exact List.mem_filterMap.mpr ⟨key, member, recorded⟩
+
+theorem terminal_disposal_refuses_a_key_without_a_ledger_commit {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (ledgerName : String) (arm : TerminalMarker) (key : Core.KeyName) :
+    disposalCompletion ledgerName (settlementObservations run arm.incarnation ledgerName 0 0)
+      (some arm) (some arm) arm.deadline [key] (fun _ => true) = none := by
+  simp [disposalCompletion, settlementObservations, firstSettlementRevision]
+
 /-- Later ledger activity leaves the receipt's first durable key settlement revisions fixed. -/
 theorem receipt_versions_remain_stable_in_run {Value : Type} {backend : Backend Value}
     (run : Run (machine backend)) (db : DatabaseId) (ledgerName : String) (through additional : Nat)
