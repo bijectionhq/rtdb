@@ -184,7 +184,7 @@ mod tests {
         let group = CountedGroup { table: table(), constraint: "per_room".into(), epoch: 7, group: b"r1".to_vec() };
         let count = GroupCount::default().merged(&[(Timestamp::MIN, 2), (Timestamp(50), -1)], Timestamp(10))?;
         let cells = count.cells(&group);
-        assert_eq!(cells.get("_id").unwrap().entity_id()?, group.id());
+        assert_eq!(cells.get("_id").unwrap().owned_entity_id()?, group.id());
         assert_eq!(GroupCount::from_cells(Some(&cells))?, count);
         assert_eq!(GroupCount::from_cells(None)?, GroupCount::default());
         Ok(())

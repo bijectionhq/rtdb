@@ -43,6 +43,11 @@ impl FoldMeta {
     }
 
     pub(super) fn expire_store_holds(&mut self, lower: i64) {
-        self.store_holds.retain(|_, held| held.retains(lower));
+        let expired: Vec<_> = self.store_holds.iter()
+            .filter_map(|(id, held)| (!held.retains(lower)).then_some(*id))
+            .collect();
+        for id in expired {
+            self.store_holds.remove(&id);
+        }
     }
 }
