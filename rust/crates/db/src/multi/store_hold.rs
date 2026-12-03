@@ -360,7 +360,6 @@ impl MultiDatabase {
             return Err(watch_gap());
         }
         let change_history = matches!(point, StoreReadPoint::Watch(_));
-        self.stream.require_serving().await?;
         self.refresh().await?;
         let tenure = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
@@ -504,7 +503,6 @@ impl MultiDatabase {
         if basis.incarnation() != self.incarnation() {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
         }
-        self.stream.require_serving().await?;
         self.refresh().await?;
         let tenure = self.settled_store_writer()?;
         let state = self.state();

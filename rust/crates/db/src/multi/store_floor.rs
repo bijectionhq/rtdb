@@ -27,7 +27,6 @@ impl MultiDatabase {
     async fn admit_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<Option<(Tenure, StorePurgeClock)>> {
-        self.stream.require_serving().await?;
         self.refresh().await?;
         let tenure = self.settled_store_writer()?;
         let state = self.state();
