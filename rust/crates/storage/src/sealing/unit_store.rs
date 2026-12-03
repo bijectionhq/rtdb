@@ -16,15 +16,16 @@ use std::{ops::Range, path::Path, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
+use rtdb_format::page_layout::PageLayout;
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
     keyrings::{PublicationKeys, UnitKeyrings},
     plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
-    unit::{self, HEADER_BYTES, UnitHeader},
+    unit::{self, FIXED_BYTES, UnitHeader},
 };
 use crate::{
-    Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit,
+    Error, ExpectedObject, ObjectKey, ObjectStore, Result, SealedPages, StoredObject, StoredUnit,
     object_store::{digest_mismatch, sha256},
     read_tiers::ReadTiers,
     reclaim::ledger::StoreLedgerRevision,
@@ -297,8 +298,20 @@ impl UnitStore {
         })
     }
 
+    /// A stored unit's header and chunk table: its fixed header, then the table it sizes.
     async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
-        UnitHeader::parse(key, &store.get_range(key, 0..HEADER_BYTES as u64).await?)
+        let fixed = store.get_range(key, 0..FIXED_BYTES as u64).await?;
+        let table = unit::header_bytes(key, &fixed)?;
+        if table == FIXED_BYTES { return UnitHeader::parse(key, &fixed); }
+        let mut bytes = fixed.to_vec();
+        bytes.extend_from_slice(&store.get_range(key, FIXED_BYTES as u64..table as u64).await?);
+        UnitHeader::parse(key, &bytes)
+    }
+
+    /// The stored unit `key`'s header, read at the provider: its seal, its pages and the plaintext each covers.
+    pub async fn header_of(&self, key: &ObjectKey) -> Result<UnitHeader> {
+        if !sealed_family(key)? { return Err(Error::Task(format!("{key} is not a unit"))); }
+        Self::header(&self.inner, key).await
     }
 
     /// What the stored unit `key` is sealed under, read from its header at the provider.
@@ -370,7 +383,7 @@ impl UnitStore {
         if &self.open(key, &sealed).await?[..] != plaintext {
             return Err(Error::ConflictingObject(key.to_string()));
         }
-        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(header.seal) })
+        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }) })
     }
 }
 
@@ -457,8 +470,12 @@ impl ObjectStore for UnitStore {
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
     /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
-        let (Some(tiers), Some(length)) = (self.tiers(key), expected.length) else { return Ok(()) };
-        if !tiers.holds(key) { tiers.fill_from_peer(key, unit::sealed_length(length), &expected.sha256).await; }
+        let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
+        if tiers.holds(key) { return Ok(()) }
+        // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
+        let Some(fixed) = tiers.peer_prefix(key, FIXED_BYTES as u64).await else { return Ok(()) };
+        let Ok(stored) = unit::stored_length(key, &fixed) else { return Ok(()) };
+        tiers.fill_from_peer(key, stored, &expected.sha256).await;
         Ok(())
     }
 
@@ -510,8 +527,10 @@ impl ObjectStore for UnitStore {
     async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
         if !sealed_family(key)? { return self.inner.put_unit(key, bytes).await; }
         let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
-        let sealed = unit::seal(&keyring, seal, key, &bytes)?;
-        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(seal) };
+        let layout = PageLayout::of(&bytes);
+        let sealed = unit::seal(&keyring, seal, key, &layout, &bytes)?;
+        let pages = SealedPages { seal, pages: layout.page_count() as u32 };
+        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(pages) };
         match self.inner.put(key, sealed).await {
             Ok(()) => Ok(stored),
             Err(Error::ConflictingObject(_)) => self.existing(key, &bytes).await,
@@ -523,16 +542,20 @@ impl ObjectStore for UnitStore {
         if !sealed_family(key)? { return self.inner.put_unit_file(key, source).await; }
         let (seal, keyring) = self.sealed_upload(key).await?.assign(key).await?;
         let (object, path) = (key.clone(), source.to_path_buf());
-        let (sealed, sha256, length) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let mut plaintext = std::fs::File::open(&path).map_err(|error| Error::io(&path, error))?;
-            let length = plaintext.metadata().map_err(|error| Error::io(&path, error))?.len();
-            let mut sealed = tempfile::NamedTempFile::new().map_err(|error| Error::io(&path, error))?;
-            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, length, &mut plaintext, sealed.as_file_mut())?;
-            sealed.as_file().sync_all().map_err(|error| Error::io(&path, error))?;
-            Ok((sealed, sha256, length))
+        let (sealed, sha256, length, pages) = tokio::task::spawn_blocking(move || -> Result<_> {
+            use std::io::{Seek, SeekFrom};
+            let io = |error| Error::io(&path, error);
+            let mut plaintext = std::fs::File::open(&path).map_err(io)?;
+            let length = plaintext.metadata().map_err(io)?.len();
+            let layout = PageLayout::of_reader(&mut plaintext, length).map_err(|error| Error::Task(error.to_string()))?;
+            plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
+            let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
+            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
+            sealed.as_file().sync_all().map_err(io)?;
+            Ok((sealed, sha256, length, layout.page_count() as u32))
         }).await.map_err(|error| Error::Task(error.to_string()))??;
         match self.inner.put_file(key, sealed.path()).await {
-            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(seal) }),
+            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) }),
             Err(Error::ConflictingObject(_)) => {
                 let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
                 self.existing(key, &plaintext).await
@@ -654,13 +677,13 @@ mod tests {
         let seal = UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 };
 
         let at_rest = raw.get(&unit).await.unwrap();
-        assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(seal)),
+        assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(SealedPages { seal, pages: 2 })),
             "the digest covers the sealed bytes, the length the plaintext");
         assert!(at_rest.windows(16).all(|window| window != &body[..16]), "no plaintext is at rest");
         assert_eq!(&store.get(&unit).await.unwrap()[..], &body[..]);
         assert_eq!(&store.get_range(&unit, 70_000..70_100).await.unwrap()[..], &body[70_000..70_100]);
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
-        assert_eq!(writer.put_unit(&other, Bytes::from_static(b"x")).await.unwrap().sealed, Some(UnitSeal { object: 1, ..seal }),
+        assert_eq!(writer.put_unit(&other, Bytes::from_static(b"x")).await.unwrap().sealed.map(|sealed| sealed.seal), Some(UnitSeal { object: 1, ..seal }),
             "the publication's next object takes the next ordinal");
 
         assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a publication writes no unit");

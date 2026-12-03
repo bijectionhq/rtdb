@@ -79,6 +79,11 @@ impl ReadTiers {
         Ok(true)
     }
 
+    /// The first `length` bytes of `key` as stored, from the zone peer its rank prefers, unverified.
+    pub(crate) async fn peer_prefix(&self, key: &ObjectKey, length: u64) -> Option<Bytes> {
+        self.cache.peer_range(&self.cache_key(key).ok()?, 0..length).await.map(|chunk| chunk.bytes)
+    }
+
     /// The whole of `key` as stored, from the zone peer its rank prefers, unverified.
     pub(crate) async fn peer(&self, key: &ObjectKey) -> Option<Bytes> {
         self.cache.peer_object(&self.cache_key(key).ok()?).await
@@ -262,7 +267,8 @@ mod tests {
         let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
         let stored = node.units.untagged_publication(LINEAGE).put_unit(&key, body.clone()).await.unwrap();
         let at_rest = domain.provider.inner.get(&key).await.unwrap();
-        assert_eq!((stored.sha256, crate::sealing::unit::sealed_length(stored.length)), (sha256(&at_rest), at_rest.len() as u64));
+        let header = UnitHeader::parse(&key, &at_rest).unwrap();
+        assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));
         (key, body, ExpectedObject { sha256: stored.sha256, length: Some(stored.length) })
     }
 
@@ -305,7 +311,7 @@ mod tests {
         let domain = Domain::new().await;
         let warm = domain.node().await;
         let (key, body, sealed) = data_file(&domain, &warm, 20 << 20).await;
-        assert!(crate::sealing::unit::sealed_length(body.len() as u64) > MAX_PEER_RANGE_BYTES as u64 * 2);
+        assert!(body.len() > MAX_PEER_RANGE_BYTES * 2);
         assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 

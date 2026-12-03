@@ -6,9 +6,10 @@ use sha2::{Digest as _, Sha256};
 use crate::{keys::TrieKey, log::proto::{self, publication}};
 
 /// The record of what a unit's stored bytes are sealed under, if they are sealed.
-pub fn sealed_under(seal: Option<kernel::UnitSeal>) -> Option<publication::SealedUnder> {
-    seal.map(|seal| publication::SealedUnder {
+pub fn sealed_under(seal: Option<(kernel::UnitSeal, u32)>) -> Option<publication::SealedUnder> {
+    seal.map(|(seal, pages)| publication::SealedUnder {
         lineage: Some(seal.lineage.0.to_vec()), keyring: Some(seal.keyring.to_vec()), object: Some(u32::from(seal.object)),
+        pages: Some(pages),
     })
 }
 
@@ -130,6 +131,10 @@ impl publication::PhysicalObject {
         if object > u32::from(u16::MAX) {
             return Err(invalid_publication("Publication sealed object is past a keyring's objects"));
         }
+        let pages = sealed.pages.ok_or_else(|| missing("sealed pages"))?;
+        if pages == 0 || pages > 1 << 16 {
+            return Err(invalid_publication("Publication sealed pages are not within a keyring object's pages"));
+        }
         Ok(())
     }
 }
@@ -143,6 +148,9 @@ impl publication::SealedUnder {
             object: u16::try_from(self.object?).ok()?,
         })
     }
+
+    /// The unit's page count, each page a leaf of its keyring; a well-formed record has at least one.
+    pub fn page_count(&self) -> u32 { self.pages.unwrap_or_default() }
 }
 
 impl From<kernel::ObjectName> for publication::ObjectName {
@@ -649,7 +657,7 @@ mod tests {
 
     #[test]
     fn publication_refuses_malformed_seals_on_every_published_object() {
-        let valid = publication::SealedUnder { lineage: Some(vec![3; 16]), keyring: Some(vec![4; 16]), object: Some(0) };
+        let valid = publication::SealedUnder { lineage: Some(vec![3; 16]), keyring: Some(vec![4; 16]), object: Some(0), pages: Some(3) };
         let mut files = outputs();
         files[0].data.as_mut().unwrap().sealed = Some(valid.clone());
         files[0].metadata.as_mut().unwrap().sealed = Some(valid.clone());
@@ -670,6 +678,8 @@ mod tests {
             publication::SealedUnder { keyring: Some(vec![4; 32]), ..valid.clone() },
             publication::SealedUnder { object: None, ..valid.clone() },
             publication::SealedUnder { object: Some(1 << 16), ..valid.clone() },
+            publication::SealedUnder { pages: None, ..valid.clone() },
+            publication::SealedUnder { pages: Some(0), ..valid.clone() },
         ] {
             let mut candidates = files.clone();
             candidates[0].data.as_mut().unwrap().sealed = Some(invalid.clone());

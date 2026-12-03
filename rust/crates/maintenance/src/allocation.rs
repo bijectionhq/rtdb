@@ -78,7 +78,7 @@ impl SegmentCompactor {
             rtdb_types::Anomaly::from(error).with_context("key", key.to_string().into()).with_context("operation", "put_file".into())
         })?;
         Ok(publication::PhysicalObject {
-            sealed: rtdb_format::sealed_under(stored.sealed),
+            sealed: stored.sealed_under(),
             name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),

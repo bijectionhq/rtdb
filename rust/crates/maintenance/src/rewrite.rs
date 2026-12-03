@@ -74,7 +74,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, object: &publication::PhysicalObject
     fresh.1 += 1;
     let stored = store.put_unit_file(&ObjectKey::new(target.to_string())?, staged.path()).await?;
     Ok(publication::PhysicalObject {
-        sealed: rtdb_format::sealed_under(stored.sealed),
+        sealed: stored.sealed_under(),
         name: Some(ObjectName { database_id: legacy_database_id(target.database_id), seq: target.sequence }.into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),

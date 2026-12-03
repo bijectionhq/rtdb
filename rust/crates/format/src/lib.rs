@@ -19,6 +19,7 @@ pub mod keys;
 pub mod memory_trie;
 pub mod metadata;
 pub mod page_directory;
+pub mod page_layout;
 pub mod run_index;
 mod statistics;
 mod publication_identity;

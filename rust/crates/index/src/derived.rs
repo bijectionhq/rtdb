@@ -60,7 +60,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
-            sealed: rtdb_format::sealed_under(stored.sealed),
+            sealed: stored.sealed_under(),
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),

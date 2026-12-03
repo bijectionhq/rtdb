@@ -17,7 +17,7 @@ use rtdb_index::{
     footprint::{ErasedSubjects, PageKind, locators},
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
-use rtdb_storage::sealing::keyrings::{L_KEY, ObjectErasure, PublicationKeys, Successor, UnitKeyrings};
+use rtdb_storage::sealing::keyrings::{L_KEY, ObjectErasure, PublicationKeys, Puncture, Successor, UnitKeyrings};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
@@ -830,6 +830,7 @@ impl DomainStorage {
                     outcome.punctured += usize::from(puncture);
                     let successors = if object == data { vec![(0, successor.clone())] } else { Vec::new() };
                     if successors.is_empty() && !puncture { continue; }
+                    let puncture = if puncture { Puncture::Whole } else { Puncture::Keep };
                     edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors, puncture });
                 }
                 outcome.replaced += 1;
@@ -873,7 +874,7 @@ impl DomainStorage {
                 Err(error) => return Err(error.into()),
             }
             let seal = self.units.seal_of(&object).await?;
-            edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: true });
+            edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Whole });
             outcome.punctured += 1;
             outcome.sketch_pages += 1;
         }

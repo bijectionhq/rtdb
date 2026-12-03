@@ -83,11 +83,12 @@ message Publication {
     }
 
     // What a unit's stored bytes are sealed under: object `object` of the publication keyring `keyring` of the fork
-    // family `lineage`.
+    // family `lineage`, in `pages` pages, each a leaf of that keyring.
     message SealedUnder {
         bytes lineage = 1;
         bytes keyring = 2;
         uint32 object = 3;
+        uint32 pages = 4;
     }
 
     // `sha256` covers the stored bytes, which are sealed when `sealed` is set; `length` is the plaintext length readers

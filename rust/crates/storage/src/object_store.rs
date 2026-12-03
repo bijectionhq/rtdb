@@ -55,7 +55,21 @@ impl std::fmt::Display for ObjectKey {
 pub struct StoredUnit {
     pub sha256: [u8; 32],
     pub length: u64,
-    pub sealed: Option<rtdb_types::kernel::UnitSeal>,
+    pub sealed: Option<SealedPages>,
+}
+
+/// The keyring object a unit is sealed as, and its page count: page `p` is that object's leaf `p`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealedPages {
+    pub seal: rtdb_types::kernel::UnitSeal,
+    pub pages: u32,
+}
+
+impl StoredUnit {
+    /// The publication record of what the unit is sealed under.
+    pub fn sealed_under(&self) -> Option<rtdb_format::log::proto::publication::SealedUnder> {
+        rtdb_format::sealed_under(self.sealed.map(|sealed| (sealed.seal, sealed.pages)))
+    }
 }
 
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {

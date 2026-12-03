@@ -160,8 +160,9 @@ impl UnitKeyrings {
     }
 
     /// Applies `edits`, every one of them to an object of `ring`, in one compare-and-swap of that keyring: each
-    /// records its successors, and punctures its object where its successors' scope covers every database that reads
-    /// it. A successor or puncture already recorded is kept, so a retried erase job writes nothing new.
+    /// records its pages' successors, and punctures the leaves its [`Puncture`] names, which it may only where its
+    /// successors' scope covers every database that reads the object. A successor or puncture already recorded is
+    /// kept, so a retried erase job writes nothing new.
     pub async fn erase(&self, ring: KeyringId, edits: &[ObjectErasure]) -> Result<()> {
         if edits.is_empty() {
             return Ok(());
@@ -176,8 +177,14 @@ impl UnitKeyrings {
                     for (page, successor) in &edit.successors {
                         keyring.add_successor(Leaf { object, page: *page }, successor.clone())?;
                     }
-                    if edit.puncture {
-                        keyring.puncture_object(object)?;
+                    match &edit.puncture {
+                        Puncture::Keep => {}
+                        Puncture::Pages(pages) => {
+                            for page in pages {
+                                keyring.puncture_page(Leaf { object, page: *page })?;
+                            }
+                        }
+                        Puncture::Whole => keyring.puncture_object(object)?,
                     }
                 }
                 Ok(())
@@ -194,6 +201,29 @@ impl UnitKeyrings {
     pub async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32, lineage: &[[u8; 16]]) -> Result<Option<Successor>> {
         let (keyring, _) = self.lease(object, seal).await?;
         Ok(keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).cloned())
+    }
+
+    /// The successor a database reads in place of the object `seal` names, of `pages` pages: the one, on any of its
+    /// pages, recorded for the nearest of `lineage`, at the lowest page that nearest scope names.
+    pub async fn object_successor(
+        &self, object: &ObjectKey, seal: UnitSeal, pages: u32, lineage: &[[u8; 16]],
+    ) -> Result<Option<(u32, Successor)>> {
+        let (keyring, _) = self.lease(object, seal).await?;
+        let leaves = (0..pages.max(1)).map(|page| Leaf { object: u32::from(seal.object), page });
+        Ok(lineage.iter().find_map(|database| leaves.clone().find_map(|leaf| {
+            keyring.successors(leaf).find(|successor| successor.scope == *database).map(|successor| (leaf.page, successor.clone()))
+        })))
+    }
+
+    /// Every successor recorded on any of the `pages` pages of the object `seal` names, in any scope, read from the
+    /// key home past every lease, as [`Self::fresh_successors`] reads one page's.
+    pub async fn fresh_object_successors(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<Vec<(u32, Successor)>> {
+        let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
+        Ok((0..pages.max(1)).flat_map(|page| {
+            keyring.successors(Leaf { object: u32::from(seal.object), page }).cloned().map(move |successor| (page, successor))
+        }).collect())
     }
 
     /// Every successor recorded for page `page` of the object `seal` names, in any scope, read from the key home past
@@ -240,14 +270,25 @@ impl UnitKeyrings {
     }
 }
 
-/// One object's part in an erase: the successors recorded on its pages, and whether its pages are punctured.
+/// One object's part in an erase: the successors recorded on its pages, and which of its leaves are punctured.
 #[derive(Clone, Debug)]
 pub struct ObjectErasure {
     pub object: ObjectKey,
     pub seal: UnitSeal,
     pub successors: Vec<(u32, Successor)>,
-    /// Set only where every database that reads the object is in its successors' scope, or it reads the object no more.
-    pub puncture: bool,
+    /// Other than [`Puncture::Keep`] only where every database that reads the object is in its successors' scope, or
+    /// it reads the object no more.
+    pub puncture: Puncture,
+}
+
+/// Which leaves of an object an erase punctures (IDEAL §6.2 step 4): a puncture is per leaf.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Puncture {
+    Keep,
+    /// The pages an erased version reached, where they are a sparse share of the object.
+    Pages(std::collections::BTreeSet<u32>),
+    /// Every page, where the footprint is dense or the object is replaced whole.
+    Whole,
 }
 
 #[derive(Default)]
@@ -524,7 +565,7 @@ mod tests {
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, tenure: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: true };
+        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Whole };
         keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
@@ -533,6 +574,31 @@ mod tests {
         assert_eq!(keyrings.successor(&object, seal, 0, &[stranger]).await.unwrap(), None, "a database outside the scope does not");
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
         assert!(keyring.is_punctured(Leaf { object: 0, page: 0 }), "the old page no longer opens");
+    }
+
+    #[tokio::test]
+    async fn a_successor_on_one_page_replaces_the_object_and_a_sparse_puncture_leaves_its_other_pages() {
+        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
+        let object = ObjectKey::new("~objects/d/0").unwrap();
+        let (seal, _) = publication.assign(&object).await.unwrap();
+        publication.publish().await.unwrap();
+        let (issuer, child, parent) = ([1; 16], [2; 16], [4; 16]);
+        let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, tenure: 1 };
+        let farther = Successor { patch: "data/test/patches/far".into(), page: 0, scope: parent, tenure: 1 };
+        let edit = ObjectErasure {
+            object: object.clone(), seal, successors: vec![(3, nearer.clone()), (1, farther.clone())],
+            puncture: Puncture::Pages([3].into()),
+        };
+        keyrings.erase(publication.ring(), &[edit]).await.unwrap();
+
+        assert_eq!(keyrings.object_successor(&object, seal, 5, &[child, issuer, parent]).await.unwrap(), Some((3, nearer.clone())),
+            "the nearest scope's successor wins whichever page records it");
+        assert_eq!(keyrings.object_successor(&object, seal, 3, &[issuer]).await.unwrap(), None, "a page past the object's is not read");
+        assert_eq!(keyrings.fresh_object_successors(&object, seal, 5).await.unwrap(), vec![(1, farther), (3, nearer)]);
+        let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
+        assert!(keyring.is_punctured(Leaf { object: 0, page: 3 }), "the reached page no longer opens");
+        assert!(!keyring.is_punctured(Leaf { object: 0, page: 2 }), "the object's other pages still open");
     }
 
     #[tokio::test]
@@ -548,7 +614,7 @@ mod tests {
         assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the reader leases the keyring");
 
         let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, tenure: 1 };
-        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: false };
+        let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: Puncture::Keep };
         writer.erase(publication.ring(), &[edit]).await.unwrap();
 
         assert_eq!(reader.successor(&object, seal, 0, &[issuer]).await.unwrap(), None, "the lease still serves its copy");

@@ -382,7 +382,7 @@ impl FreshNames {
 
 fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
     publication::PhysicalObject {
-        sealed: rtdb_format::sealed_under(stored.sealed),
+        sealed: stored.sealed_under(),
         name: Some(
             ObjectName {
                 database_id: legacy_database_id(name.database_id),

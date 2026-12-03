@@ -33,6 +33,6 @@ pub use replay_replicas::ReplayReplicas;
 pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
-pub use object_store::{ColumnNullness, ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, PointProjection, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, StoredObject, StoredUnit, ObjectReadAllocation};
+pub use object_store::{ColumnNullness, ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, PointProjection, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
