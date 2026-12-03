@@ -158,6 +158,7 @@ impl ReplicationDriver {
             confirmed: true,
             held: VecDeque::new(),
             held_bytes: 0,
+            retirement: None,
             pending: VecDeque::new(),
             source_tail,
             source_poll: None,

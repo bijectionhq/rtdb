@@ -409,6 +409,7 @@ impl ReplicationDriver {
         }
         let ChainedReplicaFrame { term, sequence, body, .. } = frame;
         let own = self.leader.as_ref().is_some_and(|leader| leader.term == term);
+        let retired = matches!(&body, ChainedBody::DropTables(_));
         let outcome = if at <= self.fold.head.catalog.at() {
             Ok(Applied::Control)
         } else {
@@ -484,6 +485,7 @@ impl ReplicationDriver {
             }
         };
         if own && let Some(leader) = &mut self.leader {
+            if retired { leader.retirement = None; }
             crate::appender::complete_record(&mut leader.pending, Some(sequence), outcome);
         }
         if self.flush_due() { self.start_flush()?; }

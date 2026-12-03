@@ -533,6 +533,34 @@ async fn db_op_writer_acknowledges_the_exact_typed_table_retirement() {
 }
 
 #[tokio::test]
+async fn db_op_retirement_holds_source_resolution_until_exact_read_back() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::DropTableBatch;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 20).await;
+    let table = TableRef::new("public", "docs");
+    fixture.register_tables([table.clone()]);
+    fixture.promote_with_installed_format().await;
+    assert!(fixture.driver.leader.as_ref().unwrap().can_poll_source());
+
+    let (completion, result) = oneshot::channel();
+    fixture.driver.command(super::Command::Retire {
+        term: Term(1),
+        batch: DropTableBatch::new(vec![table], Timestamp(42)).unwrap(),
+        completion,
+    }).await.unwrap();
+    assert!(!fixture.driver.leader.as_ref().unwrap().can_poll_source());
+
+    let mut tail = fixture.replica.tail(LogOffset(-1)).await.unwrap();
+    let record = tail.poll(Duration::from_secs(5)).await.unwrap().pop().unwrap();
+    let stored = rtdb_storage::log::stored_frame_digest(&record.payload);
+    fixture.driver.consume_record(record, Some(ReplicaFrameAttestation { digest: stored, authenticated: None }), None).await.unwrap();
+    assert!(matches!(result.await.unwrap().unwrap(), Applied::Control));
+    assert!(fixture.driver.leader.as_ref().unwrap().can_poll_source());
+    fixture.driver.demote().await.unwrap();
+}
+
+#[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
     let options = || LocalLogOptions { maximum_message_bytes: 1 << 20, queue_capacity: 2 };

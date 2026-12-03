@@ -435,6 +435,7 @@ async fn pending_resolution(resolution: &mut Option<Resolution>) -> (TxResolver,
 struct LeaderState {
     term: Term, resolver: Option<TxResolver>, resolution: Option<Resolution>, flushing: Option<Flushing>, confirmed: bool,
     held: VecDeque<DeferredReplica>, held_bytes: usize, pending: VecDeque<Arc<PendingWrite>>,
+    retirement: Option<Arc<PendingWrite>>,
     source_tail: Option<PartitionReplay>, source_poll: Option<Poll>, source_head: Option<ReplayHead>,
     waiting_strict_source: Option<StrictSource>,
     awaiting_placed: Option<SourceInput>,
@@ -495,6 +496,7 @@ impl LeaderState {
     fn resolver_mut(&mut self) -> Result<&mut TxResolver> { self.resolver.as_mut().ok_or_else(|| invalid("Resolver is owned by an in-flight transaction")) }
     fn can_poll_source(&self) -> bool {
         !self.pending_strict_write()
+            && self.retirement.is_none()
             && self.awaiting_placed.is_none() && !self.settling_placed
     }
     fn pending_strict_write(&self) -> bool {
@@ -522,10 +524,9 @@ impl LeaderState {
         })
     }
     fn pending_retirement_at(&self, sequence: TermSequence) -> Option<&DropTableBatch> {
-        self.pending.iter().find_map(|write| {
-            let WriteBody::Kernel(ChainedBody::DropTables(batch)) = &write.body else { return None; };
-            (write.sequence() == Some(sequence)).then_some(batch)
-        })
+        let write = self.retirement.as_ref()?;
+        let WriteBody::Kernel(ChainedBody::DropTables(batch)) = &write.body else { return None; };
+        (write.sequence() == Some(sequence)).then_some(batch)
     }
     fn pending_tx_at(&self, sequence: Option<TermSequence>) -> Option<(&Arc<PendingWrite>, &Arc<ResolvedTx>)> {
         self.pending.iter().find_map(|pending| {
@@ -1186,7 +1187,10 @@ impl ReplicationDriver {
                     )));
                     return Ok(());
                 }
-                leader.enqueue_kernel(ChainedBody::DropTables(batch), Some(completion), &self.resolve.memory).map(|_| ())
+                leader.retirement = Some(leader.enqueue_kernel(
+                    ChainedBody::DropTables(batch), Some(completion), &self.resolve.memory,
+                )?);
+                Ok(())
             }
             Command::External { mut writer, system_time, token, completion, .. } => {
                 if !self.config.external_source {

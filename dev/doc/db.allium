@@ -63,6 +63,7 @@
 -- The Rust replica driver refuses classic trie-deletion records that carry no committed reclamation grant.
 -- An admitted table-drop batch retires every named table in one catalog step at its replica position and recorded effective time.
 -- The writer refuses a retirement request before append if any named table lacks a registry entry at the applied cut.
+-- Source resolution after a queued table retirement waits for the retirement's ordered application.
 -- The writer acknowledges a table-drop request after reading back the exact batch in its term and installing that retirement.
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
 -- A format floor frame carries an explicit version.
