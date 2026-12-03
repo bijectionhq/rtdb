@@ -888,7 +888,7 @@ A replacement can have the same logical key and content digest, and two provider
 The model also checks the alternative of names qualified by epoch and input digest.
 The native trie catalog uses an epoch-qualified physical name after compactor reset.
 It admits replica compaction notices in the current naming epoch, adopts a changed epoch together with its persisted checkpoint catalog, and uses full trie identity to remove garbage.
-Those checks assume correct encoding and a provider that enforces immutable publication and erasure by exact identity. link:../../verification/lean/RetirementIdentity.lean[Physical identity model]
+Those checks assume correct encoding and a provider that enforces immutable publication and erasure by exact identity. link:../../verification/rtdb/RTDB/Reclaim/RetirementIdentity.lean[Physical identity model]
 The native driver now defers the trie-removal reply until the installed prefix covers its read-back position.
 It checks the requested trie keys against the current catalog and the installed checkpoint in one immutable partition value before returning a position.
 An unrecognized prefix or a removal skipped under the recovery cutoff cannot produce the reply.
@@ -1000,7 +1000,7 @@ All deployed versions permitted to authorize trims must use the same hold contra
 
 The bounded model distinguishes a delayed CAS, locally observed cancellation, drained I/O, confirmed owner death, and completed physical trim.
 Lean proves that closing one modeled hold leaves the others alone and that the resulting monotone revision fences older requests.
-The local cell regression pauses a real subscriber after registration, publishes a newer checkpoint, verifies that the physical trim retains the required record, and observes the subscriber's SQL state and trim progress after release. link:../../verification/tla/ReplicaHoldLifecycle.tla[Hold lifecycle] · link:../../verification/lean/ReplicaHoldClose.lean[Close and fencing laws]
+The local cell regression pauses a real subscriber after registration, publishes a newer checkpoint, verifies that the physical trim retains the required record, and observes the subscriber's SQL state and trim progress after release. link:../../verification/tla/ReplicaHoldLifecycle.tla[Hold lifecycle] · link:../../verification/rtdb/RTDB/Reclaim/ReplicaHoldClose.lean[Close and fencing laws]
 
 === Hosted catalog reader batches
 
@@ -1041,7 +1041,7 @@ TLC checks independent authorization and deletion with overlapping readers.
 Verus checks the native comparison against both bounds.
 The native adapter replay exercises packed and loose metadata while a provider read outlives its cancelled caller.
 The protection is for startup metadata in one Multi residence.
-Serving trie pages, artefacts, shared lineage inventories, and the complete snapshot lifetime need their own refinement against the reaper and compaction transitions. link:../../verification/tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention configuration] · link:../../verification/lean/CheckpointMetadataRetention.lean[Interleaving proof]
+Serving trie pages, artefacts, shared lineage inventories, and the complete snapshot lifetime need their own refinement against the reaper and compaction transitions. link:../../verification/tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention configuration] · link:../../verification/rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean[Interleaving proof]
 
 == Production boundary and responsibilities
 

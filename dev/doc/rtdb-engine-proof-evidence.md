@@ -55,7 +55,7 @@ The controls reached three distinct violations for unsettled uploads, undrained 
 The original native and Verus checks and their revisions remain identified in the ordered-index record. [Ordered-index evidence](../../verification/ordered-index/README.md) · [Reader entitlement proofs](../../verification/lean/ReaderRetention.lean)
 
 The prepared replay check enumerated 171 states and includes a reachable trace where trimming follows cursor admission.
-The separate trim admission model assumes a single durable authority that atomically orders new recovery holds and trim authorization. [Prepared replay model](../../verification/tla/PreparedReplay.tla) · [Trim admission proof](../../verification/lean/ReplicaTrimAdmission.lean) · [Dated results](../../verification/results/2026-11-21.adoc)
+The separate trim admission model assumes a single durable authority that atomically orders new recovery holds and trim authorization. [Prepared replay model](../../verification/tla/PreparedReplay.tla) · [Trim admission proof](../../verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean) · [Dated results](../../verification/results/2026-11-21.adoc)
 
 At baseline `2f1019b68`, the Rust encoder accepted epoch 32,768 and offset zero, returning `-9223372036854775808` and resume offset `-1` for that same epoch.
 The signed order places that value below the observed epoch-32,767 position `9223090561878065152`.
@@ -444,7 +444,7 @@ This mapping assumes the admitted holder count fits the JVM counter, snapshots a
 The JVM race test holds an older snapshot while a concurrent block adoption and a demand for a fresher basis replace the cached snapshot.
 It reads the captured row ordinal and IID through the held trie after the adoption finishes.
 Lean 4.35.0 audited seven theorems and rejected controls that leave the publisher installed after retirement, release with a reader outstanding, or admit acquisition after retirement.
-Proof of the runtime lock and allocator semantics remains part of the implementation refinement. [Snapshot contract](../../allium/live-index.allium) · [Cache acquisition and retirement](../../core/src/main/kotlin/xtdb/database/PartitionState.kt) · [Ownership proof](../../verification/lean/SnapshotOwnership.lean) · [JVM block-adoption race](../../core/src/test/kotlin/xtdb/indexer/LiveIndexTest.kt)
+Proof of the runtime lock and allocator semantics remains part of the implementation refinement. [Snapshot contract](../../allium/live-index.allium) · [Cache acquisition and retirement](../../core/src/main/kotlin/xtdb/database/PartitionState.kt) · [Ownership proof](../../verification/rtdb/RTDB/Reclaim/SnapshotOwnership.lean) · [JVM block-adoption race](../../core/src/test/kotlin/xtdb/indexer/LiveIndexTest.kt)
 
 ### JVM trie pending-log ownership
 

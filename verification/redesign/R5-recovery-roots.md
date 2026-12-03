@@ -68,7 +68,7 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
 - The trie collector protects the installed checkpoint's live and nascent tries within one partition authority.
 - Multi has recovery holds for the replica suffix (`rust/crates/multi/src/recovery_holds.rs`, peer commit `e298879a0`) and checkpoint-metadata holds (`rust/crates/multi/src/checkpoint_retention.rs`).
 - The bounded studies cover installed roots, retry and checkpoint publication. [Residence retirement](../tla/RTDBReclaim-residence-retirement.cfg), [Recovery replay](../tla/RecoveryReplay.tla), [Checkpoint publication](../tla/Checkpoint.tla).
-  The mCRL2 and two-run checks still cover divergent startup outcomes and common admission, and the Lean checkpoint-metadata laws cover arbitrary finite histories. [Checkpoint discovery](../mcrl2/CheckpointDiscovery.mcrl2), [Checkpoint metadata](../lean/CheckpointMetadataRetention.lean).
+  The mCRL2 and two-run checks still cover divergent startup outcomes and common admission, and the Lean checkpoint-metadata laws cover arbitrary finite histories. [Checkpoint discovery](../mcrl2/CheckpointDiscovery.mcrl2), [Checkpoint metadata](../rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean).
 - Compactor reset names outputs in a new epoch (R3, `ae7b66e10`), so rebuilding from a root cannot collide with pre-reset names.
   Reset loads the installed checkpoint's bound table inventories and checks the live and nascent primary pairs before preparing publication.
 - The offline native `repair-checkpoint` command takes a known-good checkpoint digest and an exact later target digest from the same stopped local journal.
@@ -195,7 +195,8 @@ The old repair capture becomes eligible for retirement after selection advances 
 [ArchiveEnvelopeReads](../tla/ArchiveEnvelopeReads.tla) checks that older archive envelopes can supply the same logical objects under a whole-object reservation and a current cache namespace.
 Accepted framed members support authenticated range observations independently of the disk cache fill plan.
 The [checkpoint-metadata Verus proofs](../verus/checkpoint_metadata/laws.rs) check the pack and journal bounds and exclude new admissions of the old metadata.
-[LocalReplayPackRetirement](../tla/LocalReplayPackRetirement.tla) checks that new readers can open after erasure and detects weakened guards for original readers, raw copies, descendants, the journal and restore.
+The local replay pack configuration checks that new readers can open after erasure and rejects weakened guards for original readers, raw copies, descendants, the journal and restore. [Local replay pack configuration](../tla/RTDBReclaim-local-pack.cfg)
+The reopen witness first drains an admitted read, then opens the replacement after erasure. [Local replay pack checks](../rtdb/evidence/W3-local-pack-scopes-landed.md)
 Hosted versioned and unversioned storage still require provider-specific retirement authority for mixed packs.
 
 ## Source retention through copy completion
@@ -509,7 +510,7 @@ It authenticates the newer published block root and checks the certified replica
 Existing readers, fork preparations, references and outstanding writer leases retain the pack.
 In a versioned bucket, it reads the index and every verified member at one physical version.
 The directory records exact retirement authority and holds the selected capture until provider inventory confirms absence of that version.
-[Versioned replay pack model](../tla/HostedReplayPackRetirement.tla)
+[Versioned replay pack configuration](../tla/RTDBReclaim-hosted-pack.cfg)
 
 An enrolled never-versioned serving bucket binds the old pack's index and members to its strong entity tag.
 An index beyond the verification budget keeps the pack in place.
@@ -517,7 +518,7 @@ The reaper holds the same capture and lineage while replacing the accepted publi
 Provider confirmation binds the tombstone to the retirement token, and settlement waits for the recorded upload to drain.
 A reaper restart resumes authorized work under the stored fence.
 If the provider reports a missing or replaced publication after terminal authorization, the lineage and archive remain held until the authorized token can be confirmed.
-[Never-versioned replay pack model](../tla/TerminalReplayPackRetirement.tla)
+[Never-versioned replay pack configuration](../tla/RTDBReclaim-terminal-pack.cfg) · [Landed hosted and terminal pack checks](../rtdb/evidence/W3-terminal-hosted-packs-landed.md)
 
 ### Serving and archive removal entry points
 

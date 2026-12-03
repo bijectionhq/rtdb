@@ -271,7 +271,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   They prove that exact tracking permits every cutoff deletion and exhibit a dependency-independent deletion that only exact tracking permits.
 * The catalog-floor configuration models independent reader and floor proposals over the same versioned record. link:tla/RTDBReclaim-catalog-floor.cfg[Catalog floor], link:rtdb/evidence/W3-catalog-metadata-complete-landed.md[Checked publication and metadata profiles].
   A historical symbolic run checked through eight transitions, including a stale floor write control.
-  `lean/CatalogAdmissionFloor.lean` proves that every finite history of guarded atomic steps preserves held readers for any finite reader list.
+  `rtdb/RTDB/Reclaim/CatalogAdmissionFloor.lean` proves that every finite history of guarded atomic steps preserves held readers for any finite reader list.
   It separately proves floor monotonicity for each step.
   It assumes each successful update sees the authoritative ledger at its linearization point.
 * The recovery collection configuration checks overlapping checkpoint generations, an active recovery reference, the required log suffix and delayed object deletion. link:tla/RTDBReclaim-recovery.cfg[Recovery collection], link:rtdb/evidence/W3-recovery-handoff-parity-landed.md[Checked recovery and handoff cases].
@@ -281,18 +281,18 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/RecoveryDiscovery.tla` models a separate fallback for missing checkpoint metadata during startup.
   The fallback requires a newer checkpoint in a refreshed listing and has no effect on replica-log retention.
 * The metadata retention configuration checks monotone publication and protection of metadata pinned by independent reader admissions. link:tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention].
-  `lean/CheckpointMetadataRetention.lean` proves that a reaper plan remains valid as the head moves forward and new holds are granted.
+  `rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean` proves that a reaper plan remains valid as the head moves forward and new holds are granted.
   Verus checks the exact metadata comparison in the Multi reaper.
   The native cell storage test checks a named block pack, a spilled table block, and loose metadata under the same hold and verifies that physical cleanup resumes after provider drain.
 * `tla/ReplicaTrimAdmission.tla` models shared recovery admission and trim authorization separately from physical deletion.
-  `lean/ReplicaTrimAdmission.lean` proves safety for an arbitrary number of readers and finite histories.
+  `rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean` proves safety for an arbitrary number of readers and finite histories.
   Multi startup checks the directory's certified trim boundary and registers a hold for a nonempty catch-up window before admitting the provider cursor.
   Verus checks both the recovery start and the cap on an authorized trim in exact production source.
   The native concurrent-trim test checks the retained record, subscriber SQL results, and progress after releasing the hold, with a source control that discards the hold at trim selection.
 * `tla/ReplicaHoldLifecycle.tla` separates an ambiguous admission, cancellation, provider drain, and confirmed owner death.
   Its controls release during drain, substitute a timeout for death evidence, and skip the closing CAS when a delayed admission has not appeared yet.
   The reachability case permits reclamation after confirmed owner death.
-  `lean/ReplicaHoldClose.lean` proves that a close changes only its own hold and fences every already-issued admission at the old revision or earlier, including when no hold is visible.
+  `rtdb/RTDB/Reclaim/ReplicaHoldClose.lean` proves that a close changes only its own hold and fences every already-issued admission at the old revision or earlier, including when no hold is visible.
 * `tla/PreparedReplay.tla` models admitting a replica cursor before installing an ordinary checkpoint and transferring that cursor to the driver.
   Its controls check early installation, early refusal, and reopening an admitted cursor.
   The reachability witnesses show a successful refresh and a separate trim after admission.
@@ -317,7 +317,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `lean/ReceiptedCheckpointStartup.lean` proves preservation under arbitrary finite effect schedules and replay offsets in the abstract model.
   Native cases exercise a directory receipt, a stored successor, an authorized trim, cancellation, packed directory serialization and the real flush path.
 * The checkpoint copy configuration checks bound table discovery, repeat observations and publication after the replay inventory is copied. link:tla/RTDBReclaim-checkpoint-replay-copy.cfg[Replay copy], link:rtdb/evidence/W3-physical-owners-replay-copy-landed.md[Copy and ownership controls].
-  `lean/CheckpointReplayClosure.lean` proves membership for retained inputs and usable artefacts over arbitrary lists of decoded trie entries.
+  `rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean` proves membership for retained inputs and usable artefacts over arbitrary lists of decoded trie entries.
   The Rust cases cover shared paths, retained level-zero files, rejected table substitution, older archive manifests and independent-fork publication.
 * `tla/RepairArchiveCustody.tla` checks independent repair and destination holds through source reads, drain, and uncertain destination publications.
   `lean/RepairArchiveCustody.lean` checks retention for arbitrary regions, archive identities, and finite schedules.
@@ -352,8 +352,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   It checks that every owner has admitted the copy before provider work begins and that cancellation releases partial acquisitions.
 * The source handoff configurations compare exact physical and residence-wide holds for two roots with shared and inherited dependencies. link:tla/RTDBReclaim-handoff-exact.cfg[Exact handoff], link:tla/RTDBReclaim-handoff-residence.cfg[Residence handoff].
   It checks delayed collection, cancellation before the provider drains and a separate durable destination handoff under declared fairness.
-  `lean/CheckpointSourceHandoff.lean` proves preservation for arbitrary exact physical dependency sets and finite schedules.
-  `lean/CheckpointMetadataRetention.lean` checks archival metadata handoff for arbitrary finite histories, and `verus/checkpoint_metadata` checks the production admission guard.
+  `rtdb/RTDB/Reclaim/CheckpointSourceHandoff.lean` proves preservation for arbitrary exact physical dependency sets and finite schedules.
+  `rtdb/RTDB/Reclaim/CheckpointMetadataRetention.lean` checks archival metadata handoff for arbitrary finite histories, and `verus/checkpoint_metadata` checks the production admission guard.
 * `tla/HostedPackRetirement.tla` checks same-version member coverage, the successor and hold guards, exact removal and later settlement of residual markers.
   A historical symbolic run checked the bounded model and the incomplete-coverage control.
   Lean proves that the greatest covered block bounds each member, and `verus/checkpoint_metadata` checks the Rust guard used inside the owner's CAS.
@@ -384,7 +384,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The associated native replay checks restart on both sides of installation and after a partial release. Its controls cover durable staging, replay, receipt and floor ordering, file accounting and metadata ordering.
 * `tla/HostedTrieRelease.tla` checks the ordering from installed receipt through admission floor to queued release, with one older reader and a restart during handoff.
   A historical symbolic run checked the safety conjunction and loss of the pending plan.
-  `lean/HostedTrieRelease.lean` checks release authority and complete accounting for arbitrary file plans over finite histories.
+  `rtdb/RTDB/Reclaim/HostedTrieRelease.lean` checks release authority and complete accounting for arbitrary file plans over finite histories.
+  The ledger refinement shows that an unfinished plan blocks collection grants for its remaining files when those files are enrolled as roots. link:rtdb/RTDB/Reclaim/Refines/Multi.lean[Hosted release refinement]
 * The earlier currency-anchor studies checked competing clock and tip observations for catalog read leases.
   The kernel's link:rtdb/RTDB/Read/Fresh.lean[fresh read law] covers earlier acknowledgements from a linearizable head observation.
 * The registered composition cases check retained reads across a logical floor advance, admitted recovery during trimming, and provider drain before disposal. link:cases/tla-ResidenceComposition.json[Residence composition cases], link:rtdb/evidence/W3-residence-logical-floor-landed.md[Logical floor gate].
@@ -415,7 +416,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * The fragment residence configuration checks exact storage and journal identity when a database moves or changes journal. link:tla/RTDBReclaim-fragment-residence.cfg[Fragment residence], link:rtdb/evidence/W3-reset-receipt-fragment-landed.md[Checked fragment and reset cases].
   Its controls bind the request to the latest route, trust placement at read time, and ignore the journal epoch.
   `lean/ReaderRetention.lean` proves strict lease timing and preservation of an abstract counted pin, with matching expiry and close controls.
-  `lean/GenerationRetention.lean` proves that a coordinated registry keeps every object required by the current generation, open readers, and in-flight operations available across arbitrary finite histories.
+  `rtdb/RTDB/Reclaim/GenerationRetention.lean` proves that a coordinated registry keeps every object required by the current generation, open readers, and in-flight operations available across arbitrary finite histories.
   Each read completion releases exactly one reference, and an unreferenced object admits authorization followed by collection.
   The model treats reference accounting and collection authorization as atomic and requires a conclusive provider completion for the deletion step.
   Verus checks the native reader selection decision over the locally captured catalog list.
