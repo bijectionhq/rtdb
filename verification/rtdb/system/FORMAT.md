@@ -108,13 +108,15 @@ The trace carries ledger revision and committed epoch as observed by the simulat
 
 ## Seed driver
 
-The crate test is `system_trace_seeded`.
-It takes the positive decimal seed count from `RTDB_SYSTEM_TRACE_SEEDS` and the existing empty output directory from `RTDB_SYSTEM_TRACE_DIR`.
-It runs seeds `0` through `RTDB_SYSTEM_TRACE_SEEDS - 1` inclusive and writes exactly one completed file per seed.
-Each seed includes RTDB transitions and keeper calls on control and application streams in the same deployment.
-The runner checks every emitted file and runs the same checker on a copy with one successful read reply's record bytes changed.
-The changed reply keeps its original position and byte count.
-That copy is rejected by the Logkeeper history replay, and the original file remains intact.
+The crate test was `system_trace_seeded`, deleted with the cutover to Logkeeper's r4 log; no current test emits this format.
+It took the positive decimal seed count from `RTDB_SYSTEM_TRACE_SEEDS` and the existing empty output directory from `RTDB_SYSTEM_TRACE_DIR`.
+It ran seeds `0` through `RTDB_SYSTEM_TRACE_SEEDS - 1` inclusive and wrote exactly one completed file per seed.
+Each seed included RTDB transitions and keeper calls on control and application streams in the same deployment.
+The runner checked every emitted file and ran the same checker on a copy with one successful read reply's record bytes changed.
+The changed reply kept its original position and byte count.
+That copy was rejected by the Logkeeper history replay, and the original file remained intact.
+RTDB's log histories are now checked by Logkeeper's r4 checker, `conformance::log_history`: every adapter scenario in `rtdb-journal-logkeeper`, over `MemoryLog` and over the in-process keepers, and every `LogCell` cell test record through `RecordingLog`.
+The adapter scenarios also write each history in the format Logkeeper's `contract/replay` reads, to `rtdb-log-history/<world>-<scenario>.jsonl` under the system temporary directory.
 The compatibility record gives the replay command for archived inputs and the original checker.
 
 ## Version 2 whole-cell traces
