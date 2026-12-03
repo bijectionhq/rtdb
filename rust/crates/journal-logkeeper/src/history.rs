@@ -139,6 +139,18 @@ impl AuthenticatedCut {
         self.0.verified(&anchor.0).map(|chain| chain.checkpoint().epoch).map_err(|_| InvalidProof)
     }
 
+    /// Authenticate this cut and return its stream's first genesis digest.
+    pub fn verified_genesis_digest(
+        &self,
+        anchor: &JournalTrustAnchor,
+    ) -> std::result::Result<[u8; 32], InvalidProof> {
+        let chain = self.0.verified(&anchor.0).map_err(|_| InvalidProof)?;
+        chain
+            .at(history::LinkIndex(0))
+            .map(|genesis| genesis.digest)
+            .ok_or(InvalidProof)
+    }
+
     pub fn verified_grant_history(&self, anchor: &JournalTrustAnchor) -> std::result::Result<GrantHistory, InvalidProof> {
         let chain = self.0.verified(&anchor.0).map_err(|_| InvalidProof)?;
         let head = self.0.head.statement.head().ok_or(InvalidProof)?;

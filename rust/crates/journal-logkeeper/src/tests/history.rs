@@ -191,6 +191,8 @@ async fn a_proof_crosses_a_keeper_repair() {
     let mut cluster = cluster(Options::new([APP, OTHER]).spares(1)).await;
     let first = journal(&cluster, APP);
     let anchor = anchor_of(&cluster);
+    let genesis = testing::genesis(&cluster, 1);
+    let genesis_digest = <[u8; 32]>::from(Sha256::digest(genesis.binding_bytes()));
     let stream = stream_with(&cluster, &first, 1, 3).await;
     let before = first.cut(stream, Lsn(3)).await.unwrap();
     let ensemble = first.writer.ensemble(stream).await.unwrap();
@@ -229,6 +231,12 @@ async fn a_proof_crosses_a_keeper_repair() {
     let after = second.cut(stream, Lsn(4)).await.unwrap();
     after.verify(&anchor).unwrap();
     before.verify(&anchor).unwrap();
+    assert_eq!(before.verified_genesis_digest(&anchor), Ok(genesis_digest));
+    assert_eq!(after.verified_genesis_digest(&anchor), Ok(genesis_digest));
+    assert_eq!(
+        after.verified_genesis_digest(&foreign_of(&cluster)),
+        Err(InvalidProof)
+    );
     for at in [1, 3, 4] {
         let inclusion = second.inclusion(stream, Lsn(at), Lsn(4)).await.unwrap();
         assert_eq!(inclusion.verify(&anchor).unwrap().at, Lsn(at));
