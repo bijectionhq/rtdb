@@ -21,6 +21,7 @@ use signed_logkeeper::stream::{log as lk, transport};
 
 pub use lk::{
     KeeperSet, LogConfig,
+    hints::{HintState, KeeperHint, RESERVED as HINT_RESERVED, hint_prefix, keeper_set},
     net::TransportPort,
     port::KeeperPort,
     register::{Condition, RegisterError, RegisterStore, Tag},
@@ -35,44 +36,28 @@ use super::{
     Versioned, WriterKey,
 };
 
-/// One keeper the node may place segments on: its id and zone, and where it listens.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeeperEndpoint {
-    pub member: Member,
-    pub address: String,
+/// Where the node's keeper transport finds each keeper: the address its self-advertised hint names
+/// (`keeper/<cell>/<zone>/`), replaced whole at each refresh ([`HintDiscovery::adopt`]). There is no keeper roster.
+#[derive(Default)]
+pub struct HintDiscovery {
+    addresses: std::sync::RwLock<HashMap<u128, String>>,
 }
 
-/// Parses `<uuid>/<zone>@<host:port>,...`, the node's `--keepers` list. A keeper's fence replies are signed by its
-/// CA-bound identity, which the cell's trust anchors check ([`ca_verifier`]), so the list names no key.
-pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
-    let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
-    let endpoints = list
-        .split(',')
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            let (named, address) = entry
-                .split_once('@')
-                .ok_or_else(|| invalid(format!("{entry}: a keeper is <uuid>/<zone>@<host:port>")))?;
-            let (id, zone) = named
-                .split_once('/')
-                .ok_or_else(|| invalid(format!("{entry}: a keeper names its zone, <uuid>/<zone>")))?;
-            let keeper = uuid::Uuid::try_parse(id).map_err(|_| invalid(format!("{entry}: {id} is not a keeper UUID")))?;
-            if zone.is_empty() || zone.contains('/') || address.is_empty() {
-                return Err(invalid(format!("{entry}: an empty or malformed zone, or an empty address")));
-            }
-            Ok(KeeperEndpoint {
-                member: Member { keeper: contract::KeeperId(keeper.as_u128()), zone: zone.to_owned() },
-                address: address.to_owned(),
-            })
-        })
-        .collect::<io::Result<Vec<_>>>()?;
-    let mut keepers: Vec<_> = endpoints.iter().map(|endpoint| endpoint.member.keeper).collect();
-    keepers.sort();
-    keepers.dedup();
-    if keepers.len() != endpoints.len() {
-        return Err(invalid("a keeper is listed twice".to_owned()));
+impl HintDiscovery {
+    /// Takes every hint's address, eligible or not: a draining keeper still serves the segments it holds.
+    pub fn adopt(&self, hints: &[KeeperHint]) {
+        let addresses = hints.iter().map(|hint| (hint.keeper.0, hint.address.clone())).collect();
+        *self.addresses.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = addresses;
     }
-    Ok(endpoints)
+}
+
+impl transport::Discovery for HintDiscovery {
+    fn locate(&self, keeper: journal_history::KeeperId) -> journal_contract::BoxFuture<'_, io::Result<String>> {
+        let found = self.addresses.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&keeper.0).cloned();
+        Box::pin(async move {
+            found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("keeper {:032x} advertises no hint", keeper.0)))
+        })
+    }
 }
 
 /// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
@@ -88,13 +73,10 @@ pub fn node_signer(identity: &rtdb_identity::NodeIdentity) -> io::Result<Arc<dyn
     Ok(Arc::new(crate::transport_identity(identity)?))
 }
 
-/// The node's mTLS transport to `keepers`, presenting `identity`'s certificate. The keepers derive the caller's key,
-/// `{cell, pool}` and role from it; [`renew`] swaps the chain in place.
-pub fn connect(identity: &rtdb_identity::NodeIdentity, keepers: &[KeeperEndpoint]) -> io::Result<Arc<dyn Transport>> {
-    let discovery = transport::StaticDiscovery::new(
-        keepers.iter().map(|endpoint| (journal_history::KeeperId(endpoint.member.keeper.0), endpoint.address.clone())),
-    );
-    Ok(transport::connect(crate::transport_identity(identity)?, Arc::new(discovery)))
+/// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
+/// the caller's key, `{cell, pool}` and role from it; [`renew`] swaps the chain in place.
+pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<HintDiscovery>) -> io::Result<Arc<dyn Transport>> {
+    Ok(transport::connect(crate::transport_identity(identity)?, discovery))
 }
 
 /// SPEC P6: installs a renewed certificate over the same key into the keepers' transport. Calls in flight finish on
@@ -108,7 +90,8 @@ pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) 
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
     registers: Arc<dyn RegisterStore>,
-    keepers: KeeperSet,
+    /// The keepers new segments are placed on, from the latest hints ([`LogTier::set_keepers`]).
+    keepers: Mutex<KeeperSet>,
     cell: CellId,
     limits: LogLimits,
     config: LogConfig,
@@ -135,7 +118,7 @@ impl LogTier {
             return Err(invalid(format!("the writer silence {:?} is not the cell's q of {} ms", config.quiet, limits.quiet_ms)));
         }
         config.validate().map_err(invalid)?;
-        Ok(Self { port, registers, keepers: KeeperSet::new(keepers), cell, limits, config, verifier, identity: Mutex::default(), pools: Mutex::default() })
+        Ok(Self { port, registers, keepers: Mutex::new(KeeperSet::new(keepers)), cell, limits, config, verifier, identity: Mutex::default(), pools: Mutex::default() })
     }
 
     /// Signs the floors every pool's log attests ([`Log::seal_floor`]) with `identity`, the node's cell-CA identity:
@@ -148,6 +131,16 @@ impl LogTier {
         *self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(identity);
     }
 
+    /// Places every pool's new segments on `keepers`, the handles already open and every one opened later. Segments
+    /// already placed keep their members.
+    pub fn set_keepers(&self, keepers: KeeperSet) {
+        let pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        for log in pools.values() {
+            log.writer.set_keepers(keepers.clone());
+        }
+        *self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = keepers;
+    }
+
     /// This process's handle on `pool`'s heads and segments: the same handle for the process's life.
     pub fn log(&self, pool: &PoolId) -> io::Result<Arc<LogkeeperLog>> {
         let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -157,7 +150,7 @@ impl LogTier {
         let writer = Arc::new(lk::Log::new(
             Arc::clone(&self.port),
             Arc::clone(&self.registers),
-            self.keepers.clone(),
+            self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
             self.cell.clone(),
             pool.clone(),
             self.config.clone(),

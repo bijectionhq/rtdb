@@ -15,9 +15,9 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_journal_logkeeper::JournalId;
-use rtdb_journal_logkeeper::log::{LogLimits, logkeeper::parse_keepers};
+use rtdb_journal_logkeeper::log::LogLimits;
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
-use rtdb_multi::cell::LogkeeperLogs;
+use rtdb_multi::cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings};
@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
-                  --keepers UUID/ZONE@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
+                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--control ADDR]\n\
@@ -48,7 +48,8 @@ Usage: rtdb-multi --build-info\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
-A node places segments on the --keepers it lists, one or more per zone; --q-cell-ms is the keepers' writer silence q.\n\
+A node places segments on the keepers that advertise themselves under keeper/<cell>/ in REGISTERS; --q-cell-ms is the\n\
+keepers' writer silence q.\n\
 --witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
 --quota-bytes, --max-record-bytes and --journal (the application journal, in hex) bound funded and timed Store writes.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
@@ -132,8 +133,8 @@ async fn node(arguments: &Arguments) -> Result<()> {
         max_record_bytes: arguments.required_number("max-record-bytes")?,
         journal: journal(arguments.required("journal")?)?,
     };
-    let keepers = parse_keepers(arguments.required("keepers")?).map_err(|error| usage(error.to_string()))?;
-    let logs = LogkeeperLogs::connect(&identity, &registers, keepers, limits)?;
+    let logs = LogkeeperLogs::connect(&identity, &registers, limits).await?;
+    tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Some(renewal) = &renewal {
@@ -425,7 +426,7 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "journal", "keepers", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
+                "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
             ],

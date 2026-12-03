@@ -18,9 +18,9 @@ variable "multi" {
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
-    - `logkeeper`: the keepers nodes place segments on, from the Logkeeper module's keeper list: each keeper's `id`
-      (UUID), `zone` and `address` (`host:port`), in at least three distinct zones; the module renders them as a
-      node's `--keepers <uuid>/<zone>@<host:port>,...`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
+    - `logkeeper`: the Logkeeper module's keeper list: each keeper's `id` (UUID), `zone` and `address`
+      (`host:port`), in at least three distinct zones. Nodes do not read it: they choose keepers from the hints the
+      keepers publish under `keeper/<cell>/`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
       must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
       equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
       `anchor_parameter_arns` holds

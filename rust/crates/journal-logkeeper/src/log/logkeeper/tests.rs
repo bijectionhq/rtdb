@@ -589,18 +589,6 @@ async fn a_fork_requires_its_exact_parent_root_on_adopt_and_first_wake() {
     );
 }
 
-#[test]
-fn a_keepers_list_names_each_keepers_zone_and_address_without_a_key() {
-    let id = "6f1c2a3b-0000-4000-8000-000000000001";
-    let endpoints = super::parse_keepers(&format!("{id}/a@k1:5448")).unwrap();
-    assert_eq!(endpoints.len(), 1);
-    assert_eq!(endpoints[0].member.keeper.0, uuid::Uuid::parse_str(id).unwrap().as_u128());
-    assert_eq!((endpoints[0].member.zone.as_str(), endpoints[0].address.as_str()), ("a", "k1:5448"));
-    assert!(super::parse_keepers(&format!("{id}/a/{}@k1:5448", "0a".repeat(32))).is_err(), "the old fence-key form");
-    assert!(super::parse_keepers(&format!("{id}@k1:5448")).is_err(), "a keeper without a zone");
-    assert!(super::parse_keepers(&format!("{id}/a@k1:5448,{id}/b@k2:5448")).is_err(), "a keeper listed twice");
-}
-
 #[tokio::test(start_paused = true)]
 async fn both_logs_report_the_cells_limits() {
     let memory = Memory::new();

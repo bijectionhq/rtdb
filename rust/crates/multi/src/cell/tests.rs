@@ -1668,8 +1668,33 @@ async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identi
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
-fn endpoints(keepers: &rtdb_journal_logkeeper::log::logkeeper::MemoryKeepers) -> Vec<rtdb_journal_logkeeper::log::logkeeper::KeeperEndpoint> {
-    keepers.members().into_iter().map(|member| rtdb_journal_logkeeper::log::logkeeper::KeeperEndpoint { member, address: "127.0.0.1:1".to_owned() }).collect()
+fn discovery() -> Arc<rtdb_journal_logkeeper::log::logkeeper::HintDiscovery> { Arc::default() }
+
+fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_journal_logkeeper::log::logkeeper::KeeperHint {
+    rtdb_journal_logkeeper::log::logkeeper::KeeperHint {
+        keeper: rtdb_journal_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
+        formats: vec![rtdb_journal_logkeeper::log::LOG_FORMAT], state: rtdb_journal_logkeeper::log::logkeeper::HintState::Serving,
+        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, incarnation: 1, forgotten: 0,
+    }
+}
+
+#[tokio::test]
+async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_the_forget_objects() {
+    let registers = registers();
+    let store = registers.store();
+    let far = u64::try_from(rtdb_directory::now_ms()).unwrap() + 60_000;
+    let hints = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far), hint(4, "c", 1)];
+    for hint in &hints {
+        let key = format!("keeper/cell/{}/00/{:032x}", hint.zone, hint.keeper.0);
+        store.put(&key, hint.bytes(), rtdb_directory::Expect::Absent).await.unwrap();
+    }
+    store.put("keeper/cell/manifest/0000000001/x", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
+    store.put("keeper/other/a/00/x", hint(9, "a", far).bytes(), rtdb_directory::Expect::Absent).await.unwrap();
+    let mut read = super::keeper_hints(store.as_ref(), "cell").await.unwrap();
+    read.sort_by_key(|hint| hint.keeper.0);
+    assert_eq!(read, hints.to_vec(), "every hint of the cell, expired or not, and no forget object or other cell's hint");
+    let eligible = read.iter().filter(|hint| hint.eligible(far - 30_000)).count();
+    assert_eq!(eligible, 3, "an expired hint takes no new segment");
 }
 
 #[tokio::test]
@@ -1682,8 +1707,9 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     let me = identity.key().digest();
     let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, transport, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
+    let discovery = discovery();
+    let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
+    let logs = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
 
     let log = logs.of(&pool("pool")).unwrap();
     assert_eq!(log.limits(), Some(LIMITS));
@@ -1703,18 +1729,18 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
-    let refused = super::LogkeeperLogs::over(&identity, transport, port, &registers(), keepers.members(), LIMITS, keepers.identities()).err().unwrap();
+    let discovery = discovery();
+    let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
+    let refused = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers(), keepers.members(), LIMITS, keepers.identities()).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
 
 #[tokio::test]
 async fn the_keepers_transport_presents_the_node_certificates_key() {
-    use rtdb_journal_logkeeper::log::logkeeper::MemoryKeepers;
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let logs = super::LogkeeperLogs::connect(&identity, &registers(), endpoints(&keepers), LIMITS).unwrap();
+    let logs = super::LogkeeperLogs::connect(&identity, &registers(), LIMITS).await.unwrap();
     assert_eq!(logs.of(&pool("pool")).unwrap().limits(), Some(LIMITS));
+    assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();
 }

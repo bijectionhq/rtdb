@@ -142,7 +142,7 @@ A pool move's `adopt` passes the old `End`'s version as `after`, so the successo
 `Log::feed` reads a change feed back through the segment chain and answers `Feed::History { floor }` below it.
 
 The node wires it in `cell::LogkeeperLogs`:
-- `--keepers <uuid>/<zone>@<host:port>,...` names the keepers segments go on, and the mTLS transport reaches them with the node certificate;
+- the keepers segments go on are chosen from the hints keepers publish under `keeper/<cell>/` in the node's `--registers` store, re-read every ten seconds, and the mTLS transport reaches each at the address its hint names, with the node certificate;
 - fence certificates verify under `transport::CaIdentityVerifier` over the `--trust` anchors, the cell CA that issues the keepers' certificates with the keeper role, so no key is configured per keeper;
 - each pool's log signs the floors it attests (`Log::seal_floor`) with the node's own cell-CA identity (`LogTier::set_identity`), set again on renewal;
 - the head registers live in the node's `--registers` store, under Logkeeper's `head/<pool>/<hh>/<db>` keys;

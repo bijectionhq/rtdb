@@ -118,9 +118,6 @@ locals {
   # function returns, so a separate id could only disagree with it.
   multi_identity_arguments = local.multi_services ? ["--trust", "trust.pem", "--identity-url", local.multi_identity_url] : []
 
-  # A node's `--keepers`, `<uuid>/<zone>@<host:port>,...`, from the Logkeeper module's keeper list.
-  multi_keepers = try(join(",", [for keeper in local.multi_config.logkeeper.keepers : "${keeper.id}/${keeper.zone}@${keeper.address}"]), null)
-
   multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
       "--registers", local.multi_registers,
@@ -129,7 +126,7 @@ locals {
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",
       "--peer-cache-port", tostring(local.multi_cache_port),
-      "--keepers", local.multi_keepers,
+      # Keepers: chosen from the hints they publish under `keeper/<cell>/` in the registers bucket.
       # q: must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`).
       "--q-cell-ms", tostring(local.multi_config.logkeeper.q_ms),
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),

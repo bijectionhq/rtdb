@@ -55,7 +55,7 @@
 #             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
 #             key, so kms:Decrypt. A job's lineage key already exists (its database's writer created it before
 #             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
-#             Workers read no Logkeeper log (no `--keepers` or `--journal`) and open no custody group: they read only
+#             Workers read no Logkeeper log (no keeper hints or `--journal`) and open no custody group: they read only
 #             lineage keys (and each lineage's `destroyed` marker), keyrings and token keys, and are denied
 #             `seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.

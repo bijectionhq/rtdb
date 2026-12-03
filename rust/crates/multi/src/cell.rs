@@ -45,8 +45,8 @@ use rtdb_identity::NodeIdentity;
 use rtdb_journal_logkeeper::log::{
     BoxFuture, CellId, DbId, IdentityVerifier, Log, LogLimits, Member, PoolId,
     logkeeper::{
-        self, Condition, KeeperEndpoint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore, Tag, Transport,
-        TransportPort,
+        self, Condition, HINT_RESERVED, HintDiscovery, KeeperHint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore,
+        Tag, Transport, TransportPort, hint_prefix, keeper_set,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -70,27 +70,73 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
+///
+/// Keepers are chosen from the hints they advertise themselves at `keeper/<cell>/<zone>/` in the registers store
+/// ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a segment's members are a rendezvous hash over the
+/// eligible hints, and the transport dials the address each hint names. A stale hint costs a failed genesis, never
+/// safety.
 pub struct LogkeeperLogs {
     tier: LogTier,
     transport: Arc<dyn Transport>,
+    discovery: Arc<HintDiscovery>,
+    hints: Arc<dyn ConditionalStore>,
+    cell: String,
 }
 
+/// How often a node re-reads the keeper hints.
+pub const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
+
+/// Keys listed per page of the keeper hints.
+const HINT_PAGE: usize = 1_000;
+
 impl LogkeeperLogs {
-    /// The node's log tier. `limits.quiet_ms` must be the keepers' own `q`.
-    pub fn connect(identity: &NodeIdentity, registers: &Registers, keepers: Vec<KeeperEndpoint>, limits: LogLimits) -> Result<Arc<Self>> {
-        let transport = logkeeper::connect(identity, &keepers).map_err(tier_error)?;
+    /// The node's log tier, placing segments on the keepers its cell's hints advertise. `limits.quiet_ms` must be the
+    /// keepers' own `q`. It reads the hints once before it returns, and [`LogkeeperLogs::run_keepers`] keeps them fresh.
+    pub async fn connect(identity: &NodeIdentity, registers: &Registers, limits: LogLimits) -> Result<Arc<Self>> {
+        let discovery = Arc::new(HintDiscovery::default());
+        let transport = logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
-        let members = keepers.into_iter().map(|endpoint| endpoint.member).collect();
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        Self::over(identity, transport, port, registers, members, limits, logkeeper::ca_verifier(identity.trust()))
+        let logs = Self::over(identity, transport, discovery, port, registers, Vec::new(), limits, logkeeper::ca_verifier(identity.trust()))?;
+        if let Err(error) = logs.refresh_keepers().await {
+            tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
+        }
+        Ok(logs)
+    }
+
+    /// Re-reads the cell's keeper hints: the transport dials what they name, and new segments go on the eligible ones.
+    /// Returns how many are eligible.
+    pub async fn refresh_keepers(&self) -> Result<usize> {
+        let hints = keeper_hints(self.hints.as_ref(), &self.cell).await?;
+        let now = u64::try_from(rtdb_directory::now_ms()).unwrap_or(0);
+        let keepers = keeper_set(&hints, now);
+        let eligible = hints.iter().filter(|hint| hint.eligible(now)).count();
+        self.discovery.adopt(&hints);
+        self.tier.set_keepers(keepers);
+        Ok(eligible)
+    }
+
+    /// Refreshes the keeper hints every `every` until cancelled. A failed read keeps the last hints.
+    pub async fn run_keepers(self: Arc<Self>, every: Duration, cancellation: tokio_util::sync::CancellationToken) {
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = tokio::time::sleep(every) => {}
+            }
+            if let Err(error) = self.refresh_keepers().await {
+                tracing::warn!(code = %error.code, "The keeper hints could not be read; segments go on the last ones read");
+            }
+        }
     }
 
     /// The agent seals heads as `identity.key().digest()` and Logkeeper writes geneses as `port.key()`; a node whose
     /// two disagree would lose every head it won, so it refuses to start.
+    #[allow(clippy::too_many_arguments)]
     fn over(
         identity: &NodeIdentity,
         transport: Arc<dyn Transport>,
+        discovery: Arc<HintDiscovery>,
         port: Arc<dyn KeeperPort>,
         registers: &Registers,
         members: Vec<Member>,
@@ -103,6 +149,7 @@ impl LogkeeperLogs {
                 "The keepers' transport presents a key digest other than the node certificate's",
             ));
         }
+        let cell_name = identity.scope().cell.to_string();
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         // The floors this node attests are signed by its own cell-CA identity.
@@ -117,7 +164,7 @@ impl LogkeeperLogs {
         )
         .map_err(tier_error)?;
         tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
-        Ok(Arc::new(Self { tier, transport }))
+        Ok(Arc::new(Self { tier, transport, discovery, hints: Arc::clone(registers.store()), cell: cell_name }))
     }
 
     /// SPEC P6: installs a renewed certificate into the keepers' transport, and into the identity floors are signed
@@ -132,6 +179,31 @@ impl LogkeeperLogs {
 impl Logs for LogkeeperLogs {
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
         Ok(self.tier.log(&pool_id(pool)?).map_err(tier_error)? as Arc<dyn Log>)
+    }
+}
+
+/// Every hint of `cell` in the registers store that decodes, live or not: one listing of the keys under
+/// `keeper/<cell>/`, then a read of each hint's.
+pub async fn keeper_hints(store: &dyn ConditionalStore, cell: &str) -> Result<Vec<KeeperHint>> {
+    let prefix = hint_prefix(cell);
+    let mut hints = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let keys = store.list(&prefix, after.as_deref(), HINT_PAGE).await?;
+        let full = keys.len() >= HINT_PAGE;
+        for key in &keys {
+            let zone = key.strip_prefix(&prefix).and_then(|rest| rest.split('/').next());
+            if zone.is_none_or(|zone| HINT_RESERVED.contains(&zone)) { continue; }
+            if let Some((bytes, _)) = store.get(key).await?
+                && let Some(hint) = KeeperHint::decode(&bytes)
+            {
+                hints.push(hint);
+            }
+        }
+        match keys.last() {
+            Some(last) if full => after = Some(last.clone()),
+            _ => return Ok(hints),
+        }
     }
 }
 
