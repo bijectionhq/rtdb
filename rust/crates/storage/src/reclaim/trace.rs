@@ -1,5 +1,6 @@
 use rtdb_reclaim::{
     Cuts, Epoch, Grant, Incarnation, LocalId, Name, Position, Settled, SourcePosition, Src,
+    erase::TerminalReadback,
 };
 use rtdb_types::{
     Result, dst_trace,
@@ -12,6 +13,12 @@ pub(super) enum CasChange {
     Session {
         session: Incarnation,
         transition: SessionTransition,
+    },
+    TerminalArm {
+        terminal: TerminalReadback,
+        attempt: u64,
+        deadline_micros: i64,
+        acknowledged: bool,
     },
     TrimReplica(Position),
     TrimSource {
@@ -65,6 +72,7 @@ impl CasChange {
         match self {
             Self::Other(label) => label,
             Self::Session { transition, .. } => transition.label(),
+            Self::TerminalArm { .. } => "erasure_disposal_arm",
             Self::TrimReplica(_) => "trim_replica",
             Self::TrimSource { .. } => "trim_source",
         }
@@ -72,7 +80,7 @@ impl CasChange {
 
     fn trim_fields(&self) -> Option<Value> {
         match self {
-            Self::Other(_) | Self::Session { .. } => None,
+            Self::Other(_) | Self::Session { .. } | Self::TerminalArm { .. } => None,
             Self::TrimReplica(through) => Some(json!({"replica": {"through": through}})),
             Self::TrimSource { source, through } => {
                 let identity = match source {
@@ -148,6 +156,23 @@ fn cas_fields(
                     "first": cuts.first(),
                     "last": cuts.last(),
                 })).collect::<Vec<_>>(),
+            });
+        }
+        if let CasChange::TerminalArm {
+            terminal,
+            attempt,
+            deadline_micros,
+            acknowledged,
+        } = &context.change
+        {
+            event["terminal"] = json!({
+                "incarnation": incarnation(terminal.incarnation),
+                "final_position": terminal.final_database_position,
+                "last_record_digest": dst_trace::hex(&terminal.last_record_digest),
+                "terminal_digest": dst_trace::hex(&terminal.terminal_digest),
+                "attempt": attempt,
+                "deadline_micros": deadline_micros,
+                "acknowledged": acknowledged,
             });
         }
         event["grants"] = json!(
@@ -365,6 +390,52 @@ mod tests {
             let event = cas_fields(Some(&context), 20, 21, &Ok(true));
             assert_eq!(event["change"], label);
             assert_eq!(event["trim"], expected);
+        }
+    }
+
+    #[test]
+    fn ledger_trace_terminal_arm_records_the_exact_replacement_and_acknowledgement() {
+        let database = Incarnation([4; 32]);
+        let identity = TerminalReadback {
+            incarnation: database,
+            final_database_position: 12,
+            last_record_digest: [5; 32],
+            terminal_digest: [6; 32],
+        };
+        for (acknowledged, expected, committed) in [(false, 19, true), (true, 20, false)] {
+            let context = CasObservation {
+                database,
+                epoch: Some(1),
+                head: 12,
+                change: CasChange::TerminalArm {
+                    terminal: identity,
+                    attempt: 9,
+                    deadline_micros: 123,
+                    acknowledged,
+                },
+                session: None,
+                grants: Vec::new(),
+            };
+            let event = cas_fields(Some(&context), expected, expected + 1, &Ok(committed));
+            assert_eq!(event["expected_revision"], expected);
+            assert_eq!(event["replacement_revision"], expected + 1);
+            assert_eq!(event["change"], "erasure_disposal_arm");
+            assert_eq!(
+                event["outcome"],
+                if committed { "committed" } else { "conflict" }
+            );
+            assert_eq!(
+                event["terminal"],
+                json!({
+                    "incarnation": "04".repeat(32),
+                    "final_position": 12,
+                    "last_record_digest": "05".repeat(32),
+                    "terminal_digest": "06".repeat(32),
+                    "attempt": 9,
+                    "deadline_micros": 123,
+                    "acknowledged": acknowledged,
+                })
+            );
         }
     }
 

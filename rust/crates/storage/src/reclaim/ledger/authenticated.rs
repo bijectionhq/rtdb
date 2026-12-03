@@ -350,18 +350,65 @@ impl ReclamationSnapshot {
     /// A birth and its prepared image must name the same generation.
     /// The preparation only computes bytes. Provider effects follow confirmed publication.
     pub(in crate::reclaim) async fn commit_erasure(
-        mut self,
+        self,
         epoch: Epoch,
         birth: Option<ErasureKeyBirth>,
         prepare: impl FnOnce(&State, &Bytes) -> Result<Bytes>,
     ) -> Result<CasOutcome> {
+        self.commit_erasure_change(epoch, birth, "erasure".into(), prepare)
+            .await
+    }
+
+    /// Commits erasure state with an observation checked against the prepared subrecord.
+    pub(in crate::reclaim) async fn commit_erasure_change(
+        mut self,
+        epoch: Epoch,
+        birth: Option<ErasureKeyBirth>,
+        change: CasChange,
+        prepare: impl FnOnce(&State, &Bytes) -> Result<Bytes>,
+    ) -> Result<CasOutcome> {
         self.state.require_installed(epoch).map_err(refused)?;
+        let arm = match (&change, &birth) {
+            (CasChange::Other("erasure"), _) => None,
+            (
+                CasChange::TerminalArm {
+                    terminal,
+                    attempt,
+                    deadline_micros,
+                    acknowledged,
+                },
+                None,
+            ) => Some((terminal, *attempt, *deadline_micros, *acknowledged)),
+            _ => {
+                return Err(invalid(
+                    "The change cannot accompany this erasure comparison",
+                ));
+            }
+        };
         let state = match birth {
             Some(birth) => birth.apply(self.state.clone(), epoch)?,
             None => self.state.clone(),
         };
         self.erasure = prepare(&self.state, &self.erasure)?;
-        self.cas(state, "erasure", &[]).await
+        if let Some((terminal, attempt, deadline_micros, acknowledged)) = arm {
+            let state = self.erasure_state(self.state.database())?;
+            let arm = state
+                .erasure_image()
+                .disposal
+                .ok_or_else(|| invalid("The prepared erasure subrecord has no terminal arm"))?;
+            let recorded = (
+                &arm.terminal,
+                arm.deadline.attempt,
+                arm.deadline.due_micros,
+                arm.deadline.acknowledged,
+            );
+            if recorded != (terminal, attempt, deadline_micros, acknowledged) {
+                return Err(invalid(
+                    "The terminal observation differs from its erasure arm",
+                ));
+            }
+        }
+        self.cas(state, change, &[]).await
     }
 
     /// Derives and commits the clip and erasure subrecord from this snapshot.
@@ -2069,6 +2116,99 @@ mod tests {
             Err(Error::MissingObject(_))
         ));
         assert_eq!(granted.get(&kept.key().unwrap()).await.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn ledger_terminal_arm_emits_only_the_prepared_ledger_record() {
+        use rtdb_reclaim::erase::{
+            Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureProfile, ErasureState,
+            TerminalReadback, arm_disposal, disposal_inventory,
+        };
+
+        let database = Incarnation([19; 32]);
+        let ledger = ReclamationLedger::new(
+            Ledger::memory(),
+            database,
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        );
+        let initial = ErasureState::new(database, 1, ErasureProfile::Qualified);
+        ledger
+            .initialize_with_erasure(
+                1,
+                Some(ErasureKeyBirth {
+                    producer: database,
+                    generation: 1,
+                }),
+                encode_erasure_state(&initial).unwrap(),
+            )
+            .await
+            .unwrap();
+        ledger
+            .read()
+            .await
+            .unwrap()
+            .advance_head(1, 3, &EmptyEdges)
+            .await
+            .unwrap();
+        let plan = disposal_inventory(2, [1], |_| Default::default());
+        let op = plan.disposal_op::<()>(database, |_| [6; 32]);
+        let receipt = DisposalRecord::from_readback(plan, 3, [7; 32], &op, |_| [6; 32]).unwrap();
+        let terminal = TerminalReadback {
+            incarnation: database,
+            final_database_position: 3,
+            last_record_digest: [7; 32],
+            terminal_digest: [9; 32],
+        };
+        let Arm::Propose { next, .. } = arm_disposal(
+            &initial,
+            receipt,
+            terminal,
+            ArmSample {
+                wall_micros: 10_000_000,
+                monotonic_ns: 500,
+            },
+            ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap(),
+        )
+        .unwrap() else {
+            panic!("a new disposal arm must propose a deadline");
+        };
+        let arm = next.erasure_image().disposal.unwrap();
+        let change = |acknowledged| CasChange::TerminalArm {
+            terminal,
+            attempt: arm.deadline.attempt,
+            deadline_micros: arm.deadline.due_micros,
+            acknowledged,
+        };
+
+        let before = ledger.read().await.unwrap();
+        let revision = before.revision();
+        assert!(
+            before
+                .commit_erasure_change(1, None, change(true), |_, _| encode_erasure_state(&next),)
+                .await
+                .is_err()
+        );
+        let before = ledger.read().await.unwrap();
+        assert_eq!(before.revision(), revision);
+        assert!(before.erasure_state(database).unwrap().disposal().is_none());
+        assert_eq!(
+            before
+                .commit_erasure_change(1, None, change(false), |_, _| encode_erasure_state(&next),)
+                .await
+                .unwrap(),
+            CasOutcome::Committed {
+                revision: revision + 1
+            },
+        );
+        assert_eq!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .erasure_state(database)
+                .unwrap(),
+            next
+        );
     }
 
     #[tokio::test]
