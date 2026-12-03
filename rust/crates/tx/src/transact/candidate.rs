@@ -4,6 +4,8 @@ use super::holder::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOA
 use super::state::{Rows, View, current_generation};
 use super::*;
 
+mod tally;
+
 /// The entity's versions this arm wrote, newest first; an erase hides everything before it.
 #[derive(Default)]
 struct Own {
@@ -23,6 +25,8 @@ pub(super) struct Candidate<'a> {
     pub(super) terms_time: Option<Timestamp>,
     affected_labels: BTreeSet<Vec<u8>>,
     single_label: bool,
+    /// The history each tallied row had before its first write since the last fold of the tallies.
+    before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
 }
 
 impl Rows for Candidate<'_> {
@@ -80,7 +84,7 @@ impl<'a> Candidate<'a> {
         Ok(Self {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
-            affected_labels: BTreeSet::new(), single_label: false,
+            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(),
         })
     }
 
@@ -137,11 +141,12 @@ impl<'a> Candidate<'a> {
                                 .map(<[u8]>::to_vec).collect();
                             self.authorize_labels(&definition, labels)?;
                         }
-                        self.erase(table, id);
+                        self.erase(table, id)?;
                     }
                 }
                 Op::Declare { table, change } => {
                     self.require_unrestricted()?;
+                    self.fold_tallies()?;
                     self.declare(table, change)?;
                 }
                 Op::Fork { .. } | Op::Renew { .. } | Op::Merge { .. } | Op::DropBranch { .. }
@@ -200,7 +205,7 @@ impl<'a> Candidate<'a> {
                 }
             }
         }
-        Ok(())
+        self.fold_tallies()
     }
 
     fn place_custody_row(&mut self, table: &TableRef, row: &Row, placement: &CustodyPlacement, request_key: &[u8]) -> Result<()> {
@@ -286,6 +291,7 @@ impl<'a> Candidate<'a> {
 
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.
     fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, put: Option<(StructFields<Value>, Option<Timestamp>)>) -> Result<()> {
+        self.remember(table, &id)?;
         let system_from = self.cut.system_time;
         let mut writes = Vec::new();
         match put {
@@ -312,12 +318,14 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn erase(&mut self, table: &TableRef, id: &EntityId) {
+    fn erase(&mut self, table: &TableRef, id: &EntityId) -> Result<()> {
+        self.remember(table, id)?;
         let own = self.own(table, id);
         own.erased = true;
         own.versions.clear();
         self.effects.push(Effect::Erase { table: table.clone(), id: id.clone() });
         self.touched.insert(table.clone());
+        Ok(())
     }
 
     fn present(&self, table: &TableRef, id: &EntityId, valid: Interval) -> Result<bool> {

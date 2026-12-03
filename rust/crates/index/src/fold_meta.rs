@@ -20,6 +20,7 @@ mod custody_transfer;
 mod schema;
 mod scoped_hold;
 mod store_floor;
+mod store_sizes;
 pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation};
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
@@ -27,7 +28,7 @@ pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use scoped_hold::{ScopedHold, ScopedHoldCommand};
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
-use crate::store::StoreWriterState;
+use crate::store::{StoreWriterState, sizes::{SizeBalance, SizeBucket, SizeDelta}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -201,6 +202,7 @@ pub struct FoldMetaLimits {
     pub scoped_holds: usize,
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
+    pub store_size_buckets: usize,
 }
 
 impl Default for FoldMetaLimits {
@@ -208,7 +210,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
-            attached_databases: 1024,
+            attached_databases: 1024, store_size_buckets: 65_536,
         }
     }
 }
@@ -236,6 +238,8 @@ pub enum FoldMetaEffect {
     AttachDatabase { name: String, config: AttachedConfig },
     /// Detaches the secondary database attached under `name`.
     DetachDatabase { name: String },
+    /// What one transaction's writes did to a bucket of the ordered store's byte balances.
+    StoreSize { bucket: SizeBucket, delta: SizeDelta },
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -303,6 +307,8 @@ pub struct FoldMeta {
     /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_format")]
     format_floor: u32,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    store_sizes: Map<SizeBucket, SizeBalance>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -315,7 +321,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, store_sizes: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -400,6 +406,7 @@ impl FoldMeta {
                         .with_context("db-name", Value::Utf8(name)));
                 }
             }
+            FoldMetaEffect::StoreSize { bucket, delta } => self.apply_store_size(bucket, delta)?,
         }
         Ok(())
     }
@@ -416,6 +423,7 @@ impl FoldMeta {
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
+            ("store-size-buckets", self.store_sizes.len() > limits.store_size_buckets),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))

@@ -230,6 +230,11 @@ impl Effect {
     }
 
     pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. }) }
+
+    /// Whether it is fold state its record's row writes moved, rather than a change of its own.
+    pub(crate) fn is_tally(&self) -> bool {
+        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. }))
+    }
 }
 
 /// The staged write of one record and the metadata after it.

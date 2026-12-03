@@ -756,9 +756,10 @@ impl ResolvedTransact {
         }).collect()
     }
 
-    /// Whether it changes anything other than individual rows: an erase or a fold metadata effect.
+    /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect other than the
+    /// tallies its row writes moved.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)) && !effect.is_tally())
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

@@ -686,14 +686,10 @@ pub trait ServingDriver: Send + Sync {
     ) -> Result<ChangePage>;
 }
 
-/// The byte balances of the whole store at the head, read in one range bounded by `STORE_PAGE_READ_BYTES`.
-pub(crate) async fn store_size_snapshot(head: &HeadState, storage: &Arc<BufferPool>) -> Result<StorageSizes> {
+/// The byte balances of the whole store at the head, as the fold keeps them.
+pub(crate) async fn store_size_snapshot(head: &HeadState, _storage: &Arc<BufferPool>) -> Result<StorageSizes> {
     require_unlabelled_store(&head.meta)?;
-    let cut = head.cut();
-    let whole = KeyRange { start: Vec::new(), end: None };
-    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: Vec::new(), hi: Vec::new() };
-    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
-    StoreView::new(&reads, &head.meta, cut).storage_sizes(&whole)
+    Ok(StorageSizes::of(&head.meta))
 }
 
 /// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.

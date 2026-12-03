@@ -113,6 +113,7 @@ impl<'a> ReceiptPoint<'a> {
     fn check_effects(&self, effects: &[Effect], consuming: bool) -> Result<()> {
         let mut writes = 0;
         for effect in effects {
+            if effect.is_tally() { continue; }
             let Some((table, id)) = effect.row_key() else { return Err(appointment_invalid()); };
             if table != self.table || &id != self.id { continue; }
             match effect {
