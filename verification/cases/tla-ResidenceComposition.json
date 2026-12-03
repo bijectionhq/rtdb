@@ -134,7 +134,7 @@
       "violation": "DistinctNamingEpoch"
     },
     {
-      "config": "verification/tla/RTDBReclaim-authority-composition-floor-ignores-transport.cfg",
+      "config": "verification/tla/RTDBReclaim-authority-composition-ignore-held-readers.cfg",
       "order": 941,
       "name": "tlc-residence-ignore-floor-readers",
       "violation": "FloorKeepsHeldCatalogs"
