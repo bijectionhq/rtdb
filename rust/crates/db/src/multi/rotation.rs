@@ -3,8 +3,8 @@ use rtdb_store::{ErasurePlan, Retirement};
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
 use super::{
-    Anomaly, AnomalyCategory, Lease, Lsn, MultiDatabase, Record, Result, Timestamp, erasure_pending, flush::Trigger,
-    next, no_writer,
+    Anomaly, AnomalyCategory, Tenure, Lsn, MultiDatabase, Record, Result, Timestamp, erasure_pending,
+    no_writer,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,7 +29,7 @@ impl ArmedRotation {
 }
 
 impl MultiDatabase {
-    pub(super) async fn check_erase_storage(&self, _lease: Lease) -> Result<()> {
+    pub(super) async fn check_erase_storage(&self, _tenure: Tenure) -> Result<()> {
         self.require_destroyed_generation()
     }
 
@@ -57,30 +57,16 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
-    /// Parks the head, then announces the parked root again in a new key generation, so no live row or retained batch needs the retiring key.
+    /// Finishes a rotation already in the journal. A new rotation refuses: the retiring generation can be armed and
+    /// destroyed only under a reclamation grant, which is not wired yet.
     pub async fn rotate_keys(&mut self) -> Result<RotationReceipt> {
-        if self.activation_required() {
-            return Err(activation_effects_unavailable());
-        }
         Box::pin(async move {
-        self.refresh().await?;
-        let lease = self.authority()?;
-        if self.state().rotation.is_some() {
-            return self
-                .finish_key_rotation()
-                .await?
-                .ok_or_else(missing_rotation);
-        }
-        while self.flush_as(lease, Trigger::Park).await?.is_some() {}
-        let (_, newest) = self.state().announces.clone().ok_or_else(|| rotation_busy("The database has no announced root to rotate under"))?;
-        let cut = next(self.state().head)?;
-        let plan = self.rotation_plan(self.state().generation, cut)?;
-        let generation = plan.next_generation();
-        self.stream.kms.create(generation).await?;
-        self.append_control_in_generation(lease, generation.number, Record::Announce(newest.announce)).await?;
-        self.finish_key_rotation()
-            .await?
-            .ok_or_else(missing_rotation)
+            self.refresh().await?;
+            self.authority()?;
+            if self.state().rotation.is_none() {
+                return Err(rtdb_store::retirement_unsupported());
+            }
+            self.finish_key_rotation().await?.ok_or_else(missing_rotation)
         }).await
     }
 
@@ -89,10 +75,7 @@ impl MultiDatabase {
         let Some(rotation) = self.state().rotation else {
             return Ok(None);
         };
-        if self.activation_required() {
-            return Err(activation_effects_unavailable());
-        }
-        let lease = self.authority()?;
+        let tenure = self.authority()?;
         let plan = self.rotation_plan(
             rotation
                 .generation
@@ -102,7 +85,7 @@ impl MultiDatabase {
         )?;
         if !rotation.committed {
             self.append_control(
-                lease,
+                tenure,
                 Record::KeyRotate {
                     generation: rotation.generation,
                     at: rotation.cut.0,
@@ -110,7 +93,7 @@ impl MultiDatabase {
             )
             .await?;
         }
-        let kms = self.stream.kms.clone();
+        let keys = self.stream.keys.clone();
         let mut armed = match self
             .writer
             .as_ref()
@@ -132,7 +115,7 @@ impl MultiDatabase {
                         // before arming the KMS so successors use the original deadline.
                         let observed_at = self.upper();
                         let retirement = plan.retirement(observed_at)?;
-                        self.append_control(lease, Record::KeyRetirement {
+                        self.append_control(tenure, Record::KeyRetirement {
                             generation: rotation.generation,
                             rotation_lsn: plan.rotation_lsn(),
                             observed_at,
@@ -142,11 +125,11 @@ impl MultiDatabase {
                         (observed_at, retirement)
                     }
                 };
-                self.require_authority(lease)?;
-                self.token_keys.install(kms.as_ref(), rotation.generation).await?;
-                retirement.arm(kms.as_ref()).await?;
+                self.require_authority(tenure)?;
+                self.token_keys.install(&keys, rotation.generation).await?;
+                retirement.arm(&keys).await?;
                 if !rotation.retirement_armed {
-                    self.append_control(lease, Record::KeyRetirement {
+                    self.append_control(tenure, Record::KeyRetirement {
                         generation: rotation.generation,
                         rotation_lsn: plan.rotation_lsn(),
                         observed_at,
@@ -154,7 +137,7 @@ impl MultiDatabase {
                         armed: true,
                     }).await?;
                 }
-                self.trim_to_recovery_roots(lease).await?;
+                self.trim_to_recovery_roots(tenure).await?;
                 let armed = ArmedRotation {
                     cut: rotation.cut,
                     retirement,
@@ -165,7 +148,7 @@ impl MultiDatabase {
             }
         };
         if !armed.destroyed && (self.clock)().0 >= armed.retirement.unreadable_by() {
-            armed.retirement.destroy(kms.as_ref()).await?;
+            armed.retirement.destroy(&keys).await?;
             armed.destroyed = true;
             self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
         }
@@ -218,7 +201,7 @@ impl MultiDatabase {
                 number: old,
             },
             cut.0,
-            self.options.lease_micros as u64,
+            self.stream.quiet_micros(),
             self.options.drift_micros as u64,
         )
     }
@@ -232,12 +215,5 @@ fn missing_rotation() -> Anomaly {
     Anomaly::fault(
         "rtdb/key-rotation",
         "The expected key rotation is absent from the applied prefix",
-    )
-}
-
-fn activation_effects_unavailable() -> Anomaly {
-    Anomaly::unsupported(
-        "rtdb/activation-effects",
-        "Key rotation requires an effect provider commissioned for database activation",
     )
 }

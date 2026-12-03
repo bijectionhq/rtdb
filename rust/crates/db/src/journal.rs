@@ -1,15 +1,16 @@
+//! The database's journal: one Logkeeper log, reached through the `LogHandle` its residence was given.
+//! Authority over the log is the Writer tenure the control plane claimed at `epoch`; the keepers fence every append
+//! and trim under a lower one, so nothing here checks it again.
+
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_crypt::{Context, Generation, Kms};
+use rtdb_crypt::Context;
 use rtdb_format::journal::Record;
-use rtdb_stream_journal::{Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, OrderedWriterCut, Page, Result as JournalResult, RetainedPrefix, StreamId, StreamJournal, VerifiedLeaf, GrantChange, GrantOutcome};
-use rtdb_tx::transact::TransactionRecord;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
-use sha2::{Digest, Sha256};
+use rtdb_stream_journal::{Epoch, HeadLin, JournalError, LogHandle, Lsn, Page, Result as JournalResult, StreamId};
+use rtdb_store::DatabaseKeys;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
-
-use crate::{ActivationScope, ServingPermit, commissioning};
 
 const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
@@ -18,136 +19,25 @@ const APPEND_BYTES: usize = 4 * 1024 * 1024;
 mod record_frame;
 pub(crate) mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
-/// How long a commissioner waits for the winner of a commissioning race.
-const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
-/// Bounds Logkeeper's 280-byte timed evidence envelope, which ordinary reads strip.
-const TIMED_EVIDENCE_CHARGE: u64 = 512;
 
-pub const RETAINED_RECORD_CHARGE_UPPER_BOUND: u64 =
-    rtdb_stream_journal::RECORD_FRAME_BYTES + TIMED_EVIDENCE_CHARGE;
-
-pub(crate) fn retained_charge(payload_len: usize, timed: bool) -> u64 {
-    (payload_len.max(1) as u64).saturating_add(if timed { TIMED_EVIDENCE_CHARGE } else { 0 })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimedOriginal {
-    pub stream: StreamId,
-    pub epoch: Epoch,
-    pub at: Lsn,
-    pub payload_sha256: [u8; 32],
-    pub cutoff: TimedJournalCutoff,
-}
-
-impl TimedOriginal {
-    fn history_request(self) -> rtdb_stream_journal::history::TimedOriginal {
-        rtdb_stream_journal::history::TimedOriginal {
-            stream: self.stream,
-            epoch: self.epoch,
-            at: self.at,
-            payload_sha256: self.payload_sha256,
-            exclusive_cutoff_micros: self.cutoff.before().0,
-            receiver_certificate_sha256: self.cutoff.certificate_sha256(),
-        }
-    }
-}
-
-/// The immutable journal bytes named by a timed append commitment.
-pub(crate) struct PreparedTimedAppend {
-    original: TimedOriginal,
-    payload: Bytes,
-}
-
-impl PreparedTimedAppend {
-    pub(crate) fn commitment(&self) -> TimedOriginal {
-        self.original
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.payload.len()
-    }
-
-    pub(crate) fn retained_charge(&self) -> u64 {
-        retained_charge(self.len(), true)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimedOriginalProof {
-    pub original: TimedOriginal,
-    pub quorum_sync_at: Timestamp,
-    pub evidence_sha256: [u8; 32],
-}
-
-impl TimedOriginalProof {
-    fn from_history(
-        journal: &StreamJournal, inclusion: &HistoryInclusion, original: TimedOriginal,
-    ) -> JournalResult<Self> {
-        let leaf = inclusion.verify(journal.anchor()).map_err(|_| JournalError::Corrupted)?;
-        Self::from_verified_leaf(leaf, original)
-    }
-
-    pub(crate) fn from_archive(archive: &HistoryArchive, original: TimedOriginal) -> JournalResult<Self> {
-        let leaf = archive.leaf(original.at).map_err(|_| JournalError::Corrupted)?;
-        Self::from_verified_leaf(leaf, original)
-    }
-
-    fn from_verified_leaf(leaf: VerifiedLeaf, original: TimedOriginal) -> JournalResult<Self> {
-        let timing = leaf.timing.ok_or(JournalError::Corrupted)?;
-        let actual = TimedOriginal {
-            stream: leaf.stream,
-            epoch: leaf.writer_epoch,
-            at: leaf.at,
-            payload_sha256: leaf.payload_sha256,
-            cutoff: TimedJournalCutoff::new(Timestamp(timing.exclusive_cutoff_micros), timing.receiver_certificate_sha256)
-                .map_err(|_| JournalError::Corrupted)?,
-        };
-        let proof = Self { original: actual, quorum_sync_at: Timestamp(timing.quorum_sync_upper_micros),
-            evidence_sha256: timing.evidence_sha256 };
-        proof.verify_exact(original).map_err(|_| JournalError::Corrupted)?;
-        Ok(proof)
-    }
-
-    pub(crate) fn verify_exact(self, original: TimedOriginal) -> Result<()> {
-        if self.original != original || self.evidence_sha256 == [0; 32]
-            || self.quorum_sync_at.0 <= 0 || self.quorum_sync_at >= original.cutoff.before()
-        {
-            return Err(Anomaly::fault("rtdb/timed-original-proof", "The provider returned a different timed original quorum proof"));
-        }
-        Ok(())
-    }
+pub(crate) fn retained_charge(payload_len: usize) -> u64 {
+    payload_len.max(1) as u64
 }
 
 #[derive(Clone)]
 pub(crate) struct Stream {
     pub(crate) database: Uuid,
-    /// The journal stream holding the database, as its root-stream binding
-    /// recorded it.
     pub(crate) id: StreamId,
-    journal: Arc<dyn Journal>,
-    genesis: Option<Genesis>,
-    pub(crate) history: Option<Arc<StreamJournal>>,
-    /// Verified history replayed by retirement inspection.
-    pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
-    pub(crate) ordered_writer_grants: bool,
-    protected_journal: Arc<tokio::sync::OnceCell<()>>,
-    pub(crate) stream_quota_bytes: Option<u64>,
-    pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
-    pub(crate) activation_scope: Option<ActivationScope>,
-    pub(crate) kms: Arc<dyn Kms>,
+    /// None for a scratch residence that reads only what storage holds.
+    log: Option<LogHandle>,
+    pub(crate) keys: DatabaseKeys,
     tail: Arc<TailPoll>,
-}
-
-pub(crate) struct JournalAck<T> {
-    pub(crate) value: T,
-    pub(crate) permit: Option<ServingPermit>,
 }
 
 /// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root.
 pub(crate) struct CertifiedAnnounce {
     stream_id: StreamId,
     through: Lsn,
-    root: Lsn,
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter
@@ -182,246 +72,50 @@ pub(crate) struct Entry {
 }
 
 impl Stream {
-    pub(crate) fn new(database: Uuid, id: StreamId, journal: Arc<dyn Journal>, kms: Arc<dyn Kms>) -> Self {
-        Self {
-            database,
-            id,
-            journal,
-            genesis: None,
-            history: None,
-            verified_archive: None,
-            ordered_writer_grants: false,
-            protected_journal: Arc::default(),
-            stream_quota_bytes: None,
-            serving_authority: None,
-            activation_scope: None,
-            kms,
-            tail: Arc::default(),
-        }
+    pub(crate) fn new(database: Uuid, id: StreamId, log: Option<LogHandle>, keys: DatabaseKeys) -> Self {
+        Self { database, id, log, keys, tail: Arc::default() }
     }
 
-    pub(crate) fn with_genesis(mut self, genesis: Genesis) -> Result<Self> {
-        if genesis.stream_id() != self.id {
-            return Err(Anomaly::incorrect("rtdb/journal-stream-genesis", "The journal genesis names a different stream"));
-        }
-        self.genesis = Some(genesis);
-        Ok(self)
+    fn log(&self) -> JournalResult<&LogHandle> {
+        self.log.as_ref().ok_or(JournalError::Unavailable)
     }
 
-    pub(crate) fn with_history(mut self, journal: Arc<StreamJournal>) -> Self {
-        self.journal = journal.clone();
-        self.stream_quota_bytes = Some(journal.stream_quota_bytes());
-        self.history = Some(journal);
-        self.protected_journal = Arc::default();
-        self
+    pub(crate) fn handle(&self) -> Option<&LogHandle> { self.log.as_ref() }
+
+    /// The cell's floor on a log's quiet time: how long a fenced holder can go on acting before a successor claims.
+    pub(crate) fn quiet_micros(&self) -> u64 {
+        self.log.as_ref().map_or(0, |log| log.keepers().limits().q_cell_ms.saturating_mul(1000))
     }
 
-    pub(crate) async fn require_protected_journal(&self) -> Result<()> {
-        self.protected_journal.get_or_try_init(|| async {
-            let journal = self.history.as_ref().ok_or_else(|| Anomaly::incorrect(
-                "rtdb/replay-custody", "Replicated replay requires signed journal placement",
-            ))?;
-            journal.verified_failure_domains(self.id).await.map_err(journal_error)?;
-            Ok(())
-        }).await.copied()
+    /// The retained bytes the cell lets one log hold.
+    pub(crate) fn quota_bytes(&self) -> Option<u64> {
+        self.log.as_ref().map(|log| log.keepers().limits().quota_bytes)
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_test_journal(&mut self, journal: Arc<dyn Journal>) {
-        self.journal = journal;
+    /// Creates the first key generation; idempotent, so every residence of the incarnation runs it.
+    pub(crate) async fn create_keys(&self) -> Result<()> {
+        self.keys.create(1).await
     }
 
-    pub(crate) fn configured_timed_original_capacity(&self) -> Option<usize> {
-        self.history.as_ref()?.maximum_timed_original_bytes()
+    /// The linearizable head.
+    pub(crate) async fn head(&self) -> JournalResult<Lsn> {
+        self.head_lin().await.map(|head| head.head)
     }
 
-    pub(crate) async fn timed_original_capacity(&self) -> Result<Option<usize>> {
-        if let Some(history) = &self.history {
-            return history.timed_original_capacity(self.id).await.map_err(journal_error);
-        }
-        Ok(None)
-    }
-
-    fn timed_original(&self, at: Lsn, epoch: Epoch, payload: &[u8], cutoff: TimedJournalCutoff) -> TimedOriginal {
-        TimedOriginal { stream: self.id, epoch, at, payload_sha256: Sha256::digest(payload).into(), cutoff }
-    }
-
-    pub(crate) async fn create(&self) -> Result<()> {
-        self.kms
-            .create(Generation {
-                database: self.database,
-                number: 1,
-            })
-            .await?;
-        if let Some(genesis) = &self.genesis {
-            if self.journal.create(genesis.clone()).await.map_err(journal_error)? != self.id {
-                return Err(journal_error(JournalError::Corrupted));
-            }
-        } else {
-            self.journal.head(self.id).await.map_err(journal_error)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn head(&self) -> Result<Lsn> {
-        self.journal.head(self.id).await.map_err(journal_error)
-    }
-
-    pub(crate) async fn check_commissioning(&self, head: Lsn) -> Result<()> {
-        let mut head = head;
-        for _ in 0..4 {
-            let page = match self.page(head, 1, Duration::ZERO).await {
-                Ok(page) => page,
-                Err(JournalError::Trimmed { .. }) => {
-                    head = self.head().await?;
-                    continue;
-                }
-                Err(error) => return Err(journal_error(error)),
-            };
-            let Some((at, bytes)) = page.records.first().filter(|(at, _)| *at == head) else {
-                return Err(journal_error(JournalError::Unavailable));
-            };
-            self.decode_unproven(*at, bytes).await?;
-            return Ok(());
-        }
-        Err(journal_error(JournalError::Unavailable))
-    }
-
-    /// Commits the scope as LSN 1, under `seal(1)`, before a new incarnation
-    /// can acquire an application writer. Racing commissioners seal epoch 1
-    /// once: the loser is fenced and finds the winner's record.
-    pub(crate) async fn commission(&self) -> Result<()> {
-        if self.activation_scope.is_none() {
-            return Ok(());
-        }
-        let epoch = Epoch(1);
-        for _ in 0..8 {
-            let head = self.head().await?;
-            if head != Lsn(0) {
-                return self.check_commissioning(head).await;
-            }
-            match self.journal.seal(self.id, epoch).await {
-                Ok(Lsn(0)) => (),
-                Ok(sealed) => return self.check_commissioning(sealed).await,
-                Err(JournalError::Fenced { .. }) => {
-                    tokio::time::sleep(COMMISSIONING_WAIT).await;
-                    continue;
-                }
-                Err(error) => return Err(journal_error(error)),
-            }
-            let first = Lsn(1);
-            let entry = Entry { epoch, generation: 1, record: Record::Commissioned };
-            let bytes = self.encode(first, &entry).await?;
-            match self.journal.append(self.id, epoch, first, vec![bytes]).await {
-                Ok(at) if at == first => return Ok(()),
-                Ok(_) => return Err(journal_error(JournalError::Unavailable)),
-                Err(JournalError::Fenced { .. }) => tokio::time::sleep(COMMISSIONING_WAIT).await,
-                Err(JournalError::Conflict { head }) if head != Lsn(0) => {
-                    return self.check_commissioning(head).await;
-                }
-                Err(error) => return Err(journal_error(error)),
-            }
-        }
-        Err(journal_error(JournalError::Unavailable))
-    }
-
-    pub(crate) async fn require_serving(&self) -> Result<()> {
-        self.serving_permit().await.map(drop)
-    }
-
-    async fn serving_permit(&self) -> Result<Option<ServingPermit>> {
-        let Some(authority) = &self.serving_authority else { return Ok(None) };
-        let permit = authority.acquire().await?;
-        permit.check()?;
-        Ok(Some(permit))
-    }
-
-    async fn mutation_permit(&self) -> JournalResult<Option<ServingPermit>> {
-        let started = self.serving_authority.as_ref().map(|_| std::time::Instant::now());
-        let acquired = self.serving_permit().await;
-        if let Some(started) = started {
-            tracing::debug!(database = %self.database, stream = ?self.id,
-                elapsed_micros = started.elapsed().as_micros(),
-                refusal = acquired.as_ref().err().map(|error| error.code.as_str()), "Acquired journal mutation serving permit");
-        }
-        acquired.map_err(|_| JournalError::Unavailable)
-    }
-
-    async fn authorize_mutation(&self) -> JournalResult<()> {
-        self.mutation_permit().await.map(drop)
-    }
-
-    /// Fences every lower epoch and returns the sealed head.
-    pub(crate) async fn seal(&self, epoch: Epoch) -> JournalResult<Lsn> {
-        self.authorize_mutation().await?;
-        self.journal.seal(self.id, epoch).await
-    }
-
-    pub(crate) async fn stabilize_writer_grant(&self) -> JournalResult<OrderedWriterCut> {
-        let permit = self.mutation_permit().await?;
-        let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
-        let cut = history.stabilize_writer_grant(self.id).await?;
-        if let Some(permit) = permit { permit.check().map_err(|_| JournalError::Unavailable)?; }
-        Ok(cut)
-    }
-
-    pub(crate) async fn change_writer_grant(&self, cut: &OrderedWriterCut, operation: u128, change: GrantChange) -> JournalResult<GrantOutcome> {
-        let permit = self.mutation_permit().await?;
-        let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
-        let outcome = history.change_writer_grant(cut, operation, change).await?;
-        if let Some(permit) = permit { permit.check().map_err(|_| JournalError::Unavailable)?; }
-        Ok(outcome)
-    }
-
-    pub(crate) async fn confirm_writer_head(&self, epoch: Epoch) -> JournalResult<Lsn> {
-        self.authorize_mutation().await?;
-        match &self.history {
-            Some(history) => history.confirm_writer_head(self.id, epoch).await,
-            None => self.journal.seal(self.id, epoch).await,
-        }
+    pub(crate) async fn head_lin(&self) -> JournalResult<HeadLin> {
+        self.log()?.head_lin().await
     }
 
     pub(crate) async fn read(&self, from: Lsn) -> JournalResult<Page> {
-        let page = self.page(from, PAGE_SIZE, Duration::ZERO).await?;
-        // Materialized archive pages have already been checked against the archive.
-        if let (Some(_), Some(archive)) = (&self.history, &self.verified_archive) {
-            if page.head != archive.end() {
-                return Err(JournalError::Corrupted);
-            }
-            for (at, bytes) in &page.records {
-                let leaf = archive.leaf(*at).map_err(|_| JournalError::Corrupted)?;
-                if leaf.stream != self.id || leaf.at != *at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes)) {
-                    return Err(JournalError::Corrupted);
-                }
-            }
-        }
-        Ok(page)
+        self.page(from, PAGE_SIZE, Duration::ZERO).await
     }
 
-    pub(crate) async fn retained_prefix(&self) -> JournalResult<Option<RetainedPrefix>> {
-        if let Some(journal) = &self.history
-            && self.verified_archive.is_none()
-        {
-            return journal.retained_prefix(self.id).await.map(Some);
-        }
-        Ok(None)
-    }
-
-    pub(crate) async fn published_prefix(&self) -> JournalResult<Option<RetainedPrefix>> {
-        if let Some(journal) = &self.history
-            && self.verified_archive.is_none()
-        {
-            return journal.published_prefix(self.id).await.map(Some);
-        }
-        Ok(None)
-    }
-
-    pub(crate) async fn read_record(&self, announced: Lsn) -> JournalResult<Page> {
-        self.page(announced, 1, Duration::ZERO).await
+    pub(crate) async fn read_record(&self, at: Lsn) -> JournalResult<Page> {
+        self.page(at, 1, Duration::ZERO).await
     }
 
     async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
-        self.journal.read(self.id, from, limit, wait).await
+        self.log()?.read(from, limit, wait).await
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
@@ -477,103 +171,44 @@ impl Stream {
                 return Err(journal_error(JournalError::Unavailable));
             }
             let [(read, bytes)] = page.records.as_slice() else { return Err(invalid()); };
-            if *read != at || page.floor > at
-                || !matches!(self.decode_unproven(at, bytes).await?.record, Record::Announce(_))
-            {
+            if *read != at || page.floor > at || !matches!(self.decode(at, bytes).await?.record, Record::Announce(_)) {
                 return Err(invalid());
             }
         }
-        Ok(CertifiedAnnounce { stream_id: self.id, through, root })
+        Ok(CertifiedAnnounce { stream_id: self.id, through })
     }
 
-    /// Discards records through the certified position. Only the sealed
-    /// epoch may trim.
+    /// Discards records through the certified position, under the tenure at `epoch`.
     pub(crate) async fn trim(&self, epoch: Epoch, certified: CertifiedAnnounce) -> JournalResult<()> {
         if certified.stream_id != self.id {
             return Err(JournalError::Corrupted);
         }
-        self.authorize_mutation().await?;
-        if let Some(journal) = &self.history {
-            return journal.trim_with_checkpoint(self.id, epoch, certified.through, certified.root).await;
-        }
-        self.journal.trim(self.id, epoch, certified.through).await
+        self.log()?.trim(epoch, certified.through).await
     }
 
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<Bytes> {
         let record = pack_record(&entry.record)?;
-        let plaintext = commissioning::encode_entry(self.activation_scope, entry.epoch.0, &record);
-        let generation = Generation {
-            database: self.database,
-            number: entry.generation,
-        };
+        let plaintext = encode_entry(entry.epoch.0, &record);
         let context = Context::Journal { lsn: lsn.0 };
-        Ok(
-            rtdb_crypt::seal(self.kms.as_ref(), generation, context, &plaintext)
-                .await?
-                .into(),
-        )
-    }
-
-    pub(crate) async fn prepare_timed_append(&self, lsn: Lsn, entry: &Entry, cutoff: TimedJournalCutoff) -> Result<PreparedTimedAppend> {
-        let payload = self.encode(lsn, entry).await?;
-        let original = self.timed_original(lsn, entry.epoch, &payload, cutoff);
-        Ok(PreparedTimedAppend { original, payload })
+        Ok(self.keys.seal(entry.generation, context, &plaintext).await?.into())
     }
 
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
-        self.decode_charged(lsn, bytes).await.map(|(entry, _)| entry)
+        let context = Context::Journal { lsn: lsn.0 };
+        let plaintext = self.keys.open(context, bytes).await?;
+        let (epoch, record) = decode_entry(&plaintext.bytes)?;
+        Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.generation, record: unpack_record(record)? })
     }
 
     pub(crate) async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
-        let entry = self.decode_unproven(lsn, bytes).await?;
-        let mut timed = false;
-        if let Record::Tx { payload, .. } = &entry.record
-            && let Some(cutoff) = TransactionRecord::timed_journal_cutoff(payload)?
-        {
-            timed = true;
-            let original = self.timed_original(lsn, entry.epoch, bytes, cutoff);
-            if let Some(archive) = &self.verified_archive {
-                TimedOriginalProof::from_archive(archive, original).map_err(journal_error)?;
-            } else if let Some(history) = &self.history {
-                let inclusion = history.prove_timed_original(original.history_request()).await.map_err(journal_error)?;
-                TimedOriginalProof::from_history(history, &inclusion, original).map_err(journal_error)?;
-            } else {
-                return Err(rtdb_tx::transact::funding_unsupported());
-            }
-        }
-        Ok((entry, retained_charge(bytes.len(), timed)))
+        Ok((self.decode(lsn, bytes).await?, retained_charge(bytes.len())))
     }
 
-    /// Decodes an entry without proving a funded transaction's timed
-    /// original, for comparing it with an entry already applied.
-    pub(crate) async fn decode_unproven(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
-        Self::decode_record(self.kms.as_ref(), self.database, self.activation_scope, lsn, bytes).await
-    }
-
-    pub(crate) async fn decode_record(
-        kms: &dyn Kms, database: Uuid, scope: Option<ActivationScope>, lsn: Lsn, bytes: &[u8],
-    ) -> Result<Entry> {
-        let context = Context::Journal { lsn: lsn.0 };
-        let plaintext = rtdb_crypt::open(kms, database, context, bytes).await?;
-        let (epoch, record) = commissioning::decode_entry(scope, &plaintext.bytes)?;
-        let record = unpack_record(record)?;
-        if matches!(record, Record::Commissioned | Record::HoldingRelease { .. }) && scope.is_none() {
-            return Err(commissioning::scope_mismatch());
-        }
-        Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.number, record })
-    }
-
-    /// The one append path: `append(stream, epoch, at, records)` with `at`
-    /// the position after the acknowledged head. A group is split only at the
-    /// journal's record and byte limits. An error may leave a committed
-    /// prefix: the caller reads the head, then resends the identical
-    /// remainder or withdraws.
-    pub(crate) async fn append(
-        &self,
-        epoch: Epoch,
-        records: Vec<(Lsn, Bytes)>,
-        dispatch_is_open: impl Fn() -> bool,
-    ) -> JournalResult<JournalAck<Lsn>> {
+    /// The one append path: `append(epoch, at, records)` with `at` the position after the acknowledged head.
+    /// A group is split only at the journal's record and byte limits. An error may leave a committed prefix: the
+    /// caller reads the head, then resends the identical remainder or withdraws.
+    pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, Bytes)>) -> JournalResult<Lsn> {
+        let log = self.log()?;
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, payload)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
@@ -585,7 +220,6 @@ impl Stream {
         }
         let mut records = records.into_iter().peekable();
         let mut head = Lsn(0);
-        let mut permit = None;
         while let Some(&(at, _)) = records.peek() {
             let mut bytes = 0;
             let mut group = Vec::new();
@@ -597,39 +231,27 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            permit = self.mutation_permit().await?;
-            if !dispatch_is_open() {
-                return Err(JournalError::Unavailable);
-            }
-            let started = std::time::Instant::now();
-            let appended = self.journal.append(self.id, epoch, at, group).await;
-            tracing::debug!(database = %self.database, stream = ?self.id, ?epoch, ?at, ?expected,
-                elapsed_micros = started.elapsed().as_micros(), refusal = ?appended.as_ref().err(),
-                "Appended a journal quorum group");
-            head = appended?;
+            head = log.append(epoch, at, group).await?;
             if head != expected {
                 return Err(JournalError::Unavailable);
             }
         }
-        Ok(JournalAck { value: head, permit })
+        Ok(head)
     }
+}
 
-    pub(crate) async fn append_timed_original(
-        &self, prepared: PreparedTimedAppend, dispatch_is_open: impl FnOnce() -> bool,
-    ) -> JournalResult<JournalAck<TimedOriginalProof>> {
-        let PreparedTimedAppend { original, payload } = prepared;
-        if original.stream != self.id {
-            return Err(JournalError::Corrupted);
-        }
-        let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
-        let permit = self.mutation_permit().await?;
-        if !dispatch_is_open() {
-            return Err(JournalError::Unavailable);
-        }
-        let inclusion = history.append_timed_original(original.history_request(), payload).await?;
-        let proof = TimedOriginalProof::from_history(history, &inclusion, original)?;
-        Ok(JournalAck { value: proof, permit })
-    }
+/// The plaintext of a journal entry: the writer epoch, then the packed record.
+fn encode_entry(epoch: u64, record: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(8 + record.len());
+    bytes.extend_from_slice(&epoch.to_be_bytes());
+    bytes.extend_from_slice(record);
+    bytes
+}
+
+fn decode_entry(bytes: &[u8]) -> Result<(u64, &[u8])> {
+    let (epoch, record) = bytes.split_first_chunk::<8>()
+        .ok_or_else(|| Anomaly::fault("rtdb/journal-entry", "A journal entry has no writer epoch"))?;
+    Ok((u64::from_be_bytes(*epoch), record))
 }
 
 fn pack_record(record: &Record) -> Result<Vec<u8>> {
@@ -696,16 +318,17 @@ pub(crate) fn journal_record_regressed(at: Lsn) -> Anomaly {
 
 pub(crate) fn journal_error(error: JournalError) -> Anomaly {
     let (category, code) = match error {
-        JournalError::Fenced { .. } => (AnomalyCategory::Unavailable, "rtdb/writer-fenced"),
+        JournalError::Fenced { .. } | JournalError::Active { .. } | JournalError::Unauthorized => {
+            (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
+        }
+        JournalError::Ended { .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         JournalError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/journal-conflict"),
         JournalError::Trimmed { .. } => (AnomalyCategory::NotFound, "rtdb/cursor-expired"),
         JournalError::TooLarge { .. } => {
             (AnomalyCategory::Incorrect, "rtdb/journal-record-too-large")
         }
-        JournalError::Full { .. } => (AnomalyCategory::Busy, "rtdb/journal-full"),
-        JournalError::NotFound | JournalError::Deleted => {
-            (AnomalyCategory::NotFound, "rtdb/unknown-database")
-        }
+        JournalError::Full => (AnomalyCategory::Busy, "rtdb/journal-full"),
+        JournalError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
         JournalError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/journal-unavailable"),
         JournalError::Corrupted => (AnomalyCategory::Fault, "rtdb/journal-corrupted"),
     };
@@ -715,8 +338,6 @@ pub(crate) fn journal_error(error: JournalError) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_stream_journal::BoxFuture;
-
     use super::*;
 
     #[test]
@@ -730,19 +351,6 @@ mod tests {
     }
 
     #[test]
-    fn timed_original_proof_requires_exact_sealed_bytes_and_an_exclusive_quorum_sample() {
-        let original = TimedOriginal {
-            stream: StreamId(1), epoch: Epoch(2), at: Lsn(3), payload_sha256: [4; 32],
-            cutoff: TimedJournalCutoff::new(Timestamp(20), [5; 32]).unwrap(),
-        };
-        let proof = TimedOriginalProof { original, quorum_sync_at: Timestamp(19), evidence_sha256: [6; 32] };
-        assert!(proof.verify_exact(original).is_ok());
-        assert!(proof.verify_exact(TimedOriginal { payload_sha256: [7; 32], ..original }).is_err());
-        assert!(proof.verify_exact(TimedOriginal { epoch: Epoch(8), ..original }).is_err());
-        assert!(TimedOriginalProof { quorum_sync_at: Timestamp(20), ..proof }.verify_exact(original).is_err());
-    }
-
-    #[test]
     fn compressed_journal_record_requires_a_bounded_exact_expanded_length() {
         let record = Record::Tx { payload: vec![42; APPEND_BYTES], objects: vec![] };
         let mut frame = pack_record(&record).unwrap();
@@ -753,134 +361,10 @@ mod tests {
         assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/journal-record-compression");
     }
 
-    mod append {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        use rtdb_crypt::LocalKms;
-        use rtdb_stream_journal::{Identity, reference::MemoryJournal};
-
-        use super::*;
-
-        const DATABASE: Uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
-        const EPOCH: Epoch = Epoch(1);
-
-        fn stream(journal: &MemoryJournal, node: &'static str) -> Stream {
-            stream_with(journal, node, Arc::new(LocalKms::new(|| 10)))
-        }
-
-        fn stream_with(journal: &MemoryJournal, node: &'static str, kms: Arc<LocalKms>) -> Stream {
-            let genesis = crate::fixture_genesis(DATABASE);
-            Stream::new(
-                DATABASE, genesis.stream_id(),
-                Arc::new(journal.handle(Identity::from_static(node))), kms,
-            ).with_genesis(genesis).unwrap()
-        }
-
-        async fn record(stream: &Stream, at: u64) -> (Lsn, Bytes) {
-            let entry = Entry { epoch: EPOCH, generation: 1, record: Record::Lease { until: at as i64 } };
-            (Lsn(at), stream.encode(Lsn(at), &entry).await.unwrap())
-        }
-
-        #[tokio::test]
-        async fn compressed_journal_record_commits_and_replays_at_one_position() {
-            let journal = MemoryJournal::default();
-            let stream = stream(&journal, "urn:rtdb:test:1");
-            stream.create().await.unwrap();
-            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
-            let record = Record::Tx { payload: vec![42; APPEND_BYTES + 1], objects: vec![] };
-            let entry = Entry { epoch: EPOCH, generation: 1, record: record.clone() };
-            let at = Lsn(1);
-            let encoded = stream.encode(at, &entry).await.unwrap();
-            assert!(encoded.len() < APPEND_BYTES);
-            assert_eq!(stream.append(EPOCH, vec![(at, encoded)], || true).await.unwrap().value, at);
-            let page = stream.read(at).await.unwrap();
-            assert_eq!(page.records.len(), 1);
-            let (position, encoded) = &page.records[0];
-            assert_eq!(*position, at);
-            let replayed = stream.decode_unproven(*position, encoded).await.unwrap();
-            assert_eq!(replayed.record, record);
-            assert!(stream.decode_unproven(Lsn(2), encoded).await.is_err());
-        }
-
-        #[tokio::test]
-        async fn an_identical_append_retry_returns_the_same_head() {
-            let journal = MemoryJournal::default();
-            let stream = stream(&journal, "urn:rtdb:test:1");
-            stream.create().await.unwrap();
-            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
-            let group = vec![record(&stream, 1).await, record(&stream, 2).await, record(&stream, 3).await];
-            assert_eq!(stream.append(EPOCH, group.clone(), || true).await.unwrap().value, Lsn(3));
-            // A reply lost to `Unavailable` makes the writer resend the identical remainder.
-            assert_eq!(stream.append(EPOCH, group.clone(), || true).await.unwrap().value, Lsn(3));
-            assert_eq!(stream.append(EPOCH, group[1..].to_vec(), || true).await.unwrap().value, Lsn(3));
-            assert_eq!(stream.head().await, Ok(Lsn(3)));
-            // The same positions with other bytes conflict, and commit nothing.
-            let other = vec![(Lsn(3), record(&stream, 3).await.1)];
-            assert_eq!(stream.append(EPOCH, other, || true).await.map(|ack| ack.value), Err(JournalError::Conflict { head: Lsn(3) }));
-            assert_eq!(stream.head().await, Ok(Lsn(3)));
-        }
-
-        #[tokio::test]
-        async fn an_append_is_one_group_up_to_the_record_limit() {
-            let journal = MemoryJournal::default();
-            let stream = stream(&journal, "urn:rtdb:test:1");
-            stream.create().await.unwrap();
-            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
-            let mut group = Vec::new();
-            for at in 1..=(APPEND_RECORDS as u64 + 1) {
-                group.push(record(&stream, at).await);
-            }
-            assert_eq!(stream.append(EPOCH, group, || true).await.unwrap().value, Lsn(APPEND_RECORDS as u64 + 1));
-            let gap = vec![record(&stream, 5000).await, record(&stream, 5002).await];
-            assert_eq!(stream.append(EPOCH, gap, || true).await.map(|ack| ack.value), Err(JournalError::Unavailable));
-        }
-
-        struct CloseDispatchOnGrant(Arc<AtomicBool>);
-
-        impl crate::ServingAuthority for CloseDispatchOnGrant {
-            fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>> {
-                Box::pin(async {
-                    self.0.store(false, Ordering::SeqCst);
-                    ServingPermit::bounded(Duration::ZERO, Duration::from_secs(1), Arc::new(|| Some(Duration::ZERO)))
-                })
-            }
-        }
-
-        #[tokio::test]
-        async fn append_rechecks_dispatch_after_acquiring_the_serving_grant() {
-            let journal = MemoryJournal::default();
-            let mut stream = stream(&journal, "urn:rtdb:test:1");
-            stream.create().await.unwrap();
-            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
-            let dispatch_open = Arc::new(AtomicBool::new(true));
-            stream.serving_authority = Some(Arc::new(CloseDispatchOnGrant(dispatch_open.clone())));
-            let entry = record(&stream, 1).await;
-
-            assert!(matches!(stream.append(EPOCH, vec![entry], || dispatch_open.load(Ordering::SeqCst)).await,
-                Err(JournalError::Unavailable)));
-            assert_eq!(stream.head().await, Ok(Lsn(0)));
-        }
-
-        #[tokio::test]
-        async fn racing_commissioners_commit_one_scope_at_lsn_one() {
-            let journal = MemoryJournal::default();
-            let scope = ActivationScope::new(Uuid::from_u128(7), "xtdb").unwrap();
-            let kms = Arc::new(LocalKms::new(|| 10));
-            let mut first = stream_with(&journal, "urn:rtdb:test:1", kms.clone());
-            let mut second = stream_with(&journal, "urn:rtdb:test:2", kms);
-            first.activation_scope = Some(scope);
-            second.activation_scope = Some(scope);
-            first.create().await.unwrap();
-            let (left, right) = tokio::join!(first.commission(), second.commission());
-            left.unwrap();
-            right.unwrap();
-            assert_eq!(first.head().await, Ok(Lsn(1)));
-            first.check_commissioning(Lsn(1)).await.unwrap();
-            let entry = first.decode_unproven(Lsn(1), &first.read(Lsn(1)).await.unwrap().records[0].1).await.unwrap();
-            assert_eq!((entry.epoch, entry.record), (Epoch(1), Record::Commissioned));
-            // A later commissioner finds the committed scope.
-            second.commission().await.unwrap();
-            assert_eq!(second.head().await, Ok(Lsn(1)));
-        }
+    #[test]
+    fn an_entry_carries_its_writer_epoch_ahead_of_the_record() {
+        let encoded = encode_entry(7, b"record");
+        assert_eq!(decode_entry(&encoded).unwrap(), (7, &b"record"[..]));
+        assert!(decode_entry(&encoded[..7]).is_err());
     }
 }

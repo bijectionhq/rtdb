@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_index::{LiveIndex, catalog::{CatalogEvent, root_name}, fold_meta::FoldMeta, head::HeadState};
+use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, root_name}, fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TransactionKey, TxId,
-    kernel::{Announce, Incarnation, ObjectRef},
+    kernel::{Announce, Cut as KernelCut, Incarnation, Lineage, ObjectRef, Pos},
+    rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::replay::Catalogs;
+use crate::replay::{Catalogs, ForkPin};
 
 /// The incarnation a database's catalog pages are named under.
 pub(crate) fn incarnation(database: Uuid) -> Incarnation {
@@ -56,16 +57,16 @@ impl InstallRefusal {
         }
     }
 
-    fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
+    pub(crate) fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
         match self {
             Self::Refused => Anomaly::fault(Self::REFUSED, format!("The announced root cannot be installed: {detail}")),
             Self::FormatUnsupported { floor } => Anomaly::unsupported(Self::FORMAT_UNSUPPORTED,
-                format!("The announced root needs catalog format {detail}, above this node's {}", floor.v)),
+                format!("The journal needs format {detail}, above this node's {}", floor.v)),
         }
     }
 }
 
-/// The highest catalog page codec this node reads; an `Announce` naming a higher one is for a newer node.
+/// The highest format this node reads, of catalog pages (`Announce.codec`) and of the journal (`FormatFloor`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct FormatFloor {
     pub v: u64,
@@ -74,7 +75,7 @@ pub struct FormatFloor {
 impl FormatFloor {
     pub const READ: Self = Self { v: 1 };
 
-    fn admits(self, codec: u64) -> bool { codec <= self.v }
+    pub(crate) fn admits(self, version: u64) -> bool { version <= self.v }
 }
 
 /// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, with an empty live index above `through`.
@@ -99,6 +100,29 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
         return Err(refused(&"the installed catalog does not match its announcement"));
     }
     Ok(head)
+}
+
+/// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest.
+/// The child's fold metadata starts fresh at the pinned position under its own incarnation, with the parent cut as its
+/// lineage; the parent's fold metadata stays the parent's.
+pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
+    let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
+    let name = root_name(incarnation(parent), Pos(pin.at));
+    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, &catalogs.store, Arc::clone(&catalogs.cache)).await
+        .map_err(|error| match error.category {
+            AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
+            _ => refused(&error),
+        })?;
+    if catalog.top_digest() != pin.root {
+        return Err(refused(&"the parent's root does not match the digest the fork pinned"));
+    }
+    let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
+    let system_time = parent_meta.head().system_time;
+    let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
+    let meta = FoldMeta::new(*database.as_bytes()).with_lineage(lineage).with_limits(catalogs.fold_meta_limits)
+        .advance(Cut { basis: Basis::new(*database.as_bytes(), pin.at), system_time })?;
+    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()))
 }
 
 /// The root an `Announce` names: the top page named for its cut `through`.

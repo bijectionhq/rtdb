@@ -6,8 +6,8 @@
 //! tracks every hold that has no `Unhold`; expiry is judged at the trim, because a
 //! hold record carries no clock sample.
 //!
-//! The sealed writer may call `trim(epoch, T)` only when all of these hold:
-//! - T0: it holds the sealed epoch and a live serving permit (`require_authority`);
+//! The writer may call `trim(epoch, T)` only when all of these hold:
+//! - T0: it is still the writer under the tenure it was opened with (`require_authority`);
 //! - T1: `T` is a read-back `Announce` and a newer read-back `Announce` stays retained (`certify_announce`);
 //! - T2: no active hold has `from <= T` (`Holds::blocks`);
 //! - T3: Store watch history is preserved through `T` (`preserves_store_watch_history`).
@@ -106,7 +106,7 @@ impl MultiDatabase {
         until: Option<Timestamp>,
     ) -> Result<()> {
         self.refresh().await?;
-        let lease = self.authority()?;
+        let tenure = self.authority()?;
         let state = self.state();
         if id == [0; 16]
             || state.holds.contains(id)
@@ -120,7 +120,7 @@ impl MultiDatabase {
             ));
         }
         self.append_control(
-            lease,
+            tenure,
             Record::Hold(Hold {
                 id,
                 from: from.0,
@@ -148,7 +148,7 @@ impl MultiDatabase {
     /// Releases the active hold `id`.
     pub async fn unhold_journal(&mut self, id: [u8; 16]) -> Result<()> {
         self.refresh().await?;
-        let lease = self.authority()?;
+        let tenure = self.authority()?;
         if !self.state().holds.contains(id) {
             return Err(Anomaly::new(
                 AnomalyCategory::NotFound,
@@ -156,7 +156,7 @@ impl MultiDatabase {
                 "No active journal hold has this ID",
             ));
         }
-        self.append_control(lease, Record::Unhold { id }).await
+        self.append_control(tenure, Record::Unhold { id }).await
     }
 }
 

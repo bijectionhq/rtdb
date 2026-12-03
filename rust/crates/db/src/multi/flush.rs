@@ -19,7 +19,7 @@ use rtdb_types::{
     kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
 };
 
-use super::{Lease, MultiDatabase, no_writer};
+use super::{Tenure, MultiDatabase, no_writer};
 use crate::journal::next;
 
 /// The catalog page codec an `Announce` names.
@@ -98,19 +98,19 @@ impl MultiDatabase {
     /// Runs one flush cut if policy calls for it, and reports the journal position of its `Announce`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
-        let lease = self.authority()?;
-        self.flush_as(lease, Trigger::Policy).await
+        let tenure = self.authority()?;
+        self.flush_as(tenure, Trigger::Policy).await
     }
 
     /// The pipeline's cut between commit groups: no refresh, and nothing at all unless policy calls for a cut.
     pub(super) async fn flush_if_due(&mut self) -> Result<Option<Lsn>> {
-        let Ok(lease) = self.authority() else { return Ok(None) };
-        self.flush_as(lease, Trigger::Policy).await
+        let Ok(tenure) = self.authority() else { return Ok(None) };
+        self.flush_as(tenure, Trigger::Policy).await
     }
 
-    pub(super) async fn flush_as(&mut self, lease: Lease, trigger: Trigger) -> Result<Option<Lsn>> {
+    pub(super) async fn flush_as(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<Lsn>> {
         Box::pin(async move {
-            if !self.settled_for_flush(lease)? {
+            if !self.settled_for_flush(tenure)? {
                 return match trigger {
                     Trigger::Policy => Ok(None),
                     Trigger::Park => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/flush-unsettled",
@@ -125,14 +125,15 @@ impl MultiDatabase {
                 return Ok(None);
             };
             // Read-back folds each `Publish`; the catalog then sits at the last of them, which is what the `Announce` names.
-            self.append_group(lease, publications).await?;
-            let announced = self.announce_root(lease, hi).await?;
-            self.trim_to_recovery_roots(lease).await?;
+            self.append_group(tenure, publications).await?;
+            let announced = self.announce_root(tenure, hi).await?;
+            self.trim_to_recovery_roots(tenure).await?;
+            self.register_roots().await;
             Ok(Some(announced))
         }).await
     }
 
-    async fn announce_root(&mut self, lease: Lease, hi: TransactionKey) -> Result<Lsn> {
+    async fn announce_root(&mut self, tenure: Tenure, hi: TransactionKey) -> Result<Lsn> {
         let state = self.state();
         let catalog = state.transactions.head().image()?;
         let since = match &state.root_catalog {
@@ -142,15 +143,15 @@ impl MultiDatabase {
         let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
         let chain = self.chain_at_head().await?;
         let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain).await?;
-        self.append_group(lease, vec![Record::Announce(announce)]).await
+        self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it.
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
     pub async fn publish_derived(&mut self, record: PublishRecord) -> Result<Decision> {
         self.refresh().await?;
-        let lease = self.authority()?;
-        if !self.settled_for_flush(lease)? {
+        let tenure = self.authority()?;
+        if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
                 "A derived publication waits for the in-flight writes to apply"));
         }
@@ -158,7 +159,7 @@ impl MultiDatabase {
         let at = Pos(state.coordinates.position(next(state.head)?)?);
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
-            self.append_group(lease, vec![Record::Publish(record)]).await?;
+            self.append_group(tenure, vec![Record::Publish(record)]).await?;
         }
         Ok(decision)
     }
@@ -167,15 +168,15 @@ impl MultiDatabase {
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
-        let lease = self.authority()?;
+        let tenure = self.authority()?;
         self.parking = true;
-        let parked = self.park_as(lease).await;
+        let parked = self.park_as(tenure).await;
         self.parking = false;
         parked
     }
 
-    async fn park_as(&mut self, lease: Lease) -> Result<Parked> {
-        while self.flush_as(lease, Trigger::Park).await?.is_some() {}
+    async fn park_as(&mut self, tenure: Tenure) -> Result<Parked> {
+        while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
         let state = self.state();
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() {
@@ -187,52 +188,42 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
         let through = announce.through;
-        let at = self.append_group(lease, vec![Record::Announce(announce)]).await?;
-        self.trim_to_recovery_roots(lease).await?;
+        let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+        self.trim_to_recovery_roots(tenure).await?;
+        self.register_roots().await;
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
-    async fn append_group(&mut self, lease: Lease, records: Vec<Record>) -> Result<Lsn> {
+    async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
         let generation = self.state().generation;
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
-            writes.push(self.reserve_control(lease, generation, record)?);
+            writes.push(self.reserve_control(tenure, generation, record)?);
         }
         let last = writes.last().map(|write| write.at).ok_or_else(no_writer)?;
-        self.commit_group(lease, writes).await?;
+        self.commit_group(tenure, writes).await?;
         Ok(last)
     }
 
     /// A cut freezes the applied head, so no decided write may be waiting to apply, and no timed write may straddle the cut.
-    fn settled_for_flush(&self, lease: Lease) -> Result<bool> {
+    fn settled_for_flush(&self, tenure: Tenure) -> Result<bool> {
         let state = self.state();
-        let writer = self.writer.as_ref().filter(|writer| writer.lease.epoch == lease.epoch).ok_or_else(no_writer)?;
+        let writer = self.writer.as_ref().filter(|writer| writer.tenure.epoch == tenure.epoch).ok_or_else(no_writer)?;
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
             && state.transactions.recover_pending().is_none())
     }
 
     /// Trims through the previous `Announce`, keeping two recovery roots, unless a hold or a Store watch retains it.
-    pub(super) async fn trim_to_recovery_roots(&mut self, lease: Lease) -> Result<()> {
+    pub(super) async fn trim_to_recovery_roots(&mut self, tenure: Tenure) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().announces.clone() else { return Ok(()) };
         if previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
         let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head).await?;
-        self.require_authority(lease)?;
-        self.stream.trim(lease.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
-        self.refresh().await?;
-        // Open folds the lease only from retained records, so a trim that removed every `Lease` would let a successor skip the lapse wait.
-        if !self.stream.ordered_writer_grants
-            && !self.state().records.iter().any(|record| matches!(record, Record::Lease { .. }))
-        {
-            let until = self.lease_end().max(lease.until.saturating_add(1));
-            self.append_control(lease, Record::Lease { until }).await?;
-            if let Some(writer) = self.writer.as_mut() {
-                writer.lease.until = until;
-            }
-        }
-        Ok(())
+        self.require_authority(tenure)?;
+        self.stream.trim(tenure.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
+        self.refresh().await
     }
 }
 

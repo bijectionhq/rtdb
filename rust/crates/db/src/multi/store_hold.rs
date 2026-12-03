@@ -362,7 +362,7 @@ impl MultiDatabase {
         let change_history = matches!(point, StoreReadPoint::Watch(_));
         self.stream.require_serving().await?;
         self.refresh().await?;
-        let lease = self.settled_store_writer()?;
+        let tenure = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
@@ -375,7 +375,7 @@ impl MultiDatabase {
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
         self.state().store_holds.check_new(use_record, lower)?;
-        self.append_control(lease, Record::StoreHold {
+        self.append_control(tenure, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
         turn.require_unexpired(self.upper())?;
@@ -391,18 +391,17 @@ impl MultiDatabase {
         if hold.reader != reader || hold.watch_turn.is_none_or(|turn| turn.receiver != receiver) {
             return Err(stale_read_turn());
         }
-        let lease = self.settled_store_writer()?;
+        let tenure = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
         let lower = self.lower();
-        self.append_control(lease, Record::StoreHold {
+        self.append_control(tenure, Record::StoreHold {
             change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
         }).await
     }
 
     fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<OrderedStoreHold>) -> Result<StoreReadTurn> {
-        self.require_active()?;
         let writer = self.authority()?;
         let state = self.state();
         let head: &HeadState = self.durable_transactions().head();
@@ -507,7 +506,7 @@ impl MultiDatabase {
         }
         self.stream.require_serving().await?;
         self.refresh().await?;
-        let lease = self.settled_store_writer()?;
+        let tenure = self.settled_store_writer()?;
         let state = self.state();
         if state.transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
@@ -516,7 +515,7 @@ impl MultiDatabase {
         let generation = state.generation;
         self.check_generation(generation).await?;
 
-        self.require_store_writer_prefix(lease, head).await?;
+        self.require_store_writer_prefix(tenure, head).await?;
         let upper = self.upper();
         let lower = self.lower();
 
@@ -537,7 +536,7 @@ impl MultiDatabase {
             return Err(watch_gap());
         }
         for change in changes {
-            self.append_control(lease, Record::StoreHold { change, lower_bound_micros: lower }).await?;
+            self.append_control(tenure, Record::StoreHold { change, lower_bound_micros: lower }).await?;
         }
         if matches!(reply, StoreVersionHoldReply::Held(hold) if self.upper() >= hold.expires_at.0) {
             return Err(unavailable());

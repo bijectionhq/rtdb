@@ -7,7 +7,7 @@ use rtdb_index::{
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
 use rtdb_store::ObjectStore;
-use rtdb_stream_journal::{Epoch, HistoricalPublishedCut, JournalError, Lsn, Page, RetainedPrefix, WriterGrant, history::GrantHistory};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Announce, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
@@ -103,9 +103,10 @@ pub(crate) struct Committed {
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
-    pub(crate) lease: Option<(Epoch, i64)>,
-    pub(crate) released: Option<Epoch>,
-    pub(crate) retired: Option<(Lsn, i64)>,
+    /// The sharing forks this incarnation's retained journal records, by child: the root each child pinned.
+    pub(crate) forks: std::collections::BTreeMap<Uuid, ForkPin>,
+    /// The parent root this incarnation was forked from, when its first record is `Forked`.
+    pub(crate) forked: Option<(Uuid, ForkPin)>,
     pub(crate) records: Vec<Record>,
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
@@ -124,71 +125,13 @@ pub(crate) struct Committed {
     pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
-    /// The authenticated historical cut `(end, root)` whose full prefix through `head` this state verified.
-    verified_cut: Option<(Lsn, [u8; 32])>,
 }
 
-/// For historical replay, every payload must be part of the one authenticated cut selected before replay began.
-#[derive(Clone, Copy)]
-struct ReplaySource<'a> {
-    stream: &'a Stream,
-    historical: Option<&'a HistoricalPublishedCut>,
-    grants: Option<&'a GrantHistory>,
-    allow_live_pages: bool,
-}
-
-impl<'a> ReplaySource<'a> {
-    fn live(stream: &'a Stream) -> Self {
-        Self { stream, historical: None, grants: None, allow_live_pages: true }
-    }
-
-    async fn retained_prefix(self) -> rtdb_stream_journal::Result<Option<RetainedPrefix>> {
-        match self.historical {
-            Some(cut) => Ok(Some(cut.prefix)),
-            None => self.stream.retained_prefix().await,
-        }
-    }
-
-    async fn read(self, from: Lsn) -> rtdb_stream_journal::Result<Page> {
-        match self.historical {
-            Some(cut) => {
-                if self.allow_live_pages
-                    && from >= cut.prefix.floor
-                    && from <= cut.prefix.head
-                    && let Ok(mut page) = self.stream.read(from).await
-                    && page.floor == cut.prefix.floor
-                    && page.head >= cut.prefix.head
-                    && page.records.first().is_some_and(|(lsn, _)| *lsn == from)
-                {
-                    page.records.retain(|(lsn, _)| *lsn <= cut.prefix.head);
-                    page.head = cut.prefix.head;
-                    return Ok(page);
-                }
-                self.read_historical(cut, from).await
-            }
-            None => self.stream.read(from).await,
-        }
-    }
-
-    async fn read_historical(self, cut: &HistoricalPublishedCut, at: Lsn) -> rtdb_stream_journal::Result<Page> {
-        let prefix = cut.prefix;
-        if at < prefix.floor {
-            return Err(JournalError::Trimmed { floor: prefix.floor });
-        }
-        let records = if at <= prefix.head {
-            let journal = self.stream.history.as_ref().ok_or(JournalError::Unavailable)?;
-            let (bytes, _) = match journal.read_historical_record(&cut.proof, at).await {
-                // Restart the inspection with a new proved cut if the bytes
-                // were trimmed after this cut was selected.
-                Err(JournalError::Trimmed { .. }) => return Err(JournalError::Unavailable),
-                result => result?,
-            };
-            vec![(at, bytes)]
-        } else {
-            Vec::new()
-        };
-        Ok(Page { floor: prefix.floor, records, head: prefix.head })
-    }
+/// A fork's basis, pinned by content: the catalog root announced at `at` and its top-page digest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ForkPin {
+    pub(crate) at: u64,
+    pub(crate) root: [u8; 32],
 }
 
 /// A decoded retained record, held only while open chooses its root.
@@ -205,7 +148,7 @@ impl Committed {
         if !self.retained_bytes_complete || self.tail.is_none() {
             return Ok(false);
         }
-        let head = stream.head().await?;
+        let head = stream.head().await.map_err(journal_error)?;
         if head < self.head {
             return Err(journal_head_regressed(head, self.head));
         }
@@ -244,9 +187,8 @@ impl Committed {
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             generation: 1,
-            lease: None,
-            released: None,
-            retired: None,
+            forks: std::collections::BTreeMap::new(),
+            forked: None,
             records: Vec::new(),
             record_charges: VecDeque::new(),
             retained_bytes: 0,
@@ -260,7 +202,6 @@ impl Committed {
             announces,
             root_catalog,
             tail: None,
-            verified_cut: None,
         }
     }
 
@@ -274,129 +215,31 @@ impl Committed {
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        if stream.ordered_writer_grants {
-            let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
-            return Self::read_historical_to(stream, catalogs, &cut, end, previous, true).await;
-        }
-        Self::read_prefix(ReplaySource::live(stream), catalogs, end, previous, None).await
-    }
-
-    pub(crate) async fn read_published(
-        stream: &Stream, catalogs: &Catalogs, published: RetainedPrefix, previous: Option<Self>,
-    ) -> std::result::Result<Self, ReplayError> {
-        let initial_retained = previous.is_none().then_some(published);
-        Self::read_prefix(ReplaySource::live(stream), catalogs, published.head, previous, initial_retained).await
-    }
-
-    pub(crate) async fn read_historical(
-        stream: &Stream, catalogs: &Catalogs, cut: &HistoricalPublishedCut, previous: Option<Self>,
-    ) -> std::result::Result<Self, ReplayError> {
-        Self::read_historical_to(stream, catalogs, cut, cut.prefix.head, previous, false).await
-    }
-
-    async fn read_historical_to(
-        stream: &Stream, catalogs: &Catalogs, cut: &HistoricalPublishedCut, end: Lsn,
-        mut previous: Option<Self>, allow_live_pages: bool,
-    ) -> std::result::Result<Self, ReplayError> {
-        if cut.proof.stream() != stream.id || cut.proof.end() != cut.prefix.head {
-            return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous));
-        }
-        let Some(journal) = &stream.history else {
-            return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
-        };
-        let grants = match cut.proof.verified_grant_history(journal.anchor()) {
-            Ok(grants) => grants,
-            Err(_) => return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous)),
-        };
-        let cut_identity = (cut.proof.end(), cut.proof.root());
-        if allow_live_pages
-            && end == cut.prefix.head
-            && let Some(mut state) = previous.take_if(|state| {
-                state.retained_bytes_complete
-                    && state.head == cut.proof.end()
-                    && state.journal_floor == cut.prefix.floor
-                    && state.verified_cut == Some(cut_identity)
-            })
-        {
-            if let Some(grant) = grants.tip() {
-                state.apply_writer_grant(grant);
-            }
-            state.holds.discard_trimmed(state.journal_floor);
-            return Ok(state);
-        }
-        let source = ReplaySource { stream, historical: Some(cut), grants: Some(&grants), allow_live_pages };
-        let mut state = Self::read_prefix(source, catalogs, end, previous, None).await?;
-        if state.head == cut.proof.end() {
-            state.verified_cut = Some(cut_identity);
-        }
-        Ok(state)
-    }
-
-    async fn current_grant_history(stream: &Stream, minimum: Lsn, previous: Option<Self>)
-        -> std::result::Result<(HistoricalPublishedCut, Option<Self>), ReplayError>
-    {
-        let Some(journal) = &stream.history else {
-            return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
-        };
-        let cut = match journal.historical_published_cut(stream.id).await {
-            Ok(cut) if cut.prefix.head >= minimum => cut,
-            Ok(_) => return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous)),
-            Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
-        };
-        Ok((cut, previous))
-    }
-
-    pub(crate) fn apply_writer_grant(&mut self, grant: WriterGrant) {
-        if let Some(expires) = grant.expires {
-            self.lease = Some((grant.generation, expires));
-            self.released = grant.release.map(|_| grant.generation);
-        } else if grant.release.is_some() {
-            self.released = Some(grant.generation);
-        }
+        Self::read_prefix(stream, catalogs, end, previous).await
     }
 
     pub(crate) async fn read_head(
         stream: &Stream, catalogs: &Catalogs, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        if stream.ordered_writer_grants {
-            let Some(journal) = &stream.history else {
-                return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
-            };
-            let cut = match journal.historical_published_cut(stream.id).await {
-                Ok(cut) => cut,
-                Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
-            };
-            return Self::read_historical_to(stream, catalogs, &cut, cut.prefix.head, previous, true).await;
-        }
-        let retained = if previous.is_none() {
-            stream.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?
-        } else {
-            None
+        let end = match stream.head().await {
+            Ok(end) => end,
+            Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
         };
-        let end = match retained {
-            Some(retained) => retained.head,
-            None => match stream.head().await {
-                Ok(end) => end,
-                Err(error) => return Err(ReplayError::failed(error, previous)),
-            },
-        };
-        Self::read_prefix(ReplaySource::live(stream), catalogs, end, previous, retained).await
+        Self::read_prefix(stream, catalogs, end, previous).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `Announce` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
-        source: ReplaySource<'_>,
+        stream: &Stream,
         catalogs: &Catalogs,
         end: Lsn,
         mut previous: Option<Self>,
-        mut initial_retained: Option<RetainedPrefix>,
     ) -> std::result::Result<Self, ReplayError> {
-        let stream = source.stream;
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(journal_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(source, catalogs, end, initial_retained.take()).await;
+            return Self::open(stream, catalogs, end).await;
         };
         // The first page re-reads the last applied record and checks that it is still there.
         let mut verify = (!state.records.is_empty()).then_some(state.head);
@@ -405,7 +248,7 @@ impl Committed {
             None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
         };
         loop {
-            let page = match source.read(from).await {
+            let page = match stream.read(from).await {
                 Ok(page) => page,
                 Err(error @ JournalError::Trimmed { floor }) => {
                     match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
@@ -416,7 +259,7 @@ impl Committed {
                             continue;
                         }
                         // The records this state needs were trimmed: open again from the newest root.
-                        replay_order::TrimProgress::Restart => return Self::open(source, catalogs, end, None).await,
+                        replay_order::TrimProgress::Restart => return Self::open(stream, catalogs, end).await,
                         replay_order::TrimProgress::Unavailable => {
                             return Err(ReplayError::failed(journal_error(error), Some(state)));
                         }
@@ -454,9 +297,6 @@ impl Committed {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
-                if let Some(grant) = source.grants.and_then(|history| history.before(lsn)) {
-                    state.apply_writer_grant(grant);
-                }
                 if let Err(error) = state.make_resident(&entry.record).await {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
@@ -467,11 +307,6 @@ impl Committed {
             }
             match replay_order::after_page(from.0, state.head.0, end.0) {
                 replay_order::PageProgress::Complete => {
-                    if page.head == end
-                        && let Some(grant) = source.grants.and_then(GrantHistory::tip)
-                    {
-                        state.apply_writer_grant(grant);
-                    }
                     state.holds.discard_trimmed(state.journal_floor);
                     return Ok(state);
                 }
@@ -485,26 +320,19 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unannounced budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(
-        source: ReplaySource<'_>, catalogs: &Catalogs, end: Lsn, retained: Option<RetainedPrefix>,
-    ) -> std::result::Result<Self, ReplayError> {
-        let stream = source.stream;
-        let retained = match retained {
-            Some(retained) => Some(retained),
-            None => source.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?,
-        };
-        let mut from = retained.map_or(Lsn(1), |retained| retained.floor);
+    async fn open(stream: &Stream, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
+        let mut from = Lsn(1);
         let mut floor = None;
         let mut decoded: Vec<Decoded> = Vec::new();
         while decoded.last().map_or(from <= end, |last| last.at < end) {
-            let page = match source.read(from).await {
+            let page = match stream.read(from).await {
                 Ok(page) => page,
                 Err(JournalError::Trimmed { floor: trimmed }) if decoded.is_empty() => {
                     from = trimmed;
                     continue;
                 }
                 // A trim during the read moved the floor past records already decoded.
-                Err(JournalError::Trimmed { .. }) => return Box::pin(Self::open(source, catalogs, end, None)).await,
+                Err(JournalError::Trimmed { .. }) => return Box::pin(Self::open(stream, catalogs, end)).await,
                 Err(error) => return Err(ReplayError::failed(journal_error(error), None)),
             };
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
@@ -540,28 +368,32 @@ impl Committed {
             }),
             _ => None,
         });
+        // A fork child with no root of its own opens from the parent root its first record pins.
+        let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
+            Some((Lsn(1), Record::Forked { parent, at, root })) => Some((*parent, ForkPin { at: *at, root: *root })),
+            _ => None,
+        };
         if root.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
-        let head = match &root {
-            Some(root) => crate::head::open(root.root, &root.announce, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?,
-            None => crate::head::empty(stream.database, catalogs),
+        let (head, coordinates) = match (&root, forked) {
+            (Some(root), _) => (crate::head::open(root.root, &root.announce, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?, None),
+            (None, Some((parent, pin))) => (crate::head::open_fork(stream.database, parent, pin, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?, Some(JournalCoordinates { offset: pin.at })),
+            (None, None) => (crate::head::empty(stream.database, catalogs), None),
         };
         let mut state = Self::over(head, catalogs, floor, root);
+        if let Some(coordinates) = coordinates {
+            state.coordinates = coordinates;
+        }
         for Decoded { at, entry, charge, digest } in decoded {
-            if let Some(grant) = source.grants.and_then(|history| history.before(at)) {
-                state.apply_writer_grant(grant);
-            }
             state.make_resident(&entry.record).await.map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.tail = Some(digest);
         }
         if state.head < end {
             return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
-        }
-        if let Some(grant) = source.grants.and_then(GrantHistory::tip) {
-            state.apply_writer_grant(grant);
         }
         state.holds.discard_trimmed(state.journal_floor);
         Ok(state)
@@ -617,7 +449,7 @@ impl Committed {
         }
         meta.require_store_closure_ready_at(ranges, served)?;
         let check_closures = ranges.iter().any(needs_closure_check);
-        let end = stream.head().await?;
+        let end = stream.head().await.map_err(journal_error)?;
         if end < self.head {
             return Err(journal_head_regressed(end, self.head));
         }
@@ -639,7 +471,7 @@ impl Committed {
             } else {
                 // This scan admits no transaction effects. Timed transaction
                 // sidecars are verified by replay when it applies the prefix.
-                match stream.decode_unproven(lsn, &bytes).await?.record {
+                match stream.decode(lsn, &bytes).await?.record {
                     Record::Tx { payload, .. } if check_closures => {
                         if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
                             check_unapplied_closures(tx.effects(), ranges)?;
@@ -647,10 +479,6 @@ impl Committed {
                     }
                     Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
                         if oldest.position() < keep_from => return Err(store_delivery_expired()),
-                    Record::DeploymentRetirement { .. } => return Err(Anomaly::new(
-                        rtdb_types::AnomalyCategory::NotFound, "rtdb/deployment-retired",
-                        "The deployment has permanently closed admission",
-                    )),
                     _ => {},
                 }
             }
@@ -711,12 +539,6 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The journal records are out of order"));
         }
-        if self.released == Some(entry.epoch) {
-            return Err(invalid("A released writer epoch cannot append again"));
-        }
-        if self.retired.is_some() {
-            return Err(invalid("A retired deployment cannot append again"));
-        }
         if let Some(rotation) = self.rotation
             && !rotation.committed
             && lsn > rotation.cut
@@ -726,11 +548,31 @@ impl Committed {
         }
         let mut receipt = None;
         let generation = match &entry.record {
-            Record::Commissioned => {
-                if lsn != Lsn(1) || entry.generation != 1 {
-                    return Err(invalid("Commissioning requires the first record of a fresh history"));
+            Record::Fork { child, at, root } => {
+                let pin = ForkPin { at: *at, root: *root };
+                if self.forks.get(child).is_some_and(|pinned| *pinned != pin) {
+                    return Err(invalid("A fork names a child another fork already pinned"));
+                }
+                self.forks.insert(*child, pin);
+                self.generation
+            }
+            Record::Forked { parent, at, root } => {
+                if lsn != Lsn(1) || self.coordinates.offset != *at {
+                    return Err(invalid("A fork child's basis is its first record"));
+                }
+                self.forked = Some((*parent, ForkPin { at: *at, root: *root }));
+                self.generation
+            }
+            // Never skipped: a node below the floor stops here and redirects to a newer one.
+            Record::FormatFloor { version } => {
+                if !crate::FormatFloor::READ.admits(*version) {
+                    return Err(crate::InstallRefusal::FormatUnsupported { floor: crate::FormatFloor::READ }.anomaly(version));
                 }
                 self.generation
+            }
+            Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
+            | Record::DeploymentRetirement { .. } => {
+                return Err(invalid("The journal holds a record of a retired writer protocol"));
             }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;
@@ -796,52 +638,16 @@ impl Committed {
                 }
                 entry.generation
             }
-            Record::Lease { until } => {
-                if self.lease.is_some_and(|(epoch, old)| entry.epoch == epoch && *until <= old) {
-                    return Err(invalid("The writer lease did not advance"));
-                }
-                self.lease = Some((entry.epoch, *until));
-                self.generation
-            }
-            Record::WriterRelease { lease_until } | Record::HoldingRelease { lease_until, .. } => {
-                if self.lease != Some((entry.epoch, *lease_until))
-                    || self.transactions.recover_pending().is_some()
-                    || self.transactions.pending_erasure().is_some()
-                    || self.rotation.is_some_and(|rotation| !rotation.retirement_armed)
-                {
-                    return Err(invalid("Writer release does not close a settled current lease"));
-                }
-                if let Record::HoldingRelease { hold, .. } = &entry.record {
-                    self.holds.hold(Hold { id: *hold, from: lsn.0, until: None }, lsn.0)?;
-                }
-                self.lease = None;
-                self.released = Some(entry.epoch);
-                self.generation
-            }
-            Record::DeploymentRetirement { lease_until } => {
-                if self.lease != Some((entry.epoch, *lease_until))
-                    || self.transactions.recover_pending().is_some()
-                    || self.transactions.pending_erasure().is_some()
-                    || self.rotation.is_some_and(|rotation| !rotation.retirement_armed)
-                    || self.transactions.head().meta.has_custody_groups()
-                {
-                    return Err(invalid("Deployment retirement requires a settled writer and custody closure"));
-                }
-                self.lease = None;
-                self.retired = Some((lsn, *lease_until));
-                self.generation
-            }
             Record::StorePurgeFloor { since, keep_from } | Record::StorePurgeReclaim { since, keep_from, .. } => {
                 if let Record::StorePurgeReclaim { clock, .. } = &entry.record
-                    && (!clock.covers_census() || self.lease.is_none_or(|(_, until)| clock.lower_bound_micros >= until))
+                    && !clock.covers_census()
                 {
-                    return Err(invalid("The Store purge clock is outside its settled writer lease"));
+                    return Err(invalid("The Store purge census is ahead of its clock"));
                 }
                 let reclaim = matches!(&entry.record, Record::StorePurgeReclaim { .. });
                 let meta = &self.transactions.head().meta;
                 let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store_history_floor();
                 if !advances
-                    || self.lease.map(|(epoch, _)| epoch) != Some(entry.epoch)
                     || entry.generation != self.generation
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()
@@ -862,8 +668,7 @@ impl Committed {
                 self.generation
             }
             Record::StoreHold { change, lower_bound_micros } => {
-                if self.lease.is_none_or(|(epoch, until)| epoch != entry.epoch || *lower_bound_micros >= until)
-                    || self.generation != entry.generation
+                if self.generation != entry.generation
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()
                 {
@@ -950,7 +755,6 @@ impl Committed {
         self.epoch = entry.epoch;
         self.head = lsn;
         self.tail = None;
-        self.verified_cut = None;
         self.records.push(entry.record);
         self.record_charges.push_back(charge);
         self.retained_bytes += charge;

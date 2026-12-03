@@ -2,7 +2,7 @@ use rtdb_format::journal::{Record, StorePurgeClock};
 use rtdb_index::store::{KeyRange, StoreWriterClaim};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
-use super::{Lease, Lsn, MultiDatabase, next, no_writer};
+use super::{Tenure, Lsn, MultiDatabase, journal_error, next, no_writer};
 
 impl MultiDatabase {
     /// Advisory preflight at the settled Multi writer prefix. Durable
@@ -18,18 +18,18 @@ impl MultiDatabase {
     pub async fn publish_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<()> {
-        if let Some((lease, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
-            self.append_control(lease, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
+        if let Some((tenure, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
+            self.append_control(tenure, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
         }
         Ok(())
     }
 
     async fn admit_store_purge_floor(
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
-    ) -> Result<Option<(Lease, StorePurgeClock)>> {
+    ) -> Result<Option<(Tenure, StorePurgeClock)>> {
         self.stream.require_serving().await?;
         self.refresh().await?;
-        let lease = self.settled_store_writer()?;
+        let tenure = self.settled_store_writer()?;
         let state = self.state();
         let head = state.head;
         let journal_floor = state.floor;
@@ -47,34 +47,40 @@ impl MultiDatabase {
                 "The writer's lower clock bound has not certified the retention census"));
         }
         if keep_from <= state.store_purge_floor && keep_from <= meta.store_history_floor() {
-            self.require_store_writer_prefix(lease, head).await?;
+            self.require_store_writer_prefix(tenure, head).await?;
             return Ok(None);
         }
         self.require_destroyed_generation()?;
         self.refresh().await?;
-        if self.authority()?.epoch != lease.epoch || self.state().head != head || self.state().floor != journal_floor {
+        if self.authority()?.epoch != tenure.epoch || self.state().head != head || self.state().floor != journal_floor {
             return Err(prefix_unsettled("The writer epoch, journal head, or retention floor changed during purge admission"));
         }
-        self.require_store_writer_prefix(lease, head).await?;
+        self.require_store_writer_prefix(tenure, head).await?;
         self.store_reads.check_floor(keep_from)?;
         self.state().store_holds.check_floor(keep_from, clock.lower_bound_micros)?;
         // The journal compares the next slot and writer fence when the caller appends.
-        Ok(Some((lease, clock)))
+        Ok(Some((tenure, clock)))
     }
 
-    pub(super) async fn require_store_writer_prefix(&mut self, lease: Lease, head: Lsn) -> Result<()> {
+    pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {
         // A successor can fence the writer without adding any journal record.
-        let confirmed = self.stream.confirm_writer_head(lease.epoch).await.map_err(|error| self.mutation_failed(error))?;
+        let view = self.stream.head_lin().await.map_err(journal_error)?;
+        if !view.holds(tenure.epoch) {
+            self.tenure = None;
+            self.withdraw_writer();
+            return Err(no_writer());
+        }
+        let confirmed = view.head;
         if confirmed != head {
-            tracing::debug!(database = %self.options.database, epoch = ?lease.epoch, applied = ?head, ?confirmed,
+            tracing::debug!(database = %self.options.database, epoch = ?tenure.epoch, applied = ?head, ?confirmed,
                 "The quorum-confirmed journal head differs from the writer's applied head");
             return Err(prefix_unsettled("The quorum-confirmed journal head differs from the writer's applied head"));
         }
-        self.require_authority(lease)
+        self.require_authority(tenure)
     }
 
-    pub(super) fn settled_store_writer(&self) -> Result<Lease> {
-        let lease = self.authority()?;
+    pub(super) fn settled_store_writer(&self) -> Result<Tenure> {
+        let tenure = self.authority()?;
         self.require_armed_rotation()?;
         let state = self.state();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
@@ -84,13 +90,10 @@ impl MultiDatabase {
         if writer.next != next(state.head)? {
             return Err(prefix_unsettled("The writer has reserved a journal position beyond the applied prefix"));
         }
-        if state.lease.map(|(epoch, _)| epoch) != Some(lease.epoch) {
-            return Err(prefix_unsettled("The writer epoch has yet to reach the applied journal prefix"));
-        }
         if state.transactions.recover_pending().is_some() {
             return Err(prefix_unsettled("A transaction on the applied journal prefix is awaiting settlement"));
         }
-        Ok(lease)
+        Ok(tenure)
     }
 }
 
