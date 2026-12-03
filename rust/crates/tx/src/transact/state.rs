@@ -391,12 +391,22 @@ impl TransactState {
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
-/// merge (DEC-E8): every table it erases rows of.
-fn taints(_before: &HeadState, effects: &[Effect], position: u64) -> Vec<CatalogEvent> {
+/// merge (DEC-E8): every table it erases rows of and, for a custody group an ancestor created that it revokes, every
+/// table, since the fold does not track which tables hold a group's protected rows and the ancestor's key stays.
+fn taints(before: &HeadState, effects: &[Effect], position: u64) -> Vec<CatalogEvent> {
+    let own = before.meta.head().basis.incarnation();
     let mut tables: BTreeMap<TableRef, Vec<rtdb_types::Iid>> = BTreeMap::new();
     for effect in effects {
-        if let Effect::Erase { table, id } = effect {
-            tables.entry(table.clone()).or_default().push(id.iid());
+        match effect {
+            Effect::Erase { table, id } => tables.entry(table.clone()).or_default().push(id.iid()),
+            Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group })
+                if before.meta.custody_origin(*group).is_some_and(|origin| origin != own) =>
+            {
+                for table in before.catalog.tables() {
+                    tables.entry(table.clone()).or_default();
+                }
+            }
+            _ => (),
         }
     }
     tables.into_iter().map(|(table, iids)| CatalogEvent::Erase {

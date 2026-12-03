@@ -147,6 +147,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_child_keys_inherited_custody_by_its_origin_and_its_own_by_itself() -> Result<()> {
+        let parent = parent()?;
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, lineage(3), FoldMetaLimits::default())?
+            .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group: [7; 16] })?
+            .apply(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })?;
+        assert_eq!(child.custody_origin([5; 16]), Some(PARENT));
+        assert_eq!(child.custody_origin([7; 16]), Some(CHILD));
+        assert_eq!(child.revoked_inherited_custody().collect::<Vec<_>>(), [[5; 16], [6; 16]]);
+        assert_eq!(parent.custody_group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "the parent's fold is its own");
+        Ok(())
+    }
+
+    #[test]
     fn a_pinned_root_whose_fold_runs_past_the_pin_is_refused() -> Result<()> {
         let refused = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 2, lineage(2), FoldMetaLimits::default()).unwrap_err();
         assert_eq!(refused.code, "rtdb/fork-past-pin");

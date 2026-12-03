@@ -711,7 +711,9 @@ impl MultiServing {
                 return self.writes.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
             }
             if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
-                crate::serving::custody::prepare(&mut request, &self.tokens.custody_vault()).await?;
+                let HeadReply { head, .. } = self.current_head().await?;
+                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+                crate::serving::custody::prepare(&mut request, &vault).await?;
             }
             self.writes.transact(request).await
         }).await
@@ -1195,10 +1197,10 @@ impl ServingDriver for MultiServing {
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let vault = self.tokens.custody_vault();
-                for &group in groups { vault.check_readable(group).await?; }
                 // Unleased: the release cut is checked against the head's fold metadata alone.
                 let HeadReply { head, generation: current_generation, .. } = self.current_head().await?;
+                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+                for &group in groups { vault.check_readable(group).await?; }
                 let database = self.database.lock().await;
                 head.meta.require_local_custody()?;
                 crate::serving::custody_release::check_release_cut(&head.meta, writer, groups, crate::Clock::now(&crate::SystemClock))?;

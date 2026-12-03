@@ -267,7 +267,7 @@ impl TokenAuthority {
     }
 
     pub fn custody_vault(&self) -> crate::CustodyVault {
-        crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service), self.domain)
+        crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service))
     }
 
     /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.

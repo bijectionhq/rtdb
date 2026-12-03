@@ -890,6 +890,9 @@ impl SegmentCompactor {
                 } else { 0 };
                 bucket_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
                 let mut event = event.clone();
+                if revoked_custody(&event, &job.revoked_custody)? {
+                    event.op = EventOp::Delete;
+                }
                 event.recency = match (outputs[target].schema.recency, job.recency_mode) {
                     (false, _) => None,
                     (true, RecencyMode::Partition) => Some(recency),
@@ -909,6 +912,18 @@ impl SegmentCompactor {
         }
         Ok(outputs)
     }
+}
+
+/// Whether `event` is a version of a protected row in one of `revoked`, which a read already takes as erased: written
+/// as a delete over the same valid time, it keeps masking the versions beneath it without its sealed cells.
+fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 16]>) -> Result<bool> {
+    if revoked.is_empty() || event.op != EventOp::Put { return Ok(false); }
+    Ok(match event.put_cell(rtdb_index::visibility::CUSTODY_GROUP_COLUMN, &LogicalType::Nothing)?.as_ref() {
+        rtdb_types::Value::Binary(group) | rtdb_types::Value::FixedSizeBinary(group) => {
+            <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| revoked.contains(&group))
+        }
+        _ => false,
+    })
 }
 
 fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
@@ -1095,6 +1110,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
+                revoked_custody: Default::default(),
             };
             let path = directory.path().join(format!("{}.arrow", job.table.table));
             let initial = MergeOutput::pending(path, None, &[], schema.clone());
@@ -1495,6 +1511,25 @@ mod tests {
     }
 
     fn page(events: &[StoredEvent]) -> Vec<PageEvent> { EventBatch::new(build_event_batch(events, None, None).unwrap()).unwrap().page_events().unwrap() }
+
+    #[test]
+    fn a_version_of_a_revoked_inherited_custody_group_is_written_as_a_delete() {
+        let fields = StructFields::from([(rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
+        let event = |iid, group: [u8; 16]| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            system_from: Timestamp(100), valid_time: Interval::from_micros(10, 20).unwrap(),
+            operation: StoredOperation::Put(StructFields::from([
+                (rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), rtdb_types::Value::Binary(group.to_vec())),
+            ])),
+            recency: None,
+        };
+        let events = EventBatch::new(build_event_batch(&[event(1, [5; 16]), event(2, [6; 16])], Some(fields), None).unwrap())
+            .unwrap().page_events().unwrap();
+        let revoked = [[5; 16]].into();
+        assert!(revoked_custody(&events[0], &revoked).unwrap());
+        assert!(!revoked_custody(&events[1], &revoked).unwrap(), "a live group's versions are kept");
+        assert!(!revoked_custody(&events[0], &Default::default()).unwrap());
+    }
 
     #[test]
     fn unique_ordered_l0_events_keep_their_original_intervals() {

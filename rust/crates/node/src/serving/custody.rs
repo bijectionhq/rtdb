@@ -37,7 +37,9 @@ pub struct CustodyScan {
 impl CustodyScan {
     /// `None` where `meta` has never held a custody group, so that no row of the read can be sealed.
     pub(crate) fn at(meta: &Arc<FoldMeta>, vault: CustodyVault) -> Option<Self> {
-        meta.has_custody_groups().then(|| Self { meta: Arc::clone(meta), vault, bytes: CUSTODY_OPEN_BYTES })
+        meta.has_custody_groups().then(|| Self {
+            meta: Arc::clone(meta), vault: vault.with_origins(meta.custody_origins()), bytes: CUSTODY_OPEN_BYTES,
+        })
     }
 
     #[cfg(test)]
@@ -143,6 +145,7 @@ fn malformed() -> Anomaly {
 }
 
 pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+    let vault = vault.clone().with_origins(meta.custody_origins());
     for &group in groups {
         if !meta.custody_group_live(group)? {
             return Err(rtdb_crypt::erased_under_view());
@@ -195,7 +198,7 @@ mod tests {
     #[tokio::test]
     async fn placement_preparation_commits_the_exact_binary_carrier_and_link() {
         let group = [5; 16];
-        let vault = CustodyVault::new(Uuid::from_bytes([4; 16]), Arc::new(LocalKeyService::default()), Incarnation([4; 32]));
+        let vault = CustodyVault::new(Uuid::from_bytes([4; 16]), Arc::new(LocalKeyService::default()));
         vault.create(group).await.unwrap();
         let carrier = b"independently sealed destination";
         let link = b"independently sealed link";
@@ -237,7 +240,7 @@ mod tests {
         let live_group = [12; 16];
         let erased_group = [13; 16];
         let table = TableRef::new("public", "documents");
-        let vault = CustodyVault::new(Uuid::from_bytes(incarnation), Arc::new(LocalKeyService::default()), Incarnation([11; 32]));
+        let vault = CustodyVault::new(Uuid::from_bytes(incarnation), Arc::new(LocalKeyService::default()));
         vault.create(live_group).await.unwrap();
         vault.create(erased_group).await.unwrap();
         vault.destroy(erased_group, &condemn(vault.generation(erased_group))).await.unwrap();
@@ -308,7 +311,7 @@ mod tests {
 
         /// A head holding one public row and one row sealed under `GROUP`, and the vault that sealed it.
         async fn sealed() -> (HeadState, CustodyVault) {
-            let vault = CustodyVault::new(Uuid::from_bytes(INCARNATION), Arc::new(LocalKeyService::default()), Incarnation([21; 32]));
+            let vault = CustodyVault::new(Uuid::from_bytes(INCARNATION), Arc::new(LocalKeyService::default()));
             vault.create(GROUP).await.unwrap();
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(

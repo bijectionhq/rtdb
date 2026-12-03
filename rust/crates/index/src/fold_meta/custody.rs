@@ -35,6 +35,8 @@ pub struct CustodyPayload {
 /// placements that commit to them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct CustodyGroup {
+    /// The incarnation that created the group, whose key seals its rows in every descendant.
+    origin: [u8; 16],
     #[serde(default)]
     created: Option<Basis>,
     pub(super) revoked: Option<Basis>,
@@ -111,9 +113,13 @@ impl CustodyGroup {
 
     /// This group in a fork child `incarnation`: its creation and revocation re-expressed at the same positions, since
     /// they only order; its placements keep the bases their protected rows and commitments name.
+    /// The child settles nothing of the releases still live at the fork, which the parent's carriers deliver; it holds
+    /// them as drained, so its own revocation does not wait on them.
     pub(super) fn in_child(&self, incarnation: [u8; 16]) -> Self {
         let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
-        Self { created: self.created.map(rebase), revoked: self.revoked.map(rebase), ..self.clone() }
+        let releases = self.releases.iter().filter(|(_, release)| release.phase.terminal())
+            .map(|(id, release)| (*id, release.clone())).collect();
+        Self { created: self.created.map(rebase), revoked: self.revoked.map(rebase), releases, live_releases: 0, ..self.clone() }
     }
 
     fn targets(&self) -> impl Iterator<Item = (&TableRef, &EntityId)> {
@@ -196,6 +202,23 @@ impl FoldMeta {
         })
     }
 
+    /// The incarnation that created `group`, under whose key its rows are sealed.
+    pub fn custody_origin(&self, group: CustodyGroupId) -> Option<[u8; 16]> {
+        Some(self.custody.get(&group)?.origin)
+    }
+
+    /// Every custody group with its origin.
+    pub fn custody_origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_ {
+        self.custody.iter().map(|(id, group)| (*id, group.origin))
+    }
+
+    /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
+    /// ancestor's key, which it does not own, stays.
+    pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {
+        let own = self.head.basis.incarnation();
+        self.custody.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
+    }
+
     pub fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis> {
         self.custody.get(&group)?.revoked
     }
@@ -217,7 +240,8 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/custody-fold", "Invalid resolved custody group creation"));
         }
         self.custody.insert(id, Arc::new(CustodyGroup {
-            created: Some(self.head.basis), created_at: Some(self.head.system_time), ..CustodyGroup::default()
+            origin: self.head.basis.incarnation(), created: Some(self.head.basis), created_at: Some(self.head.system_time),
+            ..CustodyGroup::default()
         }));
         Ok(())
     }

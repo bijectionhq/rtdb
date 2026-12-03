@@ -155,6 +155,13 @@ An orderly park returns them in `Parked`; after a crash, a takeover or a drain, 
 They are the retirement deadline and the erasure deadline of a retired generation not yet destroyed, and the next wake while a descendant lags its notice, capped at the erasure deadline.
 A rotation whose retirement deadline is not yet recorded owes an immediate wake, so that a writer finishes it, and owes the deadlines it would have if the writer recorded it now, the earliest the recorded deadline can be.
 The deadline cannot ride in the record that commits the rotation, because it is sampled only after that commit is read back (DEC-E3).
+A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
+A custody group's key is named by the group's origin, the incarnation that created it, so a fork child reads the protected rows it inherits under its ancestor's key and seals the groups it creates under its own.
+Revocation follows ownership: a holder destroys the key of a group whose origin is its own incarnation, once its releases drain and nothing reads before the revocation.
+A fork child that revokes an inherited group destroys nothing; its fold marks the group revoked, so its reads refuse the group's rows at once, and every one of its tables is tainted at the revocation, since the fold does not record which tables hold a group's rows.
+The child's merge writes each version of an inherited group it has revoked as a delete over the same valid time, so its rewritten files no longer hold the sealed cells and the versions beneath stay masked.
+An ancestor's revocation destroys the shared key, and the child's inherited rows of that group then refuse with `rtdb/erased-under-view`.
+A fork child holds the releases still live at its fork as drained: they are the ancestor's deliveries, which the ancestor's carriers settle and its own revocation waits on, and re-issuing them under the child would deliver twice.
 Not implemented yet: the erase is entity-wide (no valid-time bound), and notices are never deleted, only erased with their generation.
 
 ### 2.1 State

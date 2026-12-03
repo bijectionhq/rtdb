@@ -80,32 +80,6 @@ impl ChainedReplicaFrame {
         selector.matches_replica(self.term, Some(self.sequence))
     }
 
-    pub fn ordinary_encoded_len(
-        term: Term,
-        sequence: TermSequence,
-        body: &ReplicaBody,
-    ) -> Result<usize> {
-        HEADER_LENGTH
-            .checked_add(ReplicaEnvelope::encoded_body_len(
-                term,
-                Some(sequence),
-                body,
-            ))
-            .ok_or_else(|| super::invalid("Chained replica frame length overflows"))
-    }
-
-    pub fn encode_ordinary(
-        header: Header,
-        term: Term,
-        sequence: TermSequence,
-        body: &ReplicaBody,
-        output: &mut impl BufMut,
-    ) -> Result<()> {
-        let (_, sequence) = replica_coordinates(Some(term.0), Some(sequence.0))?;
-        let sequence = require_writer_sequence(sequence)?;
-        encode_ordinary_body(header, term, sequence, body, output)
-    }
-
     pub fn encode(self) -> Result<Vec<u8>> {
         let Self {
             header,
@@ -120,9 +94,11 @@ impl ChainedReplicaFrame {
         let record = match body {
             ChainedBody::Replica(body) => {
                 require_writer_sequence(Some(sequence))?;
-                let length = Self::ordinary_encoded_len(term, sequence, &body)?;
-                let mut output = Vec::with_capacity(length);
-                encode_ordinary_body(header, term, sequence, &body, &mut output)?;
+                require_ordinary_body(&body)?;
+                let length = ReplicaEnvelope::encoded_body_len(term, Some(sequence), &body);
+                let mut output = Vec::with_capacity(HEADER_LENGTH + length);
+                encode_header(header, &mut output)?;
+                ReplicaEnvelope::encode_body(term, Some(sequence), &body, &mut output);
                 return Ok(output);
             }
             ChainedBody::Announce(announce) => {
@@ -247,19 +223,6 @@ impl ChainedReplicaFrame {
             body: ChainedBody::Replica(body),
         })
     }
-}
-
-fn encode_ordinary_body(
-    header: Header,
-    term: Term,
-    sequence: TermSequence,
-    body: &ReplicaBody,
-    output: &mut impl BufMut,
-) -> Result<()> {
-    require_ordinary_body(body)?;
-    encode_header(header, output)?;
-    ReplicaEnvelope::encode_body(term, Some(sequence), body, output);
-    Ok(())
 }
 
 fn require_ordinary_body(body: &ReplicaBody) -> Result<()> {
@@ -519,34 +482,6 @@ mod tests {
                 body: ChainedBody::Replica(envelope.message.clone()),
             };
             let stored = frame.clone().encode().unwrap();
-            let length = ChainedReplicaFrame::ordinary_encoded_len(
-                frame.term,
-                frame.sequence,
-                &envelope.message,
-            )
-            .unwrap();
-            let mut out = vec![0x6a];
-            ChainedReplicaFrame::encode_ordinary(
-                header,
-                frame.term,
-                frame.sequence,
-                &envelope.message,
-                &mut out,
-            )
-            .unwrap();
-            assert_eq!(length, out.len() - 1);
-            assert_eq!(out[1..], stored);
-            assert!(
-                ChainedReplicaFrame::encode_ordinary(
-                    header,
-                    frame.term,
-                    TermSequence(0),
-                    &envelope.message,
-                    &mut out
-                )
-                .is_err()
-            );
-            assert_eq!(out[1..], stored);
             let (decoded_header, decoded_body) = decode_header(&stored).unwrap();
             assert_eq!(decoded_header, header);
             assert_eq!(decoded_body, payload);

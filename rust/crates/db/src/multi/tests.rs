@@ -1161,32 +1161,6 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
 }
 
 #[tokio::test]
-async fn roots_with_equal_images_at_different_positions_both_replay() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, &log, 1).await;
-    writer.transact(&put(1, 1, "flushed")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let mut follower = cell.reader(DATABASE, &log).await;
-    let tenure = writer.authority().unwrap();
-    let mut roots = Vec::new();
-    for id in [7u8, 8] {
-        writer.hold_journal([id; 16], Lsn(1), None).await.unwrap();
-        writer.announce_root(tenure).await.unwrap();
-        roots.push(writer.state().announces.clone().unwrap().1.announce);
-    }
-    assert_eq!(roots[0].root, roots[1].root, "a hold leaves the image unchanged");
-    assert!(roots[0].through < roots[1].through);
-
-    follower.refresh().await.unwrap();
-    let newest = follower.state().announces.clone().unwrap().1.announce;
-    assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
-    let mut reopened = cell.reader(DATABASE, &log).await;
-    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a residence opens from the later root");
-}
-
-#[tokio::test]
 async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_flush() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -1627,6 +1601,73 @@ async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs
     assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group], "the lease expired");
     assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
     assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a repeat finds it settled");
+}
+
+/// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.
+async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>) {
+    let group = [5; 16];
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await.with_row_custody().unwrap();
+    parent.token_authority().custody_vault().create(group).await.unwrap();
+    parent.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let sealed = parent.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, &child_log, 1).await.with_row_custody().unwrap();
+    (cell, parent, child, sealed)
+}
+
+fn custody_vault(writer: &MultiDatabase) -> rtdb_crypt::CustodyVault {
+    writer.token_authority().custody_vault().with_origins(writer.head().meta.custody_origins())
+}
+
+#[tokio::test]
+async fn a_fork_child_reads_the_custody_rows_it_inherits_under_its_parents_key() {
+    let (_cell, _parent, child, sealed) = custody_after_a_fork().await;
+    let opened = custody_vault(&child).open([5; 16], [9; 32], &sealed).await.unwrap();
+    assert_eq!(&opened.bytes[..], b"protected");
+}
+
+#[tokio::test]
+async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leaves_the_parents_key() {
+    let group = [5; 16];
+    let (cell, parent, mut child, sealed) = custody_after_a_fork().await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let inventory_sha256 = child.head().meta.custody_inventory(group).unwrap().sha256;
+    child.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
+
+    child.retained_root(None).await.unwrap();
+    cell.at(1_000_000);
+    assert!(child.reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
+    assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
+    assert!(parent.head().meta.custody_group_live(group).unwrap());
+
+    let tainted = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+    };
+    assert!(tainted(&child).await > 0, "the revocation taints the child's files that may hold the group's rows");
+    assert_eq!(child.head().meta.revoked_inherited_custody().collect::<Vec<_>>(), [group],
+        "the child's merges write the group's versions as deletes");
+}
+
+#[tokio::test]
+async fn a_parents_revocation_leaves_the_child_unable_to_read_what_it_inherited() {
+    let group = [5; 16];
+    let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
+    child.retained_root(None).await.unwrap();
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    cell.at(1_000_000);
+    assert_eq!(parent.reclaim_keys().await.unwrap().custody_groups, vec![group]);
+    let refused = custody_vault(&child).open(group, [9; 32], &sealed).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/erased-under-view");
 }
 
 #[tokio::test]

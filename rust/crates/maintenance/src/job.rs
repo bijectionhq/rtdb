@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_storage::reclaim::kernel::{Edge, Name};
@@ -52,6 +52,9 @@ pub struct CompactionJob {
     pub part: Vec<u8>,
     pub output: TrieKey,
     pub recency_mode: RecencyMode,
+    /// The custody groups an ancestor created that the database has revoked, whose versions the merge writes as
+    /// deletes, so that its own files stop holding what the ancestor still may.
+    pub revoked_custody: BTreeSet<[u8; 16]>,
 }
 
 impl CompactionJob {
@@ -74,10 +77,11 @@ impl CompactionJob {
 /// Plans over the bounded catalog, loading one table's leaf pages at a time.
 pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
+    let revoked: BTreeSet<[u8; 16]> = catalog.fold_meta()?.map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
     let mut jobs = Vec::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
-        jobs.extend(table_jobs(&tries, base)?);
+        jobs.extend(table_jobs(&tries, base, &revoked)?);
     }
     Ok(jobs)
 }
@@ -86,7 +90,7 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 /// partition at one level split into the next level under that partition.
 /// Files are taken in name order, which is the order their producer wrote them.
 /// A separate erasure rewrite must apply the recorded mask before it can copy a tainted file.
-pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
+pub fn table_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.tainted())
         .filter(|(_, tainted)| !*tainted)
@@ -101,7 +105,7 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
         let recency_mode = if table.stores_expiring_transaction_metadata() { RecencyMode::Preserve } else { RecencyMode::Partition };
         let inputs: Vec<CompactionInput> = inputs;
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
-        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode });
+        jobs.push(CompactionJob { table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, revoked_custody: revoked.clone() });
         return Ok(jobs);
     }
     let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&CompactionInput>> = BTreeMap::new();
@@ -113,7 +117,9 @@ pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
         let next = level.checked_add(1).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
         let inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
-        jobs.push(CompactionJob { table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve });
+        jobs.push(CompactionJob {
+            table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve, revoked_custody: revoked.clone(),
+        });
     }
     Ok(jobs)
 }

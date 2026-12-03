@@ -159,6 +159,9 @@ contract DomainCollection {
     @invariant LeasedKeysSurvive
         -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
         -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
+        -- A custody group's key belongs to the incarnation that created it, and only that incarnation's revocation destroys it; a fork child reads inherited groups under that key and keys the groups it creates itself.
+        -- A fork child's revocation of an inherited group refuses the group's rows in the child at once and taints the child's files, whose rewrite writes the group's versions as deletes; the ancestor's key and rows are untouched.
+        -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
         -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
         -- Since retiredGenerationGrace covers collectionGrace, an unleased read never loses the key of the root it saw current.
         -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.

@@ -57,8 +57,12 @@ impl MultiDatabase {
 
             let head = self.state().transactions.head().clone();
             let floor = self.oldest_needed_root(now).await?;
-            let vault = self.tokens.custody_vault();
+            let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
             for (group, revoked) in head.meta.custody_revocations() {
+                // An inherited group's key is its ancestor's: this revocation drops only this incarnation's copies.
+                if !vault.owns(group) {
+                    continue;
+                }
                 // A root from before the revocation still reads the group's rows with its key.
                 if !head.meta.custody_releases_drained(group) || floor.is_some_and(|floor| floor < revoked.position()) {
                     continue;
