@@ -8,6 +8,8 @@
 //! reaches ancestors' siblings and their descendants with no scope of its own.
 //! A predicate resolves to the keys its ranges hold at the latest cut, and a retry under a key that already has a
 //! receipt answers with that receipt rather than resolving again, since the erase it recorded hides what it resolved.
+//! The digest of each request's selector is recorded under its key before the erase is, so a retry naming another
+//! predicate, or keys, under that key is refused as a conflict rather than answered with the receipt.
 
 use std::collections::BTreeSet;
 
@@ -79,6 +81,7 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect(NOT_ERASABLE, format!("The table {table} is not declared erasable")));
         }
         self.require_erase_backlog().await?;
+        self.record_selector(&key, &table, &selector).await?;
         let ids = match selector {
             EraseSelector::Keys(keys) => keys.into_iter().map(EntityId::Binary).collect(),
             EraseSelector::Predicate(ranges) => match self.recorded_receipt(&key).await? {
@@ -156,6 +159,25 @@ impl MultiDatabase {
         Ok(true)
     }
 
+    /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
+    /// key already records another: its receipt, or the erase still in flight under it, is another request's.
+    async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
+        let digest = crate::domain::tags::hex(&selector_digest(table, selector));
+        let prefix = crate::domain::erase_ledger::selector_prefix(&self.options.domain, self.options.database, key);
+        let prefix_key = rtdb_store::ObjectKey::new(prefix.clone())?;
+        for recorded in self.store.list(Some(&prefix_key)).await? {
+            if recorded.key.as_str().rsplit('/').next() != Some(digest.as_str()) {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key",
+                    "The key belongs to an erase of other rows"));
+            }
+        }
+        let own = rtdb_store::ObjectKey::new(format!("{prefix}/{digest}"))?;
+        match self.store.put(&own, bytes::Bytes::new()).await {
+            Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// The receipt recorded under `key`, or `None` while none is.
     async fn recorded_receipt(&mut self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> {
         match self.tx_status(key).await {
@@ -188,6 +210,34 @@ impl MultiDatabase {
 }
 
 /// Whether an entity's newest-first `events` show a put at `at`.
+/// What an erase request selects, as one digest: its table and its keys or predicate ranges, in request order.
+fn selector_digest(table: &TableRef, selector: &EraseSelector) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    let mut hash = Sha256::new();
+    let mut field = |bytes: &[u8]| {
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    };
+    field(table.to_string().as_bytes());
+    match selector {
+        EraseSelector::Keys(keys) => {
+            field(b"keys");
+            for key in keys { field(key); }
+        }
+        EraseSelector::Predicate(ranges) => {
+            field(b"predicate");
+            for (start, end) in ranges {
+                field(start);
+                match end {
+                    Some(end) => { field(b"to"); field(end); }
+                    None => field(b"open"),
+                }
+            }
+        }
+    }
+    hash.finalize().into()
+}
+
 fn present_at(events: &[rtdb_format::data::StoredEvent], at: Timestamp) -> bool {
     if events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { return false; }
     events.iter().find(|event| event.valid_time.contains(at))

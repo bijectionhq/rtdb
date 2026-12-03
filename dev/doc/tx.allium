@@ -2203,6 +2203,7 @@ surface ConnectionLifecycle {
 -- An erase of a table not declared erasable refuses NotErasable.
 -- A family-wide erase from below the lineage root refuses Forbidden; the lineage root, or the declared successor of a lost root, issues it as an erase whose descendants are the whole family.
 -- A byte-range erase resolves to the entity keys its ranges hold at the latest cut, and a retry whose key already has a receipt returns that receipt without resolving again.
+-- Each erase records the digest of its table and selector under its key before it commits, so a retry under that key naming other ranges or other keys refuses `rtdb/idempotency-key` rather than returning the receipt.
 -- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.
 
 ---- RTDB v1 row visibility (target design)

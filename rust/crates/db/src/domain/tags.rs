@@ -36,7 +36,7 @@ pub(crate) fn prefix(database: Uuid) -> String {
     format!("{TAGS}/{}", database.simple())
 }
 
-fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+pub(crate) fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
 fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.len() != 2 * N { return None; }

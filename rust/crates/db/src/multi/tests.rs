@@ -3417,6 +3417,27 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
 }
 
 #[tokio::test]
+async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_binary_subject(1)).await.unwrap();
+    writer.transact(&erasable(3)).await.unwrap();
+    let predicate = |key, end: &[u8]| crate::EraseRows {
+        selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(end.to_vec()))]),
+        ..adapter_erase(key, IssuerAndDescendants)
+    };
+    writer.erase_rows(predicate(9, b"t")).await.unwrap();
+
+    let other = writer.erase_rows(predicate(9, b"u")).await.unwrap_err();
+    assert_eq!((other.category, other.code.as_str()), (AnomalyCategory::Conflict, "rtdb/idempotency-key"), "another predicate");
+    let keys = crate::EraseRows { selector: crate::EraseSelector::Keys(vec![b"s".to_vec()]), ..adapter_erase(9, IssuerAndDescendants) };
+    let other = writer.erase_rows(keys).await.unwrap_err();
+    assert_eq!(other.code, "rtdb/idempotency-key", "keys under the predicate's key");
+}
+
+#[tokio::test]
 async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
     let day = rtdb_stream_journal::log::DAY_MICROS;
     let cell = Cell::new();

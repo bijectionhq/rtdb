@@ -51,9 +51,20 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 3] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 4] {
     [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
-        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple())]
+        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer)]
+}
+
+fn selectors(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/selectors/{}", issuer.simple())
+}
+
+/// Where `issuer` records the selector digest of each erase request under the transaction key `key`: one empty object
+/// per digest, named by it, beneath the key's digest, so that no name holds the key.
+pub(crate) fn selector_prefix(domain: &str, issuer: Uuid, key: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    format!("{}/{}", selectors(domain, issuer), super::tags::hex(&Sha256::digest(key)))
 }
 
 fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
