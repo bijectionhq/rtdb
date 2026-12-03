@@ -220,15 +220,14 @@ resource "aws_iam_role_policy" "multi_keeper" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      # A GET of a missing epoch key answers 404 only to a caller with `s3:ListBucket`. Should S3 evaluate that check
-      # without an `s3:prefix` (as storage.tf's key buckets note), the keeper sees 403 for a missing key, and the
-      # Logkeeper code must treat it as absent only after a prefixed LIST.
+      # Unconditioned ListBucket, so a GET of a missing epoch key answers 404, not 403. The bucket pair is dedicated
+      # to keepers, so the wider grant exposes nothing else. keyhome treats 403 as an error, never as "absent", so a
+      # permission fault can't make it create a fresh key.
       {
-        Sid       = "EpochKeyList"
-        Effect    = "Allow"
-        Action    = "s3:ListBucket"
-        Resource  = local.multi_keeper_buckets
-        Condition = { StringLike = { "s3:prefix" = ["${local.multi_keeper_cell_prefix}*"] } }
+        Sid      = "EpochKeyList"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = local.multi_keeper_buckets
       },
       {
         Sid      = "EpochKeyObjects"
