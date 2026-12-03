@@ -40,13 +40,7 @@
       "database": true, "owner": true, "endpoint": true, "bearerToken": true, "writerTable": true,
       "writerId": true, "writerValidAtMicros": true, "incarnation": true, "sourceHistory": true,
       "installation": true, "registry": true, "originalWriter": true, "providerPublicKey": true,
-      "caCertificate": true, "originalFamilyVault": true, "originalFamilyLineRegistry": true,
-      "originalFamilyAuthoringKey": true, "originalFamilyAuthoringControls": [true],
-      "originalFamilyReadbackLayout": {
-        "carrier": true, "memberMapping": true, "admission": true, "businessReceipt": true,
-        "execution": true, "publication": true, "rootVersion": true
-      },
-      "originalPrivateReplay": {"approvalPublicKey": true, "approvalDirectory": true}
+      "caCertificate": true
     }]
   },
   "fundedReceiverClock": {

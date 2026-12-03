@@ -389,29 +389,6 @@ impl ServerDriver {
                     Some(owner) => route.with_owner(owner.clone()),
                     None => route,
                 };
-                let route = match &provider.original_family_vault {
-                    Some(path) => route.with_original_family_vault(path)?,
-                    None => route,
-                };
-                let route = match &provider.original_family_line_registry {
-                    Some(table) => route.with_original_family_line_registry(table.clone())?,
-                    None => route,
-                };
-                let route = match provider.original_family_authoring_key {
-                    Some(key) => route.with_original_family_authoring_key(key),
-                    None => route,
-                };
-                let route = route.with_original_family_authoring_controls(
-                    provider.original_family_authoring_controls.clone(),
-                )?;
-                let route = match &provider.original_family_readback_layout {
-                    Some(layout) => route.with_original_family_readback_layout(layout.clone())?,
-                    None => route,
-                };
-                let route = match &provider.original_private_replay {
-                    Some((key, directory)) => route.with_original_private_replay(*key, directory.clone())?,
-                    None => route,
-                };
                 if custody_providers.insert(provider.database.clone(), Arc::new(route)).is_some() {
                     return Err(Anomaly::incorrect("rtdb/custody-provider-configuration", "A database accepts one configured original custody provider"));
                 }

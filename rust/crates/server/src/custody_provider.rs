@@ -2,7 +2,6 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_auth::Secret;
 use rtdb_columnar::MemoryBudget;
-use rtdb_flight_sql::OriginalFamilyReadbackLayout;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_node::serving::custody_release::{
     CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest, CustodyCarrierAuthority, CustodyProviderInstallation,
@@ -25,12 +24,6 @@ const MAX_RESPONSE: usize = 512 * 1024;
 pub struct Settings {
     pub database: String,
     pub owner: Option<String>,
-    pub(crate) original_family_vault: Option<std::path::PathBuf>,
-    pub(crate) original_family_line_registry: Option<TableRef>,
-    pub(crate) original_family_authoring_key: Option<[u8; 32]>,
-    pub(crate) original_family_authoring_controls: BTreeSet<TableRef>,
-    pub(crate) original_family_readback_layout: Option<OriginalFamilyReadbackLayout>,
-    pub(crate) original_private_replay: Option<([u8; 32], std::path::PathBuf)>,
     endpoint: Url,
     ca_certificate: Option<String>,
     bearer: Secret,
@@ -88,47 +81,6 @@ pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
     };
     let public_key = fixed_hex(&fields.required_string("providerPublicKey")?)?;
     let ca_certificate = fields.nullable_string("caCertificate")?;
-    let original_family_vault = fields.string("originalFamilyVault")?.map(std::path::PathBuf::from);
-    let original_family_line_registry = fields
-        .string("originalFamilyLineRegistry")?
-        .map(|name| {
-            if !name.contains('.') {
-                return Err(invalid());
-            }
-            TableRef::parse(&name).map_err(|_| invalid())
-        })
-        .transpose()?;
-    let original_family_authoring_key = fields.string("originalFamilyAuthoringKey")?
-        .map(|key| fixed_hex::<32>(&key)).transpose()?;
-    let mut original_family_authoring_controls = BTreeSet::new();
-    for value in fields.sequence("originalFamilyAuthoringControls")?.unwrap_or_default() {
-        let Yaml::String(name) = value else { return Err(invalid()); };
-        if !name.contains('.') || !original_family_authoring_controls.insert(TableRef::parse(&name)?) {
-            return Err(invalid());
-        }
-    }
-    let original_family_readback_layout = fields.take("originalFamilyReadbackLayout")
-        .map(readback_layout)
-        .transpose()?;
-    if let Some(layout) = &original_family_readback_layout {
-        let registry = original_family_line_registry.as_ref()
-            .filter(|_| owner.is_some() && original_family_vault.is_some())
-            .ok_or_else(invalid)?;
-        layout.validate(&writer.table, registry)?;
-    }
-    let original_private_replay = fields.take("originalPrivateReplay").map(|value| {
-        let mut fields = YamlFields::new(value, "originalPrivateReplay")?;
-        let key = fixed_hex(&fields.required_string("approvalPublicKey")?)?;
-        let directory = std::path::PathBuf::from(fields.required_string("approvalDirectory")?);
-        fields.finish()?;
-        if key == [0; 32] || key == public_key || original_family_authoring_key == Some(key)
-            || original_family_authoring_controls.is_empty() || original_family_readback_layout.is_none()
-            || !directory.is_absolute()
-        {
-            return Err(invalid());
-        }
-        Ok((key, directory))
-    }).transpose()?;
     fields.finish()?;
     if authority.incarnation == [0; 16]
         || authority.installation == [0; 16]
@@ -136,21 +88,12 @@ pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
         || authority.registry == [0; 32]
         || authority.original_writer == [0; 32]
         || public_key == [0; 32]
-        || !original_family_authoring_controls.is_empty() && original_family_authoring_key.is_none()
-        || original_family_authoring_key.is_some_and(|key| key == [0; 32] || key == public_key
-            || owner.is_none() || original_family_vault.is_none() || original_family_line_registry.is_none())
     {
         return Err(invalid());
     }
     Ok(Settings {
         database,
         owner,
-        original_family_vault,
-        original_family_line_registry,
-        original_family_authoring_key,
-        original_family_authoring_controls,
-        original_family_readback_layout,
-        original_private_replay,
         endpoint,
         ca_certificate,
         bearer: Secret::new(bearer),
@@ -158,28 +101,6 @@ pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
         authority,
         writer,
     })
-}
-
-fn readback_layout(value: Yaml) -> Result<OriginalFamilyReadbackLayout> {
-    let mut fields = YamlFields::new(value, "flightSql.custodyProviders.originalFamilyReadbackLayout")?;
-    let mut relation = |key: &str| -> Result<TableRef> {
-        let Yaml::String(name) = fields.require(key)? else { return Err(invalid()); };
-        if !name.contains('.') {
-            return Err(invalid());
-        }
-        TableRef::parse(&name).map_err(|_| invalid())
-    };
-    let layout = OriginalFamilyReadbackLayout {
-        carrier: relation("carrier")?,
-        member_mapping: relation("memberMapping")?,
-        admission: relation("admission")?,
-        business_receipt: relation("businessReceipt")?,
-        execution: relation("execution")?,
-        publication: relation("publication")?,
-        root_version: relation("rootVersion")?,
-    };
-    fields.finish()?;
-    Ok(layout)
 }
 
 fn invalid() -> Anomaly {
