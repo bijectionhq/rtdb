@@ -9,19 +9,18 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, rtdb_v
 #[derive(Clone, Debug)]
 pub enum Reads {
     Tables(Vec<TableRef>),
-    /// SQL against `database`: the tables binding it looks up, or every table when it does not bind here.
+    /// SQL against `database`: the tables binding it looks up.
     Sql { database: String, sql: String },
     /// The statements are not known when the snapshot is cut, as for a session capture: every table.
     Unknown,
 }
 
 impl Reads {
-    fn tables(&self, head: &HeadState) -> Vec<TableRef> {
+    fn tables(&self, head: &HeadState) -> Result<Vec<TableRef>> {
         match self {
-            Self::Tables(tables) => tables.clone(),
-            Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql)
-                .unwrap_or_else(|| head.catalog.tables().cloned().collect()),
-            Self::Unknown => head.catalog.tables().cloned().collect(),
+            Self::Tables(tables) => Ok(tables.clone()),
+            Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql),
+            Self::Unknown => Ok(head.catalog.tables().cloned().collect()),
         }
     }
 }
@@ -54,19 +53,18 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
 
 /// The head's snapshot with the files of the tables `reads` scans, capped at the cut's system time below the head.
 pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snapshot> {
-    let snapshot = head.make_resident(&reads.tables(head)).await?.snapshot;
+    let snapshot = head.make_resident(&reads.tables(head)?).await?.snapshot;
     if cut == head.cut() { return Ok(snapshot); }
     snapshot.with_system_time_cap(Some(cut.system_time))
 }
 
-/// The stored tables binding `sql` looks up. This catalog has no system tables, so a statement reading one does
-/// not bind here, and its execution binds it against the full catalog.
-fn named_tables(snapshot: &Snapshot, database: &str, sql: &str) -> Option<Vec<TableRef>> {
+/// The stored tables binding `sql` looks up; a statement that does not bind fails with its bind error.
+fn named_tables(snapshot: &Snapshot, database: &str, sql: &str) -> Result<Vec<TableRef>> {
     let catalog = Lookups { snapshot, database, named: RefCell::default() };
-    for statement in rtdb_sql::parse(sql).ok()? {
-        statement.bind(&catalog, &rtdb_sql::PrepareOptions::default()).ok()?;
+    for statement in rtdb_sql::parse(sql)? {
+        statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
     }
-    Some(catalog.named.into_inner().into_iter().collect())
+    Ok(catalog.named.into_inner().into_iter().collect())
 }
 
 struct Lookups<'a> {
@@ -109,4 +107,23 @@ fn require_incarnation(head: Cut, basis: Basis) -> Result<()> {
 pub(crate) fn basis_ahead() -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, "rtdb/basis-ahead", "The requested basis has not applied")
         .with_kind(AnomalyKind::BasisAhead)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta, head::HeadState};
+    use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
+
+    use super::{Reads, snapshot};
+
+    #[tokio::test]
+    async fn a_statement_that_does_not_bind_returns_its_bind_error() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(legacy_incarnation(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
+            PageCache::new(1 << 20), Default::default());
+        let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
+        assert!(snapshot(&head, head.cut(), &reads).await.is_err());
+    }
 }
