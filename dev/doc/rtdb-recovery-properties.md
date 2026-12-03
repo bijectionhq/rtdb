@@ -144,7 +144,7 @@ For RTDB, keep Logkeeper quorum commits and use those ideas to guide bounded war
 
 ## First executable model
 
-[RTDBRecovery.tla](../tla/RTDBRecovery.tla) models a single deployment on a fixed three-Logkeeper ensemble.
+[RTDBRecovery.tla](../../verification/multi/tla/RTDBRecovery.tla) models a single deployment on a fixed three-Logkeeper ensemble.
 The journal, checkpoint, and volatile holder state are passive values, and `Next` exposes the actions that update them to TLC's scheduler.
 Append delivery represents a durable journal write in one action.
 The model tracks quorum commitment independently of the reply observed by the client.
@@ -159,7 +159,7 @@ mkdir -p build/tla-tools build/tla-state
 curl --fail --location https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar \
   --output build/tla-tools/tla2tools.jar
 java -XX:+UseParallelGC -jar build/tla-tools/tla2tools.jar -workers 2 \
-  -metadir build/tla-state/base -config dev/tla/RTDBRecovery.cfg dev/tla/RTDBRecovery.tla
+  -metadir build/tla-state/base -config verification/multi/tla/RTDBRecovery.cfg verification/multi/tla/RTDBRecovery.tla
 ```
 
 | Configuration | TLC result |
