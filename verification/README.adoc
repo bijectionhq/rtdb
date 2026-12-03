@@ -439,21 +439,22 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The Lean frontier proof assumes coverage by pending scores or unread windows.
 * `verus/` checks the exact Rust functions called by the search builder, temporal resolvers, half-open interval operations and replica fence.
   The ceiling area checks the in-place vector transitions and window clipping while the interval area checks per-fragment admission.
-  The catalog reclamation area checks the latest-block rule and the last-held-sibling predicate.
+  The historical catalog reclamation checks covered the latest block and last held sibling. link:https://github.com/bijectionhq/rtdb/commit/1e335516330c50dcfd0a8f0fbfae7dc21891524d[Original catalog proof handoff].
+  The maintained collection law protects every object reachable from a live root. link:rtdb/RTDB/Reclaim/Collection.lean[Collection laws].
   The tiered publication area checks that all four serving siblings for the same block exist before the catalog retires the parent.
-  The checkpoint discovery area checks the production retry decision and its decreasing distance from the maximum index.
-  The local repair area checks same-journal anchor advancement, protection and synchronization before collection, all digest bytes, the retained boundary match, and the exact exclusive replay endpoint in the Rust decision functions.
-  The native case repairs from the reopened anchor and rejects a build that omits the persisted boundary check.
+  Recovery selection now chooses among ordered announcements and installs the exact admitted suffix. link:rtdb/RTDB/Recovery/Select.lean[Selection], link:rtdb/RTDB/Recovery/Install.lean[Installation].
+  The earlier listing retry and local repair anchor checks remain recorded with their original inputs and controls. link:rtdb/evidence/W9-checkpoint-listing-retirement.md[Listing retirement], link:rtdb/evidence/W9-local-repair-anchor.md[Anchor proof].
+  The earlier native replay reopened the repair anchor and rejected omission of the persisted boundary check.
   The release runner checks event order in a single capture and joins split captures by exact repair identity.
   Its routing controls reject a changed inventory, missing verification and a capture without replay. link:rtdb/RTDB/Reclaim/NativeRepair.lean[Typed repair checker] · link:rtdb/evidence/W3-native-repair-runner-landed.md[Routing evidence]
-  The reset retirement area verifies the Rust decision that checks the adopted block, naming epoch and withdrawal of every retired trie.
+  The merged reclamation area checks the adopted block, naming epoch and withdrawal of every retired trie in the retained reset predicate. link:verus/reclaim_kernel/reset_retirement_laws.rs[Reset retirement laws].
   The ResetRetirement TLC model checks restart, an installed retirement receipt and the catalog floor before release, with controls for bypassing adoption, reader drain and the floor.
-  The native reset replay rejects a build that deletes the superseded files directly while the old catalog is held.
+  The archived native reset control checks for premature deletion while the old catalog is held. link:rtdb/evidence/W9-block-era-runner-retirement.md[Archived native cases].
   The replayed reset area checks the separate filename namespace for reconstructed compacted pairs.
   The ReplayedReset TLC model checks synchronization, current-cut admission and publication before retirement.
-  The native replayed reset test starts with a compacted archive and a missing suffix pair, then verifies in-place adoption and restart.
-  The replay floor area checks the exact signed-offset rule for a required replica record below a provider's reported floor.
-  The system time area checks the production non-decreasing assignment and admission decisions, including tying a stalled clock without minting a tick, keeping `i64::MAX`, refusing earlier supplied timestamps, and clock-slot alignment.
+  The historical native replayed reset case checked in-place adoption and restart from a compacted archive with a missing suffix pair.
+  The recovery cover law relates the first retained replica position to a readable ordered announcement. link:rtdb/RTDB/Recovery/Cover.lean[Retained cover].
+  System time assignment advances past the previous transaction under a repeated observation, refuses an explicit time at or before that predecessor, and reserves `i64::MAX` for open intervals. link:rtdb/RTDB/Core/History/Time.lean[Time laws], link:rtdb/evidence/W4-temporal-switch-audit.md[Production controls].
   The IID partition area checks the base-four digit computation shared by trie and compaction code.
   The compaction heap area checks exact Rust page validation, construction, minimum extraction, cursor advancement and sift permutation.
   Its contracts refer to an immutable table of page keys and lengths supplied by the compaction adapter.
