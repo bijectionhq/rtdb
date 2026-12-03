@@ -12,36 +12,30 @@
     {
       "paths": ["rust/crates/node/src/multi_serving.rs"],
       "require": {
-        "a confirmed head carries the root and generation returned by the same holder call": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadReply> \\{[^}]*let \\(head, generation, root\\) = self\\.writes\\.confirmed_head_with_root\\(\\)\\.await\\?;.*?Ok\\(HeadReply \\{ head, generation, root, known_current \\}\\)",
-        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}(?:(?!\\n    \\}).)*?HeadReply \\{ head: mirrored\\.head, generation: mirrored\\.generation, root, known_current \\}",
+        "a confirmed head carries the generation returned by the same holder call": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadReply> \\{[^}]*let \\(head, generation\\) = self\\.writes\\.confirmed_head\\(\\)\\.await\\?;.*?Ok\\(HeadReply \\{ head, generation \\}\\)",
+        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}(?:(?!\\n    \\}).)*?HeadReply \\{ head: mirrored\\.head, generation: mirrored\\.generation \\}",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
-        "read admission takes the root lease before selecting and checking the cut on the same head": "(?s)async fn admit_read\\b[^}]*reply\\.head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let root_lease = self\\.lease\\(reply\\);\\s*let selected = cut::resolve\\(&reply\\.head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*require_history\\(&reply\\.head, selected, source\\)\\?;(?:(?!\\n    \\}).)*?Ok\\(AdmittedRead \\{ selected, root_lease,",
+        "read admission selects the cut and checks history and erasure on the same head": "(?s)async fn admit_read\\b[^}]*reply\\.head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let selected = cut::resolve\\(&reply\\.head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*require_history\\(&reply\\.head, selected, source\\)\\?;\\s*cut::require_erasures_rewritten\\(&reply\\.head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected,",
         "an old cut is checked against the history floor of its captured head": "(?s)fn require_history\\(head: &HeadState, selected: Cut, source: &QuerySource\\) -> Result<\\(\\)> \\{.*?cut::within_history\\(selected, head\\.catalog\\.fold\\(\\)\\.read_floor\\(\\)\\)",
-        "a captured query head carries the selected cut and the lease from its admission": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(reply, AdmittedRead \\{ selected, root_lease, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryHead \\{\\s*head: reply\\.head\\.clone\\(\\), cut: selected,[^}]*root_lease,",
+        "a captured query head carries the admitted cut and checked generation": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(reply, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\)\\.await\\?;\\s*self\\.generations\\.check\\(reply\\.generation\\)\\.await\\?;\\s*Ok\\(QueryHead \\{\\s*head: reply\\.head\\.clone\\(\\), cut: selected,[^}]*key_generation: Some\\(reply\\.generation\\),",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
-        "the active query view retains the lease from the admission that selected its snapshot": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, root_lease, custody_scan \\} = admitted;\\s*let generation = reply\\.generation;\\s*let snapshot = cut::snapshot\\(&reply\\.head, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,[^}]*root_lease,"
+        "the active query view uses the admitted snapshot and checked generation": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let generation = reply\\.generation;\\s*let snapshot = cut::snapshot\\(&reply\\.head, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?self\\.generations\\.check\\(generation\\)\\.await\\?;\\s*Ok\\(QueryView \\{\\s*snapshot, cut: selected,[^}]*key_generation: Some\\(generation\\),"
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
       }
     },
     {
-      "paths": ["rust/crates/node/src/serving/root_lease.rs"],
-      "require": {
-        "a reader checks that its root remains registered after recording the lease": "(?s)async fn land\\(&self\\) -> Result<\\(\\)> \\{.*?self\\.port\\.lease\\(self\\.id, lease\\(self\\.claim, self\\.length\\)\\)\\.await\\?;\\s*if let Some\\(root\\) = &self\\.claim\\.root\\s*&& !self\\.port\\.registered\\(root\\)\\.await\\?\\s*\\{\\s*end\\(self\\.port\\.as_ref\\(\\), self\\.id\\)\\.await;\\s*return Err\\(root_collected\\(\\)\\);"
-      }
-    },
-    {
       "paths": ["rust/crates/node/src/serving/cut.rs"],
       "require": {
-        "statement residency checks the captured root lease before loading tables": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Snapshot> \\{\\s*if let Some\\(lease\\) = &read\\.root_lease \\{\\s*lease\\.check\\(\\)\\.await\\?;\\s*\\}\\s*let snapshot = snapshot\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;"
+        "statement residency loads tables at the captured cut": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Snapshot> \\{\\s*let snapshot = snapshot\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/flight-sql/src/v1/query.rs"],
       "require": {
         "Flight finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<FlightData> = Box::pin",
-        "each first-batch attempt opens a new view and checks its lease before reading": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*if let Some\\(lease\\) = &opened\\.root_lease \\{\\s*lease\\.check\\(\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*\\}\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
+        "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
         "only a restartable error retries before the first batch and the retry count is bounded": "(?s)match attempt \\{\\s*Err\\(status\\) if error::restarts_read\\(&status\\) && restarted == READ_RESTARTS => \\{\\s*return Err\\(error::anomaly\\(restarts_exhausted\\(\\)\\)\\);\\s*\\}\\s*Err\\(status\\) if error::restarts_read\\(&status\\) => restarted \\+= 1,\\s*opened => return opened,"
       },
       "forbid": {
