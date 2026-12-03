@@ -252,21 +252,21 @@ lean-published-checkpoint-ignore-journal
 lean-published-checkpoint-retry-without-guard
 lean-published-checkpoint-reuse-boundary
 lean-published-checkpoint-unit-successors-only
-lean-queued-read-back-baseline
-lean-queued-read-back-discard-held-on-term-end
-lean-queued-read-back-replace-applied-prefix
-lean-queued-read-back-reverse-durable-order
-lean-queued-read-back-reverse-held-order
+# Retired in c5906429b6: lean-queued-read-back-baseline
+# Retired in c5906429b6: lean-queued-read-back-discard-held-on-term-end
+# Retired in c5906429b6: lean-queued-read-back-replace-applied-prefix
+# Retired in c5906429b6: lean-queued-read-back-reverse-durable-order
+# Retired in c5906429b6: lean-queued-read-back-reverse-held-order
 lean-read-back-identity-accept-control-as-transaction
 lean-read-back-identity-accept-missing-sequence
 lean-read-back-identity-baseline
 lean-read-back-identity-ignore-different-fingerprint
 lean-read-back-identity-ignore-queue-head
-lean-read-back-interleaving-apply-after-term-loss
-lean-read-back-interleaving-baseline
-lean-read-back-interleaving-expose-before-stamp
-lean-read-back-interleaving-hold-before-confirmation
-lean-read-back-interleaving-wait-for-append-receipt
+# Retired in c5906429b6: lean-read-back-interleaving-apply-after-term-loss
+# Retired in c5906429b6: lean-read-back-interleaving-baseline
+# Retired in c5906429b6: lean-read-back-interleaving-expose-before-stamp
+# Retired in c5906429b6: lean-read-back-interleaving-hold-before-confirmation
+# Retired in c5906429b6: lean-read-back-interleaving-wait-for-append-receipt
 lean-read-currency-anchor-baseline
 lean-read-currency-anchor-confirm-early
 lean-read-currency-anchor-observe-without-frontier
