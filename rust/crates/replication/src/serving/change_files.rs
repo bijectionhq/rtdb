@@ -104,6 +104,11 @@ mod tests {
 
     use super::*;
 
+    /// `catalog` with `record`'s table given its oid, as the transaction that wrote it would have.
+    fn registered(catalog: &rtdb_index::catalog::BoundedCatalog, record: &rtdb_format::PublishRecord) -> rtdb_index::catalog::BoundedCatalog {
+        catalog.with_allocations_of(&catalog.table_catalog().with_entries_for([record.publication().table.clone()]).unwrap()).unwrap()
+    }
+
     fn head(history_floor: u64) -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
@@ -138,10 +143,10 @@ mod tests {
         };
         let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
-        let catalog = catalog.step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();
+        let catalog = registered(&catalog, &earlier).step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();
         let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let data = later.publication().outputs[0].name;
-        let catalog = catalog.step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
+        let catalog = registered(&catalog, &later).step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
         store.delete(&rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(data).unwrap()).unwrap()).await.unwrap();
         let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 6), system_time: Timestamp(60) }).unwrap();
         let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(5)), TrieConfig::default()), rtdb_types::LineageKeys::for_tests()).unwrap();

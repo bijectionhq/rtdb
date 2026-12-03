@@ -144,7 +144,7 @@ impl HeadState {
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
     pub async fn apply_catalog_event(&self, at: Pos, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
-        match self.registered_for(event)?.step_loaded(at, event).await? {
+        match self.with_staged_allocations()?.step_loaded(at, event).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),
             Err(refusal) => Ok(CatalogApplyOutcome::Unchanged(refusal)),
         }
@@ -157,22 +157,15 @@ impl HeadState {
     /// and absorbing on the first would hide the other tables' rows until theirs is folded.
     /// Live positions are journal positions, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
-        let catalog = self.registered_for(event)?.step(at, event)
+        let catalog = self.with_staged_allocations()?.step(at, event)
             .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
         self.with_catalog_event(catalog, event)
     }
 
     /// The catalog with the oids this head's staged transactions allocated, which the database's one allocator gave in
-    /// transaction order; a `Publish` of a table no transaction registered is refused rather than given an oid.
-    fn registered_for(&self, event: &CatalogEvent) -> Result<BoundedCatalog> {
-        let catalog = self.catalog.with_allocations_of(self.snapshot.table_catalog())?;
-        if let CatalogEvent::Publish(record) = event
-            && catalog.table_catalog().entry(&record.publication().table).is_none()
-        {
-            return Err(Anomaly::fault("rtdb.index/unregistered-publication",
-                format!("A publication names {}, which no transaction registered", record.publication().table)));
-        }
-        Ok(catalog)
+    /// transaction order.
+    fn with_staged_allocations(&self) -> Result<BoundedCatalog> {
+        self.catalog.with_allocations_of(self.snapshot.table_catalog())
     }
 
     /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
@@ -320,7 +313,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
-        let head = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
+        let registered = empty.catalog.with_allocations_of(&TableCatalog::default().with_entries_for([docs(), other()]).unwrap()).unwrap();
+        let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())
     }

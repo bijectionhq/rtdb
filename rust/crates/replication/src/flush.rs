@@ -521,6 +521,8 @@ mod tests {
         );
         assert_eq!(summary.may_hold_erase, Some(false));
         let applied = catalog
+            .with_allocations_of(&catalog.table_catalog().with_entries_for([record.publication().table.clone()]).unwrap())
+            .unwrap()
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(

@@ -2315,8 +2315,8 @@ contract TableEntries {
         -- - Allocation follows the order tables first appear in the log, and the tables of one transaction are allocated in name order, so replaying the same log is enough to agree.
 
     @invariant OneOidAllocator
-        -- A Multi database has one oid allocator, its table registry, which a transaction's staged write advances, holder and follower alike.
-        -- The catalog adopts the registry's oids before it folds a `Publish`, and a `Publish` naming a table no transaction registered is refused.
+        -- A database has one oid allocator, its table registry, which a transaction's staged write advances, holder and follower alike.
+        -- The catalog gives no oid of its own: it adopts the registry's oids before it folds an event, and refuses any event naming a table no transaction registered.
         -- Installing a root restores every oid unchanged, so no oid moves between a head and its image.
 
     @invariant OidNeverReused

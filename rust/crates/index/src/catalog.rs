@@ -167,6 +167,10 @@ impl TableCatalog {
         let mut fresh: Vec<_> = tables.into_iter().filter(|table| !self.entries.contains_key(table))
             .collect::<BTreeSet<_>>().into_iter().map(|table| (table.schema_and_table(), table)).collect();
         if fresh.is_empty() { return Ok(self.clone()); }
+        // `from_schema` refuses these at install, so the registry never gives one an oid.
+        if let Some((_, unsupported)) = fresh.iter().find(|(_, table)| TableRef::owned_schema(&table.schema) && !table.supported_owned_name()) {
+            return Err(invalid(format!("Unknown owned relation policy or invalid owned relation name {unsupported}")));
+        }
         sort_relation_names(&mut fresh);
         let mut next = self.clone();
         let mut oid = self.next_oid()?;

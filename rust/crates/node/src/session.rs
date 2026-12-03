@@ -1074,7 +1074,8 @@ mod capture_tests {
         let empty = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store,
             PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
-        let flushed = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live, rtdb_types::LineageKeys::for_tests()).unwrap()
+        let registered = empty.catalog.with_allocations_of(&rtdb_index::TableCatalog::default().with_entries_for([docs(), other()]).unwrap()).unwrap();
+        let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_types::LineageKeys::for_tests()).unwrap()
             .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
             .step(Pos(4), &flush(other(), 2, 11)).unwrap();
         let delta = flushed.image().unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();

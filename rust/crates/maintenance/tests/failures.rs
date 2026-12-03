@@ -57,7 +57,7 @@ fn one_flushed_job() -> Arc<FixedCatalog> {
     let file = publication::File { data: Some(stored_object(input_name(1), &[1])),
         metadata: Some(stored_object(input_name(2), &[2])),
         trie_key: Some(TrieKey::l0(Pos(1)).unwrap().to_string()), ..Default::default() };
-    flushed_catalog(&store, TableCatalog::default(), file)
+    flushed_catalog(&store, TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), file)
 }
 
 struct FailedJob { error: Anomaly, calls: AtomicUsize }

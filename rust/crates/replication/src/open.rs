@@ -947,6 +947,8 @@ mod tests {
 
         let at = Pos(2);
         let incomplete = complete
+            .with_allocations_of(&complete.table_catalog().with_entries_for([TableRef::new("public", "inventory")]).unwrap())
+            .unwrap()
             .step(
                 at,
                 &CatalogEvent::BatchTouch {

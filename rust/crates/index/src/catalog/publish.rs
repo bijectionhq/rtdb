@@ -87,7 +87,7 @@ pub enum Decision {
     RemovedLive(ObjectName),
     /// The table's leaf pages are not resident: load them with `BoundedCatalog::tries` first.
     NotResident(TableRef),
-    /// The table has no oid and the schema cannot give it one.
+    /// The table has no oid: no transaction registered it.
     Unregistered(TableRef),
 }
 
@@ -113,7 +113,7 @@ pub enum CatalogEvent {
 
 impl CatalogEvent {
     /// The tables folding this event gives a catalog slot, which the schema must hold an oid for.
-    pub fn created_tables(&self) -> Vec<&TableRef> {
+    pub fn named_tables(&self) -> Vec<&TableRef> {
         match self {
             Self::Publish(record) => vec![&record.publication().table],
             Self::BatchTouch { tables, .. } => tables.iter().collect(),
