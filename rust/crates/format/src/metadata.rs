@@ -1,5 +1,5 @@
 use rtdb_types::StructFields;
-use std::{collections::HashSet, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
+use std::{collections::{BTreeMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Int32Array, ListArray, NullArray, RecordBatch, StructArray,
@@ -22,6 +22,8 @@ use crate::{
 };
 
 const PAGE_DIRECTORY: &str = "rtdb.page_directory";
+/// The file's column sketches: by column name, the union over its pages of [`crate::hll::from_event_batch`].
+const COLUMN_SKETCHES: &str = "rtdb.column_sketches";
 
 pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bounds_meet, column_metadata, columns_for_event_page};
 
@@ -235,6 +237,8 @@ pub struct MetadataBuilder {
     iids: Option<crate::IidPrefixRange>,
     recency_branches: bool,
     blooms: Blooms,
+    /// `None` once a leaf is installed from prepared statistics, whose page the builder never saw.
+    sketches: Option<BTreeMap<String, Vec<u8>>>,
 }
 
 struct LeafMetadata {
@@ -306,7 +310,7 @@ impl MetadataBuilder {
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
             temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches,
-            blooms: Blooms { all: calculate_blooms, seed } }
+            blooms: Blooms { all: calculate_blooms, seed }, sketches: Some(BTreeMap::new()) }
     }
 
     pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil) }
@@ -328,7 +332,13 @@ impl MetadataBuilder {
     pub fn write_leaf(&mut self, batch: &RecordBatch) -> Result<usize> {
         let base = i32::try_from(self.column_count).map_err(invalid)?;
         let page = LeafMetadata::measure(batch, self.recency_branches, self.blooms, base)?;
-        self.append_leaf(&page, page.columns.clone())
+        let sketched = match &self.sketches {
+            Some(sketches) => Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
+            None => None,
+        };
+        let index = self.append_leaf(&page, page.columns.clone())?;
+        self.sketches = sketched;
+        Ok(index)
     }
 
     /// Installs earlier L0 statistics at their actual position in the metadata file.
@@ -336,6 +346,7 @@ impl MetadataBuilder {
         let (page, seed, retained) = prepared.0.as_ref();
         if self.recency_branches || self.blooms.all { return Err(invalid("Prepared statistics require L0 metadata")); }
         if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
+        self.sketches = None;
         let base = i32::try_from(self.column_count).map_err(invalid)?;
         let LeafSource::Page(columns) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
@@ -398,7 +409,11 @@ impl MetadataBuilder {
 
     /// Admits schema construction and serialization for the accumulated metadata.
     pub fn serialization_bound(&self) -> Result<usize> {
-        self.nodes.iter().try_fold(65_536usize, |bytes, node| {
+        let sketches = self.sketches.iter().flatten().try_fold(0usize, |bytes, (name, sketch)| {
+            name.len().checked_add(sketch.len()).and_then(|size| size.checked_mul(4)).and_then(|size| size.checked_add(64))
+                .and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)
+        })?;
+        self.nodes.iter().try_fold(sketches.checked_add(65_536).ok_or_else(metadata_size)?, |bytes, node| {
             retained_node_bytes(node)?.checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)
         })
     }
@@ -410,7 +425,12 @@ impl MetadataBuilder {
         let metadata = crate::log::proto::TrieMetadata {
             temporal_metadata: (self.row_count > 0).then_some(self.temporal), row_count: Some(self.row_count),
         };
-        Ok((MetadataFile::from_nodes(self.nodes, self.recency_branches)?, metadata))
+        let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
+        let file = match &self.sketches {
+            Some(sketches) => file.with_column_sketches(sketches)?,
+            None => file,
+        };
+        Ok((file, metadata))
     }
 
     fn push(&mut self, node: MetadataNode) -> Result<usize> {
@@ -451,6 +471,18 @@ impl LeafMetadata {
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
         Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal, iids })
     }
+}
+
+fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut folded = sketches.clone();
+    for (name, sketch) in page {
+        let joined = match folded.get(&name) {
+            Some(previous) => crate::hll::combine(previous, &sketch)?,
+            None => sketch,
+        };
+        folded.insert(name, joined);
+    }
+    Ok(folded)
 }
 
 fn merge_temporal(
@@ -551,9 +583,15 @@ impl MetadataFile {
                 MetadataNode::Leaf { data_page_index: *page, columns }
             }
         }).collect::<Vec<_>>();
+        let sketches = schema.metadata().get(COLUMN_SKETCHES);
         let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?
-            .checked_add(point.metadata_inventory_bound()?).ok_or_else(metadata_size)?;
-        Ok(Self { nodes, schema: metadata_schema(field.as_ref().clone(), recency), stored_bytes })
+            .checked_add(point.metadata_inventory_bound()?)
+            .and_then(|bytes| bytes.checked_add(sketches.map_or(0, String::capacity))).ok_or_else(metadata_size)?;
+        let mut schema = metadata_schema(field.as_ref().clone(), recency);
+        if let Some(sketches) = sketches {
+            schema = Arc::new(schema.as_ref().clone().with_metadata([(COLUMN_SKETCHES.to_owned(), sketches.clone())].into()));
+        }
+        Ok(Self { nodes, schema, stored_bytes })
     }
 
     pub fn read_file(mut file: ArrowFile) -> Result<Self> {
@@ -609,7 +647,8 @@ impl MetadataFile {
         }
         let stored_bytes = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(decoded.capacity().checked_mul(std::mem::size_of::<MetadataNode>()).ok_or_else(metadata_size)?).ok_or_else(metadata_size)?;
         let schema = batch.schema();
-        let directory_bytes = schema.metadata().get(PAGE_DIRECTORY).map_or(0, String::capacity);
+        let directory_bytes = [PAGE_DIRECTORY, COLUMN_SKETCHES].iter()
+            .map(|key| schema.metadata().get(*key).map_or(0, String::capacity)).sum::<usize>();
         let stored_bytes = stored_bytes.checked_add(directory_bytes).ok_or_else(metadata_size)?;
         Ok(Self { nodes: decoded, schema, stored_bytes })
     }
@@ -662,6 +701,27 @@ impl MetadataFile {
         Ok(self)
     }
 
+    /// This file recording `sketches` as its column sketches, which a sealed run index carries in its statistics suffix.
+    pub fn with_column_sketches(mut self, sketches: &BTreeMap<String, Vec<u8>>) -> Result<Self> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let encoded: BTreeMap<&str, String> = sketches.iter().map(|(name, sketch)| (name.as_str(), STANDARD.encode(sketch))).collect();
+        let mut metadata = self.schema.metadata().clone();
+        metadata.insert(COLUMN_SKETCHES.into(), serde_json::to_string(&encoded).map_err(invalid)?);
+        self.schema = Arc::new(self.schema.as_ref().clone().with_metadata(metadata));
+        Ok(self)
+    }
+
+    /// The union of every page's column sketches, by column name; `None` for a file written without them.
+    pub fn column_sketches(&self) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let Some(encoded) = self.schema.metadata().get(COLUMN_SKETCHES) else { return Ok(None); };
+        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(invalid)?;
+        encoded.into_iter().map(|(name, sketch)| {
+            let bytes = STANDARD.decode(sketch).map_err(invalid)?;
+            Ok((name, crate::hll::Hll::from_bytes(bytes)?.into_bytes()))
+        }).collect::<Result<_>>().map(Some)
+    }
+
     pub fn page_directory(
         &self, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
     ) -> Result<Option<(PageDirectory, PageDecoder)>> {
@@ -698,7 +758,8 @@ impl MetadataFile {
             _ => None,
         }).collect::<Vec<_>>();
         let values = build_leaf_columns(&field, &columns)?;
-        let schema = Arc::new(Schema::new(vec![field]));
+        let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
+        let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect()));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
         let (sink, sha256) = crate::ipc::write_file_pages_to(&schema, [&batch], sink)?.finish();
         Ok((sink, RunIndexRef { prefix_length, prefix_sha256, sha256 }))

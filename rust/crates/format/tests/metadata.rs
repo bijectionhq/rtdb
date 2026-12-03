@@ -267,3 +267,43 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     let legacy = MetadataFile::read(metadata.write().unwrap().into()).unwrap();
     assert_eq!(opened.file.nodes(), legacy.nodes());
 }
+
+#[test]
+fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
+    use std::io::Cursor;
+
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, hll, ipc::write_file,
+        metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
+    use rtdb_types::{Iid, Interval, StatsSeed};
+
+    let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
+        operation: StoredOperation::Put(StructFields::from([("v".into(), Value::I64(value))])), recency: Some(Timestamp(100)) };
+    let first = copy_event_batch_with_recency(&[put(1, 10), put(2, 20)], None, None, true).unwrap();
+    let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], None, None, true).unwrap();
+    let data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
+    let memory = MemoryBudget::new(16 << 20);
+    let seed = StatsSeed::for_tests();
+    let mut metadata = MetadataBuilder::new(true, true, seed);
+    let one = metadata.write_leaf(&first).unwrap();
+    let two = metadata.write_leaf(&second).unwrap();
+    metadata.write_recency_branch(vec![(Timestamp(100), one), (Timestamp::MAX, two)]).unwrap();
+    let metadata = metadata.finish().unwrap().0;
+    let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
+    let (index, published) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+    let length = index.len() as u64;
+    let opened = MetadataFile::read_reserved(Cursor::new(index), Some((&published, length)), &memory).unwrap();
+
+    let pages = [&first, &second].map(|page| hll::from_event_batch(page, 0..page.num_rows(), seed).unwrap()["v"].clone());
+    let expected = BTreeMap::from([("v".to_owned(), hll::combine(&pages[0], &pages[1]).unwrap())]);
+    let sketches = opened.file.column_sketches().unwrap().expect("the run index carries the file's sketches");
+    assert_eq!(sketches, expected);
+    assert_eq!(hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);
+    assert_eq!(MetadataFile::read(metadata.write().unwrap().into()).unwrap().column_sketches().unwrap(), Some(expected));
+
+    let prepared = PreparedLeafMetadata::new(&copy_event_batch_with_recency(&[put(1, 10)], None, None, false).unwrap(), &memory, seed).unwrap();
+    let mut unseen = MetadataBuilder::new(false, false, seed);
+    unseen.write_prepared_leaf(&prepared, &memory).unwrap();
+    assert_eq!(unseen.finish().unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");
+}

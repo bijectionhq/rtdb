@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (2, 20),
+        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (2, 21),
             "a unit envelope change raises FORMAT_VERSION and registers both here");
     }
 
