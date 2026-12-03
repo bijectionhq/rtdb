@@ -134,7 +134,8 @@ The same durable catalog floor as ordinary collection keeps the pairs available 
 The collector resumes those intents after restart regardless of the age threshold for new garbage.
 A repaired local store reopened with a fresh journal can publish a catalog cut after it adopts the first checkpoint in that journal.
 The native reset regression keeps the old files with a catalog reader held across restart, then settles the durable intent after that reader has drained without another block adoption.
-[Verus](../verus/reset_retirement/proof.rs) checks the production adoption predicate and [TLC](../tla/ResetRetirement.tla) checks the bounded restart and release protocol.
+The reclamation proof checks the production adoption predicate. [Reset retirement laws](../verus/reclaim_kernel/reset_retirement_laws.rs)
+TLC checks the bounded restart and release protocol. [Reset retirement model](../tla/ResetRetirement.tla)
 The L0-inventory reset still depends on the original L0 inputs, and those files stay outside automatic collection.
 
 Startup checks fresh root and table bytes and verifies the required primary extents before consuming the suffix. Exact held business views omit the receipt tables. Native local startup holds its storage recovery gate across discovery and cursor admission. Retained local repair enrollment compares the complete named primary inventory with the held serving copy and records its byte digest alongside the root and journal boundary. Both retained local replay and retained-base compactor reset check the materialized inventory against that digest before replay.

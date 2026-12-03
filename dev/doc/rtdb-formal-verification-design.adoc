@@ -892,7 +892,7 @@ The native driver now defers the trie-removal reply until the installed prefix c
 It checks the requested trie keys against the current catalog and the installed checkpoint in one immutable partition value before returning a position.
 An unrecognized prefix or a removal skipped under the recovery cutoff cannot produce the reply.
 This reply is evidence of logical exclusion for the requested trie keys.
-The retirement protocol still needs to connect publication identities to the catalog and install the certificate and admission floor together. link:../../verification/verus/trie_removal_receipt/area.json[Native receipt proof and mutation controls] · link:../../verification/verus/trie_retirement_intent/area.json[Intent receipt proof and controls]
+The retirement protocol still needs to connect publication identities to the catalog and install the certificate and admission floor together. link:../../verification/verus/reclaim_kernel/area.json[Native receipt and retirement intent controls]
 Multi already coordinates its reader registrations with a monotone admission floor on the same directory version.
 The current writer proposes the installed cut from a durable receipt.
 Every older or opaque registration in that root and journal blocks the advance.

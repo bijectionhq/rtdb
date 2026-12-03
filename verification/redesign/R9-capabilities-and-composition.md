@@ -108,18 +108,16 @@ The provider adapter for directory-managed exact removal accepts a grant derived
 These values are passive evidence, while the existing journal, partition and directory remain the owners of their decisions.
 Rust compile-fail documentation covers minting a fabricated index and retirement grant.
 
-The composed replay uses the same next-state relation as the bounded search.
+The composed replay uses the maintained reclaim model's next-state relation.
 The [expanded authored trace](../traces/residence-authorities.json) interleaves a refusal receipt, a superseded loglet, a held old view, key revocation, upstream confirmation, trim, and a fork surviving disposal.
-The projection checks exact residence, loglet, attempt, key-slot and publication identities before converting them to the model's finite vocabulary.
-For a bounded projection with these event shapes, the standalone checker accepts the fixture format with `--tlc PATH --evidence DIR`.
+The projection checks exact residence, loglet, attempt, key-slot and publication identities before converting them to the model's finite vocabulary. [Authored residence projector](../../rust/crates/reclaim/qualification/ResidenceProjectionMain.lean)
 The runner declares mutation controls for the expanded state and replay, including wrong time clamp, premature collection, rollback of the receipt clock, stale freshness authority, premature erasure or acknowledgement, and accesses after revocation.
 
-Multi can record native observations into one new JSONL file per process via `RTDB_RESIDENCE_TRACE_PATH`.
-Run `python3 verification/residence_trace.py TRACE.jsonl` to check exact retirement and trim correlations, catalog admission floors, read-index identities, scoped replay holds, scheduled archive revocation evidence and observed inline attempt outcomes.
-The sink records decision observations after the owning path returns or observes authority, so directory revision orders catalog CAS observations.
-The production and simulation owners can use the same sink when they run the same Multi machinery.
-The existing native concurrent recovery and trim fixture now supplies a second capture to this checker and a changed-journal negative control.
-The native checker validates correlations within a capture, while composed replay consumes an explicitly projected bounded history.
+Classic hosted Multi used `RTDB_RESIDENCE_TRACE_PATH` to record native observations in separate JSONL files for each process.
+The historical validator checked those observations for exact retirement and trim authority, catalog admission floors, read-index identities, scoped replay holds, archive revocation and inline attempt outcomes. [Historical Classic checker](https://github.com/bijectionhq/rtdb/commit/a1a49ecdc3369b8803a16b7c72f65c780c4ecb56)
+The current recovery trace check compares each observed trim floor with its authorized floor and protects recorded replay holds. [Recovery checker](../rtdb/RTDB/Recovery/TraceMain.lean)
+The repair checker joins separate native captures by exact repair identity with `--repair-join`. [Repair checker](../../rust/crates/reclaim/qualification/TraceMain.lean)
+The certificate checker checks reported authority against the statement digest and quorum observations. [Certificate checker](../../rust/crates/reclaim/qualification/CertificateMain.lean)
 Native events can be missing after cancellation, ambiguous responses, opaque or offloaded outcomes, process failure or later enablement.
 Use separate files for separate processes and keep diagnostic capture disabled when measuring strict timing.
 
@@ -127,7 +125,7 @@ Remaining capability boundaries include mandatory held views at every storage an
 The authored projection abstracts plurality of held views, receipt identities and slots, network races, provider timing, and reconstruction from manifest contents.
 The native runner also includes the existing thousand-conjunct fixture on the production worker stack.
 Cross-process trace reconstruction, observation of every runtime linearization point, configured-provider evidence and execution of the worker-stack fixture remain open.
-The expanded model, replay controls and Rust changes have source review only.
+The landed projector gate checks the authored observations and refusal positions. [Projection evidence](../rtdb/evidence/W3-residence-projection-module-cli-landed.md)
 
 ## Round 3 continuation
 
