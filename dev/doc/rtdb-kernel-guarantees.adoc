@@ -91,6 +91,7 @@ The link:../../verification/rtdb/RTDB/System/Assumptions/ErasureReceipts.lean[sy
 It rules out recovery at the observed time when the receipt covers the full predecessor key set, irreversible key destruction has been recorded by that time, and plaintext has drained.
 The link:../../verification/rtdb/RTDB/Erase/Receipts.lean[receipt revision law] records the first committed settlement revision for each planned key in the same ledger.
 Appending observations at the recorded revision or later preserves each receipt entry.
+The link:../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean[system settlement law] obtains those observations from committed compare-and-swap updates on the selected database’s ledger and uses its monotone revision order.
 For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
 
 === Default-mode erasure inventory
