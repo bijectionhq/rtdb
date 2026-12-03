@@ -42,6 +42,7 @@
 -- Kafka opens a generation-sealed journal against its registered topic identity and reports the authenticated selector on read-back.
 -- The seal checks whether the generation was destroyed before releasing opened payload bytes.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
+-- Its stored outcome names a positive replica position independently of the external source coordinate.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.
 -- A skipped intake records no new acknowledgement at its replica position.
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.

@@ -1,7 +1,7 @@
 use prost::Message;
 use rtdb_types::{
     Result, Timestamp,
-    kernel::{Coord, Intake, Src},
+    kernel::{Coord, Intake, Pos, Src},
 };
 
 use crate::log::proto;
@@ -16,7 +16,7 @@ pub struct ExternalBatch {
 impl ExternalBatch {
     pub fn new(source: String, coordinate: Coord, outcome: proto::ResolvedTx) -> Result<Self> {
         if source.is_empty()
-            || outcome.tx_id.is_none()
+            || outcome.tx_id.is_none_or(|position| position <= 0)
             || outcome.system_time_micros.is_none()
             || outcome.committed.is_none()
             || outcome.src_msg_id.is_none()
@@ -37,6 +37,18 @@ impl ExternalBatch {
             coordinate,
             outcome,
         })
+    }
+
+    pub fn outcome_position(&self) -> Pos {
+        Pos(self.outcome.tx_id.expect("validated replica position") as u64)
+    }
+
+    pub fn system_time(&self) -> Timestamp {
+        Timestamp(
+            self.outcome
+                .system_time_micros
+                .expect("validated system time"),
+        )
     }
 
     pub fn intake(&self) -> Intake {
@@ -229,6 +241,8 @@ mod tests {
         let ChainedBody::External(decoded) = decoded.body else {
             panic!("expected a sequenced external intake batch");
         };
+        assert_eq!(decoded.outcome_position(), Pos(12));
+        assert_eq!(decoded.system_time(), Timestamp(120));
         let (intake, original) = decoded.into_parts();
         assert_eq!(
             intake,
@@ -264,6 +278,22 @@ mod tests {
             ordinal: None,
         };
         assert!(ExternalBatch::try_from(missing_coord).is_err());
+    }
+
+    #[test]
+    fn envelope_chained_external_intake_requires_a_positive_replica_outcome_position() {
+        let coordinate = Coord {
+            t: Timestamp(10),
+            ord: 0,
+        };
+        for tx_id in [None, Some(-1), Some(0)] {
+            let invalid = proto::ResolvedTx { tx_id, ..outcome() };
+            assert!(ExternalBatch::new("pg-slot".into(), coordinate, invalid).is_err());
+        }
+        let original = ExternalBatch::new("pg-slot".into(), coordinate, outcome()).unwrap();
+        let mut wire = proto::ExternalIntakeBatch::from(original);
+        wire.outcome.as_mut().unwrap().tx_id = Some(0);
+        assert!(ExternalBatch::try_from(wire).is_err());
     }
 
     #[test]
