@@ -284,7 +284,7 @@ fn sources<'a>(cut: Cut<'a>, definition: &VectorDefinition, budget: Budget) -> R
         });
         let mut key_scratch = recorded.map(|_| cut.memory.reserve(key_scratch_bytes(key_bytes))).transpose()?;
         let generation = recorded.and_then(|(record, locator)| {
-            let key = ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record).ok()?).ok()?;
+            let key = trie.artefact_key(&entry.slug, record).ok()?;
             Some((key, locator))
         });
         let (key, locator) = match generation {
@@ -296,7 +296,7 @@ fn sources<'a>(cut: Cut<'a>, definition: &VectorDefinition, budget: Budget) -> R
                 if key_scratch.is_none() {
                     key_scratch = Some(cut.memory.reserve(key_scratch_bytes(key_bytes))?);
                 }
-                let Ok(key) = ObjectKey::new(entry.slug.data_key(&trie.key)) else { return Ok(None) };
+                let Ok(key) = trie.data_key(&entry.slug) else { return Ok(None) };
                 (key, None)
             }
         };

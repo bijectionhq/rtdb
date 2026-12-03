@@ -11,7 +11,6 @@ use rtdb_columnar::{
 use rtdb_format::data::EventBatch;
 use rtdb_plan::Catalog;
 use rtdb_query::{CandidateIids, QueryContext};
-use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, OwnedRelation, Result, SpatialGeometryEncoding, Timestamp};
 use rtdb_types::AnomalyKind;
 
@@ -268,7 +267,7 @@ pub async fn committed_native_ready(
                 return Ok(false);
             }
             charge_bytes(&mut bytes_read, size, MAX_INDEXED_BYTES)?;
-            let key = ObjectKey::new(table_entry.slug.recorded_artefact_key(&trie.key, record)?)?;
+            let key = trie.artefact_key(&table_entry.slug, record)?;
             context.check_cancelled()?;
             let Some(bytes) = database.storage.get_published_exact_or(&key, usize::try_from(size).map_err(|_| postings::work_limit())?,
                 record.published_version.as_ref(), &context.memory).await? else { return Ok(false); };
@@ -334,7 +333,7 @@ async fn definition_ready(context: Arc<QueryContext>, definition: &definition::D
             continue;
         }
         let Some(rows) = rtdb_query::trie_row_count_up_to(
-            &context, Arc::clone(&database.storage), &table.slug, &trie.key,
+            &context, Arc::clone(&database.storage), &table.slug, trie,
             MAX_UNINDEXED_ROWS - unindexed_rows,
         ).await? else { return Ok(false); };
         unindexed_rows += rows;
@@ -849,7 +848,7 @@ pub(super) async fn visit_matches(
         if let Some(record) = trie.artefact(definition::KIND, &reference, definition.generation)
             && let Ok(root) = postings::Root::from_record(record)
         {
-            let key = ObjectKey::new(table.slug.recorded_artefact_key(&trie.key, record)?)?;
+            let key = trie.artefact_key(&table.slug, record)?;
             let storage = &database.storage;
             let result = async {
                 let size = root.range().end;
@@ -903,7 +902,7 @@ pub(super) async fn visit_matches(
             &context,
             Arc::clone(&database.storage),
             &table.slug,
-            &trie.key,
+            trie,
             MAX_UNINDEXED_ROWS - candidates.unindexed_rows,
             |iid| candidates.insert(iid),
         )

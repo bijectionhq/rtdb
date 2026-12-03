@@ -98,7 +98,11 @@ impl ArtefactBuilder for Builder {
                 input::download(
                     self.0.store.as_ref(),
                     &self.0.memory,
-                    &ObjectKey::new(table.slug.data_key(trie))?,
+                    &snapshot
+                        .trie_catalog()
+                        .trie(&definition.table, trie)
+                        .ok_or_else(|| fault("A spatial posting file's source trie is not in the catalog"))?
+                        .data_key(&table.slug)?,
                     &dir.path().join("source.arrow"),
                     cancellation,
                 )

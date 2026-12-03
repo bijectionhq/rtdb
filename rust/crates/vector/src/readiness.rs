@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_index::{TrieState, branches::{RankedIndexDeclaration, RankedIndexKind}};
 use rtdb_query::QueryContext;
-use rtdb_storage::{ObjectKey, cache::CacheLease};
+use rtdb_storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Result, TableRef, TemporalBounds};
 use rtdb_plan::Catalog;
 
@@ -92,7 +92,7 @@ pub(crate) async fn visit_native_generations(
         }
         bytes_read = bytes_read.saturating_add(size);
         if bytes_read > MAX_BYTES { return Ok(false); }
-        let key = ObjectKey::new(table_entry.slug.recorded_artefact_key(&trie.key, record)?)?;
+        let key = trie.artefact_key(&table_entry.slug, record)?;
         let Some(bytes) = database.storage.get_published_exact_or(&key, size as usize,
             record.published_version.as_ref(), &context.memory).await? else { return Ok(false); };
         let directory = verified_directory(&bytes, &locator, &context.memory, &context.cancellation)?;

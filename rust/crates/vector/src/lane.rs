@@ -56,7 +56,9 @@ impl ArtefactBuilder for Builder {
         let dir = tempfile::Builder::new().prefix("rtdb-vector-").tempdir().map_err(fault)?;
         let source = match source {
             ArtefactSource::Local { data, .. } => std::fs::File::open(data).map_err(fault)?,
-            ArtefactSource::Stored => input::download(self.0.store.as_ref(), &self.0.memory, &ObjectKey::new(table.slug.data_key(trie))?,
+            ArtefactSource::Stored => input::download(self.0.store.as_ref(), &self.0.memory,
+                &snapshot.trie_catalog().trie(&definition.table, trie)
+                    .ok_or_else(|| fault("A vector generation's source trie is not in the catalog"))?.data_key(&table.slug)?,
                 &dir.path().join("source.arrow"), cancellation).await?,
         };
         let output = dir.path().join("generation.arrow");
