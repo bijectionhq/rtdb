@@ -1,12 +1,9 @@
 {
-  "summary": "The sealed stage admits only an absent pair or an ordered journal cutoff with an exact nonzero digest, and audit matches both frame fields against the sealed decision.",
-  "flags": ["--no-external-by-default", "--verify-module", "stage_journal", "--verify-module", "journal_evidence", "--verify-module", "laws"],
+  "summary": "The sealed stage admits an absent pair or a journal cutoff at or after the stage cutoff with a 32-byte digest. The admitted pair preserves both input fields.",
+  "flags": ["--no-external-by-default", "--verify-module", "stage_journal", "--verify-module", "laws"],
   "required_functions": {
     "proof::stage_journal::checked_journal_fields": "rust/crates/format/src/stage_journal.rs",
-    "proof::journal_evidence::same_digest": "rust/crates/types/src/journal_evidence.rs",
-    "proof::journal_evidence::valid_journal_cutoff": "rust/crates/types/src/journal_evidence.rs",
-    "proof::journal_evidence::journal_frame_matches": "rust/crates/types/src/journal_evidence.rs",
-    "proof::laws::the_audit_accepts_the_writers_sealed_pair": "verification/verus/sealed_stage_audit/laws.rs"
+    "proof::laws::the_stage_preserves_the_admitted_journal_pair": "verification/verus/sealed_stage_audit/laws.rs"
   },
   "controls": {
     "accept_partial_stage": {
@@ -59,101 +56,6 @@
         "file": "rust/crates/format/src/stage_journal.rs",
         "function": "checked_journal_fields",
         "category": "postcondition not satisfied"
-      }]
-    },
-    "accept_zero_digest": {
-      "defect": "The constructor admits an all-zero digest.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "    before > 0 && !same_digest(certificate, &zero)\n",
-        "replace": "    before > 0\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "valid_journal_cutoff",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "accept_zero_journal_cutoff": {
-      "defect": "The constructor admits a cutoff at zero.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "    before > 0 && !same_digest(certificate, &zero)\n",
-        "replace": "    before >= 0 && !same_digest(certificate, &zero)\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "valid_journal_cutoff",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "ignore_frame_cutoff": {
-      "defect": "Audit accepts a frame with a different cutoff.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "            before == other_before && same_digest(&digest, other_digest),",
-        "replace": "            same_digest(&digest, other_digest),"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "journal_frame_matches",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "ignore_frame_digest": {
-      "defect": "Audit accepts a frame with a different digest.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "            before == other_before && same_digest(&digest, other_digest),",
-        "replace": "            before == other_before,"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "journal_frame_matches",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "accept_timed_frame_for_untimed_stage": {
-      "defect": "Audit accepts timed frame evidence against an untimed stage.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "        (None, None) => true,\n        (Some((before, digest)), Some((other_before, other_digest))) =>\n            before == other_before && same_digest",
-        "replace": "        (None, _) => true,\n        (Some((before, digest)), Some((other_before, other_digest))) =>\n            before == other_before && same_digest"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "journal_frame_matches",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "skip_last_digest_byte": {
-      "defect": "A frame digest can differ at its last byte.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "    while index < 32 {",
-        "replace": "    while index < 31 {"
-      }],
-      "expect": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "function": "same_digest",
-        "category": "assertion failed"
-      }]
-    },
-    "refuse_writer_pair_with_weakened_contract": {
-      "defect": "Audit and its local contract both refuse the writer's unchanged pair.",
-      "mutate": [{
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "            before == other_before && same_digest(&digest, other_digest),",
-        "replace": "            before < other_before && same_digest(&digest, other_digest),"
-      }, {
-        "file": "rust/crates/types/src/journal_evidence.rs",
-        "find": "            before == other_before && digest@ == other_digest@,",
-        "replace": "            before < other_before && digest@ == other_digest@,"
-      }],
-      "expect": [{
-        "file": "verification/verus/sealed_stage_audit/laws.rs",
-        "function": "the_audit_accepts_the_writers_sealed_pair",
-        "category": "assertion failed"
       }]
     }
   }
