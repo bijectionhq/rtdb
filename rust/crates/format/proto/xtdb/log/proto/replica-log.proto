@@ -131,6 +131,7 @@ message CheckpointAnnounce {
     repeated CheckpointKeyGeneration keys = 4;
     bytes chain = 5;
     bytes fold = 6;
+    sfixed64 t_through = 7;
 }
 
 message CheckpointKeyGeneration {
@@ -147,6 +148,7 @@ message SequencedKernelRecord {
         bytes claim_nonce = 5;
         Publication publication = 6;
         ExternalIntakeBatch external_intake = 7;
+        Removed removed = 8;
     }
 }
 

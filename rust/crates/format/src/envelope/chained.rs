@@ -2,7 +2,7 @@ use bytes::{BufMut, Bytes};
 use prost::Message;
 use rtdb_types::{
     Result, Term, TermSequence,
-    kernel::{Announce, Header, Incarnation, KeyName, Pos},
+    kernel::{Announce, Header, Incarnation, KeyName, Pos, Removed},
 };
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
@@ -58,6 +58,7 @@ pub enum ChainedBody {
     Control(ControlBatch),
     Claim([u8; 16]),
     Publication(proto::Publication),
+    Removed(Removed),
     External(super::intake::ExternalBatch),
 }
 
@@ -107,6 +108,10 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::Publication(publication)
             }
+            ChainedBody::Removed(removed) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::Removed(removed.into())
+            }
             ChainedBody::External(batch) => {
                 require_writer_sequence(Some(sequence))?;
                 Record::ExternalIntake(batch.into())
@@ -153,6 +158,10 @@ impl ChainedReplicaFrame {
                     Some(Record::Publication(publication)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::Publication(publication),
+                    ),
+                    Some(Record::Removed(removed)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::Removed(removed.try_into()?),
                     ),
                     Some(Record::ExternalIntake(batch)) => (
                         require_writer_sequence(sequence)?,
@@ -226,6 +235,7 @@ impl TryFrom<Announce> for proto::CheckpointAnnounce {
                 .collect(),
             chain: Some(announce.chain.to_vec()),
             fold: Some(announce.fold.to_vec()),
+            t_through: Some(announce.t_through.0),
         })
     }
 }
@@ -259,6 +269,7 @@ impl TryFrom<proto::CheckpointAnnounce> for Announce {
             keys,
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
+            t_through: rtdb_types::Timestamp(wire.t_through.ok_or_else(missing)?),
         })
     }
 }
@@ -339,6 +350,7 @@ mod tests {
                 .to_vec(),
             chain: [4; DIGEST_LENGTH],
             fold: [5; DIGEST_LENGTH],
+            t_through: rtdb_types::Timestamp(-3),
         };
         let wire = proto::CheckpointAnnounce::try_from(announce.clone()).unwrap();
         let mut out_of_order = announce.clone();
@@ -374,6 +386,13 @@ mod tests {
         assert!(
             Announce::try_from(proto::CheckpointAnnounce {
                 through: None,
+                ..wire.clone()
+            })
+            .is_err()
+        );
+        assert!(
+            Announce::try_from(proto::CheckpointAnnounce {
+                t_through: None,
                 ..wire.clone()
             })
             .is_err()

@@ -150,6 +150,11 @@ message Publication {
     uint64 absorbs_erase = 7;
 }
 
+// Files garbage collection deleted, folded only by the catalog.
+message Removed {
+    repeated Publication.ObjectName names = 1;
+}
+
 message TemporalMetadata {
     int64 min_valid_from = 1 [default = 9223372036854775807];
     int64 max_valid_from = 2 [default = -9223372036854775808];
