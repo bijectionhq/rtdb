@@ -223,7 +223,7 @@ impl TryFrom<&super::Record> for Record {
                 payload: payload.clone(),
                 objects: objects.iter().map(ToString::to_string).collect(),
             }),
-            Publish(publication) => Kind::Publish(publication.clone().into()),
+            Publish(record) => Kind::Publish(record.into()),
             Announce(announce) => Kind::Announce(announce.clone().try_into()?),
             Removed { names } => Kind::Removed(proto::Removed {
                 names: names.iter().copied().map(Into::into).collect(),

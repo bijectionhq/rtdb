@@ -62,7 +62,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
         Record::Unhold { id: [6; 16] },
         Record::HoldingRelease { hold: [8; 16], lease_until: i64::MAX },
-        Record::Publish(publication()),
+        Record::publish(&publication(), files()).unwrap(),
         Record::Announce(announce()),
         Record::Removed { names: vec![name(1), name(2)] },
     ];
@@ -95,6 +95,15 @@ fn publication() -> kernel::Publication {
         drop_markers_below: None,
         absorbs_erase: Some(Pos(2)),
     }
+}
+
+fn files() -> Vec<crate::log::proto::publication::File> {
+    use crate::log::proto::publication;
+    vec![publication::File {
+        data: Some(publication::PhysicalObject { name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
+        trie_key: Some(crate::keys::TrieKey::l0(rtdb_types::BlockIndex(8)).unwrap().to_string()),
+        ..Default::default()
+    }]
 }
 
 fn announce() -> kernel::Announce {
@@ -151,7 +160,7 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::Pin(Pin { id: Uuid::from_u128(1), manifest: object(ObjectKind::File), until: None }).encode().is_err());
     let mut reversed_tail = publication();
     reversed_tail.tail = Some((Pos(8), Pos(3)));
-    assert!(Record::decode(&Record::Publish(reversed_tail).encode().unwrap()).is_err());
+    assert!(Record::decode(&Record::publish(&reversed_tail, files()).unwrap().encode().unwrap()).is_err());
 }
 
 #[test]

@@ -1,8 +1,9 @@
 use prost::Message;
+use rtdb_trie::metadata::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 
-use crate::log::proto::{self, publication};
+use crate::{keys::TrieKey, log::proto::{self, publication}};
 
 impl publication::File {
     /// The exact descriptor bytes retained by a catalog image.
@@ -44,54 +45,100 @@ impl TryFrom<publication::ObjectName> for kernel::ObjectName {
     }
 }
 
-/// A kernel output names its data object and the object's digest; the descriptor's other fields stay unset.
-impl From<ObjectRef> for publication::File {
-    fn from(output: ObjectRef) -> Self {
-        Self {
-            data: Some(publication::PhysicalObject {
-                name: Some(output.name.into()),
-                sha256: Some(output.digest.to_vec()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-}
-
 /// Projects a file descriptor onto the kernel's view of it: the data object's name and digest.
-impl TryFrom<publication::File> for ObjectRef {
+impl TryFrom<&publication::File> for ObjectRef {
     type Error = Anomaly;
 
-    fn try_from(file: publication::File) -> Result<Self> {
-        let data = file.data.ok_or_else(|| missing("output data object"))?;
+    fn try_from(file: &publication::File) -> Result<Self> {
+        let data = file.data.as_ref().ok_or_else(|| missing("output data object"))?;
         Ok(Self {
-            name: data.name.ok_or_else(|| missing("output data object name"))?.try_into()?,
-            digest: digest(data.sha256, "output data object digest")?,
+            name: data.name.clone().ok_or_else(|| missing("output data object name"))?.try_into()?,
+            digest: digest(data.sha256.clone(), "output data object digest")?,
         })
     }
 }
 
-impl From<kernel::Publication> for proto::Publication {
-    fn from(publication: kernel::Publication) -> Self {
-        let kernel::Publication { table, base, inputs, tail, outputs, drop_markers_below, absorbs_erase } = publication;
-        Self {
-            table: Some(publication::Table { schema: Some(table.schema), name: Some(table.table) }),
-            base: Some(base.0),
-            inputs: inputs.into_iter().map(Into::into).collect(),
-            tail: tail.map(|(lower, upper)| publication::Tail { lower: Some(lower.0), upper: Some(upper.0) }),
-            outputs: outputs.into_iter().map(Into::into).collect(),
-            drop_markers_below: drop_markers_below.map(|position| position.0),
-            absorbs_erase: absorbs_erase.map(|position| position.0),
-        }
-    }
+/// The catalog's view of a published file: its data object, and the level, partition and class its trie key names.
+pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
+    let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
+    let class = match (key.level(), key.recency()) {
+        (0, _) => FileClass::L0,
+        (_, None) => FileClass::Current,
+        (_, Some(_)) => FileClass::Historical,
+    };
+    let level = u32::try_from(key.level()).map_err(|_| invalid_publication("Publication output level exceeds the catalog's range"))?;
+    Ok(FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class })
 }
 
-impl TryFrom<proto::Publication> for kernel::Publication {
+/// The `FileMeta` of each of `wire`'s outputs, in output order.
+pub fn publication_files(wire: &proto::Publication) -> Result<Vec<FileMeta>> {
+    wire.outputs.iter().map(file_meta).collect()
+}
+
+/// One table's publication with the full descriptor of each output: the body of a journal `Publish` record and of a
+/// chained publication frame.
+/// The wire form is the one source of truth; the kernel publication and each output's `FileMeta` are its projections,
+/// computed once when the record is built, so replay hands the catalog the descriptors a kernel output alone cannot give.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PublishRecord {
+    wire: proto::Publication,
+    publication: kernel::Publication,
+    files: Vec<FileMeta>,
+}
+
+/// The wire messages hold no floating-point field, so their equality is an equivalence.
+impl Eq for PublishRecord {}
+
+impl PublishRecord {
+    /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
+    pub fn new(publication: &kernel::Publication, outputs: Vec<publication::File>) -> Result<Self> {
+        let kernel::Publication { table, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase } = publication;
+        let record = Self::try_from(proto::Publication {
+            table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+            base: Some(base.0),
+            inputs: inputs.iter().map(|name| (*name).into()).collect(),
+            tail: tail.map(|(lower, upper)| publication::Tail { lower: Some(lower.0), upper: Some(upper.0) }),
+            outputs,
+            drop_markers_below: drop_markers_below.map(|position| position.0),
+            absorbs_erase: absorbs_erase.map(|position| position.0),
+        })?;
+        if record.publication != *publication {
+            return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
+        }
+        Ok(record)
+    }
+
+    pub fn wire(&self) -> &proto::Publication { &self.wire }
+
+    pub fn publication(&self) -> &kernel::Publication { &self.publication }
+
+    /// The `FileMeta` of each output, in output order.
+    pub fn files(&self) -> &[FileMeta] { &self.files }
+
+    /// What replay folds: `CatalogEvent::Publish(publication, files)`.
+    pub fn into_parts(self) -> (kernel::Publication, Vec<FileMeta>) { (self.publication, self.files) }
+}
+
+impl From<&PublishRecord> for proto::Publication {
+    fn from(record: &PublishRecord) -> Self { record.wire.clone() }
+}
+
+impl TryFrom<proto::Publication> for PublishRecord {
     type Error = Anomaly;
 
     fn try_from(wire: proto::Publication) -> Result<Self> {
-        let table = wire.table.ok_or_else(|| missing("publication table"))?;
-        let tail = wire.tail.map(|tail| -> Result<_> {
+        let files = publication_files(&wire)?;
+        let publication = kernel::Publication::try_from(&wire)?;
+        Ok(Self { wire, publication, files })
+    }
+}
+
+impl TryFrom<&proto::Publication> for kernel::Publication {
+    type Error = Anomaly;
+
+    fn try_from(wire: &proto::Publication) -> Result<Self> {
+        let table = wire.table.as_ref().ok_or_else(|| missing("publication table"))?;
+        let tail = wire.tail.as_ref().map(|tail| -> Result<_> {
             let lower = Pos(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
             let upper = Pos(tail.upper.ok_or_else(|| missing("publication tail upper bound"))?);
             if lower >= upper {
@@ -100,12 +147,12 @@ impl TryFrom<proto::Publication> for kernel::Publication {
             Ok((lower, upper))
         }).transpose()?;
         Ok(Self {
-            table: TableRef::new(table.schema.ok_or_else(|| missing("publication table schema"))?,
-                table.name.ok_or_else(|| missing("publication table name"))?),
+            table: TableRef::new(table.schema.clone().ok_or_else(|| missing("publication table schema"))?,
+                table.name.clone().ok_or_else(|| missing("publication table name"))?),
             base: Pos(wire.base.ok_or_else(|| missing("publication base"))?),
-            inputs: wire.inputs.into_iter().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
+            inputs: wire.inputs.iter().cloned().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
             tail,
-            outputs: wire.outputs.into_iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
+            outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: wire.drop_markers_below.map(Pos),
             absorbs_erase: wire.absorbs_erase.map(Pos),
         })
@@ -181,40 +228,80 @@ mod tests {
         );
     }
 
+    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { incarnation: Incarnation([3; 32]), seq } }
+
+    fn descriptor(seq: u64, key: TrieKey) -> publication::File {
+        publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(name(seq).into()), sha256: Some(vec![seq as u8; 32]), length: Some(64), version: None,
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(name(seq + 100).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None,
+            }),
+            trie_key: Some(key.to_string()),
+            ..Default::default()
+        }
+    }
+
+    fn outputs() -> Vec<publication::File> {
+        let recency = rtdb_types::CivilDate::from_epoch_day(19_000).unwrap();
+        vec![
+            descriptor(7, TrieKey::new(1, None, vec![], rtdb_types::BlockIndex(4)).unwrap()),
+            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_types::BlockIndex(4)).unwrap()),
+        ]
+    }
+
     fn kernel_publication() -> kernel::Publication {
-        let name = |seq| kernel::ObjectName { incarnation: Incarnation([3; 32]), seq };
         kernel::Publication {
             table: TableRef::new("public", "inventory"),
             base: Pos(4),
             inputs: vec![name(1), name(2)],
             tail: Some((Pos(4), Pos(9))),
-            outputs: vec![ObjectRef { name: name(7), digest: [8; 32] }],
+            outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
             drop_markers_below: Some(Pos(2)),
             absorbs_erase: None,
         }
     }
 
     #[test]
-    fn kernel_publication_round_trips_through_its_wire_form() {
-        let publication = kernel_publication();
-        let wire = proto::Publication::from(publication.clone());
-        let decoded = proto::Publication::decode(wire.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(kernel::Publication::try_from(decoded).unwrap(), publication);
+    fn publish_record_round_trips_its_descriptors_and_projects_their_file_meta() {
+        let record = PublishRecord::new(&kernel_publication(), outputs()).unwrap();
+        let encoded = proto::Publication::from(&record).encode_to_vec();
+        let decoded = PublishRecord::try_from(proto::Publication::decode(encoded.as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded, record);
+        assert_eq!(decoded.wire().outputs, outputs());
+        let (publication, files) = decoded.into_parts();
+        assert_eq!(publication, kernel_publication());
+        assert_eq!(files.iter().map(|file| (file.object, file.level, file.part.clone(), file.class)).collect::<Vec<_>>(), vec![
+            (publication.outputs[0], 1, vec![], FileClass::Current),
+            (publication.outputs[1], 2, vec![3, 0], FileClass::Historical),
+        ]);
         let removed = kernel::Removed { names: publication.inputs.clone() };
         assert_eq!(kernel::Removed::try_from(proto::Removed::from(removed.clone())).unwrap(), removed);
     }
 
     #[test]
-    fn kernel_publication_refuses_a_missing_field_or_an_empty_tail() {
-        let wire = proto::Publication::from(kernel_publication());
-        assert!(kernel::Publication::try_from(proto::Publication { base: None, ..wire.clone() }).is_err());
-        assert!(kernel::Publication::try_from(proto::Publication {
+    fn publish_record_refuses_outputs_its_descriptors_do_not_name() {
+        let mut reordered = outputs();
+        reordered.reverse();
+        assert!(PublishRecord::new(&kernel_publication(), reordered).is_err());
+        assert!(PublishRecord::new(&kernel_publication(), outputs()[..1].to_vec()).is_err());
+    }
+
+    #[test]
+    fn publish_record_refuses_a_missing_field_an_empty_tail_or_a_keyless_output() {
+        let wire = proto::Publication::from(&PublishRecord::new(&kernel_publication(), outputs()).unwrap());
+        assert!(PublishRecord::try_from(proto::Publication { base: None, ..wire.clone() }).is_err());
+        assert!(PublishRecord::try_from(proto::Publication {
             tail: Some(publication::Tail { lower: Some(9), upper: Some(9) }),
             ..wire.clone()
         }).is_err());
-        let mut short = wire;
+        let mut short = wire.clone();
         short.inputs[0].incarnation = Some(vec![3; 31]);
-        assert!(kernel::Publication::try_from(short).is_err());
+        assert!(PublishRecord::try_from(short).is_err());
+        let mut keyless = wire;
+        keyless.outputs[0].trie_key = None;
+        assert!(PublishRecord::try_from(keyless).is_err());
     }
 
     #[test]

@@ -57,7 +57,7 @@ pub enum ChainedBody {
     Announce(Announce),
     Control(ControlBatch),
     Claim([u8; 16]),
-    Publication(proto::Publication),
+    Publication(crate::PublishRecord),
     Removed(Removed),
     External(super::intake::ExternalBatch),
 }
@@ -106,7 +106,7 @@ impl ChainedReplicaFrame {
             }
             ChainedBody::Publication(publication) => {
                 require_writer_sequence(Some(sequence))?;
-                Record::Publication(publication)
+                Record::Publication((&publication).into())
             }
             ChainedBody::Removed(removed) => {
                 require_writer_sequence(Some(sequence))?;
@@ -157,7 +157,7 @@ impl ChainedReplicaFrame {
                     ),
                     Some(Record::Publication(publication)) => (
                         require_writer_sequence(sequence)?,
-                        ChainedBody::Publication(publication),
+                        ChainedBody::Publication(publication.try_into()?),
                     ),
                     Some(Record::Removed(removed)) => (
                         require_writer_sequence(sequence)?,
@@ -291,14 +291,36 @@ mod tests {
 
     #[test]
     fn envelope_chained_publication_requires_a_writer_sequence() {
-        let publication = proto::Publication {
-            table: Some(proto::publication::Table {
-                schema: Some("public".into()),
-                name: Some("inventory".into()),
-            }),
-            base: Some(12),
-            ..Default::default()
+        let output = rtdb_types::kernel::ObjectRef {
+            name: rtdb_types::kernel::ObjectName { incarnation: Incarnation([5; 32]), seq: 3 },
+            digest: [6; 32],
         };
+        let publication = crate::PublishRecord::new(
+            &rtdb_types::kernel::Publication {
+                table: rtdb_types::TableRef::new("public", "inventory"),
+                base: Pos(12),
+                inputs: vec![],
+                tail: Some((Pos(12), Pos(14))),
+                outputs: vec![output],
+                drop_markers_below: None,
+                absorbs_erase: None,
+            },
+            vec![proto::publication::File {
+                data: Some(proto::publication::PhysicalObject {
+                    name: Some(output.name.into()),
+                    sha256: Some(output.digest.to_vec()),
+                    length: Some(32),
+                    version: None,
+                }),
+                trie_key: Some(
+                    crate::keys::TrieKey::l0(rtdb_types::BlockIndex(14))
+                        .unwrap()
+                        .to_string(),
+                ),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
         let frame = ChainedReplicaFrame {
             header: Header {
                 prev: [7; DIGEST_LENGTH],
@@ -320,7 +342,7 @@ mod tests {
             term_id: Some(frame.term.0),
             term_seq: Some(0),
             record: Some(proto::sequenced_kernel_record::Record::Publication(
-                publication,
+                (&publication).into(),
             )),
         }
         .encode(&mut encoded)

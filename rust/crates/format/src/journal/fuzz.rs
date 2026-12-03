@@ -28,9 +28,22 @@ fn seeded_checkpoint_envelopes() {
             seq: random(&mut state),
         };
         let inputs = (0..seed % 4).map(|_| name()).collect::<Vec<_>>();
-        let outputs = (0..seed % 3).map(|_| kernel::ObjectRef { name: name(), digest: [seed as u8; 32] }).collect();
+        let outputs: Vec<_> = (0..seed % 3).map(|_| kernel::ObjectRef { name: name(), digest: [seed as u8; 32] }).collect();
+        let files = outputs.iter().enumerate().map(|(index, object)| {
+            let level = (seed + index as u64) % 3;
+            let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_types::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
+            let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
+            let key = crate::keys::TrieKey::new(level as i64, recency, part, rtdb_types::BlockIndex((seed % 1024) as i64)).unwrap();
+            crate::log::proto::publication::File {
+                data: Some(crate::log::proto::publication::PhysicalObject {
+                    name: Some(object.name.into()), sha256: Some(object.digest.to_vec()), length: Some(seed), version: None,
+                }),
+                trie_key: Some(key.to_string()),
+                ..Default::default()
+            }
+        }).collect();
         let lower = seed % 1024;
-        let publish = Record::Publish(kernel::Publication {
+        let publish = Record::publish(&kernel::Publication {
             table: rtdb_types::TableRef::new("public", format!("t{}", seed % 7)),
             base: kernel::Pos(lower),
             tail: (seed % 2 == 0).then_some((kernel::Pos(lower), kernel::Pos(lower + 1 + seed % 64))),
@@ -38,7 +51,7 @@ fn seeded_checkpoint_envelopes() {
             outputs,
             drop_markers_below: (seed % 5 == 0).then_some(kernel::Pos(lower / 2)),
             absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)),
-        });
+        }, files).unwrap();
         let announce = Record::Announce(kernel::Announce {
             through: kernel::Pos(seed | 1),
             root: std::array::from_fn(|_| random(&mut state) as u8),

@@ -8,6 +8,8 @@ use prost::Message;
 use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
 use uuid::Uuid;
 
+use crate::PublishRecord;
+
 const RECORD_HEADER: &[u8] = b"RTDBR\x01";
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -156,8 +158,8 @@ pub enum Record {
         payload: Vec<u8>,
         objects: Vec<ObjectId>,
     },
-    /// Files a flush or a compaction added to one table's catalog.
-    Publish(kernel::Publication),
+    /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.
+    Publish(PublishRecord),
     /// A catalog root covering every position through `through`.
     Announce(kernel::Announce),
     /// Files garbage collection deleted.
@@ -237,6 +239,11 @@ pub struct Hold {
 }
 
 impl Record {
+    /// The `Publish` record of `publication`, whose outputs the descriptors `outputs` name, in order.
+    pub fn publish(publication: &kernel::Publication, outputs: Vec<crate::log::proto::publication::File>) -> Result<Self> {
+        PublishRecord::new(publication, outputs).map(Self::Publish)
+    }
+
     pub fn permits_fresh_restore(&self) -> bool {
         matches!(self, Self::Commissioned | Self::Lease { .. } | Self::WriterRelease { .. })
     }
