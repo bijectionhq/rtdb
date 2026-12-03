@@ -29,10 +29,18 @@ use serde::{Deserialize, Serialize};
 
 pub mod names;
 mod file;
+pub mod registers;
+pub mod store;
+#[cfg(feature = "s3")]
+pub mod s3;
 #[cfg(feature = "dynamodb")]
 pub mod dynamo;
 
 pub use file::FileTable;
+pub use registers::{Db, DueKind, DueMarker, MemberKey, MemberRecord, NameRecord, Registers, RouteRecord, Tagged};
+pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
+#[cfg(feature = "s3")]
+pub use s3::S3Store;
 #[cfg(feature = "dynamodb")]
 pub use dynamo::DynamoTable;
 pub use names::{Basis, LossEvidence, NameItem, NameState};

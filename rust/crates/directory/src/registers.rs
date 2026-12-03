@@ -1,0 +1,579 @@
+//! The draft-4 registers on the object store (IDEAL §7, §8, §9), replacing the P4 table's `name#`, `route#`,
+//! `member#`, `worker#` and `due#` key classes.
+//!
+//! | Key | Value | Only writer | Write |
+//! | --- | --- | --- | --- |
+//! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool | the control plane | CAS (`If-None-Match` / `If-Match`) |
+//! | `name/<pool>/<name>` | [`NameRecord`]: `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
+//! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint | that node | its own key; delete on drain |
+//! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
+//!
+//! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
+//! prefix so IAM confines a pool's nodes to `name/<pool>/`, `member/<pool>/` and `due/<pool>/` (§5.2).
+//!
+//! Who writes a database is decided by `head/<pool>/<db>` alone, through Logkeeper's seal
+//! (`rtdb_journal_logkeeper::log::Log::seal`); nothing here does. Routes, members and timers are inert (T9): every
+//! theorem holds with their values replaced arbitrarily. A stale route or member costs a redirect; a stale, early or
+//! duplicate timer wakes a database that then owes nothing.
+//!
+//! Every record carries a format number (L8). A reader refuses a format it does not know.
+//!
+//! ## Timers
+//!
+//! A timer is a create-only marker. Its key is its whole meaning: the pool, the time it is due, the reason and the
+//! database or segment it is about. `<hh>` is two hex digits of the id's hash, so 256 prefixes spread the listing and
+//! S3's request rate per prefix; the runner of `hh` is `rank(hh, members)[0]` (SPEC r4 §5.5). `<at>` is zero-padded
+//! milliseconds, so a listing returns a prefix's markers earliest first and stops at the first not yet due. A pool node
+//! never lists, fires or deletes another pool's timers.
+//!
+//! A marker is never moved or overwritten, so two arms never race: arming the same `(db, kind, at)` twice is one
+//! marker, and arming another `at` is another marker. The P4 table needed a fold-position rank (`owed_rank`) because
+//! its due item was one mutable cell per `(inc, reason)` that a newer fold and an older one could both overwrite; with
+//! create-only markers no write can displace another, so no rank is kept. What replaces it is the fire rule: a fired
+//! marker wakes or acts on its database, whose own folded obligations then decide what is owed, and only after that is
+//! the marker deleted. An obsolete marker therefore costs one wake, never a missed deadline.
+
+use std::fmt;
+use std::sync::Arc;
+
+use rtdb_types::{Anomaly, Result};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+
+use crate::store::{ConditionalStore, Expect, Put, Tag};
+use crate::{Cell, FormatVersion, Millis, NodeId, Pool};
+
+/// The format every record this module writes carries (L8).
+pub const FORMAT: u32 = 1;
+
+/// The number of hashed timer prefixes: two hex digits.
+pub const DUE_PREFIXES: u16 = 256;
+
+/// A database id: one history, never reused. The `DbId` of `rtdb_journal_logkeeper::log`, as text in keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Db(pub uuid::Uuid);
+
+impl fmt::Display for Db {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
+}
+
+/// A register as read, with the tag a CAS over it expects.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tagged<T> {
+    pub value: T,
+    pub tag: Tag,
+}
+
+/// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
+/// position of their rank id, a database at the position of its id, a timer prefix at its own.
+pub fn ring_position(key: &str) -> String {
+    let digest = Sha256::digest(key.as_bytes());
+    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `route/<cell>/<name>`: the pool a name lives in. Written only by the control plane, read-only for nodes, cached by
+/// the edge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteRecord {
+    pub pool: Pool,
+}
+
+/// `name/<pool>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
+/// is a seal on the database's head, and the name changes only around it (create-only bind after the head exists,
+/// `Dropped` after `seal(End)`, `Moved` after a pool move's successor is bound). A crash between leaves an unnamed head,
+/// which its `unbound` or `fork` timer ends, or a name whose head is `End`, which answers `Gone`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum NameRecord {
+    Bound {
+        db: Db,
+        /// The fork depth: 0 for a create, the parent's plus one for a fork (SPEC §8 limit 18). Also in the head's
+        /// `ForkRoot`; kept here so a fork reads its parent's depth without decoding a root.
+        #[serde(default)]
+        depth: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        share: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_fanout: Option<u32>,
+    },
+    Dropped { db: Db },
+    /// The database moved to `pool`; the route says so too once the control plane updates it.
+    Moved { pool: Pool },
+}
+
+impl NameRecord {
+    pub fn bound(db: Db, depth: u32) -> Self { Self::Bound { db, depth, share: None, read_fanout: None } }
+
+    /// The database a bound name serves.
+    pub fn serving(&self) -> Option<Db> {
+        match self {
+            Self::Bound { db, .. } => Some(*db),
+            _ => None,
+        }
+    }
+}
+
+/// `member/<pool>/<ring>/<node>`: one node's self-written hint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberRecord {
+    pub zone: String,
+    /// The peer address the edge and other nodes dial.
+    pub addr: String,
+    /// The node's writer key digest (hex SHA-256 of its SPKI): a `Hot` head names its writer by it, and this maps it
+    /// back to an address to redirect to.
+    pub key_digest: String,
+    /// Where the node serves its disk cache to its zone's peers, `IP:PORT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_cache: Option<String>,
+    /// The lifetime of the node's disk cache: its rank id. Absent: the node id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<String>,
+    /// The record and page formats the node reads (L8).
+    #[serde(default)]
+    pub formats: Vec<FormatVersion>,
+    /// Draining: new wakes skip it, redirects still land.
+    #[serde(default)]
+    pub draining: bool,
+    /// Load in `[0, 1]`.
+    #[serde(default)]
+    pub utilization: f64,
+    /// The hint lapses here, by the reader's clock.
+    pub expires_at: Millis,
+}
+
+impl MemberRecord {
+    /// Serving, unexpired by the reader's clock, and able to read `format` when one is required.
+    pub fn is_candidate(&self, now: Millis, format: Option<FormatVersion>) -> bool {
+        !self.draining && self.expires_at > now && format.is_none_or(|format| self.formats.contains(&format))
+    }
+
+    /// What the ring places this member by: its cache lifetime, else its node id.
+    pub fn rank_id<'a>(&'a self, node: &'a NodeId) -> &'a str {
+        self.cache.as_deref().unwrap_or(node.as_str())
+    }
+}
+
+/// One member's place on its pool's ring, from a listing alone.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MemberKey {
+    pub ring: String,
+    pub node: NodeId,
+}
+
+/// Why a timer fires (SPEC r4 §5.5, and the storage lane's kinds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DueKind {
+    /// `orphan/<S>`: armed before a wake's or failover's genesis. Fence `S`; drop it unless the head names it.
+    Orphan,
+    /// `awake/<db>`: armed on winning a wake. Head still `Hot` and its writer silent: request failover, then park.
+    Awake,
+    /// `unbound/<db>`: armed before a create. No name binds the head: end it.
+    Unbound,
+    /// `fork/<C>`: armed before a fork. Edge still pending, or no name binds `C`: end it.
+    Fork,
+    /// `dispose/<db>`: armed before a drop; drives disposal by reachability.
+    Dispose,
+    /// `fence/<S>`: a declared loss retries `fence(S)`.
+    Fence,
+    /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
+    Erasure,
+    /// Collection of retired files (GC by reachability).
+    Collect,
+    /// The erasure-verification sample.
+    Sweep,
+}
+
+impl DueKind {
+    pub const ALL: [Self; 9] = [
+        Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::Dispose, Self::Fence, Self::Erasure, Self::Collect,
+        Self::Sweep,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Orphan => "orphan",
+            Self::Awake => "awake",
+            Self::Unbound => "unbound",
+            Self::Fork => "fork",
+            Self::Dispose => "dispose",
+            Self::Fence => "fence",
+            Self::Erasure => "erasure",
+            Self::Collect => "collect",
+            Self::Sweep => "sweep",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> { Self::ALL.into_iter().find(|kind| kind.as_str() == text) }
+}
+
+/// One timer: `due/<pool>/<hh>/<at>/<kind>/<id>`. The key is the whole marker; `id` is a database id (`Db`'s simple
+/// form) or, for `orphan` and `fence`, a segment id in hex.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DueMarker {
+    pub pool: Pool,
+    /// Milliseconds since the Unix epoch.
+    pub at: Millis,
+    pub kind: DueKind,
+    pub id: String,
+}
+
+/// The hashed timer prefix of an id: the first byte of SHA-256 over it.
+pub fn due_prefix(id: &str) -> u8 {
+    Sha256::digest(id.as_bytes())[0]
+}
+
+impl DueMarker {
+    /// A marker about database `db`.
+    pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
+
+    /// A marker about segment `segment`.
+    pub fn of_segment(pool: Pool, at: Millis, kind: DueKind, segment: u128) -> Self {
+        Self { pool, at, kind, id: format!("{segment:032x}") }
+    }
+
+    /// The database this marker is about, when it is about one.
+    pub fn db(&self) -> Option<Db> { uuid::Uuid::try_parse(&self.id).ok().filter(|_| self.id.len() == 32).map(Db) }
+
+    pub fn prefix(&self) -> u8 { due_prefix(&self.id) }
+
+    pub fn key(&self) -> String {
+        format!("due/{}/{:02x}/{:016}/{}/{}", self.pool, self.prefix(), self.at.max(0), self.kind.as_str(), self.id)
+    }
+
+    pub fn parse(key: &str) -> Result<Self> {
+        let invalid = || Anomaly::incorrect("rtdb.directory/due-key", format!("Not a timer key: {key}"));
+        let parts: Vec<&str> = key.split('/').collect();
+        let ["due", pool, _, at, kind, id] = parts.as_slice() else { return Err(invalid()) };
+        let marker = Self {
+            pool: Pool::new(*pool),
+            at: at.parse().map_err(|_| invalid())?,
+            kind: DueKind::parse(kind).ok_or_else(invalid)?,
+            id: (*id).to_owned(),
+        };
+        if marker.key() != key { return Err(invalid()); }
+        Ok(marker)
+    }
+}
+
+/// The body of a timer object (SPEC r4 §5.1). Readers act on the key; the body is for audit.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkerBody {
+    format: u32,
+    kind: DueKind,
+    armed_by: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope<T> {
+    format: u32,
+    value: T,
+}
+
+fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(&Envelope { format: FORMAT, value }).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+}
+
+fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    #[derive(Deserialize)]
+    struct Format {
+        format: u32,
+    }
+    let format: Format = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+    if format.format != FORMAT {
+        return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", format!("Register format {} is not readable here", format.format)));
+    }
+    let envelope: Envelope<T> = serde_json::from_slice(bytes).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+    Ok(envelope.value)
+}
+
+fn component(what: &str, value: &str) -> Result<()> {
+    if value.contains('/') {
+        return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
+    }
+    crate::store::check_key(value)
+}
+
+/// The typed registers over one conditional store. Only this module issues puts under `route/`, `name/`, `member/`
+/// and `due/` (SPEC r4 §9 Q18).
+#[derive(Clone)]
+pub struct Registers {
+    store: Arc<dyn ConditionalStore>,
+}
+
+impl Registers {
+    pub fn new(store: Arc<dyn ConditionalStore>) -> Self { Self { store } }
+
+    pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
+
+    async fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<Tagged<T>>> {
+        match self.store.get(key).await? {
+            None => Ok(None),
+            Some((bytes, tag)) => Ok(Some(Tagged { value: decode(&bytes)?, tag })),
+        }
+    }
+
+    async fn cas<T: Serialize>(&self, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
+        let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
+        self.store.put(key, encode(value)?, expect).await
+    }
+
+    /// Every key under `prefix`, paging through the listing.
+    async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
+        let mut keys = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = self.store.list(prefix, after.as_deref(), 1_000).await?;
+            let done = page.len() < 1_000;
+            after = page.last().cloned();
+            keys.extend(page);
+            if done { return Ok(keys); }
+        }
+    }
+
+    // route/<cell>/<name>
+
+    pub fn route_key(cell: &Cell, name: &str) -> Result<String> {
+        component("cell", cell.as_str())?;
+        component("name", name)?;
+        Ok(format!("route/{cell}/{name}"))
+    }
+
+    pub async fn route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
+        self.read(&Self::route_key(cell, name)?).await
+    }
+
+    /// The control plane's CAS on a route. Nodes hold no IAM grant to write `route/`.
+    pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
+        component("pool", record.pool.as_str())?;
+        self.cas(&Self::route_key(cell, name)?, observed, record).await
+    }
+
+    // name/<pool>/<name>
+
+    pub fn name_key(pool: &Pool, name: &str) -> Result<String> {
+        component("pool", pool.as_str())?;
+        component("name", name)?;
+        Ok(format!("name/{pool}/{name}"))
+    }
+
+    pub async fn name(&self, pool: &Pool, name: &str) -> Result<Option<Tagged<NameRecord>>> {
+        self.read(&Self::name_key(pool, name)?).await
+    }
+
+    /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only). The legal moves:
+    /// - bind: absent, `Dropped` or `Moved` → `Bound{db}` with a database the name did not just drop;
+    /// - drop: `Bound{db}` → `Dropped{db}`;
+    /// - move: `Bound{db}` → `Moved{pool}`;
+    /// - declared loss: `Bound{D}` → `Bound{D′}`.
+    pub async fn put_name(&self, pool: &Pool, name: &str, observed: Option<&Tagged<NameRecord>>, record: &NameRecord) -> Result<Put> {
+        use NameRecord::*;
+        let legal = match (observed.map(|observed| &observed.value), record) {
+            (None, Bound { .. }) => true,
+            (Some(Dropped { db: was }), Bound { db, .. }) => was != db,
+            (Some(Moved { .. }), Bound { .. }) => true,
+            (Some(Bound { db: was, .. }), Dropped { db }) => was == db,
+            (Some(Bound { .. }), Moved { pool: to }) => to != pool,
+            (Some(Bound { db: was, .. }), Bound { db, .. }) => was != db,
+            _ => false,
+        };
+        if !legal {
+            return Err(Anomaly::incorrect(
+                "rtdb.directory/name-transition",
+                format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
+            ));
+        }
+        self.cas(&Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record).await
+    }
+
+    // member/<pool>/<ring>/<node>
+
+    pub fn member_key(pool: &Pool, ring: &str, node: &NodeId) -> Result<String> {
+        component("pool", pool.as_str())?;
+        component("ring", ring)?;
+        component("node", node.as_str())?;
+        Ok(format!("member/{pool}/{ring}/{node}"))
+    }
+
+    fn member_from_key(pool: &Pool, key: &str) -> Option<MemberKey> {
+        let rest = key.strip_prefix(&format!("member/{pool}/"))?;
+        let (ring, node) = rest.split_once('/')?;
+        Some(MemberKey { ring: ring.to_owned(), node: NodeId::new(node) })
+    }
+
+    pub async fn member(&self, pool: &Pool, key: &MemberKey) -> Result<Option<MemberRecord>> {
+        Ok(self.read::<MemberRecord>(&Self::member_key(pool, &key.ring, &key.node)?).await?.map(|tagged| tagged.value))
+    }
+
+    /// The first `k` members clockwise from ring position `from` (SPEC r4 §5.3): one listing that starts after `from`,
+    /// and a second from the start of the ring when it wraps. Strongly consistent, O(k), and no record is read.
+    pub async fn ring_from(&self, pool: &Pool, from: &str, k: usize) -> Result<Vec<MemberKey>> {
+        component("pool", pool.as_str())?;
+        let prefix = format!("member/{pool}/");
+        let start = format!("{prefix}{from}");
+        let mut found: Vec<MemberKey> = self.store.list(&prefix, Some(&start), k).await?
+            .iter().filter_map(|key| Self::member_from_key(pool, key)).collect();
+        if found.len() < k {
+            for key in self.store.list(&prefix, None, k).await? {
+                if found.len() >= k { break; }
+                let Some(member) = Self::member_from_key(pool, &key) else { continue };
+                if found.contains(&member) { break; }
+                found.push(member);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Every member key of `pool`. For a drain's successor and tests; routing uses [`Registers::ring_from`].
+    pub async fn member_keys(&self, pool: &Pool) -> Result<Vec<MemberKey>> {
+        component("pool", pool.as_str())?;
+        Ok(self.list_all(&format!("member/{pool}/")).await?.iter().filter_map(|key| Self::member_from_key(pool, key)).collect())
+    }
+
+    /// A node writes its own member record, at the ring position of its rank id.
+    pub async fn advertise_member(&self, pool: &Pool, node: &NodeId, record: &MemberRecord) -> Result<MemberKey> {
+        let ring = ring_position(record.rank_id(node));
+        let key = Self::member_key(pool, &ring, node)?;
+        // One writer per key: put over whatever is there. A conflict is only this node racing itself; its next
+        // refresh lands.
+        let observed = self.store.get(&key).await?.map(|(_, tag)| tag);
+        let _ = self.cas(&key, observed.as_ref(), record).await?;
+        Ok(MemberKey { ring, node: node.clone() })
+    }
+
+    /// A node removes its own member record as the last step of a drain, or when its rank id changes.
+    pub async fn withdraw_member(&self, pool: &Pool, key: &MemberKey) -> Result<()> {
+        self.store.delete(&Self::member_key(pool, &key.ring, &key.node)?).await
+    }
+
+    // due/<pool>/<hh>/<at>/<kind>/<id>
+
+    /// Arms a timer: a create-only put, durable when this returns. Arming one that exists is success, so every arm
+    /// is idempotent and a retry after an unknown outcome is safe.
+    pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
+        component("pool", marker.pool.as_str())?;
+        component("timer id", &marker.id)?;
+        let body = MarkerBody { format: FORMAT, kind: marker.kind, armed_by: armed_by.to_owned() };
+        let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        match self.store.put(&marker.key(), bytes, Expect::Absent).await? {
+            Put::Applied(_) | Put::Conflict => Ok(()),
+        }
+    }
+
+    /// Whether a marker exists.
+    pub async fn armed(&self, marker: &DueMarker) -> Result<bool> {
+        Ok(self.store.get(&marker.key()).await?.is_some())
+    }
+
+    /// `pool`'s markers under hashed prefix `prefix` due by `until`, earliest first, at most `limit`.
+    pub async fn due(&self, pool: &Pool, prefix: u8, until: Millis, limit: usize) -> Result<Vec<DueMarker>> {
+        component("pool", pool.as_str())?;
+        let listing = format!("due/{pool}/{prefix:02x}/");
+        let mut due = Vec::new();
+        for key in self.store.list(&listing, None, limit).await? {
+            let marker = DueMarker::parse(&key)?;
+            // Keys sort by `at`: the first one not yet due ends the listing.
+            if marker.at > until { break; }
+            due.push(marker);
+        }
+        Ok(due)
+    }
+
+    /// Every marker about `id` in `pool`, of any kind and time.
+    pub async fn markers_of(&self, pool: &Pool, id: &str) -> Result<Vec<DueMarker>> {
+        component("pool", pool.as_str())?;
+        let listing = format!("due/{pool}/{:02x}/", due_prefix(id));
+        let mut found = Vec::new();
+        for key in self.list_all(&listing).await? {
+            let marker = DueMarker::parse(&key)?;
+            if marker.id == id { found.push(marker); }
+        }
+        Ok(found)
+    }
+
+    /// Deletes a marker once its work ran, or its subject showed nothing is owed.
+    pub async fn clear(&self, marker: &DueMarker) -> Result<()> {
+        self.store.delete(&marker.key()).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::FileStore;
+
+    fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
+
+    fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[test]
+    fn a_marker_key_round_trips_and_sorts_by_time_within_its_prefix() {
+        let early = DueMarker::of_db(Pool::new("p"), 5, DueKind::Erasure, db(7));
+        let late = DueMarker { at: 50, ..early.clone() };
+        assert_eq!(DueMarker::parse(&early.key()).unwrap(), early);
+        assert_eq!(early.db(), Some(db(7)));
+        assert!(early.key() < late.key());
+        assert!(early.key().starts_with(&format!("due/p/{:02x}/", early.prefix())));
+        let orphan = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Orphan, 0xabc);
+        assert_eq!(DueMarker::parse(&orphan.key()).unwrap(), orphan);
+    }
+
+    #[tokio::test]
+    async fn names_bind_create_only_and_move_only_along_their_three_states() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let first = NameRecord::bound(db(1), 0);
+        assert!(registers.put_name(&pool, "orders", None, &first).await.unwrap().applied().is_some());
+        // A second create loses: the name is taken.
+        assert_eq!(registers.put_name(&pool, "orders", None, &first).await.unwrap(), Put::Conflict);
+        let bound = registers.name(&pool, "orders").await.unwrap().unwrap();
+        assert!(registers.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(2) }).await.is_err());
+        registers.put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(1) }).await.unwrap().applied().unwrap();
+        let dropped = registers.name(&pool, "orders").await.unwrap().unwrap();
+        assert!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(1), 0)).await.is_err(), "a dropped db is not rebound");
+        registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(2), 0)).await.unwrap().applied().unwrap();
+        // A stale tag loses.
+        assert_eq!(registers.put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(3), 0)).await.unwrap(), Put::Conflict);
+    }
+
+    #[tokio::test]
+    async fn timers_are_create_only_idempotent_pool_scoped_and_listed_earliest_first() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let marker = |at, kind| DueMarker::of_db(pool.clone(), at, kind, db(9));
+        registers.arm(&marker(30, DueKind::Erasure), "n").await.unwrap();
+        registers.arm(&marker(30, DueKind::Erasure), "n").await.unwrap();
+        registers.arm(&marker(10, DueKind::Collect), "n").await.unwrap();
+        registers.arm(&marker(90, DueKind::Dispose), "n").await.unwrap();
+        let prefix = marker(0, DueKind::Erasure).prefix();
+        assert_eq!(registers.due(&pool, prefix, 50, 10).await.unwrap(), vec![marker(10, DueKind::Collect), marker(30, DueKind::Erasure)]);
+        assert!(registers.due(&Pool::new("q"), prefix, 100, 10).await.unwrap().is_empty());
+        registers.clear(&marker(10, DueKind::Collect)).await.unwrap();
+        assert_eq!(registers.markers_of(&pool, &db(9).to_string()).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_ring_lists_k_members_clockwise_and_wraps() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let record = |cache: &str| MemberRecord {
+            zone: "a".into(), addr: "x:1".into(), key_digest: "00".into(), peer_cache: None, cache: Some(cache.into()),
+            formats: vec![], draining: false, utilization: 0.0, expires_at: i64::MAX,
+        };
+        let mut placed = Vec::new();
+        for n in 0..5 {
+            placed.push(registers.advertise_member(&pool, &NodeId::new(format!("n{n}")), &record(&format!("c{n}"))).await.unwrap());
+        }
+        placed.sort();
+        // From the fourth member's position: the fifth, then the first two from the start.
+        let from = placed[3].ring.clone();
+        let found = registers.ring_from(&pool, &from, 3).await.unwrap();
+        assert_eq!(found, vec![placed[4].clone(), placed[0].clone(), placed[1].clone()]);
+        assert_eq!(registers.ring_from(&pool, &from, 10).await.unwrap().len(), 5, "a short ring lists every member once");
+    }
+}
