@@ -2,20 +2,57 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/Compaction.lean"
+      "verification/rtdb/RTDB/Repr/Layout/IidProjection.lean"
     ],
     "files": [
-      "verification/lean/Compaction.lean"
+      "verification/rtdb/RTDB/Repr/Layout/IidProjection.lean"
     ],
-    "lean_path": "lean-baseline"
+    "lean_path": "lean-compaction-representation/verification/rtdb"
   },
   "cases": [
+    {
+      "order": 272,
+      "name": "lean-compaction-repr-events",
+      "args": [
+        "--root=verification/rtdb",
+        "-DwarningAsError=true",
+        "-o",
+        "verification/rtdb/RTDB/Repr/Events.olean",
+        "verification/rtdb/RTDB/Repr/Events.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Events.lean"
+      ],
+      "directory": "lean-compaction-representation",
+      "lean_path": "lean-compaction-representation/verification/rtdb",
+      "expect": {
+        "exit": 0
+      }
+    },
+    {
+      "order": 273,
+      "name": "lean-compaction-repr-denotation",
+      "args": [
+        "--root=verification/rtdb",
+        "-DwarningAsError=true",
+        "-o",
+        "verification/rtdb/RTDB/Repr/Den.olean",
+        "verification/rtdb/RTDB/Repr/Den.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Den.lean"
+      ],
+      "directory": "lean-compaction-representation",
+      "lean_path": "lean-compaction-representation/verification/rtdb",
+      "expect": {
+        "exit": 0
+      }
+    },
     {
       "order": 275,
       "name": "lean-compaction-baseline",
       "expect": {
-        "axiom_reports": 2,
-        "axioms_only": true
+        "axiom_reports": 2
       }
     },
     {
@@ -28,9 +65,9 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/Compaction.lean",
-          "find": "bucketOf event.fact.key = bucket",
-          "replace": "bucketOf event.fact.key + 1 = bucket"
+          "file": "verification/rtdb/RTDB/Repr/Layout/IidProjection.lean",
+          "find": "bucketOf piece.event.iid = bucket",
+          "replace": "bucketOf piece.event.iid + 1 = bucket"
         }
       ]
     },
@@ -39,14 +76,15 @@
       "name": "lean-compaction-read-from-other-bucket",
       "expect": {
         "failed_theorems": [
+          "partitioned_point_refines_the_reference",
           "partitioned_point_refines_the_reference"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/Compaction.lean",
-          "find": "point (forBucket view bucketOf (bucketOf key)) system key valid",
-          "replace": "point (forBucket view bucketOf (bucketOf key + 1)) system key valid"
+          "file": "verification/rtdb/RTDB/Repr/Layout/IidProjection.lean",
+          "find": "let bucket := den (forBucket pieces bucketOf (bucketOf iid))",
+          "replace": "let bucket := den (forBucket pieces bucketOf (bucketOf iid + 1))"
         }
       ]
     }

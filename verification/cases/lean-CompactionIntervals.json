@@ -2,14 +2,33 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CompactionIntervals.lean"
+      "verification/rtdb/RTDB/Repr/Layout/Intervals.lean"
     ],
     "files": [
-      "verification/lean/CompactionIntervals.lean"
+      "verification/rtdb/RTDB/Repr/Layout/Intervals.lean"
     ],
-    "lean_path": "lean-baseline"
+    "lean_path": "lean-compaction-representation/verification/rtdb"
   },
   "cases": [
+    {
+      "order": 284,
+      "name": "lean-compaction-intervals-repr-geometry",
+      "args": [
+        "--root=verification/rtdb",
+        "-DwarningAsError=true",
+        "-o",
+        "verification/rtdb/RTDB/Repr/Layout/Intervals.olean",
+        "verification/rtdb/RTDB/Repr/Layout/Intervals.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Layout/Intervals.lean"
+      ],
+      "directory": "lean-compaction-representation",
+      "lean_path": "lean-compaction-representation/verification/rtdb",
+      "expect": {
+        "exit": 0
+      }
+    },
     {
       "order": 285,
       "name": "lean-compaction-intervals-baseline",
@@ -28,7 +47,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionIntervals.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/Intervals.lean",
           "find": "max span.lower blocker.upper",
           "replace": "max span.lower (blocker.upper + 1)"
         }
@@ -39,17 +58,17 @@
       "name": "lean-compaction-intervals-forget-new-blocker",
       "expect": {
         "failed_theorems": [
-          "normalization_makes_all_output_fragments_disjoint",
-          "normalization_makes_all_output_fragments_disjoint",
-          "normalization_preserves_visible_winners",
-          "normalized_commands_respect_prior_blockers"
+          "clipping_keeps_endpoints_within_input",
+          "clipping_preserves_exactly_uncovered_points",
+          "clipping_preserves_exactly_uncovered_points",
+          "clipping_produces_ordered_disjoint_fragments"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionIntervals.lean",
-          "find": "normalize (command.span :: blockers) older",
-          "replace": "normalize blockers older"
+          "file": "verification/rtdb/RTDB/Repr/Layout/Intervals.lean",
+          "find": "(subtract span blocker).flatMap (fun piece => clip piece newer)",
+          "replace": "(subtract span \u27e8blocker.lower, blocker.lower\u27e9).flatMap (fun piece => clip piece newer)"
         }
       ]
     },
@@ -58,16 +77,28 @@
       "name": "lean-compaction-intervals-lose-payload",
       "expect": {
         "failed_theorems": [
-          "clipped_command_preserves_payload_when_visible",
-          "clipped_command_preserves_payload_when_visible"
+          "clipped_writes_cover_exactly_unblocked_points",
+          "clipped_writes_cover_exactly_unblocked_points",
+          "clipping_shadowed_write_preserves_context"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionIntervals.lean",
-          "find": "map fun piece => { command with span := piece }",
-          "replace": "map fun piece => { command with span := piece, value := none }"
+          "file": "verification/rtdb/RTDB/Repr/Merge.lean",
+          "find": "  event := piece.event\n",
+          "replace": "  event := { piece.event with op := .delete }\n"
+        },
+        {
+          "file": "verification/rtdb/RTDB/Repr/Merge.lean",
+          "find": "  eraseAll := fun marker => False.elim (Bool.noConfusion (write.symm.trans marker))",
+          "replace": "  eraseAll := fun marker => False.elim (Bool.noConfusion (show false = true from marker))"
         }
+      ],
+      "args": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
       ]
     },
     {
@@ -75,15 +106,21 @@
       "name": "lean-compaction-intervals-drop-passthrough-event",
       "expect": {
         "failed_theorems": [
-          "normalization_preserves_arbitrary_surrounding_history"
+          "clipping_shadowed_write_preserves_context"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionIntervals.lean",
-          "find": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)\n  | .event passthrough => [passthrough]",
-          "replace": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)\n  | .event _ => []"
+          "file": "verification/rtdb/RTDB/Repr/Merge.lean",
+          "find": "den (clipWrite piece write (blockers.map Piece.span) ++ blockers)",
+          "replace": "den (clipWrite piece write (blockers.map Piece.span))"
         }
+      ],
+      "args": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
       ]
     },
     {
@@ -91,16 +128,35 @@
       "name": "lean-compaction-intervals-reverse-command-priority",
       "expect": {
         "failed_theorems": [
-          "normalization_preserves_arbitrary_surrounding_history"
+          "clipping_shadowed_write_preserves_context"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionIntervals.lean",
-          "find": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)",
-          "replace": "| .cohort key commit commands => (normalize [] commands.reverse).map (encode key commit)"
+          "file": "verification/rtdb/RTDB/Repr/Merge.lean",
+          "find": "piece.event.prec.before blocker.event.prec) :",
+          "replace": "blocker.event.prec.before piece.event.prec) :"
         }
+      ],
+      "args": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
       ]
+    },
+    {
+      "order": 285,
+      "name": "lean-compaction-intervals-winner-laws",
+      "args": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Repr/Merge.lean"
+      ],
+      "expect": {
+        "axiom_reports": 8
+      }
     }
   ]
 }
