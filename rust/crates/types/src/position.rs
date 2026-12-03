@@ -26,7 +26,7 @@ pub struct CatalogCut {
 }
 
 /// The published root used to reconstruct an admitted catalog cut.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CatalogCheckpoint {
     pub boundary: ReplicaPosition,
     pub root: [u8; 32],
