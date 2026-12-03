@@ -1,4 +1,4 @@
-#[path = "../../../rust/crates/index/src/branches/store/watch/positions.rs"]
+#[path = "../../../rust/crates/index/src/store/watch/positions.rs"]
 mod positions;
 
 use positions::{LaterPositions, singleton};

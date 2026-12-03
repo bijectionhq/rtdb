@@ -139,14 +139,14 @@ rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_page
 rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/index/src/branches/store/replayed_row.rs	replayed_store_row	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/replayed_row.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/stamp.rs (a774d655cb)	design	retired
 rust/crates/index/src/branches/store/stamp.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/decision.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/decision.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/key_index.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index/src/branches/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/watch/decision.rs	retained_store_watch	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/decision.rs (a774d655cb)	design	retired
+rust/crates/index/src/branches/store/watch/decision.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/decision.rs (a774d655cb)	design	retired
+rust/crates/index/src/branches/store/watch/key_index.rs	retained_watch_keys	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/key_index.rs (a774d655cb)	design	retired
+rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/positions.rs (a774d655cb)	design	retired
+rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/positions.rs (a774d655cb)	design	retired
+rust/crates/index/src/branches/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/index/src/store/watch/scan.rs (a774d655cb)	design	retired
 rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
@@ -165,6 +165,13 @@ rust/crates/index/src/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9
 rust/crates/index/src/replayed_reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/index/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/index/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/index/src/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/decision.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/decision.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/key_index.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
