@@ -29,8 +29,6 @@ use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 mod address_close;
-pub mod checkpoint_pages;
-mod checkpoint_input;
 mod codec;
 use codec::record_receipt;
 #[cfg(test)]
