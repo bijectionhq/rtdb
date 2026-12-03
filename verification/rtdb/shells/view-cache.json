@@ -12,15 +12,14 @@
     {
       "paths": ["rust/crates/node/src/multi_serving.rs"],
       "require": {
-        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*incarnation,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
+        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*database_id,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\s*\\}",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
-        "read admission selects the cut and checks history and erasure on the same head": "(?s)async fn admit_read\\b[^}]*head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let selected = cut::resolve\\(head, &self\\.storage, source.at\\)\\.await\\?;\\s*require_history\\(head, selected, source\\)\\?;\\s*cut::require_erasures_rewritten\\(head, selected, &source.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head.meta,",
-        "an old cut is checked against the history floor of its captured head": "(?s)fn require_history\\(head: &HeadState, selected: Cut, source: &QuerySource\\) -> Result<\\(\\)> \\{.*?cut::within_history\\(selected, head\\.catalog\\.fold\\(\\)\\.read_floor\\(\\)\\)",
+        "read admission selects the cut and checks erasure on the same head": "(?s)async fn admit_read\\b[^}]*head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let selected = cut::resolve\\(head, &self\\.storage, source.at\\)\\.await\\?;\\s*cut::require_erasures_rewritten\\(head, selected, &source.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head.meta,",
         "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: HeadState::clone\\(&head\\), cut: selected,",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
-        "the active query view opens the snapshot at the admitted head and cut": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let snapshot = cut::snapshot\\(&reply, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,"
+        "the active query view opens the read at the admitted head and cut": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let snapshot = cut::read\\(&reply, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,"
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
@@ -29,7 +28,7 @@
     {
       "paths": ["rust/crates/db/src/domain.rs"],
       "require": {
-        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, inc: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), inc\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?MultiDatabase::open\\(options, stream,"
+        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?MultiDatabase::open\\(options, stream,"
       }
     },
     {
@@ -41,13 +40,20 @@
     {
       "paths": ["rust/crates/db/src/multi/pipeline.rs"],
       "require": {
-        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.confirm_fresh_read\\(\\)\\.await\\?;\\s*Ok\\(database\\.head\\(\\)\\)"
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(database\\.head\\(\\)\\)"
       }
     },
     {
       "paths": ["rust/crates/node/src/serving/cut.rs"],
       "require": {
-        "statement residency loads tables at the captured cut": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Snapshot> \\{\\s*let snapshot = snapshot\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?;"
+        "serving passes the captured head and cut to the index read": "(?s)pub async fn read\\(head: &HeadState, cut: Cut, reads: &Reads\\) -> Result<Read> \\{\\s*rtdb_index::read::read\\(&head\\.make_resident\\(&reads\\.tables\\(head\\)\\?\\)\\.await\\?, None, cut\\)",
+        "statement residency loads tables at the captured cut": "(?s)pub async fn resident\\(read: &QueryHead, tables: &\\[TableRef\\]\\) -> Result<Snapshot> \\{\\s*let snapshot = self::read\\(&read\\.head, read\\.cut, &Reads::Tables\\(tables\\.to_vec\\(\\)\\)\\)\\.await\\?\\.into_snapshot\\(\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/read.rs"],
+      "require": {
+        "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*let snapshot = root\\.snapshot\\.clone\\(\\)\\.with_read_floor\\(floor\\);"
       }
     },
     {

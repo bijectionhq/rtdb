@@ -8,7 +8,7 @@
         "observed claim passes exact applied confirmation before its session events": "(?s)fn confirm_claim\\b.*?installed\\.confirm\\(expected\\).*?self\\.dispatch\\(Event::Applied\\b.*?writer\\.dispatch\\(Event::Claimed\\b",
         "session dispatch delegates decisions to tenure": "\\bsession::step\\(self\\.0, event\\)",
         "claim basis comes from the admitted cursor": "(?s)fn append_claim\\b.*?prev:\\s*basis\\.chain\\(\\).*?replay_from:\\s*basis\\.replay_from\\(\\).*?logs\\.append_replica_claim\\(",
-        "writer epoch authority matches the replay incarnation and term": "(?s)fn finish_ledger_install\\b.*?authority\\.database\\(\\) == anchor\\.incarnation\\(\\).*?authority\\.epoch\\(\\) == requested\\.0.*?dispatch\\(Event::LedgerInstalled"
+        "writer epoch authority matches the replay database id and term": "(?s)fn finish_ledger_install\\b.*?authority\\.database\\(\\) == anchor\\.database_id\\(\\).*?authority\\.epoch\\(\\) == requested\\.0.*?dispatch\\(Event::LedgerInstalled"
       },
       "forbid": {
         "ambient clock in the writer session shell": "\\b(?:Instant|SystemTime|Timestamp)::now\\s*\\("

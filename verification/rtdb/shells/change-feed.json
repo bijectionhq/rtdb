@@ -5,7 +5,8 @@
         "rust/crates/replication/src/serving/change_files.rs"
       ],
       "require": {
-        "file reads refuse a compacted start or a range past the flushed batches": "(?s)async fn batches\\b.*?if from\\.0 < floor \\{.*?CHANGE_FEED_COMPACTED.*?if to > flushed \\{.*?rtdb/change-feed-unflushed.*?trie_entries_covering\\(&table, from, to\\)",
+        "the change feed refuses a compacted cursor before reading files": "(?s)async fn changes\\b.*?let floor = head\\.catalog\\.fold\\(\\)\\.history_floor;\\s*if from\\.0 < floor \\{\\s*return Err\\(Anomaly::new\\(AnomalyCategory::NotFound, CHANGE_FEED_COMPACTED.*?batches\\(&head, &storage, &memory, from, through, bytes\\)",
+        "the file read refuses a range past the flushed batches": "(?s)async fn batches\\b.*?if to > flushed \\{\\s*return Err\\(Anomaly::incorrect\\(\"rtdb/change-feed-unflushed\".*?trie_entries_covering\\(&table, from, to\\)",
         "each decoded batch position is checked against the requested range before charging it": "(?s)if position <= from\\.0 \\|\\| position > to\\.0 \\{ continue; \\}.*?admission\\.charge\\(ROW_BYTES\\)\\?.*?rows\\.insert\\(position,"
       }
     },
@@ -14,7 +15,7 @@
         "rust/crates/node/src/serving/batches.rs"
       ],
       "require": {
-        "the selected bounded head caps the range and supplies the snapshot for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?cut::snapshot\\(head, current, &super::cut::Reads::Tables\\(tables\\.clone\\(\\)\\)\\)",
+        "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?super::cut::read\\(head, current, &super::cut::Reads::Tables\\(tables\\.clone\\(\\)\\)\\)\\.await\\?",
         "the selected position window bounds both stored events and the files opened for them": "(?s)Some\\(position\\) if position <= window\\.after \\|\\| position > window\\.upper => return Ok\\(\\(\\)\\),.*?snapshot\\.trie_entries_covering\\(&table, Pos\\(window\\.after\\), Pos\\(window\\.upper\\)\\)"
       }
     }

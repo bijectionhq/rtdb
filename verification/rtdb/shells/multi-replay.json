@@ -6,7 +6,7 @@
       ],
       "require": {
         "open bounds each retained frame by the selected end before decoding it": "(?s)async fn open\\(stream:.*?take_while\\(\\|\\(lsn, _\\)\\| \\*lsn <= end\\).*?if expected != Some\\(lsn\\.0\\).*?decode_charged\\(lsn, &bytes\\)",
-        "a trimmed prefix needs an announced catalog root": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::Announce\\(announce\\).*?if root\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",
+        "a trimmed prefix needs a published root or a fork basis at its floor": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::RootPublish\\(root_publish\\).*?let forked = match decoded\\.first\\(\\).*?Record::Forked \\{.*?if first == floor =>.*?if root\\.is_none\\(\\) && forked\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",
         "replay refuses until the applied position reaches the selected end": "(?s)for Decoded \\{ at, entry, charge, digest \\} in decoded \\{.*?state\\.apply\\(at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err"
       },
       "forbid": {
@@ -18,7 +18,7 @@
         "rust/crates/db/src/head.rs"
       ],
       "require": {
-        "open checks the announced catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, announce: &Announce.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\) != announce\\.root \\|\\| head\\.catalog\\.fold_digest\\(\\) != announce\\.fold \\{\\s*return Err"
+        "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err"
       }
     }
   ]
