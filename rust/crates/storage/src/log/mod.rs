@@ -491,6 +491,9 @@ pub trait Log: Send + Sync {
         Err(Error::GuardedAppendUnsupported)
     }
     fn latest(&self) -> Result<LogOffset>;
+    /// Releases the records before `boundary`, which no open replays any more.
+    /// A provider that keeps its whole history retains them; a boundary at or below the floor is a no-op.
+    async fn trim_before(&self, _boundary: LogOffset) -> Result<()> { Ok(()) }
     /// Reports a prefix floor without opening a cursor. This applies to providers where the first
     /// requested replay offset is the preceding offset plus one. An observation does not reserve records.
     async fn retained_floor(&self) -> Result<Option<LogOffset>> { Ok(None) }

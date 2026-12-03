@@ -211,6 +211,11 @@ impl Log for MemoryLog {
         Ok(Some(LogOffset(self.shared.records.lock().first)))
     }
 
+    async fn trim_before(&self, boundary: LogOffset) -> Result<()> {
+        if boundary.0 <= self.first_retained().0 { return Ok(()); }
+        self.truncate_before(boundary)
+    }
+
     async fn recovery_tail(&self, after: LogOffset) -> Result<Option<Box<dyn LogTail>>> {
         self.tail(after).await.map(Some)
     }
@@ -416,6 +421,16 @@ mod tests {
 #[cfg(test)]
 mod retained_capacity_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn trimming_releases_the_prefix_and_repeats_as_a_no_op() {
+        let log = MemoryLog::new(1024);
+        for _ in 0..3 { log.enqueue(Bytes::from_static(b"r"), Timestamp(0)).await.unwrap().durable().await.unwrap(); }
+        Log::trim_before(&log, LogOffset(2)).await.unwrap();
+        assert_eq!(log.first_retained(), LogOffset(2));
+        Log::trim_before(&log, LogOffset(1)).await.unwrap();
+        assert_eq!(log.first_retained(), LogOffset(2));
+    }
 
     #[tokio::test]
     async fn a_read_copy_holds_intake_credit_after_trim() {
