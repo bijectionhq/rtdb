@@ -368,8 +368,13 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Native capture checks a refused old root, successful transfer from a predecessor, release after copy, and reuse of a completed archive.
 * `mcrl2/CheckpointDiscovery.mcrl2` compares the staged metadata discovery with an atomic observation contract after hiding the selection and individual reads.
   It checks divergence-preserving branching bisimilarity on three indices and generates a distinguishing formula for each weakened model.
+  The maintained selection law chooses the greatest installable candidate from the ordered announcements.
+  The recovery shell still needs checked equivalents for continuing after a missing candidate, progressing through candidates within one selection, and distinguishing an unavailable recovery base from an empty database. link:rtdb/RTDB/Recovery/Select.lean[Ordered selection]
 * `hyperltl/CheckpointRecovery.hltl` compares every pair of modeled startup schedules with the same stable, readable replacement.
-  Both runs must eventually admit the same block. The existence check reaches an intermediate difference in admission time.
+  Both runs must eventually admit the same block.
+  The existence check reaches an intermediate difference in admission time.
+  The maintained selection and fold laws give the same chosen cut and result for equal ordered inputs.
+  The two-startup gate still needs eventual admission under a common readable announcement and a witness that one run can admit before the other. link:rtdb/RTDB/Recovery/Select.lean[Selection] · link:rtdb/RTDB/Core/Fold.lean[Fold agreement]
 * The link:tla/RTDBTakeover_lease.cfg[takeover lease configuration] checks serving expiry, reader object availability and lease clearing on restart.
   Its controls reject age-only collection and stale-follower admission.
   The link:tla/RTDBTakeover_stamps.cfg[stamp configuration] checks that recorded stamps increase across takeovers.
