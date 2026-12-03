@@ -21,12 +21,11 @@ use async_trait::async_trait;
 use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
 use rtdb_types::CivilDate;
-use rtdb_types::kernel::Digest;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
     log::proto, metadata::MetadataFile};
 use rtdb_index::PartitionValue;
-use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
+use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -248,16 +247,15 @@ fn try_reserve_input_read(
     Ok(Some(ReadReservation::funded(count, retained, scratch)))
 }
 
-/// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, the
-/// digest its catalog entry records for its stored bytes, is verified before it is opened, so it may be served by a
-/// zone peer.
+/// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, what
+/// its catalog entry records of its stored bytes, is verified before it is opened, so it may be served by a zone peer.
 async fn read_input_bytes(
     store: &dyn ObjectStore, key: &ObjectKey, position: u64, ranges: bool,
-    reservation: ReadReservation, sealed: Option<&Digest>, cancellation: &CancellationToken,
+    reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
 ) -> Result<RetainedBytes> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let bytes = if let Some(digest) = sealed.filter(|_| position == 0) {
-        reservation.finish(store.get_expecting_sealed(key, digest).await?)?
+    let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
+        reservation.finish(store.get_expecting_sealed(key, expected).await?)?
     } else if ranges {
         store.get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
     } else {
@@ -297,7 +295,7 @@ fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 async fn open_metadata(
-    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&Digest>, path: &Path, size: u64,
+    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, path: &Path, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
@@ -526,7 +524,7 @@ pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudge
 
 impl PrimaryData {
     pub(crate) async fn stored(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&Digest>, spill: PathBuf, size: u64,
+        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: PathBuf, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store, key, sealed, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
@@ -535,7 +533,7 @@ impl PrimaryData {
 
     /// Like `stored`, but an input too large to retain is read in windows where `store` keeps its scan ranges, rather than downloaded to `spill`.
     pub(crate) async fn cached(
-        store: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&Digest>, spill: PathBuf, size: u64,
+        store: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: PathBuf, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
@@ -544,7 +542,7 @@ impl PrimaryData {
     }
 
     async fn retained(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&Digest>, spill: &Path, size: u64,
+        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Path, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<Self>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -735,6 +733,11 @@ impl SegmentCompactor {
             let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
             let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
             let publication = None;
+            let (data_object, metadata_object) = (input.data_object(), input.metadata_object());
+            // An input this node's cache lacks may come whole from a zone peer before the reads below.
+            for (local, key, expected) in [(data_local.is_some(), &data_key, &data_object), (metadata_local.is_some(), &meta_key, &metadata_object)] {
+                if !local { self.store.prefetch_sealed(key, expected).await.map_err(crate::invalid)?; }
+            }
             let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
             let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
             if self.config.temporary_byte_limit != u64::MAX {
@@ -748,12 +751,12 @@ impl SegmentCompactor {
             }
             let data = match data_local {
                 Some(file) => PrimaryData::Local { file, retained: Arc::clone(retained_data) },
-                None => PrimaryData::cached(&self.store, &data_key, Some(input.data_digest()), directory.join(format!("input-{index}.arrow")),
+                None => PrimaryData::cached(&self.store, &data_key, Some(&data_object), directory.join(format!("input-{index}.arrow")),
                     data_size, &self.memory, retained_data, cancellation).await?,
             };
             metadata.push(match metadata_local {
                 Some(local) => open_local_metadata(local, &self.memory, retained_metadata, publication)?,
-                None => open_metadata(&self.store, &meta_key, Some(input.metadata_digest()), &directory.join(format!("meta-{index}.arrow")),
+                None => open_metadata(&self.store, &meta_key, Some(&metadata_object), &directory.join(format!("meta-{index}.arrow")),
                     metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;

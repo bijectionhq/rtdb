@@ -26,7 +26,7 @@ pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn Deriv
 {
     let rebuilt = tries.iter().filter_map(|key| catalog.trie(table, key)).flat_map(|trie| match &trie.objects {
         TrieObjects::Published { derived, .. } => derived.iter()
-            .filter(|(record, _)| same_definition_version(record, &staged.record)).map(|(_, name)| *name).collect(),
+            .filter(|(record, _)| same_definition_version(record, &staged.record)).map(|(_, object)| object.name).collect(),
         TrieObjects::Keyed => Vec::new(),
     }).collect::<std::collections::BTreeSet<_>>();
     publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect()).await
@@ -40,7 +40,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     table: &TableRef, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
 {
     let extends = tries.iter().map(|key| match catalog.trie(table, key).map(|trie| &trie.objects) {
-        Some(TrieObjects::Published { data, .. }) => Ok(*data),
+        Some(TrieObjects::Published { data, .. }) => Ok(data.name),
         Some(TrieObjects::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
             format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
         None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),

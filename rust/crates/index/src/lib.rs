@@ -20,7 +20,7 @@ pub use live::{BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRow
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
 pub use snapshot::{OwnedRoutingInventory, Snapshot};
-pub use trie_catalog::{CatalogTrie, Shard, TrieCatalog, TrieObjects, TrieState};
+pub use trie_catalog::{CatalogTrie, PublishedObject, Shard, TrieCatalog, TrieObjects, TrieState};
 pub use derived::{StagedDerived, publish_derived_file, publish_derived_run, retire_derived};
 pub use catalog::DerivedPublisher;
 pub use rtdb_format::catalog::TableEntry;

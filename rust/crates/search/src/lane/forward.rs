@@ -80,8 +80,10 @@ impl super::SearchBuilder {
         let input = match source {
             ArtefactSource::Local { data, .. } => File::open(data).map_err(fault)?,
             ArtefactSource::Stored => {
-                let key = snapshot.trie_catalog().trie(&definition.table, trie)
-                    .ok_or_else(|| fault("Forward witness trie is not catalogued"))?.data_key(&entry.slug)?;
+                let catalogued = snapshot.trie_catalog().trie(&definition.table, trie)
+                    .ok_or_else(|| fault("Forward witness trie is not catalogued"))?;
+                let key = catalogued.data_key(&entry.slug)?;
+                if let Some(expected) = catalogued.data_object() { self.store.prefetch_sealed(&key, &expected).await.map_err(fault)?; }
                 download(self.store.as_ref(), &self.memory, &key, &directory.path().join("source.arrow"), cancellation).await?
             }
         };

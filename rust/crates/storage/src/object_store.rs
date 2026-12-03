@@ -59,6 +59,14 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     digest
 }
 
+/// What a catalog records of a published object: the digest of its bytes as stored and, where it records it, its
+/// plaintext length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpectedObject {
+    pub sha256: [u8; 32],
+    pub length: Option<u64>,
+}
+
 pub(crate) fn digest_mismatch(key: &ObjectKey) -> Error {
     Error::CorruptUnit { key: key.to_string(), reason: "the object does not match the digest its reader expects".into() }
 }
@@ -497,9 +505,13 @@ pub trait ObjectStore: Send + Sync {
     /// it opens them, wherever they come from, and drops a copy that does not match for the next tier.
     /// A store that does not see its stored bytes, such as one that decrypts them below this layer, reads as `get`,
     /// unchecked, so the default does that.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _sha256: &[u8; 32]) -> Result<Bytes> {
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> {
         self.get(key).await
     }
+    /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
+    /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
+    /// such tiers does nothing.
+    async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
     /// Reads without creating or trusting a node-local durable cache copy.
     /// Store wrappers must forward this request across any cache boundary.
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.get(key).await }

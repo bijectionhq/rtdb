@@ -19,7 +19,7 @@ use super::{
     unit_keys::UnitKeys,
 };
 use crate::{
-    Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::{digest_mismatch, sha256},
+    Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::{digest_mismatch, sha256},
     read_tiers::ReadTiers, reclaim::ledger::StoreLedgerRevision,
 };
 
@@ -225,15 +225,19 @@ impl ObjectStore for UnitStore {
 
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
+    /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
+    /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_expecting_sealed(key, expected).await; }
-        let matches = |sealed: &Bytes| sha256(sealed) == *expected;
+        let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
         if let Some(tiers) = self.tiers(key) {
             if let Some(sealed) = tiers.local(key) {
                 if matches(&sealed) { return self.open(key, &sealed).await; }
                 tiers.forget(key);
             }
-            if let Some(sealed) = tiers.peer(key).await {
+            if expected.length.is_some() {
+                self.prefetch_sealed(key, expected).await?;
+            } else if let Some(sealed) = tiers.peer(key).await {
                 if matches(&sealed) {
                     tiers.keep(key, &sealed);
                     return self.open(key, &sealed).await;
@@ -247,6 +251,14 @@ impl ObjectStore for UnitStore {
         let sealed = self.inner.get(key).await?;
         if !matches(&sealed) { return Err(digest_mismatch(key)); }
         self.open(key, &sealed).await
+    }
+
+    /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
+    /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
+        let (Some(tiers), Some(length)) = (self.tiers(key), expected.length) else { return Ok(()) };
+        if !tiers.holds(key) { tiers.fill_from_peer(key, unit::sealed_length(length), &expected.sha256).await; }
+        Ok(())
     }
 
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {

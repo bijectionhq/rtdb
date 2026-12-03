@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
-use rtdb_storage::reclaim::kernel::{Digest, Edge, Name};
+use rtdb_storage::{ExpectedObject, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
@@ -47,14 +47,14 @@ impl CompactionInput {
         &self.trie
     }
 
-    /// The digest the catalog records for the data file's stored bytes.
-    pub fn data_digest(&self) -> &Digest {
-        &self.edges[0].digest
+    /// What the catalog records of the data file's stored bytes: its digest and length.
+    pub fn data_object(&self) -> ExpectedObject {
+        ExpectedObject { sha256: self.edges[0].digest, length: u64::try_from(self.trie.data_file_size).ok() }
     }
 
-    /// The digest the catalog records for the metadata file's stored bytes.
-    pub fn metadata_digest(&self) -> &Digest {
-        &self.edges[1].digest
+    /// What the catalog records of the metadata file's stored bytes: its digest and length.
+    pub fn metadata_object(&self) -> ExpectedObject {
+        ExpectedObject { sha256: self.edges[1].digest, length: self.trie.metadata_file_size }
     }
 
     pub fn admitted(&self) -> Pos {

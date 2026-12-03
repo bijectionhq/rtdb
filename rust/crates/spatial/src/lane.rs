@@ -127,14 +127,18 @@ impl Builder {
         let source = match source {
             ArtefactSource::Local { data, .. } => std::fs::File::open(data).map_err(fault)?,
             ArtefactSource::Stored => {
+                let catalogued = snapshot
+                    .trie_catalog()
+                    .trie(&definition.table, trie)
+                    .ok_or_else(|| fault("A spatial posting file's source trie is not in the catalog"))?;
+                let key = catalogued.data_key(&table.slug)?;
+                if let Some(expected) = catalogued.data_object() {
+                    self.0.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
+                }
                 input::download(
                     self.0.store.as_ref(),
                     &self.0.memory,
-                    &snapshot
-                        .trie_catalog()
-                        .trie(&definition.table, trie)
-                        .ok_or_else(|| fault("A spatial posting file's source trie is not in the catalog"))?
-                        .data_key(&table.slug)?,
+                    &key,
                     &dir.path().join("source.arrow"),
                     cancellation,
                 )

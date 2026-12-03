@@ -319,6 +319,32 @@ impl DiskCache {
         ReadReservation::new(length, charge).finish(Bytes::from(output)).ok()
     }
 
+    /// Whether a miss may ask the zone's peers.
+    pub(crate) fn consults_peers(&self) -> bool { self.peers.get().is_some() }
+
+    /// Whether this cache holds every byte of the object `key`, in memory or on disk.
+    pub(crate) fn holds_object(&self, key: &ObjectKey) -> bool {
+        let Some(keeping) = &self.keeping else { return false };
+        let index = keeping.shared.index.lock();
+        let Some(size) = index.known_size(key) else { return false };
+        let mut at = 0;
+        while at < size {
+            at = match index.held(key, at) {
+                Some(ReadSource::Memory { first, bytes }) => first + bytes.len() as u64,
+                Some(ReadSource::Disk { end, .. }) => end,
+                _ => return false,
+            };
+        }
+        true
+    }
+
+    /// `range` of the object `key` from the zone peer its rank prefers, unverified and charged to the peer budget
+    /// until dropped.
+    pub(crate) async fn peer_range(&self, key: &ObjectKey, range: Range<u64>) -> Option<crate::peer_cache::PeerBytes> {
+        let peers = self.peers.get()?;
+        self.cancellation.run_until_cancelled(peers.fetch(key, range)).await.flatten()
+    }
+
     /// The whole cached object `key`, when this cache holds all of it. Never waits on or starts a fetch.
     pub(crate) fn cached_object(&self, key: &ObjectKey) -> Option<RetainedBytes> {
         let size = self.keeping.as_ref()?.shared.index.lock().known_size(key)?;
@@ -606,7 +632,7 @@ impl DiskCache {
     }
 
     /// Keeps the extents of an object just uploaded from `source`, as far as the write buffer allows.
-    async fn warm(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+    pub(crate) async fn warm(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         let Some(keeping) = &self.keeping else { return Ok(()) };
         let size = fs::metadata(source).map_err(|error| Error::io(source, error))?.len();
         let mut claims = Claims::new(&keeping.shared, key);

@@ -312,6 +312,9 @@ impl SearchBuilder {
                 let mut size = 0i64;
                 for (member, trie) in tries.iter().enumerate() {
                     let catalogued = catalog.trie(&definition.table, trie).ok_or_else(|| fault("A search input trie is not catalogued"))?;
+                    if let Some(expected) = catalogued.data_object() {
+                        self.store.prefetch_sealed(&catalogued.data_key(&entry.slug)?, &expected).await.map_err(fault)?;
+                    }
                     inputs.push(download(self.store.as_ref(), &self.memory, &catalogued.data_key(&entry.slug)?, &workdir.path().join(format!("input-{member}.arrow")), cancellation).await?);
                     size = size.saturating_add(catalogued.data_file_size);
                 }

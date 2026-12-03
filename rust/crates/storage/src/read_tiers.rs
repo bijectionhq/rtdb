@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
-use crate::{ObjectKey, ObjectStore, Result, disk_cache::DiskCache};
+use tokio::io::AsyncWriteExt;
+
+use crate::{Error, ObjectKey, ObjectStore, Result, disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
 
 /// Passive: reads of a provider's immutable objects through a disk cache and its zone's peers.
 pub struct ReadTiers {
@@ -32,6 +34,49 @@ impl ReadTiers {
     pub(crate) fn local(&self, key: &ObjectKey) -> Option<Bytes> {
         let bytes = self.cache.cached_object(&self.cache_key(key).ok()?)?;
         Some(Bytes::copy_from_slice(bytes.as_slice()))
+    }
+
+    /// Whether this node's cache holds every byte of `key`.
+    pub(crate) fn holds(&self, key: &ObjectKey) -> bool {
+        self.cache_key(key).is_ok_and(|cache_key| self.cache.holds_object(&cache_key))
+    }
+
+    /// Fills this node's cache with the whole of `key`, `length` bytes as stored, from the zone peer its rank prefers.
+    /// The ranges, at most [`MAX_PEER_RANGE_BYTES`] each and one in memory at a time, are hashed as they arrive and
+    /// staged on disk; the object is kept only once all of it hashes to `sha256`. Any range the peer does not answer
+    /// abandons the fill, leaving the whole object to the provider. Answers whether the object was kept.
+    pub(crate) async fn fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> bool {
+        match self.try_fill_from_peer(key, length, sha256).await {
+            Ok(kept) => kept,
+            Err(error) => {
+                tracing::debug!(%key, %error, "A peer fill failed; reading the provider");
+                false
+            }
+        }
+    }
+
+    async fn try_fill_from_peer(&self, key: &ObjectKey, length: u64, sha256: &[u8; 32]) -> Result<bool> {
+        if !self.cache.consults_peers() { return Ok(false); }
+        let cache_key = self.cache_key(key)?;
+        let staging = std::env::temp_dir();
+        let staged = tempfile::NamedTempFile::new().map_err(|error| Error::io(&staging, error))?;
+        let mut file = tokio::fs::File::from_std(staged.reopen().map_err(|error| Error::io(staged.path(), error))?);
+        let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+        let mut at = 0;
+        while at < length {
+            let end = length.min(at + MAX_PEER_RANGE_BYTES as u64);
+            let Some(chunk) = self.cache.peer_range(&cache_key, at..end).await else { return Ok(false) };
+            digest.update(&chunk.bytes);
+            file.write_all(&chunk.bytes).await.map_err(|error| Error::io(staged.path(), error))?;
+            at = end;
+        }
+        file.flush().await.map_err(|error| Error::io(staged.path(), error))?;
+        if digest.finish().as_ref() != sha256 {
+            tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+            return Ok(false);
+        }
+        self.cache.warm(&cache_key, staged.path()).await?;
+        Ok(true)
     }
 
     /// The whole of `key` as stored, from the zone peer its rank prefers, unverified.
@@ -64,7 +109,9 @@ mod tests {
     use crate::{
         Error, MemoryStore, StoredObject,
         disk_cache::Geometry,
+        ExpectedObject,
         object_store::sha256,
+        peer_cache::MAX_PEER_RANGE_BYTES,
         peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection},
         sealing::{unit_keys::{UNIT_KEY_LEASE, UnitKeys}, unit_store::UnitStore},
     };
@@ -139,7 +186,7 @@ mod tests {
             let service = Arc::new(LocalKeyService::default());
             service.create(GENERATION).await.unwrap();
             let domain = Self {
-                provider: Arc::new(Provider::default()), service, clock: Arc::default(), memory: MemoryBudget::new(64 << 20),
+                provider: Arc::new(Provider::default()), service, clock: Arc::default(), memory: MemoryBudget::new(1 << 30),
             };
             domain.node().await.units.keys().create(GENERATION).await.unwrap();
             domain
@@ -147,8 +194,7 @@ mod tests {
 
         async fn node(&self) -> Node {
             let directory = tempfile::tempdir().unwrap();
-            let geometry = Geometry { block_bytes: 256, extent_bytes: 1024 };
-            let cache = DiskCache::open_with(directory.path(), 8 << 20, Arc::clone(&self.memory), geometry).unwrap();
+            let cache = DiskCache::open_with(directory.path(), 256 << 20, Arc::clone(&self.memory), Geometry::default()).unwrap();
             let (start, clock) = (Instant::now(), Arc::clone(&self.clock));
             let keys = UnitKeys::new(self.provider.clone(), self.service.clone(), Arc::clone(&self.memory))
                 .with_clock(Arc::new(move || start + *clock.lock()));
@@ -168,9 +214,14 @@ mod tests {
         }
 
         fn consult(&self, node: &Node, transport: Arc<dyn PeerTransport>) {
+            let config = PeerCacheConfig { timeout: Duration::from_secs(5), ..PeerCacheConfig::default() };
+            self.consult_within(node, transport, config, Arc::clone(&self.memory));
+        }
+
+        /// Lets `node` ask its one zone peer through `transport`, charging what is in flight to `memory`.
+        fn consult_within(&self, node: &Node, transport: Arc<dyn PeerTransport>, config: PeerCacheConfig, memory: Arc<MemoryBudget>) {
             let zone = Zone(vec![(NodeId(1), "10.0.0.1:3003".parse().unwrap()), (NodeId(2), "10.0.0.2:3003".parse().unwrap())]);
-            let config = PeerCacheConfig { timeout: Duration::from_millis(50), ..PeerCacheConfig::default() };
-            node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId(1), Arc::new(zone), transport, config, Arc::clone(&self.memory)))).unwrap();
+            node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId(1), Arc::new(zone), transport, config, memory))).unwrap();
         }
     }
 
@@ -209,21 +260,22 @@ mod tests {
         assert!(cold.tiers.local(&key).is_some(), "the verified copy is kept");
     }
 
-    /// A data file written under the domain's generation, its plaintext, and the digest its catalog entry records for
-    /// its stored bytes.
-    async fn data_file(domain: &Domain, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
+    /// A data file of `length` bytes written under the domain's generation, its plaintext, and what its catalog entry
+    /// records: the digest of its stored bytes and its length.
+    async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
         let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
-        let body: Bytes = (0..6000u32).map(|byte| (byte * 7) as u8).collect();
+        let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
         let stored = node.units.sealing(GENERATION).put_unit(&key, body.clone()).await.unwrap();
-        assert_eq!(stored.sha256, sha256(&domain.provider.inner.get(&key).await.unwrap()));
-        (key, body, stored.sha256)
+        let at_rest = domain.provider.inner.get(&key).await.unwrap();
+        assert_eq!((stored.sha256, crate::sealing::unit::sealed_length(stored.length)), (sha256(&at_rest), at_rest.len() as u64));
+        (key, body, ExpectedObject { sha256: stored.sha256, length: Some(stored.length) })
     }
 
     #[tokio::test]
     async fn a_cold_node_reads_a_whole_data_file_from_a_warm_peer_with_no_provider_request() {
         let domain = Domain::new().await;
         let warm = domain.node().await;
-        let (key, body, sealed) = data_file(&domain, &warm).await;
+        let (key, body, sealed) = data_file(&domain, &warm, 6000).await;
         assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
         warm.cache.wait_for_writes().await;
 
@@ -232,14 +284,14 @@ mod tests {
         let before = domain.provider.reads();
         assert_eq!(cold.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
         assert_eq!(domain.provider.reads(), before, "a peer hit makes no provider request");
-        assert_eq!(cold.tiers.local(&key).map(|copy| sha256(&copy)), Some(sealed), "the verified copy is kept as stored");
+        assert_eq!(cold.tiers.local(&key).map(|copy| sha256(&copy)), Some(sealed.sha256), "the verified copy is kept as stored");
     }
 
     #[tokio::test]
     async fn a_corrupt_peer_copy_of_a_data_file_is_discarded_and_the_file_read_from_the_provider() {
         let domain = Domain::new().await;
         let node = domain.node().await;
-        let (key, body, sealed) = data_file(&domain, &node).await;
+        let (key, body, sealed) = data_file(&domain, &node, 6000).await;
         let stored = domain.provider.inner.get(&key).await.unwrap();
         domain.consult(&node, Arc::new(Corrupting(stored.clone())));
 
@@ -248,9 +300,61 @@ mod tests {
         assert!(domain.provider.reads() > before, "the provider served the file");
         assert_eq!(node.tiers.local(&key), Some(stored), "only the provider's copy is kept");
 
-        let refused = node.units.get_expecting_sealed(&key, &[0; 32]).await.unwrap_err();
+        let refused = node.units.get_expecting_sealed(&key, &ExpectedObject { sha256: [0; 32], ..sealed }).await.unwrap_err();
         assert!(matches!(refused, Error::CorruptUnit { .. }), "{refused:?}");
         assert_eq!(node.tiers.local(&key), None, "a copy that does not match the catalog digest is dropped");
+    }
+
+    #[tokio::test]
+    async fn a_twenty_mebibyte_data_file_comes_from_a_warm_peer_one_range_at_a_time_with_no_provider_request() {
+        let domain = Domain::new().await;
+        let warm = domain.node().await;
+        let (key, body, sealed) = data_file(&domain, &warm, 20 << 20).await;
+        assert!(crate::sealing::unit::sealed_length(body.len() as u64) > MAX_PEER_RANGE_BYTES as u64 * 2);
+        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        warm.cache.wait_for_writes().await;
+
+        let cold = domain.node().await;
+        // One range in flight, and a budget that holds one range and nothing more.
+        let config = PeerCacheConfig { timeout: Duration::from_secs(5), max_requests: 1, max_bytes: MAX_PEER_RANGE_BYTES };
+        let transport = Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache)))));
+        domain.consult_within(&cold, transport, config, MemoryBudget::new(MAX_PEER_RANGE_BYTES + (1 << 20)));
+        let before = domain.provider.reads();
+        assert_eq!(cold.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert_eq!(domain.provider.reads(), before, "every range came from the peer");
+        assert!(cold.tiers.holds(&key), "the verified object is kept whole");
+    }
+
+    #[tokio::test]
+    async fn a_derived_file_comes_from_a_warm_peer_and_its_ranges_are_read_with_no_provider_request() {
+        let domain = Domain::new().await;
+        let warm = domain.node().await;
+        let (key, body, sealed) = data_file(&domain, &warm, 12 << 20).await;
+        assert_eq!(warm.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        warm.cache.wait_for_writes().await;
+
+        let cold = domain.node().await;
+        domain.consult(&cold, Arc::new(StreamTransport::new(Arc::new(InProcess(Arc::clone(&warm.cache))))));
+        let before = domain.provider.reads();
+        cold.units.prefetch_sealed(&key, &sealed).await.unwrap();
+        assert_eq!(cold.units.get_range(&key, 9 << 20..(9 << 20) + 4096).await.unwrap(), body.slice(9 << 20..(9 << 20) + 4096));
+        assert_eq!(domain.provider.reads(), before, "the derived file came whole from the peer");
+    }
+
+    #[tokio::test]
+    async fn a_large_data_file_whose_peer_copy_is_corrupt_is_read_whole_from_the_provider() {
+        let domain = Domain::new().await;
+        let node = domain.node().await;
+        let (key, body, sealed) = data_file(&domain, &node, 20 << 20).await;
+        let stored = domain.provider.inner.get(&key).await.unwrap();
+        domain.consult(&node, Arc::new(Corrupting(stored.clone())));
+
+        node.units.prefetch_sealed(&key, &sealed).await.unwrap();
+        assert!(!node.tiers.holds(&key), "a fill that does not match is never kept");
+        let before = domain.provider.reads();
+        assert_eq!(node.units.get_expecting_sealed(&key, &sealed).await.unwrap(), body);
+        assert!(domain.provider.reads() > before);
+        assert_eq!(node.tiers.local(&key), Some(stored));
     }
 
     #[tokio::test]

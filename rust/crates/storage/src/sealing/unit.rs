@@ -43,6 +43,12 @@ fn corrupt(object: &ObjectKey, reason: &str) -> Error {
     Error::CorruptUnit { key: object.to_string(), reason: reason.into() }
 }
 
+/// The stored length of a unit of `length` plaintext bytes: its header, its frames and a tag for each frame, an empty
+/// unit having one.
+pub fn sealed_length(length: u64) -> u64 {
+    HEADER_BYTES as u64 + length + length.div_ceil(FRAME_BYTES).max(1) * TAG_BYTES
+}
+
 impl UnitHeader {
     fn fresh(object: &ObjectKey, key: KeyName, length: u64) -> crate::Result<Self> {
         let mut salt = [0; 16];
@@ -94,9 +100,7 @@ impl UnitHeader {
         self.length.div_ceil(FRAME_BYTES).max(1)
     }
 
-    pub fn sealed_length(&self) -> u64 {
-        HEADER_BYTES as u64 + self.length + self.frames() * TAG_BYTES
-    }
+    pub fn sealed_length(&self) -> u64 { sealed_length(self.length) }
 
     /// The frames holding the plaintext `range`.
     pub fn covering(&self, object: &ObjectKey, range: &Range<u64>) -> crate::Result<Range<u64>> {

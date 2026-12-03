@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::{ArtefactOwner, TrieKey},
     log::proto::ArtefactRecord};
-use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
+use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
@@ -61,9 +61,20 @@ impl EntityHistoryBuilder {
         let input = match source {
             ArtefactSource::Local { data, .. } => PrimaryData::File(File::open(data).map_err(crate::invalid)?),
             ArtefactSource::Stored => {
-                let key = ObjectKey::new(table.slug.data_key(trie))?;
-                let size = self.store.head(&key).await?.size;
-                PrimaryData::stored(self.store.as_ref(), &key, None, temporary.path().join("source.arrow"), size,
+                // A published trie's data file is named by its descriptor, which also records its stored digest and
+                // length, so this node's cache can take it from a zone peer.
+                let catalogued = value.trie_catalog().trie(&job.definition.table, trie);
+                let key = match catalogued {
+                    Some(catalogued) => catalogued.data_key(&table.slug)?,
+                    None => ObjectKey::new(table.slug.data_key(trie))?,
+                };
+                let expected = catalogued.and_then(CatalogTrie::data_object);
+                if let Some(expected) = &expected { self.store.prefetch_sealed(&key, expected).await?; }
+                let size = match expected.and_then(|expected| expected.length) {
+                    Some(length) => length,
+                    None => self.store.head(&key).await?.size,
+                };
+                PrimaryData::stored(self.store.as_ref(), &key, expected.as_ref(), temporary.path().join("source.arrow"), size,
                     &self.memory, &primary_data_budget(&self.memory), cancellation).await?
             }
         };

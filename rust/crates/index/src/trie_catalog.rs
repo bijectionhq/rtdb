@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, s
 
 use rtdb_types::CivilDate;
 use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
-use rtdb_storage::ObjectKey;
+use rtdb_storage::{ExpectedObject, ObjectKey};
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
 
@@ -40,7 +40,25 @@ pub enum TrieObjects {
     /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
     Keyed,
     /// Under the object names of the descriptor the trie was published with; each derived file is identified by its name.
-    Published { data: ObjectName, metadata: ObjectName, derived: Vec<(log_pb::ArtefactRecord, ObjectName)> },
+    Published { data: PublishedObject, metadata: PublishedObject, derived: Vec<(log_pb::ArtefactRecord, PublishedObject)> },
+}
+
+/// One object a published trie's descriptor names: its name, and what the descriptor records of its stored bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PublishedObject {
+    pub name: ObjectName,
+    /// The digest of the object's stored bytes and its length, when the descriptor records the digest.
+    pub expected: Option<ExpectedObject>,
+}
+
+impl PublishedObject {
+    fn of(object: &Option<log_pb::publication::PhysicalObject>, what: &str) -> Result<Self> {
+        let object = object.as_ref().ok_or_else(|| invalid(format!("A published file has no {what} object")))?;
+        let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
+        let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()
+            .map_err(|_| invalid(format!("A published file's {what} digest is not 32 bytes")))?;
+        Ok(Self { name, expected: sha256.map(|sha256| ExpectedObject { sha256, length: object.length }) })
+    }
 }
 
 impl CatalogTrie {
@@ -78,15 +96,13 @@ impl CatalogTrie {
         let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
         let run_index = descriptor.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
-        let name = |object: &Option<log_pb::publication::PhysicalObject>, what: &str| -> Result<ObjectName> {
-            object.as_ref().and_then(|object| object.name.clone()).ok_or_else(|| invalid(format!("A published file has no {what} object")))?
-                .try_into()
-        };
         let derived = descriptor.artefacts.iter().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
-            Ok((record, name(&file.object, "derived")?))
+            Ok((record, PublishedObject::of(&file.object, "derived")?))
         }).collect::<Result<Vec<_>>>()?;
-        let objects = TrieObjects::Published { data: name(&descriptor.data, "data")?, metadata: name(&descriptor.metadata, "metadata")?, derived };
+        let objects = TrieObjects::Published {
+            data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
+        };
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
             published_files: None, metadata_file_size, run_index, objects, first: None })
@@ -107,7 +123,7 @@ impl CatalogTrie {
     pub fn data_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
         object_key(match &self.objects {
             TrieObjects::Keyed => slug.data_key(&self.key),
-            TrieObjects::Published { data, .. } => published_object_key(*data)?,
+            TrieObjects::Published { data, .. } => published_object_key(data.name)?,
         })
     }
 
@@ -115,7 +131,7 @@ impl CatalogTrie {
     pub fn metadata_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
         object_key(match &self.objects {
             TrieObjects::Keyed => slug.metadata_key(&self.key),
-            TrieObjects::Published { metadata, .. } => published_object_key(*metadata)?,
+            TrieObjects::Published { metadata, .. } => published_object_key(metadata.name)?,
         })
     }
 
@@ -125,19 +141,41 @@ impl CatalogTrie {
         object_key(match &self.objects {
             TrieObjects::Keyed => slug.recorded_artefact_key(&self.key, record)?,
             TrieObjects::Published { derived, .. } => {
-                let (_, name) = derived.iter().find(|(held, _)| held == record)
+                let (_, object) = derived.iter().find(|(held, _)| held == record)
                     .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
-                published_object_key(*name)?
+                published_object_key(object.name)?
             }
         })
     }
 
-    /// The object name of each file a published trie's descriptor derives from it, with its record; none for a keyed trie.
-    pub fn derived_files(&self) -> &[(log_pb::ArtefactRecord, ObjectName)] {
+    /// Each file a published trie's descriptor derives from it, with its record; none for a keyed trie.
+    pub fn derived_files(&self) -> &[(log_pb::ArtefactRecord, PublishedObject)] {
         match &self.objects {
             TrieObjects::Keyed => &[],
             TrieObjects::Published { derived, .. } => derived,
         }
+    }
+
+    /// What the descriptor records of the data file's stored bytes; `None` for a keyed trie or one recorded without it.
+    pub fn data_object(&self) -> Option<ExpectedObject> {
+        match &self.objects {
+            TrieObjects::Keyed => None,
+            TrieObjects::Published { data, .. } => data.expected,
+        }
+    }
+
+    /// What the descriptor records of the metadata file's stored bytes, as [`CatalogTrie::data_object`].
+    pub fn metadata_object(&self) -> Option<ExpectedObject> {
+        match &self.objects {
+            TrieObjects::Keyed => None,
+            TrieObjects::Published { metadata, .. } => metadata.expected,
+        }
+    }
+
+    /// What the descriptor records of the stored bytes of the derived file `record` describes, as
+    /// [`CatalogTrie::data_object`].
+    pub fn artefact_object(&self, record: &log_pb::ArtefactRecord) -> Option<ExpectedObject> {
+        self.derived_files().iter().find(|(held, _)| held == record).and_then(|(_, object)| object.expected)
     }
 
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
@@ -218,7 +256,7 @@ impl TableTries {
                 .map(|(record, name)| -> Result<_> {
                     let change = log_pb::SearchRunChange::from_artefact(record)?;
                     let mut run = change.run.ok_or_else(|| invalid("A published search record has no run"))?;
-                    run.object = Some((*name).into());
+                    run.object = Some(name.name.into());
                     Ok((run, change.term_directory))
                 }).collect::<Result<Vec<_>>>()?;
             trie.artefacts.retain(|record| record.kind() != rtdb_format::search_manifest::RECORD_KIND);
@@ -683,6 +721,8 @@ mod published_tests {
         assert_eq!(trie.metadata_key(&slug).unwrap(), key(2));
         assert_eq!(trie.artefacts, vec![record("entity-history")]);
         assert_eq!(trie.artefact_key(&slug, &record("entity-history")).unwrap(), key(3));
+        let expected = Some(ExpectedObject { sha256: [1; 32], length: Some(8) });
+        assert_eq!((trie.data_object(), trie.metadata_object(), trie.artefact_object(&record("entity-history"))), (expected, expected, expected));
         assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
         assert!(CatalogTrie::published(&log_pb::publication::File { metadata: None, ..descriptor }).is_err());
     }
@@ -710,7 +750,7 @@ mod published_tests {
         keys.sort();
         assert_eq!(keys, [published_object_key(name(11)).unwrap(), published_object_key(name(12)).unwrap()]);
         let trie = CatalogTrie::published(&descriptor).unwrap();
-        assert_eq!(trie.derived_files().iter().map(|(_, name)| *name).collect::<Vec<_>>(), [name(11), name(12)]);
+        assert_eq!(trie.derived_files().iter().map(|(_, object)| object.name).collect::<Vec<_>>(), [name(11), name(12)]);
         assert_eq!(trie.artefact_key(&slug, search_run(2).metadata.as_ref().unwrap()).unwrap(),
             ObjectKey::new(published_object_key(name(12)).unwrap()).unwrap());
     }
