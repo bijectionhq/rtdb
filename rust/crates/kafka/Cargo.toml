@@ -59,6 +59,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+rtdb-index.workspace = true
 rtdb-trie.workspace = true
 
 [lints]

@@ -2,10 +2,11 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rdkafka::{ClientConfig, Message, Offset, TopicPartitionList, consumer::{BaseConsumer, Consumer}, message::Headers, mocking::MockCluster,
     producer::{FutureProducer, FutureRecord}};
 use rtdb_columnar::MemoryBudget;
+use rtdb_index::{catalog::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_kafka::{KafkaClusterConfig, KafkaLog, KafkaLogOptions, connect::{DateEnvironment, DateEnvironmentInput, DocsIndexer, PluginRegistry, ResumeToken, SourceConfig, SourceDriver, SourceOptions}};
-use rtdb_replication::{BlockStore, PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
+use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationConfig, ReplicationDriver, Role};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::MemoryLog};
-use rtdb_types::{SourcePosition, StorageEpoch, TableRef, Timestamp, TxId};
+use rtdb_types::{StorageEpoch, TableRef, Timestamp};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -63,6 +64,19 @@ async fn wait_for(mut predicate: impl FnMut() -> bool) {
     tokio::time::timeout(Duration::from_secs(20), async { while !predicate() { tokio::time::sleep(Duration::from_millis(10)).await; } }).await.unwrap();
 }
 
+async fn recover(logs: &Arc<PartitionLogs>) -> rtdb_replication::RecoveredPartition {
+    rtdb_replication::open_from_root(
+        logs,
+        [7; 16],
+        PageCache::new(1 << 24),
+        rtdb_trie::TrieConfig::default(),
+        FoldMetaLimits::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn kafka_source_and_replica_preserve_transaction_order_across_follower_replay() {
     let cluster = MockCluster::new(1).unwrap();
@@ -93,8 +107,7 @@ async fn kafka_source_and_replica_preserve_transaction_order_across_follower_rep
         let cache = Arc::new(BufferPool::new(store.clone(), 1 << 27));
         let logs = PartitionLogs::new(logs[0].clone(), logs[1].clone(), StorageEpoch(0), StorageEpoch(0),
             rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-        let blocks = BlockStore::new(store, Arc::clone(&cache), Arc::clone(&memory), 100_000_000).unwrap();
-        let recovered = blocks.recover(rtdb_trie::TrieConfig::default(), SourcePosition(-1), Timestamp(0), rtdb_replication::BlockDiscovery::List).await.unwrap();
+        let recovered = recover(&logs).await;
         let partition = Arc::clone(&recovered.partition);
         let progress = ProgressMonitor::new(recovered.progress.clone());
         let resolve = Arc::new(rtdb_tx::ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
@@ -105,7 +118,7 @@ async fn kafka_source_and_replica_preserve_transaction_order_across_follower_rep
         let (handle, driver) = ReplicationDriver::new(ReplicationConfig {
             may_lead, assertion_interval: Duration::from_secs(1), idle_heartbeat: false, ..Default::default()
         },
-            logs, blocks, recovered, progress, resolve, Arc::new(Effects), CancellationToken::new()).unwrap();
+            logs, recovered, progress, resolve, Arc::new(Effects), CancellationToken::new()).unwrap();
         opened.push((handle, driver, partition));
     }
     let (follower, follower_driver, follower_partition) = opened.pop().unwrap();
@@ -123,12 +136,16 @@ async fn kafka_source_and_replica_preserve_transaction_order_across_follower_rep
             sql: format!("INSERT INTO kafka_rows (_id) VALUES ({id})"), args: None,
         }], Default::default(), &memory).unwrap();
         let source = leader.submit_source_encoded(tx.encode().unwrap().into_bytes(), Timestamp(id)).await.unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(10), leader.await_tx(TxId(source.0), &cancellation))
-            .await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(10), leader.await_source(source, &cancellation))
+            .await.unwrap().unwrap();
+        let completed = leader.progress().current().latest_result.unwrap();
+        let result = completed.result();
         assert!(result.committed(), "{:?}", result.error());
         transactions.push((source, result.tx_key()));
     }
     assert_eq!(transactions.iter().map(|(position, _)| position.0).collect::<Vec<_>>(), [0, 1]);
+    assert!(transactions[0].1.tx_id < transactions[1].1.tx_id);
+    assert!(transactions[0].1.tx_id.0 > transactions[0].0.0);
     assert!(transactions[0].1.system_time < transactions[1].1.system_time);
     let follower_job = tokio::spawn(follower_driver.run());
     tokio::time::timeout(Duration::from_secs(10), follower.await_source(transactions[1].0, &cancellation)).await.unwrap().unwrap();
@@ -164,14 +181,13 @@ async fn registry_avro_records_become_documents_and_a_rule_failure_reaches_the_d
     let cache = Arc::new(BufferPool::new(store.clone(), 1 << 27));
     let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 27)), Arc::new(MemoryLog::new(1 << 27)), StorageEpoch(0), StorageEpoch(0),
         rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let blocks = BlockStore::new(store, Arc::clone(&cache), Arc::clone(&memory), 100_000_000).unwrap();
-    let recovered = blocks.recover(rtdb_trie::TrieConfig::default(), SourcePosition(-1), Timestamp(0), rtdb_replication::BlockDiscovery::List).await.unwrap();
+    let recovered = recover(&logs).await;
     let partition = Arc::clone(&recovered.partition);
     let progress = ProgressMonitor::new(recovered.progress.clone());
     let resolve = Arc::new(rtdb_tx::ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "connect".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(),
         scan_accelerators: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authority), execution_observer: None, tracer: None });
-    let (handle, driver) = ReplicationDriver::new(ReplicationConfig { external_source: true, ..Default::default() }, logs, Arc::clone(&blocks), recovered, progress,
+    let (handle, driver) = ReplicationDriver::new(ReplicationConfig { external_source: true, ..Default::default() }, logs, recovered, progress,
         resolve, Arc::new(Effects), CancellationToken::new()).unwrap();
     let replica_job = tokio::spawn(driver.run());
     wait_for(|| matches!(handle.status().role, Role::Leading(_))).await;

@@ -5416,6 +5416,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-java-date",
  "rtdb-replication",
  "rtdb-storage",
