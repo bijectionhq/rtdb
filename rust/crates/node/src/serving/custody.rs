@@ -1,10 +1,10 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_crypt::CustodyVault;
+use rtdb_crypt::{CustodyVault, DestructionGrant};
 use rtdb_index::{fold_meta::FoldMeta, head::HeadState};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyGroupId, CustodyPayload};
-use rtdb_types::{Anomaly, Result, StructFields, Timestamp, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, Timestamp, Value};
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
 
@@ -29,17 +29,20 @@ pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups
     Ok(())
 }
 
-pub(crate) async fn reconcile_revocations(
+/// Destroys a revoked group's generation under `grant` once the revocation's batch time has passed and the
+/// group's releases have drained.
+pub(crate) async fn destroy_revoked(
     head: &HeadState, storage: &Arc<BufferPool>, vault: &CustodyVault, now: Timestamp,
+    group: CustodyGroupId, grant: &DestructionGrant,
 ) -> Result<()> {
-    for (group, basis) in head.meta.custody_revocations() {
-        let deadline = super::reads::batch_time(head, storage, basis.position()).await?;
-        vault.retire(group, deadline.0).await?;
-        if now >= deadline && head.meta.custody_releases_drained(group) {
-            vault.destroy(group).await?;
-        }
+    let revoked = head.meta.custody_revocations().find_map(|(revoked, basis)| (revoked == group).then_some(basis))
+        .ok_or_else(|| Anomaly::incorrect("rtdb/custody-not-revoked", "The custody group has not been revoked"))?;
+    let deadline = super::reads::batch_time(head, storage, revoked.position()).await?;
+    if now < deadline || !head.meta.custody_releases_drained(group) {
+        return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/custody-revocation-pending",
+            "The revoked custody group's deadline has not passed or its releases have not drained"));
     }
-    Ok(())
+    vault.destroy(group, grant).await.map(drop)
 }
 
 fn payload_error(error: serde_json::Error) -> Anomaly {
@@ -50,18 +53,42 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_crypt::LocalKms;
+    use rtdb_crypt::{LocalKeyService, ServiceGeneration};
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};
-    use rtdb_types::{EntityId, TableRef};
+    use rtdb_types::{EntityId, TableRef, kernel::Incarnation};
     use uuid::Uuid;
 
     use super::*;
 
+    fn condemn(generation: ServiceGeneration) -> DestructionGrant {
+        use rtdb_storage::reclaim::kernel::{
+            EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
+        };
+        struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
+        impl SourceWatermarks for Empty {
+            fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
+        }
+        impl Edges for Empty {
+            fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+            fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+            fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+            fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
+        }
+        let producer = Incarnation([99; 32]);
+        let name = Name::Key(generation);
+        let initial = install(&State::new(generation.domain), 1).unwrap();
+        let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
+            .unwrap();
+        let released = release_allocation(&allocated, producer, &name).unwrap();
+        let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
+        DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
+    }
+
     #[tokio::test]
     async fn placement_preparation_commits_the_exact_binary_carrier_and_link() {
         let group = [5; 16];
-        let vault = CustodyVault::new(Uuid::from_bytes([4; 16]), Arc::new(LocalKms::new(|| 11)));
+        let vault = CustodyVault::new(Uuid::from_bytes([4; 16]), Arc::new(LocalKeyService::default()), Incarnation([4; 32]));
         vault.create(group).await.unwrap();
         let carrier = b"independently sealed destination";
         let link = b"independently sealed link";
@@ -103,11 +130,10 @@ mod tests {
         let live_group = [12; 16];
         let erased_group = [13; 16];
         let table = TableRef::new("public", "documents");
-        let vault = CustodyVault::new(Uuid::from_bytes(incarnation), Arc::new(LocalKms::new(|| 10)));
+        let vault = CustodyVault::new(Uuid::from_bytes(incarnation), Arc::new(LocalKeyService::default()), Incarnation([11; 32]));
         vault.create(live_group).await.unwrap();
         vault.create(erased_group).await.unwrap();
-        vault.retire(erased_group, 0).await.unwrap();
-        vault.destroy(erased_group).await.unwrap();
+        vault.destroy(erased_group, &condemn(vault.generation(erased_group))).await.unwrap();
 
         let row = |id: i64, group: [u8; 16], text: &str| Row {
             id: EntityId::Integer(id), valid: None,

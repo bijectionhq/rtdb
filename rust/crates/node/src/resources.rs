@@ -193,10 +193,12 @@ pub trait ResourceFactory: Send + Sync {
         -> Result<Option<Arc<dyn crate::serving::ServingDriver>>> { Ok(None) }
     fn native_serving_authority(&self, _name: &str, _configuration: &DatabaseConfig)
         -> Result<Option<crate::serving::NativeServingAuthority>> { Ok(None) }
-    fn native_checkpoint_kms(&self) -> Option<Arc<dyn rtdb_crypt::Kms>> { None }
+    /// Holds the default `xtdb` database's checkpoint generation.
+    fn native_checkpoint_keys(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
     fn journal_native_sql(&self) -> bool { false }
     fn table_history(&self, _configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> { Ok(None) }
-    fn token_kms(&self) -> Option<Arc<dyn rtdb_crypt::Kms>> { None }
+    /// Holds each database's token keys. Without one, only an in-memory database issues tokens, under a volatile key service.
+    fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
 
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()>;
     /// Opens a fresh database storage region without opening logs; partial failures drain that region.
@@ -239,8 +241,8 @@ pub struct NativeResources {
     storage_factories: BTreeMap<String, Arc<dyn RemoteStorageFactory>>,
     disk_cache: Option<Arc<DiskCache>>,
     pub(crate) classic_vault: Option<rtdb_storage::sealing::ClassicKeyVault>,
-    token_kms: Option<Arc<dyn rtdb_crypt::Kms>>,
-    native_checkpoint_kms: Option<Arc<dyn rtdb_crypt::Kms>>,
+    key_service: Option<Arc<dyn rtdb_crypt::KeyService>>,
+    native_checkpoint_keys: Option<Arc<dyn rtdb_crypt::KeyService>>,
     local_checkpoint_vault: Option<PathBuf>,
     kafka_checkpoint_vault: Option<PathBuf>,
     io: Arc<IoRegion>,
@@ -257,7 +259,7 @@ pub struct NativeResources {
 impl Default for NativeResources {
     fn default() -> Self {
         Self { maximum_log_message_bytes: 64 * 1024 * 1024, log_queue_capacity: 64, read_only_log: ReadOnlyLocalLogOptions::default(),
-            log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, token_kms: None, native_checkpoint_kms: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
+            log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, key_service: None, native_checkpoint_keys: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
             memory_transaction_clock: None, local_log_clock: Arc::new(|| Ok(crate::Clock::now(&crate::SystemClock))), local_log_uses_clock_for_non_transactions: false,
             apple_sync: AppleSync::Full, checkpoint_segments: false, single_journal: false,
             serving_authorities: BTreeMap::new() }
@@ -278,25 +280,23 @@ impl NativeResources {
     pub fn uses_single_journal(&self) -> bool { self.single_journal }
     pub fn with_disk_cache(mut self, cache: Arc<DiskCache>) -> Self { self.disk_cache = Some(cache); self }
     pub fn disk_cache(&self) -> Option<&Arc<DiskCache>> { self.disk_cache.as_ref() }
-    pub fn with_token_kms(mut self, kms: Arc<dyn rtdb_crypt::Kms>) -> Self {
-        self.token_kms = Some(kms);
+    pub fn with_key_service(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
+        self.key_service = Some(keys);
         self
     }
-    pub fn with_native_checkpoint_kms(mut self, kms: Arc<dyn rtdb_crypt::Kms>) -> Self {
-        self.native_checkpoint_kms = Some(kms);
+    pub fn with_native_checkpoint_keys(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
+        self.native_checkpoint_keys = Some(keys);
         self.local_checkpoint_vault = None;
         self.kafka_checkpoint_vault = None;
         self
     }
-    /// Uses the original filesystem generation authority for a freshly sealed Local residence.
-    pub fn with_local_checkpoint_kms(self, kms: rtdb_crypt::FileKms) -> Self {
-        self.with_default_erasure_checkpoint_kms(kms, true, false)
-    }
-
-    pub fn with_default_erasure_checkpoint_kms(mut self, kms: rtdb_crypt::FileKms, local: bool, kafka: bool) -> Self {
-        self.local_checkpoint_vault = local.then(|| kms.vault_path().to_owned());
-        self.kafka_checkpoint_vault = kafka.then(|| kms.vault_path().to_owned());
-        self.native_checkpoint_kms = Some(Arc::new(kms));
+    /// `vault` is the directory a sealed residence enrolls beside its payload and journal; the keys live in `keys`.
+    pub fn with_default_erasure_checkpoint_keys(
+        mut self, keys: Arc<dyn rtdb_crypt::KeyService>, vault: PathBuf, local: bool, kafka: bool,
+    ) -> Self {
+        self.local_checkpoint_vault = local.then(|| vault.clone());
+        self.kafka_checkpoint_vault = kafka.then_some(vault);
+        self.native_checkpoint_keys = Some(keys);
         self
     }
     /// Installs the same durable database incarnation and claim authority on each replica.
@@ -399,9 +399,9 @@ pub(crate) fn validate_database_shape(name: &str, configuration: &DatabaseConfig
 #[async_trait]
 impl ResourceFactory for NativeResources {
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
-    fn token_kms(&self) -> Option<Arc<dyn rtdb_crypt::Kms>> { self.token_kms.clone() }
+    fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { self.key_service.clone() }
 
-    fn native_checkpoint_kms(&self) -> Option<Arc<dyn rtdb_crypt::Kms>> { self.native_checkpoint_kms.clone() }
+    fn native_checkpoint_keys(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { self.native_checkpoint_keys.clone() }
 
     fn native_serving_authority(&self, name: &str, _configuration: &DatabaseConfig)
         -> Result<Option<crate::serving::NativeServingAuthority>> {

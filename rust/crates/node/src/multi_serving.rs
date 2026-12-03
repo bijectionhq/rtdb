@@ -624,15 +624,15 @@ impl ServingDriver for MultiServing {
 
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
 
-    async fn apply_token_key_rotation(&self, generation: u64, unreadable_by: i64) -> Result<()> {
+    async fn rotate_keys(&self) -> Result<u64> {
         self.serve(async {
-            self.database.lock().await.finish_token_rotation(generation, unreadable_by).await
+            self.database.lock().await.rotate_keys().await.map(|receipt| receipt.generation)
         }).await
     }
 
-    async fn destroy_retired_token_key(&self, generation: u64) -> Result<()> {
+    async fn destroy_retired_generation(&self, grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
         self.serve(async {
-            self.database.lock().await.destroy_retired_token_key(generation).await
+            self.database.lock().await.destroy_retired_generation(grant).await.map(drop)
         }).await
     }
 
@@ -998,11 +998,13 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn reconcile_custody(&self, cancellation: &CancellationToken) -> Result<()> {
+    async fn destroy_custody_group(&self, group: CustodyGroupId, grant: &rtdb_crypt::DestructionGrant,
+                                   cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let (head, _) = self.current_head().await?;
             head.meta.require_local_custody()?;
-            crate::serving::custody::reconcile_revocations(&head, &self.storage, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
+            crate::serving::custody::destroy_revoked(&head, &self.storage, &self.tokens.custody_vault(),
+                crate::Clock::now(&crate::SystemClock), group, grant).await
         }).await.ok_or_else(interrupted)?
     }
 

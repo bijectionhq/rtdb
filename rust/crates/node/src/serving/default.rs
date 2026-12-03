@@ -266,12 +266,14 @@ impl ServingDriver for DefaultServing {
         Ok(())
     }
 
-    async fn reconcile_custody(&self, cancellation: &CancellationToken) -> Result<()> {
-        if !self.writable { return Ok(()); }
+    async fn destroy_custody_group(&self, group: CustodyGroupId, grant: &rtdb_crypt::DestructionGrant,
+                                   cancellation: &CancellationToken) -> Result<()> {
+        if !self.writable {
+            return Err(Anomaly::unsupported("rtdb/custody-destruction", "A read-only attachment destroys no custody keys"));
+        }
         let view = self.handle.view(At::Linearizable, cancellation).await?;
-        if !view.head.meta.has_custody_groups() { return Ok(()); }
         let vault = self.tokens.authority().await?.custody_vault();
-        super::custody::reconcile_revocations(&view.head, &self.storage, &vault, self.clock.now()).await
+        super::custody::destroy_revoked(&view.head, &self.storage, &vault, self.clock.now(), group, grant).await
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {

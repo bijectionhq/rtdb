@@ -424,12 +424,13 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_tx::transact::funding_kernel_unavailable())
     }
 
-    async fn apply_token_key_rotation(&self, _generation: u64, _unreadable_by: i64) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own token key rotation"))
+    /// Moves writes and the token key to the next data generation, and returns that generation.
+    async fn rotate_keys(&self) -> Result<u64> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own key rotation"))
     }
 
-    async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own token key rotation"))
+    async fn destroy_retired_generation(&self, _grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/token-rotation", "This driver does not own key rotation"))
     }
 
     #[cfg(feature = "multi")]
@@ -490,7 +491,11 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no original release delivery authority"))
     }
 
-    async fn reconcile_custody(&self, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
+    /// Destroys a revoked custody group's key under the reclamation grant that condemns it.
+    async fn destroy_custody_group(&self, _group: CustodyGroupId, _grant: &rtdb_crypt::DestructionGrant,
+                                   _cancellation: &CancellationToken) -> Result<()> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/custody-destruction", "The attachment has no custody key authority"))
+    }
 
     async fn query_scoped(&self, _source: QuerySource, _track: bool, _now: Timestamp,
                           _scope: &ServingScope, _cancellation: &CancellationToken) -> Result<QueryView> {

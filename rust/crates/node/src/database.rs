@@ -108,19 +108,27 @@ impl Database {
             .map_or_else(|| self.tokens.supported(), |driver| driver.token_authority().is_some())
     }
 
-    /// The writer calls this after committing the rotation and recovers using its original deadline.
-    pub async fn apply_token_key_rotation(&self, next: u64, unreadable_by: i64) -> Result<()> {
-        if let Some(driver) = self.serving_driver().filter(|driver| !driver.uses_database_tokens()) {
-            return driver.apply_token_key_rotation(next, unreadable_by).await;
-        }
-        self.tokens.apply_rotation(next, unreadable_by).await
+    /// Moves writes, and the token key, to the next data generation and returns it.
+    /// The retired generation stays readable until [`Self::destroy_retired_generation`].
+    pub async fn rotate_keys(&self) -> Result<u64> {
+        self.key_rotation_driver()?.rotate_keys().await
     }
 
-    pub async fn destroy_retired_token_key(&self, generation: u64) -> Result<()> {
-        if let Some(driver) = self.serving_driver().filter(|driver| !driver.uses_database_tokens()) {
-            return driver.destroy_retired_token_key(generation).await;
-        }
-        self.tokens.destroy_retired(generation).await
+    /// Destroys the generation the last rotation retired, and the token key wrapped under it.
+    pub async fn destroy_retired_generation(&self, grant: &rtdb_crypt::DestructionGrant) -> Result<()> {
+        self.key_rotation_driver()?.destroy_retired_generation(grant).await
+    }
+
+    /// Token keys retire with their data generation, which only a reclamation grant destroys.
+    pub async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
+        Err(Anomaly::unsupported("rtdb/token-key-destruction",
+            "A token key is destroyed with its data generation, under a reclamation grant (destroy_retired_generation)"))
+    }
+
+    fn key_rotation_driver(&self) -> Result<&dyn crate::serving::ServingDriver> {
+        self.serving_driver().filter(|driver| !driver.uses_database_tokens()).ok_or_else(|| Anomaly::unsupported(
+            "rtdb/token-rotation", "This database's keys rotate only under a holder that owns its data generations",
+        ))
     }
     pub fn wire_linearizable_reads(&self) -> bool {
         self.has_replica_read_index() || (!self.read_only && !self.external_source()
@@ -502,12 +510,16 @@ impl DatabaseFactory {
                 .or_else(|| native_authority.as_ref().map(|authority| authority.incarnation))
                 .map(uuid::Uuid::from_bytes);
             let tokens = Arc::new(tokens::DatabaseTokens::new(&name, &configuration, read_only, Arc::clone(storage.object_store()),
-                self.resources.token_kms(), Arc::clone(&self.clock), incarnation));
+                self.resources.key_service(), incarnation));
             let native_authority = match native_authority {
                 None if can_attach_native && self.options.default_v1_serving && name == "xtdb" => {
-                    let incarnation = *tokens.incarnation().await?.as_bytes();
-                    let checkpoints = self.resources.native_checkpoint_kms().map(|kms|
-                        crate::serving::NativeCheckpointAuthority { kms, generation: 1 });
+                    let database = tokens.incarnation().await?;
+                    let incarnation = *database.as_bytes();
+                    let checkpoints = self.resources.native_checkpoint_keys().map(|keys|
+                        crate::serving::NativeCheckpointAuthority { keys, generation: rtdb_crypt::ServiceGeneration {
+                            domain: rtdb_storage::reclaim::names::legacy_incarnation(database),
+                            generation: tokens::DATA_GENERATION,
+                        } });
                     Some(crate::serving::NativeServingAuthority {
                         incarnation, checkpoints,
                     })
@@ -704,22 +716,6 @@ impl DatabaseDriver {
         for driver in self.logs { logs.spawn(driver); }
         let mut tasks = JoinSet::new();
         tasks.spawn(self.replication.run());
-        if let Some(driver) = self.database.serving.as_ref().filter(|driver| {
-            driver.features().contains(&rtdb_tx::transact::ROW_CUSTODY)
-        }).cloned() {
-            let database = Arc::clone(&self.database);
-            tasks.spawn(async move {
-                let mut cadence = tokio::time::interval(Duration::from_secs(1));
-                cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                while database.cancellation.run_until_cancelled(cadence.tick()).await.is_some() {
-                    if let Err(error) = driver.reconcile_custody(&database.cancellation).await
-                        && !database.cancellation.is_cancelled() {
-                        tracing::warn!("{} custody reconciliation: {error}", database.name);
-                    }
-                }
-                Ok(())
-            });
-        }
         if let Some(compactor) = self.compactor { tasks.spawn(compactor.run(self.database.cancellation.clone())); }
         for lane in self.artefacts { tasks.spawn(lane.run(self.database.cancellation.clone())); }
         if !self.live_artefacts.is_empty() {
