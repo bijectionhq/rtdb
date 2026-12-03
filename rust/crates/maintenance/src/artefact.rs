@@ -98,9 +98,15 @@ pub trait ArtefactKind: Send + Sync {
 pub trait ArtefactPublisher: rtdb_index::DerivedPublisher {}
 impl<T: rtdb_index::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
 
-/// Unrecords `records`, whose definitions have left force, from their tries.
-async fn retire_derived(_publisher: &dyn ArtefactPublisher, _table: &TableRef, _records: Vec<(TrieKey, ArtefactRecord)>) -> Result<()> {
-    Err(Anomaly::unsupported("rtdb/derived-retirement-pending", "The catalog cannot yet retire a derived file whose definition left force"))
+/// Drops every derived file of the definition versions `records` were built for, which have left force, from the table's live tries.
+async fn retire_derived(publisher: &dyn ArtefactPublisher, table: &TableRef, base: rtdb_types::kernel::Pos, records: &[(TrieKey, ArtefactRecord)]) -> Result<()> {
+    let retirements = records.iter().map(|(_, record)| rtdb_format::Retirement::of(record).ok_or_else(|| Anomaly::fault(
+        "rtdb.maintenance/derived-version-invalid", format!("A derived file of {table} names a negative definition version"))))
+        .collect::<Result<BTreeSet<_>>>()?;
+    match rtdb_index::retire_derived(publisher, table, base, retirements.into_iter().collect()).await? {
+        Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => Ok(()),
+        refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived retirement: {refused:?}"))),
+    }
 }
 
 /// Whether a definition wants an artefact on a trie: above level 0, other than a level-1 current trie below the file size target, which is rewritten within a block or two, and historical only for a historical definition.
@@ -249,6 +255,7 @@ impl Retirement {
     async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder) {
         let mut current: BTreeMap<TableRef, BTreeSet<(String, i64)>> = BTreeMap::new();
         for definition in definitions { current.entry(definition.table.clone()).or_default().insert((definition.id.clone(), definition.version)); }
+        let base = match snapshot.head() { Ok(head) => head.catalog.at(), Err(_) => return };
         let snapshot = snapshot.snapshot();
         let tables: BTreeSet<TableRef> = match &self.looked {
             None => snapshot.tables(),
@@ -262,13 +269,7 @@ impl Retirement {
             let outcome: Result<()> = async {
                 let mut records = retired_artefacts(snapshot.trie_catalog(), &table, &self.kind, definitions, basis);
                 records.retain(|(_, record)| !builder.retire_with_owner(record));
-                if !records.is_empty() {
-                    // A group's members each record its one object.
-                    let keys = records.iter().map(|(trie, record)| entry.slug.recorded_artefact_key(trie, record).map_err(crate::invalid).and_then(|key| ObjectKey::new(key).map_err(crate::invalid))).collect::<Result<BTreeSet<_>>>()?;
-                    retire_derived(self.publisher.as_ref(), &table, records).await?;
-                    // A reader still holding a snapshot that records one treats its missing object as absent.
-                    for key in keys { self.store.delete(&key).await.map_err(crate::invalid)?; }
-                }
+                if !records.is_empty() { retire_derived(self.publisher.as_ref(), &table, base, &records).await?; }
                 let prefix = ObjectKey::new(entry.slug.artefacts_prefix()).map_err(crate::invalid)?;
                 let listed = self.store.list(Some(&prefix)).await.map_err(crate::invalid)?;
                 for key in stray_artefacts(snapshot.trie_catalog(), &table, &entry.slug, &self.kind, definitions, basis, listed.iter().map(|object| &object.key)) {

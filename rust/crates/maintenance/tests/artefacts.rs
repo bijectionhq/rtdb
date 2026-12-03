@@ -246,3 +246,42 @@ async fn a_superseded_input_or_a_repeated_publication_is_an_outcome_and_any_othe
     build_all_deciding(Decision::AlreadyApplied).await.unwrap();
     assert!(build_all_deciding(Decision::TailMismatch).await.is_err());
 }
+
+#[tokio::test]
+async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_and_sweeps_its_strays() {
+    #[derive(Default)]
+    struct Recording(Mutex<Vec<PublishRecord>>);
+    #[async_trait]
+    impl DerivedPublisher for Recording {
+        async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+            self.0.lock().unwrap().push(record);
+            Ok(Decision::Applied)
+        }
+    }
+
+    let live: TrieKey = "l02-rc-p0-b00".parse().unwrap();
+    let catalog = TrieCatalog::new(100).unwrap().with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
+        .with_artefacts(&table(), [(live.clone(), record("body")), (live.clone(), record("title"))]);
+    let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
+    let flushed = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(8), system_time: Timestamp(100) };
+    let state = headed(PartitionValue::loaded(catalog, tables, Some(flushed), TrieConfig::default()));
+    let slug = state.value().snapshot().table_entry(&table()).unwrap().slug.clone();
+    let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+    let stray = ObjectKey::new(slug.artefact_key(&live, "search", "gone", 1).unwrap()).unwrap();
+    store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
+
+    let publisher = Arc::new(Recording::default());
+    let (driver, handle) = ArtefactDriver::new(state.clone(), Arc::new(Deciding(Decision::Applied)), publisher.clone(),
+        (StorageVersion(7), StorageEpoch(0)), "search", Arc::clone(&store), 1, 1, false).unwrap();
+    let cancellation = CancellationToken::new();
+    let running = tokio::spawn(driver.run(cancellation.clone()));
+    handle.build_all().await.unwrap();
+    cancellation.cancel();
+    running.await.unwrap().unwrap();
+
+    let published = publisher.0.lock().unwrap().clone();
+    let retirement = rtdb_format::Retirement { kind: "search".into(), definition: "title".into(), version: 1 };
+    assert_eq!(published.iter().map(|record| record.retirements().to_vec()).collect::<Vec<_>>(), [vec![retirement]],
+        "one retirement, of the version no longer in force");
+    assert!(store.list(Some(&ObjectKey::new(slug.artefacts_prefix()).unwrap())).await.unwrap().is_empty(), "the stray is swept");
+}
