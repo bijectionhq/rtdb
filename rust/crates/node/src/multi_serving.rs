@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{ChangeHistory, MultiDatabase, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, Role, ServingAuthority, WritePipeline};
+use rtdb_db::{ChangeHistory, MultiDatabase, Role, ServingAuthority, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -12,11 +12,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
-    rtdb_v1::{
-        At, Basis, ClaimEvidence, ManagedCheckpointReservation, ManagedCheckpointTarget,
-        NativeCheckpointCustody, NativeCheckpointMember, NativeCustodyFence, NativeDependentCustodyDisposition,
-        NativeDependentCustodyEnrollment, NativeDependentCustodyOrder, NativeDependentCustodyScope, NativeDependentRead, NativeDependentSourceGeneration, PinnedCheckpointIdentity,
-    },
+    rtdb_v1::{At, Basis, ClaimEvidence},
 };
 use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -305,24 +301,6 @@ pub struct ManagedCheckpointRead<'a> {
     pub carrier: &'a [u8],
 }
 
-/// A trusted host binds each provider to one private catalog reservation.
-#[async_trait::async_trait]
-pub trait ManagedCheckpointProvider: Send + Sync {
-    async fn install(&self, export: &PinnedExport, destination: &MultiServing) -> Result<Basis>;
-    async fn recover_installation(&self, destination: &MultiServing) -> Result<Basis>;
-    async fn require_read(&self, destination: &Arc<MultiServing>, read: ManagedCheckpointRead<'_>) -> Result<()>;
-    async fn release_source(&self, source: &MultiServing) -> Result<()>;
-}
-
-/// The runtime mounts the original source authority for one source incarnation.
-pub trait ManagedCheckpointSource: Send + Sync {
-    fn bind<'a>(
-        &'a self,
-        reservation: ManagedCheckpointReservation,
-        cancellation: &'a CancellationToken,
-    ) -> Result<Box<dyn ManagedCheckpointProvider + 'a>>;
-}
-
 /// The host can route an already authorized write to the node appointed for this incarnation.
 #[async_trait]
 pub trait MultiWriteRoute: Send + Sync {
@@ -464,29 +442,6 @@ impl MultiServing {
         Ok(MultiFollower { serving: Arc::clone(self), owner })
     }
 
-    pub async fn restored_checkpoint_basis(&self, manifest_digest: [u8; 32]) -> Result<Option<Basis>> {
-        self.database.lock().await.restored_checkpoint_basis(manifest_digest).await
-    }
-
-    pub async fn portable_backup(&self) -> Result<rtdb_db::PortableBackup> {
-        self.recovered_database().await?.portable_backup().await
-    }
-
-    pub async fn install_portable_backup(&self, backup: rtdb_db::VerifiedBackup) -> Result<rtdb_db::InstalledBackup> {
-        self.database.lock().await.install_portable_backup(backup).await
-    }
-
-    /// Installs the backup and writes the recovery custody `Hold` for `operation` beside the restored checkpoint.
-    pub async fn install_portable_backup_holding_journal(
-        &self, backup: rtdb_db::VerifiedBackup, operation: uuid::Uuid,
-    ) -> Result<rtdb_db::InstalledBackup> {
-        self.database.lock().await.install_portable_backup_holding_journal(backup, operation).await
-    }
-
-    pub async fn installed_backup(&self) -> Result<Option<rtdb_db::InstalledBackup>> {
-        self.database.lock().await.installed_backup().await
-    }
-
     /// The journal holds this database has applied and not released.
     pub async fn active_journal_holds(&self) -> Vec<[u8; 16]> {
         self.database.lock().await.journal_holds()
@@ -495,142 +450,6 @@ impl MultiServing {
     /// Releases the journal hold `id` as one writer turn, and reports whether it was active.
     pub async fn release_journal_hold(&self, id: [u8; 16]) -> Result<bool> {
         self.writes.release_journal_hold(id).await
-    }
-
-    pub async fn pin_managed_checkpoint(
-        &self, pin: uuid::Uuid, basis: Basis, target: ManagedCheckpointTarget,
-        require_unbound: impl Future<Output = Result<()>> + Send,
-    ) -> Result<PinnedCheckpointIdentity> {
-        let mut database = self.database.lock().await;
-        // The reservation check and pin share the writer lock with release, so a stale retry cannot repin.
-        require_unbound.await?;
-        database.pin_managed_checkpoint(pin, basis, target).await
-    }
-
-    pub async fn require_managed_checkpoint_writer(&self) -> Result<()> {
-        self.database.lock().await.require_managed_checkpoint_writer().await
-    }
-
-    pub async fn has_native_checkpoint_custody(&self) -> Result<bool> {
-        let (head, _) = self.recovered_database().await?.fresh_view().await?;
-        head.meta.require_local_custody()?;
-        Ok(head.meta.has_custody_groups())
-    }
-
-    pub async fn claim_native_checkpoint_copy(&self, reservation: ManagedCheckpointReservation) -> Result<NativeCheckpointCustody> {
-        self.database.lock().await.claim_native_checkpoint_copy(reservation).await
-    }
-
-    pub async fn restore_native_checkpoint(&self, export: &PinnedExport, custody: &NativeCheckpointCustody) -> Result<Basis> {
-        Ok(self.database.lock().await.restore_native_checkpoint(export, custody).await?.basis)
-    }
-
-    pub async fn record_native_checkpoint_drain(&self, installed: NativeCheckpointInstallation) -> Result<()> {
-        self.database.lock().await.record_native_checkpoint_drain(installed).await
-    }
-
-    pub async fn native_dependent_custody(
-        &self, scope: NativeDependentCustodyScope,
-    ) -> Result<Option<(NativeDependentCustodyEnrollment, Option<NativeDependentCustodyDisposition>)>> {
-        let (head, _) = self.recovered_database().await?.fresh_view().await?;
-        Ok(head.meta.native_dependent_custody(scope)?
-            .map(|(enrollment, disposition)| (enrollment.clone(), disposition.cloned())))
-    }
-
-    pub async fn native_dependent_custody_roster(&self, scope: NativeDependentCustodyScope) -> Result<Vec<NativeCheckpointMember>> {
-        self.recovered_database().await?.fresh_view().await?.0.meta.native_dependent_custody_roster(scope)
-    }
-
-    pub async fn require_native_dependent_publication(&self, reservation: ManagedCheckpointReservation, basis: Basis) -> Result<()> {
-        self.recovered_database().await?.fresh_view().await?.0.meta.require_native_dependent_publication(reservation, basis)
-    }
-
-    pub async fn require_native_dependent_fence(&self, scope: NativeDependentCustodyScope, fence: &NativeCustodyFence) -> Result<()> {
-        self.database.lock().await.require_native_dependent_fence(scope, fence).await
-    }
-
-    pub async fn native_dependent_custody_status(&self, scope: NativeDependentCustodyScope, fence: &NativeCustodyFence) -> Result<Option<Receipt>> {
-        self.database.lock().await.native_dependent_custody_status(scope, fence).await
-    }
-
-    pub async fn record_native_dependent_custody(&self, order: NativeDependentCustodyOrder) -> Result<Receipt> {
-        self.database.lock().await.record_native_dependent_custody(order).await
-    }
-
-    pub async fn record_native_dependent_in_generation(
-        &self, order: NativeDependentCustodyOrder, expected: Option<NativeDependentSourceGeneration>,
-    ) -> Result<Receipt> {
-        self.database.lock().await.record_native_dependent_in_generation(order, expected).await
-    }
-
-    pub async fn native_dependent_source_generation(&self, scope: NativeDependentCustodyScope) -> Result<NativeDependentSourceGeneration> {
-        self.database.lock().await.native_dependent_source_generation(scope).await
-    }
-
-    pub async fn native_checkpoint_installation(&self, reservation: ManagedCheckpointReservation) -> Result<NativeCheckpointInstallation> {
-        self.database.lock().await.native_checkpoint_installation(reservation).await
-    }
-
-    pub async fn native_dependent_original(
-        &self,
-        custody: &NativeCheckpointCustody,
-        read: &NativeDependentRead,
-        writer: &CustodyWriterFence,
-    ) -> Result<NativeDependentOriginal> {
-        self.require_native_copy_readable(custody).await?;
-        self.database.lock().await.native_dependent_original(custody, read, writer).await
-    }
-
-    pub async fn native_dependent_carrier(
-        &self, custody: &NativeCheckpointCustody, read: &NativeDependentRead,
-        writer: &CustodyWriterFence, binding: [u8; 32],
-    ) -> Result<NativeDependentCarrier> {
-        self.require_native_copy_readable(custody).await?;
-        self.database.lock().await.native_dependent_carrier(custody, read, writer, binding).await
-    }
-
-    async fn require_native_copy_readable(&self, custody: &NativeCheckpointCustody) -> Result<()> {
-        let vault = self.tokens.custody_vault();
-        for &(group, _) in &custody.groups {
-            vault.check_readable(group).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn native_checkpoint_forward(&self, reservation: ManagedCheckpointReservation) -> Result<Option<(NativeCheckpointCustody, Option<Basis>)>> {
-        let (head, generation) = self.recovered_database().await?.fresh_view().await?;
-        self.database.lock().await.check_generation(generation).await?;
-        Ok(head.meta.native_checkpoint_forward(reservation)?.map(|(custody, terminal)| (custody.clone(), terminal)))
-    }
-
-    pub async fn check_native_export_read(&self, custody: &NativeCheckpointCustody, destination: Basis, group: CustodyGroupId, occurrence: [u8; 32]) -> Result<()> {
-        let (head, generation) = self.recovered_database().await?.fresh_view().await?;
-        head.meta.check_native_export_read(custody, destination, group, occurrence)?;
-        let vault = self.tokens.custody_vault();
-        for &(group, _) in &custody.groups { vault.check_readable(group).await?; }
-        let mut database = self.recovered_database().await?;
-        database.fresh_view().await?.0.meta.check_native_export_read(custody, destination, group, occurrence)?;
-        database.check_generation(generation).await
-    }
-
-    pub async fn open_managed_checkpoint(&self, reservation: ManagedCheckpointReservation) -> Result<PinnedExport> {
-        self.database.lock().await.open_managed_checkpoint(reservation).await
-    }
-
-    pub async fn prepare_managed_checkpoint(&self, reservation: ManagedCheckpointReservation) -> Result<()> {
-        self.database.lock().await.require_managed_checkpoint_destination(reservation).await
-    }
-
-    pub async fn restore_managed_checkpoint(&self, export: &PinnedExport, reservation: ManagedCheckpointReservation) -> Result<Cut> {
-        self.database.lock().await.restore_managed_checkpoint(export, reservation).await
-    }
-
-    pub async fn managed_checkpoint_view(&self, reservation: ManagedCheckpointReservation) -> Result<(Basis, HeadState, u64)> {
-        self.database.lock().await.require_managed_checkpoint_restore(reservation).await
-    }
-
-    pub async fn release_managed_checkpoint(&self, reservation: ManagedCheckpointReservation) -> Result<()> {
-        self.database.lock().await.release_managed_checkpoint(reservation).await
     }
 
     pub fn with_placement_cpu_limit(mut self, millis_per_second: u64) -> Result<Self> {
@@ -967,34 +786,6 @@ impl ServingDriver for MultiServing {
         self.require_unmanaged_effects()?;
         self.serve(async {
             self.database.lock().await.destroy_retired_token_key(generation).await
-        }).await
-    }
-
-    async fn export_checkpoint(&self, pin: uuid::Uuid, basis: Basis, until: Option<Timestamp>, cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        self.require_unmanaged_effects()?;
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.export(pin, basis, until)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn open_checkpoint_export(&self, ticket: Vec<u8>, cancellation: &CancellationToken) -> Result<rtdb_db::PinnedExport> {
-        self.require_unmanaged_effects()?;
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.open_export(ticket)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn release_checkpoint_export(&self, ticket: Vec<u8>, cancellation: &CancellationToken) -> Result<()> {
-        self.require_unmanaged_effects()?;
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.release_export(ticket)).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn restore_checkpoint(&self, export: rtdb_db::PinnedExport, cancellation: &CancellationToken) -> Result<Cut> {
-        self.require_unmanaged_effects()?;
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.restore(export)).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -1947,99 +1738,6 @@ mod tests {
         follower.replay_follower().await.unwrap();
         assert_eq!(follower.database.lock().await.role(), Role::Follower);
         assert!(matches!(follower.tick(&live).await.unwrap(), Role::Writer(_)));
-    }
-
-    #[cfg(feature = "search")]
-    #[tokio::test]
-    async fn multi_ivf_mounts_the_writer_catalogue_and_rebuilds_at_the_restored_basis() {
-        use crate::serving::ranked_ivf::{Request, Target};
-        use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
-        use rtdb_tx::transact::Declaration;
-
-        let journal = MemoryJournal::default();
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let store = Arc::new(MemoryStore::default());
-        let kms = Arc::new(LocalKms::new(|| 10));
-        let memory = MemoryBudget::new(64 << 20);
-        let cancel = CancellationToken::new();
-        let open = |id| MultiDatabase::new(
-            MultiOptions { database: Uuid::from_u128(id), stream: reference_genesis(Uuid::from_u128(id)).stream_id(), node, lease_micros: 100, drift_micros: 1 },
-            Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
-            store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
-        ).unwrap().with_stream_genesis(reference_genesis(Uuid::from_u128(id))).unwrap();
-        let proposal = open(1);
-        proposal.create().await.unwrap();
-        let writer = MultiServing::new(proposal, Arc::clone(&memory));
-        writer.tick(&BTreeSet::from([node])).await.unwrap();
-
-        let table = TableRef::new("public", "notes");
-        let mut declaration = write(1, "", None);
-        declaration.ops = vec![Op::Declare {
-            table: table.clone(),
-            change: Declaration::RankedIndex {
-                name: "notes_ivf".into(),
-                definition: RankedIndexDefinition {
-                    columns: vec!["embedding".into()],
-                    kind: RankedIndexKind::Ivf { dimensions: 2, recall_bits: 0.95f64.to_bits() },
-                },
-            },
-        }];
-        let declared = writer.transact(declaration, &cancel).await.unwrap();
-        assert_eq!(declared.outcome, Outcome::Then);
-        let target = Target { table, index: "notes_ivf".into(), generation: declared.basis.position() };
-        let mut rows = write(2, "one", None);
-        let Op::Put { rows: stored, .. } = &mut rows.ops[0] else { panic!() };
-        stored[0].valid = Some(Interval::ALL.into());
-        stored[0].cells.insert("embedding".into(), Cell::Value(Value::list(vec![Value::F32(1.0), Value::F32(0.0)])));
-        let written = writer.transact(rows, &cancel).await.unwrap();
-        assert_eq!(written.outcome, Outcome::Then);
-        let source = |basis| QuerySource { at: At::Exactly(basis) };
-        assert_eq!(
-            writer.query_ranked_ivf(source(written.basis), &target, Timestamp(10), &cancel).await.err().unwrap().code,
-            "rtdb.vector/native-uncovered",
-        );
-        writer.maintain_ranked_catalog(&cancel).await.unwrap();
-
-        let follower = Arc::new(MultiServing::new(open(1), Arc::clone(&memory)));
-        let assigned = follower.assign_follower().await.unwrap();
-        let (view, physical, progress) = assigned.query_ranked_ivf(
-            source(written.basis), &target, Timestamp(10), true, &cancel,
-        ).await.unwrap();
-        assert_eq!(progress.unwrap().applied_position, written.basis.position());
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![view.snapshot], storage: physical.mounted_storage().unwrap().clone(),
-        })]), false).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), view.cut.system_time, "UTC", QueryOptions::default(), &cancel)
-            .unwrap().with_wire_cut(view.cut.system_time, view.cut.system_time.into()).unwrap();
-        let (mut cursor, count, approximate) = physical.execute(context, Request {
-            target: target.clone(), valid: Timestamp(10), k: 1, probe: vec![1.0, 0.0], filters: Vec::new(), staged: Vec::new(),
-        }).await.unwrap();
-        assert_eq!(count, 1);
-        assert!(!approximate);
-        assert_eq!(cursor.next_batch().await.unwrap().unwrap().batch().num_rows(), 1);
-        let (ready, _) = assigned.query_ranked_artefacts("xtdb", source(written.basis), Timestamp(10), false, &cancel).await.unwrap();
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![ready.snapshot], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        })]), false).unwrap();
-        let ready_sql = rtdb_sql::prepare_in("SELECT artefacts_ready FROM xt.ranked_indexes", &catalog, &Default::default(), &memory).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), ready.cut.system_time, "UTC", QueryOptions::default(), &cancel).unwrap();
-        let mut readiness = PreparedQuery::from_prepared(ready_sql, &memory).unwrap().execute(context, Vec::new()).await.unwrap();
-        let batch = readiness.next_batch().await.unwrap().unwrap();
-        assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), Value::Bool(true));
-
-        let ticket = writer.export_checkpoint(Uuid::from_u128(9), written.basis, None, &cancel).await.unwrap();
-        let export = writer.open_checkpoint_export(ticket, &cancel).await.unwrap();
-        let destination = open(2);
-        destination.create().await.unwrap();
-        let destination = MultiServing::new(destination, Arc::clone(&memory));
-        destination.tick(&BTreeSet::from([node])).await.unwrap();
-        let restored = destination.restore_checkpoint(export, &cancel).await.unwrap();
-        assert_eq!(restored.basis.incarnation(), *Uuid::from_u128(2).as_bytes());
-        assert!(destination.query_ranked_ivf(source(restored.basis), &target, Timestamp(10), &cancel).await.is_err());
-        destination.maintain_ranked_catalog(&cancel).await.unwrap();
-        let (view, _) = destination.query_ranked_ivf(source(restored.basis), &target, Timestamp(10), &cancel).await.unwrap();
-        assert_eq!(view.cut, restored);
-        assert!(destination.query_ranked_ivf(source(written.basis), &target, Timestamp(10), &cancel).await.is_err());
     }
 
     #[tokio::test]

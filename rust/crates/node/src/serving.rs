@@ -273,6 +273,11 @@ pub fn branches_retired() -> Anomaly {
     Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
 }
 
+/// The refusal of backup, export, pinned and managed checkpoints and restore, deleted from the holder until EG-W4.
+pub fn backup_retired() -> Anomaly {
+    Anomaly::unsupported("rtdb/backup-retired", "Backup, export and restore are retired until EG-W4")
+}
+
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
     ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
@@ -432,22 +437,12 @@ pub trait ServingDriver: Send + Sync {
 
     #[cfg(feature = "multi")]
     async fn export_checkpoint(&self, _pin: uuid::Uuid, _basis: Basis, _until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/export-checkpoint", "The serving attachment has no ordered checkpoint exports"))
-    }
-
-    #[cfg(feature = "multi")]
-    async fn open_checkpoint_export(&self, _ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<rtdb_db::PinnedExport> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/export-checkpoint", "The serving attachment has no ordered checkpoint exports"))
+        Err(backup_retired())
     }
 
     #[cfg(feature = "multi")]
     async fn release_checkpoint_export(&self, _ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/export-checkpoint", "The serving attachment has no ordered checkpoint exports"))
-    }
-
-    #[cfg(feature = "multi")]
-    async fn restore_checkpoint(&self, _export: rtdb_db::PinnedExport, _cancellation: &CancellationToken) -> Result<Cut> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/restore-checkpoint", "The serving attachment has no independent checkpoint restore"))
+        Err(backup_retired())
     }
 
     fn supports_query_tokens(&self) -> bool { true }
