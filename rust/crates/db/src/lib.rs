@@ -10,7 +10,7 @@ mod signed_time;
 pub use signed_time::{FoldedWitness, SignedTime, WitnessSource, WitnessedTime};
 
 pub use domain::{
-    Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory,
+    Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
 };
 pub use db_log::epoch_keys::{EpochName, LogKeys, KeyHomeLogKeys};
 pub use multi::{

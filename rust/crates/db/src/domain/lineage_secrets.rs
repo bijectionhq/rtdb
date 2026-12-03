@@ -54,7 +54,7 @@ pub(crate) async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Res
 
 /// The database that founded `database`'s fork family, found by following birth records to the one that names itself.
 /// Refuses `rtdb/lineage-unresolved` where a record is missing.
-pub(crate) async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid> {
+pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid> {
     let unresolved = || Anomaly::incorrect("rtdb/lineage-unresolved",
         format!("{database} has no birth record, so its fork family and lineage secret are unknown"));
     let mut at = database;

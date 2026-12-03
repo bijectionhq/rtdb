@@ -5,6 +5,10 @@
 //! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
 //! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
 //! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
+//! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
+//! [`FoldMeta::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
+//! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
+//! is logged (`HistoryPinReleased`).
 
 use rtdb_types::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -44,6 +48,14 @@ impl FoldMeta {
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
         self.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lo)).map(|(name, pin)| (name, *pin))
+    }
+
+    /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
+    /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
+    /// Every decision on retention reads these.
+    pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
+        let lo = self.witnessed_lo.max(witnessed);
+        self.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 
     pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin) -> Result<()> {
@@ -139,6 +151,16 @@ mod tests {
 
         let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
         assert!(cleaned.pins.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_pin_is_inert_once_a_fetched_witness_passes_its_expiry_with_nothing_folded() -> Result<()> {
+        let meta = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
+        assert_eq!(meta.live_pins(None).count(), 1);
+        assert_eq!(meta.live_pins(Some(Timestamp(9))).count(), 1);
+        assert_eq!(meta.live_pins(Some(Timestamp(10))).count(), 0);
+        assert!(meta.pin("nightly").is_some(), "the folded pin is unchanged: nothing was written");
         Ok(())
     }
 

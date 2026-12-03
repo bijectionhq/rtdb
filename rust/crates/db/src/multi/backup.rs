@@ -71,7 +71,7 @@ impl MultiDatabase {
     pub async fn release_pin(&mut self, name: &str) -> Result<()> {
         Box::pin(async move {
             self.refresh().await?;
-            if self.state().transactions.head().meta.pin(name).is_none() {
+            if self.live_pin(&self.state().transactions.head().meta, name).is_none() {
                 return Ok(());
             }
             let tenure = self.authority()?;
@@ -82,7 +82,7 @@ impl MultiDatabase {
     /// The manifest of an export of the pin `name`; refuses `rtdb/pin-unknown` when no such pin holds.
     pub async fn export_pin(&self, name: &str) -> Result<ExportManifest> {
         let head = self.state().transactions.head().clone();
-        let pin = head.meta.pin(name).ok_or_else(pin_unknown)?;
+        let pin = self.live_pin(&head.meta, name).ok_or_else(pin_unknown)?;
         let through = head.meta.head().system_time;
         let cap = (pin.time < through).then_some(pin.time);
         let definitions = head.meta.tables_at(pin.time).map(|(table, definition)| (table.clone(), definition.clone())).collect();
@@ -107,7 +107,7 @@ impl MultiDatabase {
     pub async fn open_export(&self, ticket: &[u8]) -> Result<ExportManifest> {
         let manifest = ExportManifest::from_ticket(ticket)?;
         let head = self.state().transactions.head().clone();
-        if manifest.source != self.options.database || head.meta.pin(&manifest.pin).is_none() {
+        if manifest.source != self.options.database || self.live_pin(&head.meta, &manifest.pin).is_none() {
             return Err(pin_unknown());
         }
         let mut current = BTreeSet::new();
@@ -154,6 +154,13 @@ impl MultiDatabase {
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
         let system_time = crate::head::batch_time(&self.head(), &self.buffers, at).await?;
         Ok(rtdb_index::head::Cut { basis: Basis::new(self.database_id(), at), system_time })
+    }
+}
+
+impl MultiDatabase {
+    /// The pin `name` while it is live by this database's folded witness ([`rtdb_index::fold_meta::FoldMeta::live_pins`]).
+    fn live_pin(&self, meta: &rtdb_index::fold_meta::FoldMeta, name: &str) -> Option<HeldPin> {
+        meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }
 

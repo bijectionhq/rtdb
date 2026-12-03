@@ -1,5 +1,8 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
+//! - The floor it retires below is the database's read floor, lowered by its holds and live pins. A pin is judged
+//!   against a keeper witness the collector fetched itself ([`rtdb_index::fold_meta::FoldMeta::live_pins`]), so nothing
+//!   need be written to let a parked database's expired pin go; with no witness, only the folded one judges it.
 //! - A root object is retired by [`roots::retired`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
@@ -19,7 +22,9 @@ use crate::multi::roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
-pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid) -> Result<usize> {
+pub(crate) async fn retire_root_objects(
+    store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid, witnessed: Option<Timestamp>,
+) -> Result<usize> {
     let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
     let root_published: BTreeSet<(u64, Digest)> = registry.root_published().collect();
     let objects = roots::root_objects(store.as_ref(), db).await?;
@@ -33,10 +38,10 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: Obj
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store, names, cache).await?;
     let meta = catalog.fold_meta()?;
     let floor = [
-        Some(catalog.fold().read_floor()),
+        Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
         meta.as_ref().and_then(|meta| meta.oldest_scoped_hold_floor()),
         meta.as_ref().and_then(|meta| meta.oldest_store_hold_floor()),
-        meta.as_ref().and_then(|meta| meta.oldest_pin()),
+        meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = super::super::tags::of(store.as_ref(), db).await?.into_keys().collect();
     let retired = roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
@@ -53,6 +58,15 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: Obj
         deleted += 1;
     }
     Ok(deleted)
+}
+
+/// The read floor the newest root's `RootPublish` would have folded with no pin in force (`FoldImage::fold_publish`):
+/// a pin held `read_floor` down when it was folded, and the pins still live are lowered in again by the caller, so an
+/// expired one keeps nothing.
+fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_index::fold_meta::FoldMeta>) -> Timestamp {
+    let Some(meta) = meta else { return read_floor };
+    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
+    read_floor.max(Timestamp(t_through.0.saturating_sub(window)))
 }
 
 /// The roots of `db` something still names by published position and top digest: its registered and pinned roots, the

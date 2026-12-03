@@ -32,7 +32,7 @@ pub use erasure::{ERASURE_INCIDENT, EraseAudit, EraseOutcome, ErasureIncident};
 pub(crate) use erasure::LineageSuccessors;
 pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
-pub use lineage_secrets::KeyHomeLineageSecrets;
+pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, edges as fork_edges, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};

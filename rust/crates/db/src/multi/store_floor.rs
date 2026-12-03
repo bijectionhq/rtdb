@@ -76,7 +76,7 @@ impl MultiDatabase {
     /// may not pass the last batch at or before the oldest pin.
     async fn check_pinned_store_floor(&self, keep_from: u64) -> Result<()> {
         let head = self.state().transactions.head().clone();
-        let Some(pin) = head.meta.oldest_pin() else { return Ok(()) };
+        let Some(pin) = head.meta.live_pins(None).map(|(_, pin)| pin.time).min() else { return Ok(()) };
         if keep_from > crate::head::batch_at(&head, &self.buffers, pin).await? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
         }

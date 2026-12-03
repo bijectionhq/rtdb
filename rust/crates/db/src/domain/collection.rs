@@ -1,5 +1,6 @@
 //! Collection (IDEAL §5): one database at a time, driven by the events that retire its files, never by a pass over
-//! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion.
+//! the domain. Several collectors may run for one database at once; no clock and no grace decide a deletion, and a
+//! history pin stops protecting root objects once a keeper witness the collector fetched passes its expiry.
 //!
 //! - Each writer registers its retained roots under `roots/<db_id>`, before it publishes a new one, and records what
 //!   each root retires under `collection/retired/<db_id>` ([`retirements`]) before its `RootPublish`.
@@ -442,8 +443,22 @@ impl DomainStorage {
         let mut collected = self.settle_records(&mut family, db).await?;
         collected.deleted += self.collect_orphans(&mut family, db).await?;
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        collected.deleted += root_objects::retire_root_objects(&self.store, self.object_names(db).await?, cache, db).await?;
+        collected.deleted += root_objects::retire_root_objects(&self.store, self.object_names(db).await?, cache, db, self.witnessed_lower(db).await).await?;
         Ok(collected)
+    }
+
+    /// A keeper-witnessed lower bound on now over a fresh challenge, from a query round of this collector's own, which
+    /// judges whether `db`'s history pins have expired without waking it. `None` where no witness source is wired or
+    /// the round fails: only the database's folded witness judges its pins then, which retires late, never early.
+    async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
+        let witnesses = self.time_witnesses.as_ref()?;
+        match crate::signed_time::fresh(witnesses.as_ref()).await {
+            Ok(witnessed) => Some(witnessed.lower),
+            Err(error) => {
+                tracing::debug!(database = %db, code = %error.code, "No keeper witness for collection; pins are judged by the folded one");
+                None
+            }
+        }
     }
 
     /// Carries out `db`'s retirement records: for each, in root order, deletes every object it retires that no current

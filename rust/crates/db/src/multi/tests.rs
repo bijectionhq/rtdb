@@ -1259,6 +1259,76 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     assert_eq!(writer.pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired", "a pin below the floor is refused");
 }
 
+/// A parked database whose one-microsecond window has passed five flushed writes, a second apart, with a pin at the
+/// first's time expiring ten seconds after it, which no witness past it has reached the database's log to expire.
+/// Returns the pin's time and expiry.
+async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.transact(&put(1, 1, "pinned")).await.unwrap();
+    writer.flush().await.unwrap();
+    let expires = Timestamp(first.system_time.0 + 10_000_000);
+    writer.pin_time("nightly", first.system_time, expires).await.unwrap();
+    for key in 2..=5u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.transact(&put(key, i64::from(key), "after the pin")).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+    compact_all(&cell, DATABASE, &mut writer).await;
+    writer.flush().await.unwrap();
+    writer.park().await.unwrap();
+    (first.system_time, expires)
+}
+
+#[tokio::test]
+async fn an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no_record_written() {
+    let cell = Cell::new();
+    let (_, expires) = parked_with_a_pin(&cell).await;
+    cell.time_witnesses.sign(&[(expires.0 - 1, expires.0 + 1_000)]);
+    cell.storage.collect_db(DATABASE).await.unwrap();
+    let held = root_objects(&cell, DATABASE).await;
+    let committed = cell.committed(DATABASE).await;
+
+    cell.at(expires.0 + 1_000_000);
+    assert!(root_objects(&cell, DATABASE).await.len() == held.len(), "a node's clock past the expiry expires nothing");
+    cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);
+    cell.storage.collect_db(DATABASE).await.unwrap();
+
+    assert!(root_objects(&cell, DATABASE).await.len() < held.len(), "a witness past its expiry lets the pin's roots go");
+    assert_eq!(cell.committed(DATABASE).await, committed, "nothing was written to the log");
+}
+
+#[tokio::test]
+async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
+    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_query::{CountRange, ReadKey};
+    let cell = Cell::new();
+    let (time, expires) = parked_with_a_pin(&cell).await;
+    let pinned = root_objects(&cell, DATABASE).await;
+    let (_, at, _) = pinned[0].clone();
+    let oldest = super::roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let stale = cell.logs.reader_from(DATABASE, oldest).await.unwrap();
+    let files = current_files(&stale).await;
+
+    cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);
+    cell.storage.collect_db(DATABASE).await.unwrap();
+    let mut gone = false;
+    for file in &files {
+        gone |= cell.store.get(file).await.is_err();
+    }
+    assert!(gone, "collection took a file only the expired pin held");
+
+    let head = stale.head();
+    let cut = rtdb_index::head::Cut { basis: head.cut().basis, system_time: time };
+    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
+    let refused = rtdb_query::prefetch(&head, &stale.buffers, &std::collections::BTreeSet::from([key]), cut, &mut admission).await
+        .err().expect("a read of a collected file never answers");
+    assert!(refused.is(rtdb_types::AnomalyKind::MissingObject), "it refuses as a missing object: {refused:?}");
+}
+
 #[tokio::test]
 async fn a_pin_beyond_the_maximum_window_is_refused_and_one_within_it_holds() {
     let cell = Cell::new();
