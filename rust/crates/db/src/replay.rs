@@ -298,7 +298,10 @@ impl Committed {
             }
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap() };
-                let head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                if fork.cut == crate::ForkCut::DeclaredLoss {
+                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
+                }
                 let mut state = Self::over(head, catalogs, Lsn(1), None);
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
                 state.require_depth(cold)?;

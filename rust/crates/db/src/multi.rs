@@ -869,6 +869,19 @@ impl MultiDatabase {
         }
     }
 
+    /// The bytes written and not yet in a flushed root: the live set, the frozen set a flush is uploading included,
+    /// and what admission reserved for batches still applying. The quantity admission counts against the unannounced
+    /// budget.
+    pub fn unflushed_bytes(&self) -> u64 {
+        self.unannounced.unannounced()
+    }
+
+    /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
+    /// only once `lost/<parent>` names it.
+    pub fn lost_parent(&self) -> Option<Uuid> {
+        self.committed.as_ref()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
+    }
+
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);

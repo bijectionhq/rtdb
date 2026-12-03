@@ -285,6 +285,21 @@ impl DomainStorage {
         Ok(())
     }
 
+    /// The newest root object of `db` in this domain's store: a root it cut, or the `ForkRoot` it was born with.
+    pub async fn newest_root(&self, db: Uuid) -> Result<Option<crate::ColdImage>> {
+        crate::multi::roots::newest_cold(self.store.as_ref(), db).await?.map(|root| crate::ColdImage::of(&root)).transpose()
+    }
+
+    /// The successor `lost/<from>` names, once `from` has been declared lost.
+    pub async fn lost_successor(&self, from: Uuid) -> Result<Option<Uuid>> {
+        match self.store.get_fresh(&lost(from)?).await {
+            Ok(bytes) => Uuid::from_slice(&bytes).map(Some)
+                .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed"))),
+            Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Records that `from` was declared lost and succeeded by `successor`, a fork of it. Erasure then treats `from`'s
     /// descendants as `successor`'s: its erases reach the forks taken of `from` before the loss, and their copies count
     /// as its family's. Repeatable; a different successor for the same `from` is refused.

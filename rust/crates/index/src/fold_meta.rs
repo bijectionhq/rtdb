@@ -507,6 +507,9 @@ pub struct FoldMeta {
     /// Zero is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_depth")]
     fork_depth: u32,
+    /// This database is the successor its parent was declared lost to: it serves only once `lost/<parent>` names it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    succeeds_loss: bool,
     /// This incarnation's fork ancestors, parent first, each with the last of its erasure notices applied here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
@@ -544,7 +547,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -580,6 +583,17 @@ impl FoldMeta {
 
     /// How many forks deep this database is; a fork of it is one deeper.
     pub fn fork_depth(&self) -> u32 { self.fork_depth }
+
+    /// The parent this database succeeds as a declared loss, if it is a loss successor.
+    pub fn succeeds_loss(&self) -> Option<[u8; 16]> {
+        self.succeeds_loss.then(|| self.ancestors.first().map(|parent| parent.incarnation)).flatten()
+    }
+
+    /// This fork child's fold, marked as the successor of its parent's declared loss.
+    pub fn succeeding_loss(mut self) -> Self {
+        self.succeeds_loss = true;
+        self
+    }
 
     /// The window the history floor trails each announced root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
     /// none is set.

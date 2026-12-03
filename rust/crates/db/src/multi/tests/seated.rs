@@ -342,3 +342,40 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
     assert_eq!(second.head().cut().basis, acknowledged.basis);
     assert_eq!(super::visible_docs(&second).await, 2);
 }
+
+#[tokio::test]
+async fn a_loss_successor_carries_its_marker_until_the_loss_names_it() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the loss")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+    assert_eq!(cell.storage.newest_root(DATABASE).await.unwrap(), Some(parked.cold.clone()));
+
+    let successor = Uuid::from_u128(0x3001);
+    let cold = cell.storage.scratch(DATABASE, None).await.unwrap().fork_lost(&parked.cold, successor).await.unwrap();
+    handle.create(DbId(successor), cold.root.clone()).await.unwrap();
+    let woken = wake_db(&cell, &handle, successor).await;
+    assert_eq!(woken.lost_parent(), Some(DATABASE));
+    assert_eq!(cell.storage.lost_successor(DATABASE).await.unwrap(), None, "may_serve refuses until the loss is declared");
+
+    cell.storage.declare_lost(DATABASE, successor).await.unwrap();
+    assert_eq!(cell.storage.lost_successor(DATABASE).await.unwrap(), Some(successor));
+    assert_eq!(super::visible_docs(&woken).await, 1);
+}
+
+#[tokio::test]
+async fn unflushed_bytes_count_what_no_flushed_root_holds() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    assert_eq!(writer.unflushed_bytes(), 0);
+    writer.transact(&put(1, 1, "unflushed")).await.unwrap();
+    let written = writer.unflushed_bytes();
+    assert!(written > 0);
+    writer.flush().await.unwrap();
+    assert!(writer.unflushed_bytes() < written, "a flush absorbs what it wrote");
+}

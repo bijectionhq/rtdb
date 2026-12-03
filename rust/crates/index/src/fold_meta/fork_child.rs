@@ -41,6 +41,7 @@ impl FoldMeta {
             grants: _, // (2)
             history_window_micros, // (1)
             fork_depth, // (1), one deeper
+            succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
             ancestors: _, // (3)
             successors: _, // (3)
             fork_pins: _, // (2)
