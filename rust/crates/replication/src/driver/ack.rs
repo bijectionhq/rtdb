@@ -9,7 +9,7 @@ impl ReplicationDriver {
         let completed = crate::catalog_cut::completed_prefix(
             self.read_position.0,
             self.recognized_prefix,
-            self.holds_replica_records(),
+            false,
             apply_deferred,
         );
         let prefix_applied = self.applied_prefix.is_complete_at(self.read_position.0);
@@ -17,15 +17,8 @@ impl ReplicationDriver {
             publish_installed_prefix(self.recognized_prefix, completed, prefix_applied)
         {
             let through = ReplicaPosition(through);
-            let checkpoint = self.partition.value();
             let progress = self.progress.current();
-            if self.track_catalog_cut
-                && checkpoint.table_catalog().block().is_none_or(|block| {
-                    block.boundary_replica_position().is_some_and(|boundary| {
-                        boundary.after_offset(self.logs.replica_epoch) >= 0 && boundary <= through
-                    })
-                })
-            {
+            if self.track_catalog_cut {
                 let catalog = CatalogCut {
                     storage_version: self.logs.storage_version,
                     storage_epoch: self.logs.storage_epoch,
@@ -43,54 +36,8 @@ impl ReplicationDriver {
                 replica: through,
                 source,
             });
-            if let Some(leader) = &mut self.leader
-                && let Some(reset) = leader.compactor_reset.as_ref()
-                && self.partition.value().table_catalog().block_index() == Some(reset.block)
-            {
-                leader
-                    .compactor_reset
-                    .take()
-                    .expect("matched reset block")
-                    .complete();
-            }
         }
-        self.complete_trie_removals();
         Ok(())
-    }
-
-    fn complete_trie_removals(&mut self) {
-        let Some(leader) = &mut self.leader else {
-            return;
-        };
-        if leader.trie_removals.is_empty() {
-            return;
-        }
-        let view = self.partition.value();
-        let recognized = self.recognized_prefix;
-        let installed = self.installed.map(|prefix| prefix.replica);
-        let pending = &mut leader.pending;
-        leader.trie_removals.retain(|receipt| {
-            if recognized && installed.is_none_or(|through| through < receipt.position) {
-                return true;
-            }
-            let required = receipt
-                .deletions
-                .iter()
-                .any(|(table, keys)| keys.iter().any(|key| view.retains_trie(table, key)));
-            let confirmed = crate::retirement_receipt::confirms_removal(
-                recognized,
-                installed.map_or(i64::MIN, |through| through.0),
-                receipt.position.0,
-                required,
-            );
-            let outcome = if confirmed {
-                Ok(Applied::TrieRemoval(receipt.position))
-            } else {
-                Err(trie_removal_unconfirmed())
-            };
-            complete_record(pending, Some(receipt.sequence), outcome);
-            false
-        });
     }
 
     pub(super) fn own_pending_tx_at(

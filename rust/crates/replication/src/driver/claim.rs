@@ -98,19 +98,9 @@ impl ReplicationDriver {
     }
     async fn promote_term(&mut self, term: Term) -> Result<()> {
         let progress = self.progress.current();
-        let persisted = self
-            .partition
-            .value()
-            .table_catalog()
-            .block()
-            .and_then(BlockCatalog::latest_completed_tx)
-            .map(|key| key.tx_id);
-        self.flush_timer = FlushTimer::new(now(), persisted, self.config.flush_timeout)?;
         let cancellation = self.cancellation.child_token();
-        // Reopen from the installed source position after adopting an inherited block
-        // or settling a recovered timed original.
-        let source_tail = if self.pending_block.is_some()
-            || self.waiting_for_checkpoint()
+        // Reopen from the installed source position after settling a recovered timed original.
+        let source_tail = if self.waiting_for_checkpoint()
             || self.serving_holds_checkpoint()
             || self.default_erasure.is_some()
         {
@@ -134,16 +124,6 @@ impl ReplicationDriver {
             }),
             None => pump,
         };
-        let cycle = if self.pending_block.is_some() {
-            BlockCycle::Cut
-        } else {
-            BlockCycle::Filling {
-                rows: self.partition.value().live().block_row_count(),
-            }
-        };
-        let recovery_write = self.next_recovery_write().await?;
-        let produce_inherited = recovery_write.is_none() && self.pending_block.is_some();
-        let confirmed = recovery_write.is_none() && !produce_inherited;
         let mut resolver = TxResolver::new(
             progress.tx_key,
             progress.source_position,
@@ -159,27 +139,15 @@ impl ReplicationDriver {
         }
         let job = pump
             .with_heartbeat(self.config.idle_heartbeat && !self.logs.has_exclusive_local_writers())
-            .run(recovery_write.clone());
-        let checkpoint_preparer = (self.serving.is_none()
-            && self.serving_search.is_none()
-            && self.default_erasure.is_none()
-            && self
-                .blocks
-                .object_store()
-                .checkpoint_publication_store()
-                .is_some_and(rtdb_storage::LocalStore::checkpoint_segments))
-        .then(|| CheckpointPreparer::new(&self.resolve.memory));
+            .run(None);
         self.leader = Some(LeaderState {
             term,
             resolver: Some(resolver),
             resolution: None,
-            production: None,
-            confirmed,
-            checkpoint_preparer,
-            recovery_write,
+            flushing: None,
+            confirmed: true,
             held: VecDeque::new(),
             held_bytes: 0,
-            cycle,
             pending: VecDeque::new(),
             source_tail,
             source_poll: None,
@@ -191,24 +159,20 @@ impl ReplicationDriver {
             job: Some(tokio::spawn(job)),
             cancellation,
             deferred_commands: VecDeque::new(),
-            compactor_reset: None,
-            trie_removals: Vec::new(),
             source_batch_end: None,
         });
-        if produce_inherited {
-            self.produce_pending()?;
+        if self.flush_due() {
+            self.start_flush()?;
         }
         self.publish_status(self.role());
         Ok(())
     }
     pub(super) async fn demote(&mut self) -> Result<VecDeque<AdmittedReplica>> {
-        self.deferred_cut = false;
         if let Some(serving) = &mut self.serving {
             serving.withdraw();
         }
         if let Some(mut leader) = self.leader.take() {
             leader.cancellation.cancel();
-            drop(leader.compactor_reset.take());
             fail_pending(&mut leader.pending, term_ended());
             for command in leader.deferred_commands.drain(..) {
                 command.fail(term_ended());
@@ -222,22 +186,8 @@ impl ReplicationDriver {
             } else {
                 Ok(())
             };
-            if let Some(production) = leader.production.take() {
-                match production {
-                    Production::Writing(_, future) => {
-                        if future.await.is_ok() {
-                            self.record_block_upload();
-                        }
-                    }
-                    Production::Appending(_, future, _) => {
-                        let _ = future.await;
-                    }
-                    Production::AwaitingReadback(..) => {}
-                }
-            }
-            if let Some(preparer) = &mut leader.checkpoint_preparer {
-                preparer.close().await;
-            }
+            // A cut's files that no Publish names are orphans, reclaimed by the collector.
+            drop(leader.flushing.take());
             self.publish_status(Role::Following);
             result?;
             return Ok(leader.held);
@@ -249,100 +199,5 @@ impl ReplicationDriver {
             .as_ref()
             .filter(|leader| leader.confirmed)
             .map_or(Role::Following, |leader| Role::Leading(leader.term))
-    }
-
-    async fn next_recovery_write(&mut self) -> Result<Option<Arc<PendingWrite>>> {
-        let block = self.partition.value().live().block_index();
-        if let Some(checkpoint) = self.historical_confirmations.front() {
-            if self
-                .blocks
-                .require_confirmation_files(checkpoint, &self.cancellation)
-                .await
-                .is_ok()
-            {
-                if let Ok(write) =
-                    PendingWrite::clone_message(&checkpoint.body, block, &self.resolve.memory)
-                {
-                    return Ok(Some(write));
-                }
-            }
-            self.historical_confirmations.clear();
-        }
-        let Some(checkpoint) = &self.recovered_confirmation else {
-            return Ok(None);
-        };
-        self.blocks
-            .require_confirmation_files(checkpoint, &self.cancellation)
-            .await?;
-        PendingWrite::clone_message(&checkpoint.body, block, &self.resolve.memory).map(Some)
-    }
-
-    pub(super) async fn confirm_recovered_block(&mut self, record: &ReplicaRecord) -> Result<bool> {
-        let required = self.logs.requires_checkpoint_digest();
-        let mut historical = None;
-        for (index, checkpoint) in self.historical_confirmations.iter().enumerate() {
-            if checkpoint.matches(record, required)? {
-                historical = Some(index);
-                break;
-            }
-        }
-        let current = match &self.recovered_confirmation {
-            Some(checkpoint) => checkpoint.matches(record, required)?,
-            None => false,
-        };
-        if historical.is_none() && !current {
-            return Ok(false);
-        }
-
-        let own = if let Some(leader) = &self.leader {
-            if let Some(write) = &leader.recovery_write {
-                let sequence = write
-                    .sequence()
-                    .ok_or_else(|| invalid("Recovered block upload has no assigned sequence"))?;
-                if record.envelope.term != leader.term
-                    || record.envelope.term_sequence != Some(sequence)
-                {
-                    return Err(invalid(
-                        "Recovered block upload does not match this term's pending confirmation",
-                    ));
-                }
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
-        if let Some(index) = historical {
-            self.historical_confirmations.remove(index);
-        }
-        if current {
-            self.observe_default_erasure_upload(record)?;
-            self.recovered_confirmation = None;
-        }
-        if own {
-            if let Err(error) = self.continue_recovery().await {
-                self.promotion_failed(error).await?;
-            }
-        }
-        Ok(true)
-    }
-
-    async fn continue_recovery(&mut self) -> Result<()> {
-        let next = self.next_recovery_write().await?;
-        let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        if let Some(write) = next {
-            leader.appender.enqueue(Arc::clone(&write))?;
-            leader.recovery_write = Some(write);
-            return Ok(());
-        }
-
-        leader.recovery_write = None;
-        leader.confirmed = self.pending_block.is_none();
-        if self.pending_block.is_some() {
-            self.produce_pending()?;
-        }
-        Ok(())
     }
 }

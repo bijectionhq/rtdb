@@ -37,10 +37,11 @@ impl ReplicationDriver {
         self.partition.install_write(prepared, search)
     }
 
-    /// Records may apply out of replica order (held behind a pending block or an in-flight resolution),
+    /// Records may apply out of replica order (held behind an in-flight resolution),
     /// so `applied_prefix` completes only once every earlier admitted position has applied too.
     pub(super) fn record_applied(&mut self, position: ReplicaPosition) -> Result<()> {
         if self.applied_prefix.applied(position.0) {
+            self.pressure.set_live(self.partition.value().live().live_batch_bytes());
             Ok(())
         } else {
             Err(invalid(
@@ -57,10 +58,6 @@ impl ReplicationDriver {
         }
         let kind = match message {
             ReplicaBody::ResolvedTx(_) => Kind::ResolvedTx,
-            ReplicaBody::TriesAdded(_) => Kind::TriesAdded,
-            ReplicaBody::BlockBoundary(_) => Kind::BlockBoundary,
-            ReplicaBody::BlockUploaded(_) => Kind::BlockUploaded,
-            ReplicaBody::TriesDeleted(_) => Kind::TriesDeleted,
             _ => return None,
         };
         let observer = Arc::clone(self.resolve.execution_observer.as_ref()?);
@@ -100,217 +97,8 @@ impl ReplicationDriver {
             }
         }
         let mut work = VecDeque::from([record]);
-        let mut adopted = false;
         while let Some(record) = work.pop_front() {
             self.require_default_erasure_order(&record)?;
-            let closes = match (&self.pending_block, &record.envelope.message) {
-                (Some(pending), ReplicaBody::BlockUploaded(message)) => pending.matches_upload(
-                    message,
-                    self.logs.storage_version,
-                    self.logs.storage_epoch,
-                ),
-                _ => false,
-            };
-            if closes {
-                let _timer = self.replica_process_timer(&record.envelope.message);
-                if self.leader.is_none()
-                    && self.holds_replica_records()
-                    && let (Some(observer), Some(pending)) =
-                        (&self.resolve.execution_observer, &self.pending_block)
-                {
-                    observer.record_replica_block_buffer(
-                        &self.resolve.database,
-                        pending.opened().elapsed(),
-                        pending.buffered_len(),
-                    );
-                }
-                let confirmation = if let Some(production) = self
-                    .leader
-                    .as_mut()
-                    .and_then(|leader| leader.production.take())
-                {
-                    match production {
-                        Production::Writing(_, future) => {
-                            future.await?;
-                            self.record_block_upload();
-                            None
-                        }
-                        Production::Appending(started, future, seal) => {
-                            let receipt = future.await?;
-                            self.time_block_upload(started);
-                            Some((receipt, seal))
-                        }
-                        Production::AwaitingReadback(receipt, seal) => Some((receipt, seal)),
-                    }
-                } else {
-                    None
-                };
-                if self.leader.as_ref().is_some_and(|leader| {
-                    !leader.confirmed
-                        && (leader.term != record.envelope.term
-                            || confirmation.as_ref().is_none_or(|(receipt, _)| {
-                                receipt.position != record.metadata.position
-                            }))
-                }) {
-                    return Err(invalid(
-                        "Inherited checkpoint read-back does not match the writer's durable upload",
-                    ));
-                }
-                let ReplicaBody::BlockUploaded(message) = &record.envelope.message else {
-                    return Err(invalid("Matching upload changed type"));
-                };
-                let loaded = self
-                    .pending_block
-                    .as_mut()
-                    .and_then(|pending| pending.loaded.take());
-                let pending = self
-                    .pending_block
-                    .as_ref()
-                    .ok_or_else(|| invalid("Matching upload has no pending block"))?;
-                let deferred = pending.is_deferred();
-                let (catalog, table_blocks) = match loaded {
-                    Some(loaded) => loaded,
-                    None => self.blocks.load(pending.block_index()).await?,
-                };
-                crate::blocks::validate_boundary(&catalog, &pending.prepared, &pending.boundary)?;
-                validate_uploaded_root(
-                    &catalog,
-                    message,
-                    deferred || self.logs.requires_checkpoint_digest(),
-                )?;
-                let checkpoint = PublishedCheckpoint {
-                    block: catalog.block_index(),
-                    boundary: pending.boundary.metadata.position,
-                    root_sha256: message
-                        .catalog_sha256
-                        .as_deref()
-                        .and_then(|digest| digest.try_into().ok()),
-                };
-                let collect = checkpoint.root_sha256.is_some()
-                    && catalog.as_proto().serving_checkpoint_object.is_some()
-                    && matches_confirmation(
-                        &catalog,
-                        message,
-                        self.logs.storage_version,
-                        self.logs.storage_epoch,
-                    );
-                let tries = additions(&message.tries)?;
-                self.adopt_catalog_block(catalog, &table_blocks, &tries, &record, deferred)
-                    .await?;
-                self.record_applied(record.metadata.position)?;
-                if !deferred {
-                    self.progress.applied(
-                        message.latest_processed_msg_id.map(SourcePosition),
-                        None,
-                        message.external_source_token.clone(),
-                    )?;
-                }
-                let mut pending = self
-                    .pending_block
-                    .take()
-                    .ok_or_else(|| invalid("Adopted block disappeared"))?;
-                let sealed_serving = pending.deferred.take().and_then(|scope| scope.serving);
-                let mut held = pending.into_records();
-                held.append(&mut work);
-                work = held;
-                if let Some(leader) = &mut self.leader {
-                    leader.confirmed = true;
-                    if !deferred || !leader.cycle.accepting() {
-                        leader.cycle = BlockCycle::Filling {
-                            rows: self.partition.value().live().block_row_count(),
-                        };
-                        adopted = true;
-                    }
-                    complete_record(
-                        &mut leader.pending,
-                        record.envelope.term_sequence,
-                        Ok(Applied::Control),
-                    );
-                }
-                if self.leader.is_some() && self.default_erasure.is_none() && !tries.is_empty() {
-                    self.logs
-                        .append_source(
-                            &SourceMessage::Protobuf(SourceBody::TriesAdded(proto::TriesAdded {
-                                storage_version: Some(self.logs.storage_version.0),
-                                storage_epoch: Some(self.logs.storage_epoch.0),
-                                tries: message.tries.clone(),
-                                source_msg_id: None,
-                            })),
-                            (self.clock)(),
-                        )
-                        .await?;
-                }
-                if collect
-                    && self.default_erasure.is_none()
-                    && let Role::Leading(term) = self.role()
-                    && term == record.envelope.term
-                    && let Ok(epoch) = u64::try_from(term.0)
-                    && let Some((receipt, Some(seal))) = confirmation
-                    && receipt == record.metadata
-                {
-                    let result = async {
-                        let installed = self.partition.value();
-                        let catalog = installed
-                            .table_catalog()
-                            .block()
-                            .ok_or_else(|| invalid("Adopted block disappeared"))?;
-                        if let Some(capture) = &sealed_serving {
-                            capture.verify_prefix(catalog)?;
-                        } else {
-                            self.serving
-                                .as_ref()
-                                .ok_or_else(serving::unavailable)?
-                                .verify_checkpoint_prefix(catalog)?;
-                        }
-                        self.logs
-                            .verify_checkpoint_reopen(
-                                catalog.latest_source_position(),
-                                checkpoint.boundary,
-                                receipt.position,
-                            )
-                            .await?;
-                        self.blocks
-                            .collect_serving_checkpoints(
-                                epoch,
-                                checkpoint,
-                                &seal,
-                                &self.cancellation,
-                            )
-                            .await
-                    }
-                    .await;
-                    if let Err(error) = result
-                        && !self.cancellation.is_cancelled()
-                    {
-                        tracing::warn!(%error, block = checkpoint.block.0, "Could not collect older serving checkpoint files");
-                    }
-                }
-                self.publish_status(self.role());
-                continue;
-            }
-            if let ReplicaBody::BlockUploaded(upload) = &record.envelope.message
-                && let Some(installed) = self.partition.value().table_catalog().block()
-                && matches_confirmation(
-                    installed,
-                    upload,
-                    self.logs.storage_version,
-                    self.logs.storage_epoch,
-                )
-            {
-                validate_uploaded_root(installed, upload, self.logs.requires_checkpoint_digest())?;
-                self.observe_default_erasure_upload(&record)?;
-            }
-            if self.pending_block.is_some() && self.upload_for_installed_block(&record) {
-                self.record_applied(record.metadata.position)?;
-                self.complete_control(&record);
-                continue;
-            }
-            if let Some(pending) = &mut self.pending_block
-                && !pending.is_deferred()
-            {
-                pending.hold(record)?;
-                continue;
-            }
             if self.stale(&record) {
                 self.record_applied(record.metadata.position)?;
                 self.complete_control(&record);
@@ -446,88 +234,13 @@ impl ReplicationDriver {
                     if own
                         && (placed || message.acceptance_stage.is_some())
                         && self.leader.is_some()
-                        && (self.block_needs_cut() || self.deferred_cut)
+                        && self.flush_due()
                     {
-                        self.cut().await?;
+                        self.start_flush()?;
                     }
                 }
-                ReplicaBody::TriesAdded(message) => self.apply_tries_added(&record, message)?,
                 ReplicaBody::ArtefactsAdded(message) => {
                     self.apply_artefacts_added(&record, message)?
-                }
-                ReplicaBody::ArtefactsRemoved(message) => {
-                    self.apply_artefacts_removed(&record, message).await?
-                }
-                ReplicaBody::BlockBoundary(message) => {
-                    if self.placed_slot.is_some() {
-                        return Err(invalid(
-                            "A checkpoint boundary cannot abandon an open receiver slot",
-                        ));
-                    }
-                    if self.pending_block.is_some() {
-                        return Err(invalid(
-                            "A second checkpoint boundary crossed a deferred checkpoint",
-                        ));
-                    }
-                    let deferred = message.deferred_checkpoint == Some(true);
-                    let prepared = if deferred {
-                        self.partition.seal_block()?
-                    } else if self
-                        .leader
-                        .as_ref()
-                        .is_some_and(|leader| leader.checkpoint_preparer.is_some())
-                        || (cfg!(target_os = "macos")
-                            && self.leader.is_some()
-                            && self.serving.is_none()
-                            && self.serving_search.is_none()
-                            && self.default_erasure.is_none()
-                            && self
-                                .blocks
-                                .object_store()
-                                .checkpoint_publication_store()
-                                .is_some_and(|store| {
-                                    store.apple_sync() == rtdb_storage::AppleSync::Full
-                                }))
-                    {
-                        self.partition.capture_block()?
-                    } else {
-                        self.partition.prepare_block()?
-                    };
-                    let mut pending = PendingBlock::new(
-                        ReplicaRecord::clone(&record),
-                        prepared,
-                        self.config.pending_block_records,
-                        self.config.pending_block_bytes,
-                    )?;
-                    if deferred {
-                        pending.deferred = Some(crate::state::DeferredCheckpoint {
-                            databases: self.effects.secondary_databases()?,
-                            serving: self.serving.as_ref().map(NativeServing::capture_checkpoint),
-                        });
-                    }
-                    self.pending_block = Some(pending);
-                    self.record_applied(record.metadata.position)?;
-                    if deferred {
-                        self.progress.applied(
-                            message.latest_processed_msg_id.map(SourcePosition),
-                            None,
-                            message.external_source_token.clone(),
-                        )?;
-                    }
-                    if let Some(leader) = &mut self.leader {
-                        leader.cycle = if deferred {
-                            BlockCycle::Filling { rows: 0 }
-                        } else {
-                            BlockCycle::Cut
-                        };
-                    }
-                    self.complete_control(&record);
-                    if self.leader.is_some() {
-                        self.produce_pending()?;
-                    }
-                }
-                ReplicaBody::BlockUploaded(_) => {
-                    return Err(invalid("Block upload has no matching pending boundary"));
                 }
                 ReplicaBody::NoOp(message) => {
                     if self
@@ -747,17 +460,10 @@ impl ReplicationDriver {
                     }
                     self.record_applied(record.metadata.position)?;
                     self.complete_control(&record);
-                    if released_checkpoint
-                        && self.deferred_cut
-                        && self
-                            .leader
-                            .as_ref()
-                            .is_some_and(|leader| leader.cycle.accepting())
-                    {
-                        self.cut().await?;
+                    if released_checkpoint && self.flush_due() {
+                        self.start_flush()?;
                     }
                 }
-                ReplicaBody::TriesDeleted(_) => self.apply_tries_deleted(record).await?,
                 ReplicaBody::TablesRetired(message) => {
                     self.apply_tables_retired(&record, message)?
                 }
@@ -766,61 +472,14 @@ impl ReplicationDriver {
                 }
             }
         }
-        if adopted {
-            let progress = self.progress.current();
-            let waiting_for_checkpoint = self.waiting_for_checkpoint();
-            if let Some(leader) = &mut self.leader {
-                if leader.resolver()?.staged_rows()? != 0 {
-                    return Err(invalid(
-                        "A block adoption retained unresolved transaction writes",
-                    ));
-                }
-                let mut next = TxResolver::new(
-                    progress.tx_key,
-                    progress.source_position,
-                    progress.external_token.as_deref().map(<[u8]>::to_vec),
-                    &self.resolve.memory,
-                )?;
-                next.preserve_receipt_clock(leader.resolver()?);
-                leader.resolver = Some(next);
-                if !waiting_for_checkpoint
-                    && self.default_erasure.is_none()
-                    && self.pending_block.is_none()
-                    && leader.source_tail.is_none()
-                    && leader.source_poll.is_none()
-                {
-                    leader.source_tail =
-                        Some(self.logs.source_replay(progress.source_position).await?);
-                }
-            }
-        }
         Ok(())
     }
-    fn upload_for_installed_block(&self, record: &ReplicaRecord) -> bool {
-        let ReplicaBody::BlockUploaded(upload) = &record.envelope.message else {
-            return false;
-        };
-        upload.storage_version == Some(self.logs.storage_version.0)
-            && upload.storage_epoch.unwrap_or_default() == self.logs.storage_epoch.0
-            && upload
-                .block_index
-                .zip(self.partition.value().table_catalog().block_index())
-                .is_some_and(|(uploaded, installed)| uploaded <= installed.0)
-    }
-
     fn stale(&self, record: &ReplicaRecord) -> bool {
         let progress = self.progress.current();
-        let block = self
-            .partition
-            .value()
-            .table_catalog()
-            .block_index()
-            .map_or(-1, |index| index.0);
         stale_replica_body(
             &record.envelope.message,
             progress.tx_id().0,
             progress.source_position.0,
-            block,
             self.leader
                 .as_ref()
                 .is_some_and(|leader| leader.term == record.envelope.term),
@@ -873,28 +532,20 @@ pub(crate) fn stale_replica_body(
     body: &ReplicaBody,
     transaction: i64,
     source: i64,
-    block: i64,
     own_term: bool,
 ) -> bool {
     match body {
         ReplicaBody::ResolvedTx(message) => {
             !own_term && message.tx_id.unwrap_or_default() <= transaction
         }
-        ReplicaBody::TriesAdded(message) => message.source_msg_id.unwrap_or_default() <= source,
         ReplicaBody::ArtefactsAdded(message) => message.source_msg_id.unwrap_or_default() <= source,
-        ReplicaBody::ArtefactsRemoved(message) => {
-            message.source_msg_id.unwrap_or_default() <= source
-        }
-        ReplicaBody::BlockBoundary(message) => message.block_index.unwrap_or_default() <= block,
-        ReplicaBody::BlockUploaded(message) => message.block_index.unwrap_or_default() <= block,
         ReplicaBody::NoOp(message) => {
             message.serving_record.is_none()
                 && message
                     .src_msg_id
                     .is_some_and(|position| position <= source)
         }
-        ReplicaBody::TriesDeleted(_)
-        | ReplicaBody::TablesRetired(_)
+        ReplicaBody::TablesRetired(_)
         | ReplicaBody::OversizedMessage(_) => false,
     }
 }

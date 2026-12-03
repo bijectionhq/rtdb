@@ -13,11 +13,6 @@ impl ReplicationDriver {
             && serving_source_ready
             && self.leader.as_ref().is_some_and(|leader| {
                 leader.ready_source()
-                    && (self.pending_block.is_none()
-                        || !matches!(
-                            leader.waiting_strict_source,
-                            Some(StrictSource::DeferredFlush(_) | StrictSource::Interactive(_))
-                        ))
                     && (!matches!(
                         leader.waiting_strict_source,
                         Some(StrictSource::Interactive(_))
@@ -38,7 +33,10 @@ impl ReplicationDriver {
         leader.source_poll = None;
         leader.source_tail = Some(tail);
         leader.source_head = head?;
-        self.flush_if_due().await
+        if self.default_erasure.is_none() && self.flush_due() {
+            self.start_flush()?;
+        }
+        Ok(())
     }
 
     /// Resolves the rest of the source batch, a record at a time, while the leader may resolve and the next record is
@@ -149,8 +147,6 @@ impl ReplicationDriver {
     pub(super) async fn resolve_next_source(&mut self) -> Result<()> {
         #[cfg(feature = "checkpoint-bench")]
         let started = write_path_trace::start(&self.resolve.database);
-        let deferred_checkpoint = self.has_deferred_checkpoint();
-        let checkpoint_pending = self.pending_block.is_some();
         let serving_pending = self
             .serving
             .as_ref()
@@ -169,25 +165,11 @@ impl ReplicationDriver {
                 .expect("checked for a waiting strict source");
             match source {
                 StrictSource::Physical { record, decode } => Some((record, Some(decode))),
-                StrictSource::DeferredFlush(position) => {
-                    leader.resolver_mut()?.advance_source(position)?;
-                    return self.cut().await;
-                }
                 StrictSource::Transaction(source) | StrictSource::Interactive(source) => {
                     return self.admit_source(source);
                 }
                 StrictSource::Serving { position, request } => {
                     return self.admit_serving_source(position, Ok(request)).await;
-                }
-                StrictSource::Compaction {
-                    position,
-                    log_time,
-                    message,
-                    _decode_charge,
-                } => {
-                    return self
-                        .admit_fact_compaction(position, log_time, message)
-                        .await;
                 }
             }
         } else {
@@ -253,7 +235,7 @@ impl ReplicationDriver {
                 placement: None,
                 _decode_charge: None,
             };
-            if checkpoint_pending || serving_pending || !leader.drained_for_strict_source() {
+            if serving_pending || !leader.drained_for_strict_source() {
                 leader.waiting_strict_source = Some(StrictSource::Interactive(source));
                 return Ok(());
             }
@@ -411,31 +393,6 @@ impl ReplicationDriver {
                         .await?,
                 )
             }
-            Some(SourceMessage::Protobuf(SourceBody::TriesAdded(mut message))) => {
-                if crate::fact_history::needs_census(&message) {
-                    if !leader.drained_for_strict_source() {
-                        leader.waiting_strict_source = Some(StrictSource::Compaction {
-                            position,
-                            log_time: metadata.timestamp,
-                            message,
-                            _decode_charge: decode_charge,
-                        });
-                        return Ok(());
-                    }
-                    return self
-                        .admit_fact_compaction(position, metadata.timestamp, message)
-                        .await;
-                }
-                message.source_msg_id = Some(position.0);
-                leader.enqueue(
-                    WriteBody::Message(ReplicaBody::TriesAdded(message)),
-                    block,
-                    None,
-                    &self.resolve.memory,
-                )?;
-                leader.resolver_mut()?.advance_source(position)?;
-                None
-            }
             Some(SourceMessage::Protobuf(SourceBody::ArtefactsAdded(mut message))) => {
                 let store = self.resolve.storage.object_store();
                 let rejected = accept_artefacts(
@@ -467,47 +424,18 @@ impl ReplicationDriver {
                 }
                 None
             }
-            Some(SourceMessage::Protobuf(SourceBody::ArtefactsRemoved(mut message))) => {
-                if message.storage_version != Some(self.logs.storage_version.0)
-                    || message.storage_epoch.unwrap_or_default() != self.logs.storage_epoch.0
-                {
-                    message.entries.clear();
-                }
-                message.source_msg_id = Some(position.0);
+            Some(SourceMessage::Protobuf(SourceBody::FlushBlock(_))) => {
+                leader.resolver_mut()?.advance_source(position)?;
                 leader.enqueue(
-                    WriteBody::Message(ReplicaBody::ArtefactsRemoved(message)),
+                    WriteBody::Message(ReplicaBody::NoOp(proto::NoOp {
+                        src_msg_id: Some(position.0),
+                        ..Default::default()
+                    })),
                     block,
                     None,
                     &self.resolve.memory,
                 )?;
-                leader.resolver_mut()?.advance_source(position)?;
-                None
-            }
-            Some(SourceMessage::Protobuf(SourceBody::FlushBlock(message))) => {
-                let expected = self
-                    .partition
-                    .value()
-                    .table_catalog()
-                    .block_index()
-                    .map_or(-1, |index| index.0);
-                if deferred_checkpoint && message.expected_block_idx == Some(expected) {
-                    leader.waiting_strict_source = Some(StrictSource::DeferredFlush(position));
-                    return Ok(());
-                }
-                leader.resolver_mut()?.advance_source(position)?;
-                if message.expected_block_idx == Some(expected) && self.pending_block.is_none() {
-                    self.cut().await?;
-                } else {
-                    leader.enqueue(
-                        WriteBody::Message(ReplicaBody::NoOp(proto::NoOp {
-                            src_msg_id: Some(position.0),
-                            ..Default::default()
-                        })),
-                        block,
-                        None,
-                        &self.resolve.memory,
-                    )?;
-                }
+                self.start_flush()?;
                 None
             }
             None => {
@@ -616,7 +544,6 @@ impl ReplicationDriver {
         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
         let message = serving.decide_source(position, now, request)?;
         let block = self.partition.value().live().block_index();
-        leader.cycle.resolved(1)?;
         leader.enqueue(
             WriteBody::Message(ReplicaBody::NoOp(message)),
             block,
@@ -624,62 +551,9 @@ impl ReplicationDriver {
             &self.resolve.memory,
         )?;
         leader.resolver_mut()?.advance_source(position)?;
-        if self.block_needs_cut() {
-            self.cut().await?;
+        if self.flush_due() {
+            self.start_flush()?;
         }
-        Ok(())
-    }
-
-    async fn admit_fact_compaction(
-        &mut self,
-        position: SourcePosition,
-        log_time: Timestamp,
-        mut message: proto::TriesAdded,
-    ) -> Result<()> {
-        let snapshot = self.partition.snapshot();
-        let block = snapshot.block_index();
-        let admitted = async {
-            if message.storage_version != Some(self.logs.storage_version.0)
-                || message.storage_epoch.unwrap_or_default() != self.logs.storage_epoch.0
-            {
-                return Err(crate::fact_history::uncovered(
-                    "A compaction belongs to another storage epoch",
-                ));
-            }
-            crate::fact_history::admit(
-                self.blocks.object_store(),
-                snapshot,
-                &additions(&message.tries)?,
-                log_time,
-                &self.resolve.memory,
-                &self.cancellation,
-            )
-            .await
-        };
-        let accepted = self
-            .cancellation
-            .run_until_cancelled(admitted)
-            .await
-            .ok_or_else(stopped)?;
-        let body = match accepted {
-            Ok(()) => {
-                message.source_msg_id = Some(position.0);
-                ReplicaBody::TriesAdded(message)
-            }
-            Err(error) => {
-                tracing::warn!(
-                    "FactStore compaction retained the previous history: {}",
-                    error.code
-                );
-                ReplicaBody::NoOp(proto::NoOp {
-                    src_msg_id: Some(position.0),
-                    ..Default::default()
-                })
-            }
-        };
-        let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        leader.enqueue(WriteBody::Message(body), block, None, &self.resolve.memory)?;
-        leader.resolver_mut()?.advance_source(position)?;
         Ok(())
     }
 
@@ -729,7 +603,6 @@ impl ReplicationDriver {
             || leader.settling_placed
             || leader.resolution.is_some()
             || !leader.drained_for_strict_source()
-            || self.pending_block.is_some()
         {
             return Ok(());
         }
@@ -1037,7 +910,6 @@ impl ReplicationDriver {
                 None
             };
             let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-            leader.cycle.resolved(resolved.writes().row_count()?)?;
             let block = self.partition.value().live().block_index();
             if let Some(publication) = interactive {
                 if direct_admission.is_some()
@@ -1069,8 +941,8 @@ impl ReplicationDriver {
                 )?;
                 leader.appender.enqueue(Arc::clone(&write))?;
                 leader.pending.push_back(write);
-                if self.block_needs_cut() {
-                    self.cut().await?;
+                if self.flush_due() {
+                    self.start_flush()?;
                 }
             } else if let Some(attempt) = resolved.placed_attempt() {
                 let slot = self
@@ -1101,8 +973,8 @@ impl ReplicationDriver {
                     completion.0.take(),
                     &self.resolve.memory,
                 )?;
-                if !strict && self.block_needs_cut() {
-                    self.cut().await?;
+                if !strict && self.flush_due() {
+                    self.start_flush()?;
                 }
             }
             Ok(())

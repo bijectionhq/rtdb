@@ -5,7 +5,6 @@ mod checkpoint_admin;
 mod checkpoint_bench;
 mod catalog_cut;
 mod checkpoint_discovery;
-mod checkpoint_preparation;
 mod crash_log;
 mod replay_floor;
 mod driver;
@@ -54,5 +53,4 @@ pub use replay_closure::{ReplayBase, ReplayDependencySources, checkpoint_depende
 pub use repair::{LocalRepair, PrimaryReset, PublishedPrimaryReset, RepairCheckpoint, RepairedStore, RetainRepairBase, RetainedLocalRepair};
 pub use progress::{AppliedProgress, AppliedTransaction, ProgressMonitor};
 pub use serving::{classic_inline_receipts, NATIVE_READ_FEATURES, NATIVE_WRITE_FEATURES, NativeCheckpointAuthority, NativeServingAuthority, NativeServingHandle, NativeServingScope, NativeServingView};
-pub use state::{BlockCycle, FlushTimer, PendingBlock};
 pub use table_replay::{RetainedHistory, RetainedTableReplay};

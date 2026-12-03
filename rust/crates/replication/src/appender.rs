@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, log::proto};
+use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
 use rtdb_types::{Anomaly, BlockIndex, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp};
@@ -14,18 +14,18 @@ use tokio_util::sync::CancellationToken;
 use crate::{PartitionLogs, ReplicaMetadata, ReplicationClock, progress::term_ended};
 use crate::readback_identity::{ReplicaFingerprint, TransactionEvent, fingerprint, matching_present_integer, transaction_completion};
 
-pub(crate) enum WriteBody { Resolved(Arc<ResolvedTx>, Option<PreparedSearchDelta>), Message(ReplicaBody) }
+pub(crate) enum WriteBody { Resolved(Arc<ResolvedTx>, Option<PreparedSearchDelta>), Message(ReplicaBody), Kernel(ChainedBody) }
 
 impl WriteBody {
     pub(crate) fn search_delta(&self) -> Option<&PreparedSearchDelta> {
         match self {
             Self::Resolved(_, delta) => delta.as_ref(),
-            Self::Message(_) => None,
+            Self::Message(_) | Self::Kernel(_) => None,
         }
     }
 }
 #[derive(Clone, Debug)]
-pub(crate) enum Applied { Transaction(Arc<TransactionResult>), Control, TrieRemoval(ReplicaPosition) }
+pub(crate) enum Applied { Transaction(Arc<TransactionResult>), Control, Publication(rtdb_index::catalog::Decision) }
 
 pub(crate) struct AppendStamp {
     pub sequence: TermSequence,
@@ -59,6 +59,7 @@ impl PendingWrite {
         let bytes = match &body {
             WriteBody::Resolved(..) => Ok(1024),
             WriteBody::Message(body) => Self::message_bound(body),
+            WriteBody::Kernel(_) => Ok(8192),
         };
         match bytes.and_then(|bytes| memory.reserve(bytes)) {
             Ok(reservation) => Ok(Self::reserved(body, block, completion, None, None, reservation)),
@@ -218,6 +219,20 @@ impl ReplicaAppender {
                         Ok(next) => next,
                         Err(error) => { request.fail(error.clone()); break Err(error); }
                     };
+                    if let WriteBody::Kernel(body) = &request.write.body {
+                        // Default mode folds kernel frames itself rather than through a chain cursor, so the header carries no chain.
+                        let frame = ChainedReplicaFrame { header: rtdb_types::kernel::Header { prev: [0; 32], replay_from: None },
+                            term: self.term, sequence, body: body.clone() };
+                        let _ = request.write.append.set(AppendStamp { sequence, fingerprint: None });
+                        match observe_enqueue(self.logs.enqueue_kernel_in(frame, (self.clock)(), &self.memory), &self.cancellation, &mut receipts).await {
+                            EnqueueOutcome::Current(Ok(receipt)) => receipts.push(track_receipt(receipt, Some(Arc::clone(&request.write)), request.durable, None, None)),
+                            EnqueueOutcome::Current(Err(error)) => { request.fail(error.clone()); break Err(error); }
+                            EnqueueOutcome::EarlierFailed(error) => { request.fail(term_ended()); break Err(error); }
+                            EnqueueOutcome::Cancelled => { request.fail(term_ended()); break Ok(()); }
+                        }
+                        timer.reset();
+                        continue;
+                    }
                     let append_sample = matches!(&request.write.body, WriteBody::Resolved(..))
                         .then(|| rtdb_plan::ExecutionSample::new(self.execution_observer.clone(), rtdb_plan::ExecutionTimer::ReplicaAppend));
                     let resolved;
@@ -234,6 +249,7 @@ impl ReplicaAppender {
                                 },
                             },
                             WriteBody::Message(body) => (body, true),
+                            WriteBody::Kernel(_) => unreachable!("kernel frames are appended above"),
                         }
                     };
                     let copy_bound = body.encoded_len().checked_mul(4).and_then(|bytes| bytes.checked_add(8192)).ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Append message copy size overflow"));

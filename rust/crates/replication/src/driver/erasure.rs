@@ -46,7 +46,7 @@ impl ReplicationDriver {
                 {
                     return Err(default_erasure::invalid());
                 }
-                self.cut().await
+                self.start_flush()
             }
             Some(DefaultErasure::Selected(selected)) if selected.uploaded.is_some() => {
                 let Some(grant) = self.default_erasure_grant_micros else {

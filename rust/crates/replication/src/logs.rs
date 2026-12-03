@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use bytes::{Bytes, BytesMut};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, keys::oversized_key, log::proto};
+use rtdb_format::{envelope::{chained::{self, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, keys::oversized_key, log::proto};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}};
 use rtdb_storage::object_store::ReadReservation;
 use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
@@ -30,7 +30,15 @@ impl ReplicaRecord { pub fn retained_bytes(&self) -> usize { self.reservation.by
 
 pub(crate) enum DecodedReplica {
     Known(ReplicaRecord),
+    Kernel(KernelRecord),
     Unrecognized { term: Term, sequence: Option<TermSequence> },
+}
+
+/// A chained kernel frame read back from the replica log: a `Publish`, `Announce` or `Removed`.
+pub(crate) struct KernelRecord {
+    pub metadata: ReplicaMetadata,
+    pub frame: ChainedReplicaFrame,
+    _reservation: Arc<MemoryReservation>,
 }
 
 enum OversizedDecode {
@@ -265,6 +273,20 @@ impl PartitionLogs {
         let frame = ChainedReplicaFrame { header, term, sequence: TermSequence(0), body: ChainedBody::Claim(nonce) };
         let payload = EncodedPayload::encode(128, &self.memory, || frame.encode())?;
         shared.append_stored(payload, now).await
+    }
+
+    /// A `Publish`, `Announce` or `Removed` frame, sequenced in the writer's term like any replica record.
+    pub(crate) async fn enqueue_kernel_in(&self, frame: ChainedReplicaFrame, now: Timestamp, memory: &Arc<MemoryBudget>) -> Result<ReplicaReceipt> {
+        let payload = EncodedPayload::encode(4096, memory, || frame.encode())?;
+        let receipt = self.replica.enqueue_maintenance(payload, now).await?;
+        Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch })
+    }
+
+    /// Keeps the two newest recovery roots: records before the previous announce are no longer replayed by any open.
+    pub(crate) async fn trim_replica_through(&self, previous_announce: ReplicaPosition) -> Result<()> {
+        let offset = previous_announce.after_offset(self.replica_epoch);
+        if offset <= 0 { return Ok(()); }
+        Ok(self.replica.trim_before(LogOffset(offset)).await?)
     }
 
     /// An empty epoch has no replica position that startup must wait to read.
@@ -529,6 +551,10 @@ impl PartitionLogs {
             }
             observed = Some(digest);
         }
+        if chained::decode_header(&record.payload).is_ok() {
+            let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
+            return Ok(DecodedReplica::Kernel(KernelRecord { metadata, frame, _reservation: reservation }));
+        }
         // A prepared replay delivery releases its separate read charge after decoding.
         let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }
             else { ReplicaFrame::decode_bytes(record.payload.clone())? };
@@ -659,7 +685,7 @@ impl ReplicaRecord {
 
 impl DecodedReplica {
     fn known(self) -> Option<ReplicaRecord> {
-        match self { Self::Known(record) => Some(record), Self::Unrecognized { .. } => None }
+        match self { Self::Known(record) => Some(record), Self::Kernel(_) | Self::Unrecognized { .. } => None }
     }
 }
 

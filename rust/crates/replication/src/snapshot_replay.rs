@@ -187,7 +187,7 @@ impl RecoveredPartition {
             }
             let block = block.map_or(-1, |block| block.block_index().0);
             if crate::driver::stale_replica_body(
-                &record.envelope.message, self.progress.tx_id().0, self.progress.source_position.0, block, false,
+                &record.envelope.message, self.progress.tx_id().0, self.progress.source_position.0, false,
             ) { continue; }
             match &record.envelope.message {
                 ReplicaBody::ResolvedTx(message) => {
