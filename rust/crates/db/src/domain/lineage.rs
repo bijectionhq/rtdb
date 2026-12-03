@@ -1,12 +1,16 @@
-//! A database's lineage manifest: one fork edge per child name, written by compare-and-swap before the fork reads the
-//! root the child starts from (IDEAL §7 step 1), which a second compare-and-swap records on the edge (SPEC r4 Q13).
+//! A database's lineage manifest: the parent it was forked from, every fork child it has, and one fork edge per child
+//! name, written by compare-and-swap before the fork reads the root the child starts from (IDEAL §7 step 1), which a
+//! second compare-and-swap records on the edge (SPEC r4 Q13).
 //!
 //! Collection walks every root an edge names until the edge closes: the parent's newest root when the edge opened,
 //! which covers the fork while it is pending, and each root the fork has read since (gc.allium: ForkEdge, T4).
+//! A child is recorded on both sides before its birth root is written, and stays a child after its edge closes, so a
+//! collection pass finds every descendant whose roots may reach a file it retires, ended ones included, by following
+//! these links rather than by listing the domain.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_store::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -34,19 +38,30 @@ impl ForkEdge {
 /// The edges of one parent, by child name.
 pub type ForkEdges = BTreeMap<String, ForkEdge>;
 
-fn manifest(parent: Uuid) -> Versioned {
-    Versioned::new(manifest_prefix(parent))
+/// One database's manifest.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Lineage {
+    /// The database this one was forked from.
+    pub(crate) parent: Option<Uuid>,
+    /// Every fork child born of this database, until its disposal has finished.
+    pub(crate) children: BTreeSet<Uuid>,
+    pub(crate) edges: ForkEdges,
 }
 
-/// The object prefix `parent`'s manifest lives under, which its disposal sweeps.
-pub(crate) fn manifest_prefix(parent: Uuid) -> String {
-    format!("{LINEAGE}/{}", parent.simple())
+fn manifest(database: Uuid) -> Versioned {
+    Versioned::new(manifest_prefix(database))
+}
+
+/// The object prefix `database`'s manifest lives under, which its disposal sweeps once it has no child left.
+pub(crate) fn manifest_prefix(database: Uuid) -> String {
+    format!("{LINEAGE}/{}", database.simple())
 }
 
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/lineage-manifest", "A lineage manifest is malformed") }
 
-fn decode(bytes: Option<&bytes::Bytes>) -> Result<ForkEdges> {
-    bytes.map_or_else(|| Ok(ForkEdges::new()), |bytes| serde_json::from_slice(bytes).map_err(|_| malformed()))
+fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
+    bytes.map_or_else(|| Ok(Lineage::default()), |bytes| serde_json::from_slice(bytes).map_err(|_| malformed()))
 }
 
 /// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
@@ -54,9 +69,9 @@ fn decode(bytes: Option<&bytes::Bytes>) -> Result<ForkEdges> {
 pub(crate) async fn open_edge(
     store: &dyn ObjectStore, parent: Uuid, child: &str, now: i64, newest: Option<(u64, [u8; 32])>,
 ) -> Result<()> {
-    edit(store, parent, |edges| {
-        if edges.contains_key(child) { return false; }
-        edges.insert(child.to_owned(), ForkEdge { opened: now, newest, roots: Vec::new() });
+    edit(store, parent, |lineage| {
+        if lineage.edges.contains_key(child) { return false; }
+        lineage.edges.insert(child.to_owned(), ForkEdge { opened: now, newest, roots: Vec::new() });
         true
     }).await
 }
@@ -65,8 +80,8 @@ pub(crate) async fn open_edge(
 /// may already name the earlier one.
 pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: &str, at: u64, root: [u8; 32]) -> Result<()> {
     let mut missing = false;
-    edit(store, parent, |edges| {
-        let Some(edge) = edges.get_mut(child) else { missing = true; return false };
+    edit(store, parent, |lineage| {
+        let Some(edge) = lineage.edges.get_mut(child) else { missing = true; return false };
         if edge.roots.contains(&(at, root)) { return false; }
         edge.roots.push((at, root));
         true
@@ -77,38 +92,55 @@ pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: &str
     Ok(())
 }
 
-/// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork.
+/// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
+/// was born stays one of `parent`'s children.
 pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: &str) -> Result<()> {
-    edit(store, parent, |edges| edges.remove(child).is_some()).await
+    edit(store, parent, |lineage| lineage.edges.remove(child).is_some()).await
 }
 
-async fn edit(store: &dyn ObjectStore, parent: Uuid, mut change: impl FnMut(&mut ForkEdges) -> bool) -> Result<()> {
-    let manifest = manifest(parent);
+/// Records `child` as `parent`'s fork child, the child's side first, before the child's birth root is written: from
+/// then on a pass over `parent`'s lineage finds the child whether or not an edge or a pin still names it.
+/// Refuses a child already recorded under another parent.
+pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+    let mut other = false;
+    edit(store, child, |lineage| match lineage.parent {
+        Some(recorded) if recorded == parent => false,
+        Some(_) => { other = true; false }
+        None => { lineage.parent = Some(parent); true }
+    }).await?;
+    if other {
+        return Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child is already recorded under another parent"));
+    }
+    edit(store, parent, |lineage| lineage.children.insert(child)).await
+}
+
+/// Forgets `child` as `parent`'s fork child, once the child's disposal has left nothing a descendant could reach.
+pub(crate) async fn forget_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+    edit(store, parent, |lineage| lineage.children.remove(&child)).await
+}
+
+async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&mut Lineage) -> bool) -> Result<()> {
+    let manifest = manifest(database);
     loop {
         let observed = manifest.read(store).await?;
-        let mut edges = decode(observed.bytes.as_ref())?;
-        if !change(&mut edges) { return Ok(()); }
-        let bytes = serde_json::to_vec(&edges).map_err(|_| malformed())?;
+        let mut lineage = decode(observed.bytes.as_ref())?;
+        if !change(&mut lineage) { return Ok(()); }
+        let bytes = serde_json::to_vec(&lineage).map_err(|_| malformed())?;
         if manifest.swap(store, &observed, bytes.into()).await? { return Ok(()); }
     }
 }
 
-/// The open edges of `parent`.
-pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
-    decode(manifest(parent).read(store).await?.bytes.as_ref())
+/// `database`'s manifest: its parent, its children and its open edges.
+pub(crate) async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage> {
+    decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
-/// Every parent with a lineage manifest, with its open edges.
-pub(crate) async fn all_edges(store: &dyn ObjectStore) -> Result<Vec<(Uuid, ForkEdges)>> {
-    let mut parents = std::collections::BTreeSet::new();
-    for object in store.list(Some(&ObjectKey::new(LINEAGE)?)).await? {
-        if let Some(parent) = object.key.as_str().split('/').nth(1).and_then(|parent| Uuid::try_parse(parent).ok()) {
-            parents.insert(parent);
-        }
-    }
-    let mut all = Vec::new();
-    for parent in parents {
-        all.push((parent, edges(store, parent).await?));
-    }
-    Ok(all)
+/// The open edges of `parent`.
+pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
+    Ok(lineage(store, parent).await?.edges)
+}
+
+/// Removes `database`'s manifest.
+pub(crate) async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
+    manifest(database).remove(store).await
 }

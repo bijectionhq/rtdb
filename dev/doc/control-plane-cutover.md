@@ -75,11 +75,9 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
 - **Fork children are writable.** They open through `residence` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
-  `Agent::run` drives `DomainStorage::collect()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, and stops when the node's token is cancelled or the agent exits (`multi/src/agent/collect.rs`).
-  Only the first node of the node's own pool by `rank` for the domain (`candidates::collector` over `member#<pool>`, role `node`, `Serving`, unexpired) collects.
-  Several pools of one domain each pick their own collector, so a domain may be collected by one node per pool.
-  That gate is a load hint only.
-  Safety comes from db: since `9eb3faca13`, `collect` merges its candidate ledger and root registries conditionally and re-checks the registered roots before each delete, so concurrent collectors are safe.
+  A node collects one database at a time, `DomainStorage::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a tenure ending and a disposal (`bounded-holder-cutover.md` §11.13).
+  `Agent::run` drives only `DomainStorage::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, and deletes nothing.
+  Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
   The node reaches its domain through `Residences::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
   Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.

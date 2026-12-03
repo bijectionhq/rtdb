@@ -421,7 +421,9 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     writer.transact(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush().await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
+    for db in [DATABASE, CHILD] {
+        cell.storage.collect_db(db).await.unwrap();
+    }
 
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1);

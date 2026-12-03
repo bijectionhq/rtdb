@@ -68,17 +68,7 @@ pub(crate) async fn settle(store: &dyn ObjectStore, database: Uuid, through: u64
     }).await
 }
 
-/// Every database with unrooted publications, with them.
-pub(crate) async fn all(store: &dyn ObjectStore) -> Result<Vec<(Uuid, Vec<Unrooted>)>> {
-    let mut databases = std::collections::BTreeSet::new();
-    for object in store.list(Some(&ObjectKey::new(UNROOTED)?)).await? {
-        if let Some(database) = object.key.as_str().split('/').nth(1).and_then(|database| Uuid::try_parse(database).ok()) {
-            databases.insert(database);
-        }
-    }
-    let mut all = Vec::new();
-    for database in databases {
-        all.push((database, decode(manifest(database).read(store).await?.bytes.as_ref())?));
-    }
-    Ok(all)
+/// `database`'s unrooted publications.
+pub(crate) async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unrooted>> {
+    decode(manifest(database).read(store).await?.bytes.as_ref())
 }

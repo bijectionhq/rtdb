@@ -74,7 +74,8 @@ impl MultiDatabase {
                 }
             }
             crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await?;
-            self.retire_root_objects().await
+            self.collect_or_warn().await;
+            Ok(())
         }).await
     }
 
@@ -134,15 +135,15 @@ impl MultiDatabase {
         let recovery = state.announces.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
             .map(|announced| registered(&announced.announce));
-        let extra = extra.map(registered);
-        let roots: BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
+        let roots: BTreeSet<_> = retained.chain(recovery).collect();
+        let pending = extra.map(registered);
         // A pinned root that is also retained keeps the keys its `Announce` names.
-        let keys = |at: u64, root: [u8; 32]| roots.iter().find(|(through, top, _)| (*through, *top) == (at, root))
+        let keys = |at: u64, root: [u8; 32]| roots.iter().chain(&pending).find(|(through, top, _)| (*through, *top) == (at, root))
             .map_or_else(Vec::new, |(_, _, keys)| keys.clone());
         let pins = state.transactions.head().meta.fork_pins()
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root, keys(pin.at, pin.root)) })
             .collect();
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pins).await
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pending, pins).await
     }
 
     /// The system times a fork or restore of this database may be taken at, through its head, from the later of its
@@ -233,7 +234,7 @@ impl MultiDatabase {
         }
         if released {
             self.register_roots(tenure, None).await?;
-            self.retire_root_objects_or_warn().await;
+            self.collect_or_warn().await;
         }
         Ok(())
     }

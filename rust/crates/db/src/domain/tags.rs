@@ -13,7 +13,7 @@ use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::Result;
 use uuid::Uuid;
 
-const TAGS: &str = "tags";
+pub(crate) const TAGS: &str = "tags";
 
 /// The tag every upload for `database` under tenure `epoch` carries; with no tenure, every upload is refused.
 pub(crate) struct TenureTag {
@@ -56,16 +56,29 @@ pub(crate) struct Tag {
     pub(crate) key: ObjectKey,
 }
 
-/// Every tagged object, with its tags.
-pub(crate) async fn all(store: &dyn ObjectStore) -> Result<BTreeMap<ObjectKey, Vec<Tag>>> {
+/// Writes `database`'s tag for `key` under tenure `epoch`, before `key` is uploaded.
+pub(crate) async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key: &ObjectKey) -> Result<()> {
+    match store.put(&tag_key(database, epoch, key)?, Bytes::new()).await {
+        Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Every object `database` tagged, with its tags: one listing of its own prefix.
+pub(crate) async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeMap<ObjectKey, Vec<Tag>>> {
     let mut tagged: BTreeMap<ObjectKey, Vec<Tag>> = BTreeMap::new();
-    for object in store.list(Some(&ObjectKey::new(TAGS)?)).await? {
+    for object in store.list(Some(&ObjectKey::new(prefix(database))?)).await? {
         let mut parts = object.key.as_str().splitn(4, '/');
         let (Some(TAGS), Some(database), Some(epoch), Some(tagged_key)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
         let (Ok(database), Ok(epoch), Ok(tagged_key)) = (Uuid::try_parse(database), epoch.parse::<u64>(), ObjectKey::new(tagged_key.to_owned())) else { continue };
         tagged.entry(tagged_key).or_default().push(Tag { database, epoch, key: object.key });
     }
     Ok(tagged)
+}
+
+/// Whether `database` holds a tag of a tenure before `epoch`: one listing of its own prefix.
+pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u64) -> Result<bool> {
+    Ok(of(store, database).await?.values().flatten().any(|tag| tag.epoch < epoch))
 }
 
 /// Removes `tags`, once a root reaches their object or the object is gone.

@@ -128,11 +128,13 @@ impl MultiDatabase {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
+        let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
         let keys = self.root_keys(&catalog);
         let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, keys, chain, &self.sealing()).await?;
+        self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth() };
-        put_root(self.store.as_ref(), self.options.database, &root).await?;
+        put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await?;
         ColdImage::of(&ColdRoot::Root(root))
     }
 

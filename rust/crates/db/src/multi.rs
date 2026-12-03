@@ -716,6 +716,8 @@ impl MultiDatabase {
 
     /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
     /// as its first record, then raises the format floor and finishes a pending erasure.
+    /// Registering under the new tenure ends every earlier one, so it collects what an earlier tenure uploaded and left
+    /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
         self.refuse_pending(tenure).await?;
         self.install_writer(tenure)?;
@@ -724,6 +726,9 @@ impl MultiDatabase {
                 self.append_control(tenure, first).await?;
             }
             self.register_roots(tenure, None).await?;
+            if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, tenure.epoch.0).await? {
+                self.collect_or_warn().await;
+            }
             self.raise_format_floor(tenure).await?;
             self.finish_pending_erasure().await
         }.await;

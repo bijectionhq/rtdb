@@ -139,7 +139,7 @@ struct FakeStorage {
     /// Each fork edge closed, `(parent, child)`.
     closed_edges: Mutex<Vec<(Db, Db)>>,
     /// Each database whose root objects a `collect` timer retired.
-    retired_roots: Mutex<Vec<Db>>,
+    collected: Mutex<Vec<Db>>,
 }
 
 const LOSS: &str = "loss:";
@@ -209,8 +209,8 @@ impl Storage for FakeStorage {
 
     fn dispose(&self, _db: Db) -> Fut<'_, Option<Millis>> { ok(None) }
 
-    fn retire_roots(&self, db: Db) -> Fut<'_, ()> {
-        self.retired_roots.lock().push(db);
+    fn collect(&self, db: Db) -> Fut<'_, ()> {
+        self.collected.lock().push(db);
         ok(())
     }
 }
@@ -426,6 +426,22 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
     assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1);
 }
 
+#[tokio::test]
+async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
+    use rtdb_db::ObligationSink;
+    let registers = registers();
+    let p = pool("p");
+    let db = Db(uuid::Uuid::new_v4());
+    let sink = super::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let set = rtdb_db::ObligationSet {
+        through: Default::default(),
+        obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_db::ObligationReason::Collect }],
+    };
+    sink.arm(db.0, &set).await.expect("arm");
+    assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
+    assert!(markers(&registers, &p, db, DueKind::Erasure).await.is_empty());
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 4: a pool move through End{successor}
 
@@ -560,7 +576,7 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
 // Root retirement
 
 #[tokio::test]
-async fn a_collect_timer_retires_its_databases_roots_without_waking_it() {
+async fn a_collect_timer_collects_its_database_without_waking_it() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -580,7 +596,7 @@ async fn a_collect_timer_retires_its_databases_roots_without_waking_it() {
     let armed = markers(&registers, &p, db, DueKind::Collect).await;
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
 
-    assert_eq!(*storage.retired_roots.lock(), vec![db]);
+    assert_eq!(*storage.collected.lock(), vec![db]);
     assert_eq!(head(&x.log, db).await.version, parked.version, "the database stayed parked");
     assert!(markers(&registers, &p, db, DueKind::Collect).await.is_empty());
 }

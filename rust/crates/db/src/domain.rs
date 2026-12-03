@@ -26,20 +26,19 @@ pub(crate) mod tags;
 pub(crate) use tags::TenureTag;
 mod versioned;
 
-pub use collection::{Collected, DisposalProgress};
+pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
 pub use ledger_key::ledger_generation;
 pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
-pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, root_edge};
+pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, retire_root_objects, unregister_roots};
+pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
-use versioned::delete_missing_ok;
 
 pub use rtdb_crypt::StorageDomain as DomainId;
 
@@ -272,24 +271,17 @@ impl DomainStorage {
         self.open(inc, None).await
     }
 
-    /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
-    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s holder
-    /// registered with its roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor
-    /// registered stays registered, and collection deregisters it once the child is either. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published files leave
-    /// through `collect`.
+    /// Marks `inc` disposed, records everything its roots reached as retired, and runs its first disposal pass;
+    /// repeatable. The caller ends the log.
+    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s holder registered with its
+    /// roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor registered stays
+    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
+    /// `dispose` item's later passes do (`collect_disposed`).
     pub async fn dispose(&self, inc: Uuid) -> Result<()> {
         let store = self.store.as_ref();
         store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
-        self.finish_disposal(inc).await?;
-        let remaining = self.walk().await?;
-        let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
-        for prefix in [format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}")] {
-            for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
-                if !remaining.reaches(&object.key) {
-                    delete_missing_ok(store, &object.key).await?;
-                }
-            }
-        }
+        self.seal_disposal(inc).await?;
+        self.collect_disposed(inc).await?;
         Ok(())
     }
 

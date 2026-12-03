@@ -3,26 +3,30 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `Announce` through the `FlushCut`, and trims the journal through the previous `Announce`.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_format::{PublishRecord, journal::Record};
+use rtdb_format::{PublishRecord, journal::Record, keys::published_object_key};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{BoundedCatalog, Decision, PageCache, pressure::Limits},
+    catalog::{BoundedCatalog, Decision, PageCache, pages::root_key, pressure::Limits},
     FrozenLive,
     fold_meta::FoldMeta,
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::unit_keys::unit_key_object};
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
-    kernel::{Announce, KeyName, ObjectRef, Pos},
+    kernel::{Announce, KeyName, ObjectName, ObjectRef, Pos},
 };
 
-use super::{Tenure, MultiDatabase, no_writer};
+use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
+use crate::domain::{Retirement, record_retirement};
 use crate::journal::next;
+
+/// The window a root cut's `Collect` due item is rounded up to.
+const COLLECT_ROUNDING: Duration = Duration::from_secs(60);
 
 /// How long keepers seal records under one at-rest key (SPEC r4 §2.9): a writer trims at least this often.
 pub const EPOCH: Duration = Duration::from_secs(24 * 60 * 60);
@@ -162,7 +166,7 @@ impl MultiDatabase {
             writer.trimmed_at = now;
         }
         // An awake writer is never parked, so this is what retires its root objects, at most an epoch late.
-        self.retire_root_objects_or_warn().await;
+        self.collect_or_warn().await;
         Ok(())
     }
 
@@ -249,21 +253,76 @@ impl MultiDatabase {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
+        let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
         let keys = self.root_keys(&catalog);
         let chain = self.chain_at(through).await?;
         let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
+        let retires = self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        self.put_root_object(announce.clone(), meta.fork_depth()).await?;
-        self.append_group(tenure, vec![Record::Announce(announce)]).await
+        self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
+        let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+        if retires {
+            self.arm_collect().await;
+        }
+        Ok(at)
+    }
+
+    /// Records what the root `announce` names retires relative to `since`, the image of `previous`, the root it
+    /// supersedes, and what it adds, before the `Announce` (IDEAL §5 GC step 1). Answers whether it retires anything.
+    pub(super) async fn record_retirement(
+        &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, announce: &Announce,
+    ) -> Result<bool> {
+        let root = crate::head::root(self.options.database, announce);
+        let changes = since.changes_to(catalog).await?;
+        let published = |names: BTreeSet<ObjectName>| names.into_iter()
+            .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
+            .collect::<Result<BTreeSet<_>>>();
+        let mut retired = changes.retired_pages;
+        retired.extend(published(changes.retired_objects)?);
+        for generation in changes.retired_generations {
+            retired.insert(unit_key_object(generation)?);
+        }
+        if let Some(previous) = previous.filter(|previous| *previous != root) {
+            retired.insert(root_key(&previous)?);
+        }
+        let mut added = changes.added_pages;
+        added.extend(published(changes.added_objects)?);
+        added.insert(root_key(&root)?);
+        added.insert(super::roots::root_key(self.options.database, self.state().coordinates.lsn(announce.through.0)?)?);
+        let retires = !retired.is_empty();
+        let retirement = Retirement::new(announce.through.0, root.digest, retired, added);
+        record_retirement(self.store.as_ref(), self.options.database, &retirement).await?;
+        Ok(retires)
+    }
+
+    /// Arms this database's `Collect` due item, so that a pass deletes what the root just announced retired whether or
+    /// not the writer is still running then. Its time is rounded up to a whole `COLLECT_ROUNDING`, so every root cut
+    /// within one window arms the same create-only marker. A failure leaves the record for the next event that collects.
+    pub(super) async fn arm_collect(&self) {
+        let Some(sink) = self.options.obligation_sink.clone() else { return };
+        let window = i64::try_from(COLLECT_ROUNDING.as_micros()).unwrap_or(i64::MAX);
+        let now = (self.clock)().0;
+        let at = Timestamp(now.saturating_add(window - now.rem_euclid(window)));
+        let state = self.state();
+        let armed = match state.coordinates.position(state.head) {
+            Ok(through) => {
+                let set = ObligationSet { through, obligations: vec![Obligation { at, reason: ObligationReason::Collect }] };
+                sink.arm(self.options.database, &set).await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = armed {
+            tracing::warn!(database = %self.options.database, code = %error.code, "Could not arm the collection due item");
+        }
     }
 
     /// Writes the root `announce` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
     /// newest masking position at or below it and the fork depth the fold carries, before the `Announce` is appended.
-    async fn put_root_object(&self, announce: Announce, depth: u32) -> Result<()> {
+    async fn put_root_object(&self, tenure: Tenure, announce: Announce, depth: u32) -> Result<()> {
         let through = self.state().coordinates.lsn(announce.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { announce, through, last_masking, depth };
-        super::roots::put_root(self.store.as_ref(), self.options.database, &root).await
+        super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await
     }
 
     async fn announce_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {

@@ -482,7 +482,8 @@ The register of formats:
 | 10 | `store.keys` nominations stored under their key's keyed iid rather than its first 16 bytes; refused. |
 | 11 | catalog page format 5, whose schema page records the oid allocator's high-water mark, and oids that follow transaction order and are renewed when a dropped table is redeclared; refused. |
 | 12 | stats pages that fold each flush's row counts, column types and column sketches as its `Publish` is folded; refused. |
-| 13 | written: stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase. |
+| 13 | stats pages whose table loses every column sketch when an erase of it is folded, and gains none from a flush tail that began before that erase; refused. |
+| 14 | written: retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet announced, and tenure-tagged root objects (§11.13). |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 
@@ -512,9 +513,9 @@ An object written and superseded between two passes while its tenure lives keeps
 
 ### 11.8 Collection walks root objects (SPEC r4 §6.1)
 
-Each pass lists `db/<db>/roots/` and walks every database's newest root object beside its registered roots, and an unrooted publication settles against the newer of the two.
+A pass counts each lineage member's newest root object among its current roots beside its registered roots, and an unrooted publication settles against the newer of the two.
 A fork child whose newest root object is still its birth `ForkRoot` has the parent's root it names walked, so a child that has not flushed keeps its state after the parent's edge closes and the parent retires that root.
-Root objects carry no tenure tag, and collection retires them by their own rule (§11.13).
+Root objects are tagged for their tenure, and once announced collection retires them by their own rule (§11.13).
 Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
 
 ### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)
@@ -552,34 +553,55 @@ A waker that won its CAS but paused past that expiry finds the tombstone, or `No
 No record is at risk, because the segment held none.
 The segment's orphan timers stay on the expired segment, not on its successor; that is the control plane's side.
 
-### 11.13 Root objects are retired, one database at a time (writer seam)
+### 11.13 Collection is per database, driven by retirements (IDEAL §5)
 
-A writer cuts a root object per flush, and until now they stayed until their database's disposal.
-`DomainStorage::retire_root_objects_of(db)` now retires one database's superseded root objects by `rtdb_db::multi::roots::retired`.
-It keeps the two newest, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any announced after the restore floor, and the newest at or below it.
+Collection no longer marks the domain: `DomainStorage::collect()` is gone, and `DomainStorage::collect_db(db)` collects one database on the events that retire its files.
+
+A holder records, before each `Announce`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
+`BoundedCatalog::changes_to` computes both from the two images, loading only the tables whose table page changed.
+`retired` holds the catalog pages, published objects and unit keys the predecessor reaches and the root does not, and the predecessor's top page; `added` holds the pages, published objects, top page and root object the root brings.
+A record is computed from the holder's committed catalog, so it is true whether or not its `Announce` lands.
+
+The lineage manifest `lineage/<db>` records the database's `parent` and `children` beside its fork edges, written by `put_birth_root` before a child's birth root.
+A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included, refusing past `MAX_FORK_DEPTH` (8) or `MAX_FORK_FANOUT` (256) children of one database rather than read an unbounded family.
+Each member's current roots are its registered and pinned roots, the roots its open fork edges pin, and its newest root object, or for a child not yet rooted the parent's root its `ForkRoot` names.
+
+A pass over `db`:
+
+* untags what each record's root adds, once the registry records that root as announced;
+* carries out each record in root order: it waits while `db` still has a current root before the record's position, since a root at or past that position reaches nothing the record retires; otherwise it deletes each retired object that no other member's current root reaches, re-reading the members' registries and manifests before each deletion, and deletes the record once nothing it retires is left;
+* deletes a unit key only if its generation is already destroyed, and otherwise leaves it to the keyring step without holding the record;
+* deletes what `db` uploaded under an ended tenure (a tag under an epoch below the registry's, or any tag of a disposed database) that no current root reaches and no `Publish` beyond `db`'s newest root names;
+* retires `db`'s superseded root objects.
+
+A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
+The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
+
+Root objects are retired by `rtdb_db::multi::roots::retired`, ranked by the roots the registry records as announced: the registry marks the root a cut registers before its `Announce` as pending.
+It keeps the newest announced root's object and the one before it, every object above the newest announced, any a registered or pinned root, an open fork edge or a fork child's birth `ForkRoot` names, any announced after the restore floor, and the newest announced at or below it.
+A root object is tagged for its tenure before it is written, so one whose `Announce` never landed leaves once that tenure has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its oldest scoped hold, Store hold and pin, so a fork or restore anywhere in the restorable range finds a root at or below its cut.
-A child's birth `ForkRoot` is found through the parent's pin or edge naming the child, which every fork holds until the child has a root of its own.
-The protections are read again just before the deletions, and a read whose root object has gone restarts on the newest.
 
-No domain-wide pass retires root objects; each run is for the one database an event concerns:
+Disposal writes one more record, at position `u64::MAX`, retiring everything the ended database's roots reached and every object its log names beyond them, before its roots are deregistered.
+Its passes carry out its records once no fork child needs one of its pins, then sweep its own prefixes, keeping what a member of its lineage still reaches.
+Its lineage manifest stays while it has children; the last child's disposal removes it, and the swept database's name leaves its parent's children.
+Each live ancestor is then collected, since what the ended database reached may have held its records.
 
-| Event | Runs it for |
+| Event | Collects |
 | --- | --- |
-| a `collect` timer, armed at a park that cut a root | the parked database, without waking it (`Requests::retire_roots`) |
-| a writer's epoch trim | its own database, at most an epoch after a floor, hold or pin change |
+| a root cut that retired something arms `collect` (rounded up to a minute), and a park that cut a root arms it at once | the database, without waking it (`Requests::collect`) |
+| a writer's epoch trim | its own database |
 | `ForkReleased` | the parent that released the pin |
 | a fork edge closing, by its fork or its `fork_edge` timer | the parent |
-| a fork child's disposal sweeping its birth root | the parent it was born on |
+| a new tenure registering, when an earlier tenure left a tag | its own database |
+| a disposal and each `dispose` timer (`collect_disposed`) | the disposed database, then each live ancestor |
 
-A hold or pin that expires or is released changes the floor only at the next root, which the next epoch trim or park retires from, so nothing needs a backstop sweep.
-An idle database with no event costs nothing, and a run over a database with no more than two root objects is one listing.
+An idle database with no event costs nothing.
+A pass over a database with no relatives reads its records, its tags, its registry and lineage manifest, its unrooted manifest and its root objects; it walks another member's roots only when a record or orphan of its own needs the check.
 
-`collect()` still does per-pass work proportional to the domain rather than to what changed, since reachability is decided over every root:
+What remains domain-wide:
 
-* the walk: every registry, every lineage manifest, a listing of `db/` for each database's newest root object, and every walked root's pages and descriptors;
-* `unrooted`, `tags::all` and the `~objects`, `catalog` and `unit-keys` listings;
-* `named_generations`, which reads every registry again;
-* `prune_sessions` over every lease register, until keyring puncture (part 4) removes the sessions;
-* `finish_disposals` and the disposed sweep, over the disposals in flight, which each database's `dispose` timer also drives.
+* `DomainStorage::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
+* `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
+* `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's holders, which erasure reads over every registry; the keyring lane replaces them.
 
-Making those incremental, with deletions driven by what each new root supersedes rather than by a full mark, is a separate design and not part of this change.

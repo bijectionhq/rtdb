@@ -171,6 +171,17 @@ impl Cell {
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
+/// Collects each database the tests name, one at a time, as the events a deployment wires do.
+async fn collect_all(cell: &Cell) -> crate::Collected {
+    let mut collected = crate::Collected::default();
+    for db in [DATABASE, CHILD, SIBLING, OTHER] {
+        let pass = cell.storage.collect_db(db).await.unwrap();
+        collected.deleted += pass.deleted;
+        collected.pending += pass.pending;
+    }
+    collected
+}
+
 use rtdb_storage::reclaim::test_grants::condemn;
 
 #[tokio::test]
@@ -423,9 +434,9 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
 
     // The parent goes, and only the child's registered roots name the inherited pages.
     cell.storage.dispose(DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     let mut reader = cell.reader(CHILD).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "collection kept the parent pages the child names");
 }
@@ -525,7 +536,7 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     child.transact(&put(2, 2, "child")).await.unwrap();
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
     child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child(CHILD, child_at, child_root).await;
+    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     grandchild.transact(&put(3, 3, "grandchild")).await.unwrap();
     grandchild.retained_root(None).await.unwrap();
@@ -536,7 +547,7 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     cell.storage.dispose(CHILD).await.unwrap();
     for step in 0..3 {
         cell.at(10 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert!(unit_keys(&cell, DATABASE).await > 0, "the grandchild's root keeps the parent's unit key");
     let mut reader = cell.reader(GRANDCHILD).await;
@@ -545,9 +556,9 @@ async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reac
     cell.storage.dispose(GRANDCHILD).await.unwrap();
     for step in 3..6 {
         cell.at(10 + step * 60_000_005);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
-    assert_eq!(unit_keys(&cell, DATABASE).await, 0, "once no walked root names them, the ancestor's unit keys are collected");
+    assert!(unit_keys(&cell, DATABASE).await > 0, "a generation not yet destroyed keeps its unit key for the keyring step");
 }
 
 #[tokio::test]
@@ -570,11 +581,11 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     assert_eq!(pages(&cell).await, before, "the child's pinned root keeps the parent's pages");
 
     cell.storage.dispose(CHILD).await.unwrap();
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 120_000_010);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert_eq!(pages(&cell).await, 0, "once the child goes, collection reclaims the parent's pages");
 }
 
@@ -642,9 +653,9 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_ann
 
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "collection kept the pinned parent root");
@@ -673,7 +684,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_announced() 
     let before = pages(&cell).await;
     cell.storage.dispose(DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, at, root).await.unwrap(), "no needed pin keeps the parent's roots registered");
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert!(pages(&cell).await < before, "the parent's own pages go in the next pass");
     let mut reader = cell.reader(CHILD).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the pages the child's root reaches stay");
@@ -708,7 +719,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     };
     for at_micros in [10, 10 + 60_000_005, 10 + 120_000_010] {
         cell.at(at_micros);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -719,7 +730,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     let before = pages(&cell).await;
     for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
         cell.at(at_micros);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert!(pages(&cell).await < before, "once the child announces, the pin goes and the parent's own pages follow");
     let mut reader = cell.reader(CHILD).await;
@@ -727,13 +738,14 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
 }
 
 #[tokio::test]
-async fn collection_deletes_an_untagged_unreachable_file_in_the_pass_that_finds_it() {
+async fn collection_leaves_an_object_no_record_retires_and_no_tenure_tagged() {
     let cell = Cell::new();
+    cell.create(DATABASE).await;
     let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 
-    assert_eq!(cell.storage.collect().await.unwrap().deleted, 1, "no clock and no grace");
-    assert!(cell.store.get(&stray).await.is_err());
+    assert_eq!(collect_all(&cell).await.deleted, 0, "no pass lists the domain for candidates");
+    assert!(cell.store.get(&stray).await.is_ok());
 }
 
 #[tokio::test]
@@ -745,18 +757,17 @@ async fn an_unrooted_upload_survives_collection_until_its_tenure_is_fenced() {
     writer.flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.sealing().put(&upload, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
-    assert_eq!(crate::domain::tags::all(cell.store.as_ref()).await.unwrap()[&upload][0].epoch, writer.authority().unwrap().epoch.0,
+    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].epoch, writer.authority().unwrap().epoch.0,
         "tagged before it was uploaded");
 
-    let collected = cell.storage.collect().await.unwrap();
-    assert!(collected.pending >= 1);
+    collect_all(&cell).await;
     assert!(cell.store.get_fresh(&upload).await.is_ok(), "its tenure may still publish it");
 
     writer.park().await.unwrap();
     let _successor = cell.writer(DATABASE, 2).await;
-    cell.storage.collect().await.unwrap();
-    assert!(cell.store.get_fresh(&upload).await.is_err(), "a successor registered, so the tenure is fenced and nothing names it");
-    assert!(!crate::domain::tags::all(cell.store.as_ref()).await.unwrap().contains_key(&upload), "its tag went with it");
+    assert!(cell.store.get_fresh(&upload).await.is_err(),
+        "the successor's registration ends the tenure, and that event collects what nothing names");
+    assert!(!crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&upload), "its tag went with it");
 }
 
 #[tokio::test]
@@ -766,12 +777,12 @@ async fn a_tag_goes_once_a_root_reaches_its_object() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "flushed")).await.unwrap();
     writer.flush().await.unwrap();
-    let tagged_pages = crate::domain::tags::all(cell.store.as_ref()).await.unwrap();
+    let tagged_pages = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tagged_pages.keys().any(|key| key.as_str().starts_with("catalog/")), "the flush tagged its pages");
 
-    cell.storage.collect().await.unwrap();
-    let after = crate::domain::tags::all(cell.store.as_ref()).await.unwrap();
-    assert!(tagged_pages.keys().all(|key| !after.contains_key(key)), "the registered root reaches them, so reachability governs them");
+    collect_all(&cell).await;
+    let after = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(tagged_pages.keys().all(|key| !after.contains_key(key)), "the announced root's record adds them, so reachability governs them");
 }
 
 #[tokio::test]
@@ -1782,7 +1793,7 @@ async fn a_grandchild_applies_its_grandparents_notice_and_a_fork_after_the_erase
     child.transact(&put(2, 2, "child")).await.unwrap();
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
     child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child(CHILD, child_at, child_root).await;
+    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     assert_eq!(applied(&grandchild, DATABASE), at, "the grandchild inherits the child's cursor for the parent");
 
@@ -1901,7 +1912,7 @@ async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destro
     };
     for step in 1..=3 {
         cell.at(receipt.unreadable_by.0 + 61_000_000 + step * 61_000_000);
-        cell.storage.collect().await.unwrap();
+        collect_all(&cell).await;
     }
     assert!(!unit_key(1).await, "collection removes the destroyed generation's unit key once no walked root names it");
     assert!(unit_key(2).await);
@@ -2346,13 +2357,59 @@ async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_co
 
     writer.transact(&put(2, 2, "announces the compaction")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
-    cell.storage.collect().await.unwrap();
-    cell.at(10 + 61_000_000);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
+    for key in &abandoned { assert!(cell.store.get(key).await.is_ok(), "{key}'s tenure may still publish it"); }
+
+    writer.park().await.unwrap();
+    let successor = cell.writer(DATABASE, 2).await;
     for key in &published { assert!(cell.store.get(key).await.is_ok(), "{key} is reachable from the new root"); }
-    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches is collected"); }
+    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches goes once its tenure ends"); }
     let reader = cell.reader(DATABASE).await;
-    assert_eq!(reader.head().cut(), writer.head().cut());
+    assert_eq!(reader.head().cut(), successor.head().cut());
+}
+
+#[tokio::test]
+async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
+    use rtdb_maintenance::jobs::{JobKind, JobReply};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    let inherited = current_files(&parent).await;
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(&put(3, 3, "child only")).await.unwrap();
+    child.park().await.unwrap();
+    parent.reclaim_keys().await.unwrap();
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
+
+    let job_root = parent.job_root().expect("an announced root");
+    let request = cell.storage.compaction_requests(DATABASE, job_root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the inherited L0 file is offered for compaction");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+        .expect("the root offers the job");
+    assert_eq!(parent.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    for key in 2..=3 {
+        announce_root(&mut parent, key).await;
+    }
+    let named = current_files(&parent).await;
+    assert!(inherited.iter().all(|file| !named.contains(file)), "the parent's roots retired the inherited file");
+
+    collect_all(&cell).await;
+    for file in &inherited {
+        assert!(cell.store.get(file).await.is_ok(), "the child's root reaches {file}");
+    }
+    let mut reader = cell.reader(CHILD).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the child still reads what it inherited");
+
+    cell.storage.dispose(CHILD).await.unwrap();
+    for file in &inherited {
+        assert!(cell.store.get(file).await.is_err(), "once the child goes, nothing current reaches {file}");
+    }
 }
 
 #[tokio::test]
@@ -2370,37 +2427,38 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
 }
 
 #[tokio::test]
-async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
+async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put(1, 1, "kept")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let objects = || async {
-        cell.store.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap()
-            .into_iter().map(|object| object.key).collect::<Vec<_>>()
-    };
-    let files = objects().await;
-    assert!(!files.is_empty(), "the cut wrote its files");
-    let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
-    cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
-
-    // The root is not registered yet when the first pass sees the files, nor when the second walks.
-    let registered = writer.state().announces.clone().unwrap().1.announce;
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_005);
-    let first = cell.storage.walk().await.unwrap();
-
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch,
-        [(registered.through.0, registered.root, registered.keys.clone())], Vec::new()).await.unwrap();
-    cell.storage.collect().await.unwrap();
-    first.finish().await.unwrap();
-
-    assert!(cell.store.get(&stray).await.is_err());
-    for file in files {
-        assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root registered mid-walk");
+    for key in 1..=4 {
+        announce_root(&mut writer, key).await;
     }
+    let (first, second) = futures::join!(cell.storage.collect_db(DATABASE), cell.storage.collect_db(DATABASE));
+    first.unwrap();
+    second.unwrap();
+    let mut reader = cell.reader(DATABASE).await;
+    for key in 1..=4 {
+        assert!(reader.tx_status(&[key; 16]).await.is_ok(), "row {key}'s file and pages survive both passes");
+    }
+    for file in current_files(&writer).await {
+        assert!(cell.store.get(&file).await.is_ok(), "{file} the current root names survives both passes");
+    }
+}
+
+/// Every published object `writer`'s head catalog names.
+async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_store::ObjectKey> {
+    let catalog = std::sync::Arc::clone(&writer.state().transactions.head().catalog);
+    let mut files = Vec::new();
+    let tables: Vec<_> = catalog.tables().cloned().collect();
+    for table in tables {
+        for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
+            for name in descriptor.object_names() {
+                files.push(rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap());
+            }
+        }
+    }
+    files
 }
 
 /// A writer whose one flushed root is registered, with the files that root reaches.
@@ -2424,7 +2482,7 @@ async fn present(cell: &Cell, files: &[rtdb_store::ObjectKey]) -> bool {
 
 async fn register(cell: &Cell, writer: &MultiDatabase, roots: Vec<crate::domain::RegisteredRoot>) {
     let epoch = writer.authority().unwrap().epoch;
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, roots, Vec::new()).await.unwrap();
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, roots, None, Vec::new()).await.unwrap();
 }
 
 #[tokio::test]
@@ -2534,11 +2592,11 @@ async fn a_disposed_incarnations_files_go_in_the_next_pass() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, root, files) = flushed(&cell).await;
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.storage.dispose(DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
 
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert!(!present(&cell, &files).await, "no grace keeps them; a read still on the root restarts or holds a lease");
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
 }
@@ -2567,7 +2625,7 @@ async fn disposal_never_destroys_an_incarnations_unit_keys() {
     cell.at(1_000_000);
     cell.storage.dispose(DATABASE).await.unwrap();
     cell.at(1_000_000 + 120_000_010);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
     assert_eq!(cell.store.list(Some(&keys)).await.unwrap().len(), before, "a fork descendant may still read under them");
 }
@@ -2598,7 +2656,7 @@ async fn collection_prunes_the_sessions_whose_leases_lapsed() {
         }).await.unwrap();
     }
     cell.at(100 + 5);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     let ledger = cell.storage.ledger(DATABASE).await.unwrap();
     assert_eq!(ledger.leased_roots(Timestamp(0)).await.unwrap(), [root(10_000)].into(),
         "only the lease that lapsed, by the drift margin too, is pruned");
@@ -2696,7 +2754,7 @@ async fn a_forced_custody_destroy_reports_an_unpinned_child_and_its_grandchild_t
     let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
     child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child(CHILD, child_at, child_root).await;
+    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await.with_row_custody().unwrap();
     grandchild.retained_root(None).await.unwrap();
 
@@ -2809,8 +2867,8 @@ async fn a_flush_past_the_erasure_deadline_destroys_the_retired_generation() {
     let keys = writer.stream.keys.clone();
     writer.transact(&put(1, 1, "before")).await.unwrap();
     writer.retained_root(None).await.unwrap();
-    assert!(cell.storage.collect().await.unwrap().named_generations.contains(&keys.name(1)),
-        "collection reports the generation a registered root names");
+    assert!(crate::domain::named_generations(cell.store.as_ref()).await.unwrap().contains(&keys.name(1)),
+        "the registry reports the generation a registered root names");
     let receipt = writer.rotate_keys().await.unwrap();
     cell.at(receipt.unreadable_by.0 + 61_000_000);
 
@@ -3504,7 +3562,7 @@ async fn a_grandchild_inherits_the_ancestors_legal_deadline_through_its_parents_
     let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
     child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
-    cell.child(CHILD, child_at, child_root).await;
+    cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
 
     let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by).0;
@@ -3575,12 +3633,12 @@ async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names(
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "before the pass")).await.unwrap();
     parent.flush().await.unwrap();
-    let pass = cell.storage.walk().await.unwrap();
-    parent.transact(&put(2, 2, "after the pass computed its deletions")).await.unwrap();
-    let point = parent.fork_root("copy", crate::ForkFrom::Root(None)).await.unwrap();
+    parent.transact(&put(2, 2, "added while the pass runs")).await.unwrap();
+    let (point, pass) = futures::join!(parent.fork_root("copy", crate::ForkFrom::Root(None)), cell.storage.collect_db(DATABASE));
+    let point = point.unwrap();
+    pass.unwrap();
     cell.at(10 + 60_000_005);
-    pass.finish().await.unwrap();
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
 
     assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap(), (point.at, point.root));
     cell.child(DATABASE, point.at, point.root).await;
@@ -3602,12 +3660,12 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let pending = &crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()["copy"];
     assert!(pending.roots.is_empty(), "the edge is pending");
     assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
-    let pass = cell.storage.walk().await.unwrap();
-    parent.transact(&put(2, 2, "after the pass computed its deletions")).await.unwrap();
-    let point = parent.fork_root("copy", crate::ForkFrom::Root(None)).await.unwrap();
+    parent.transact(&put(2, 2, "added while the pass runs")).await.unwrap();
+    let (point, pass) = futures::join!(parent.fork_root("copy", crate::ForkFrom::Root(None)), cell.storage.collect_db(DATABASE));
+    let point = point.unwrap();
+    pass.unwrap();
     cell.at(10 + 60_000_005);
-    pass.finish().await.unwrap();
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
 
     parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
     cell.child(DATABASE, point.at, point.root).await;
@@ -3625,20 +3683,22 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     writer.flush().await.unwrap();
     let rooted = writer.head().cut().basis.position();
     let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
+    // Uploaded under a tenure that has since ended, so only the unrooted publication keeps it.
+    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &file).await.unwrap();
     cell.store.put(&file, bytes::Bytes::from_static(b"published")).await.unwrap();
     crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert!(cell.store.get_fresh(&file).await.is_ok(), "no root reaches the publication's position yet");
 
     writer.transact(&put(2, 2, "past the publication")).await.unwrap();
     writer.flush().await.unwrap();
     assert!(writer.head().cut().basis.position() > rooted);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 2 * 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     assert!(cell.store.get_fresh(&file).await.is_err(), "a root past the position names it or proves nothing does");
 }
 
@@ -3652,9 +3712,9 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     let (at, root) = parent.newest_retained_announce(None).map(|(_, through, root)| (through, root)).unwrap();
     crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
     cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
+    collect_all(&cell).await;
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.reader(CHILD).await;
@@ -3662,18 +3722,25 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
 }
 
 #[tokio::test]
-async fn collection_walks_each_databases_newest_root_object_whatever_its_registry_holds() {
+async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush().await.unwrap();
-    assert!(super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some());
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    let epoch = writer.authority().unwrap().epoch;
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, [], None, Vec::new()).await.unwrap();
+    let files = current_files(&writer).await;
+    assert!(!files.is_empty());
+    // Tagged as though an ended tenure had uploaded them, so only a current root keeps them.
+    for file in &files {
+        crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, file).await.unwrap();
+    }
 
-    let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
-    let walk = cell.storage.walk().await.unwrap();
-    assert!(pages.iter().any(|page| walk.reaches(&page.key)), "the root object alone reaches the current root's pages");
+    collect_all(&cell).await;
+    for file in &files {
+        assert!(cell.store.get(file).await.is_ok(), "{file} the newest root object reaches stays");
+    }
 }
 
 #[tokio::test]
@@ -3685,19 +3752,14 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     writer.flush().await.unwrap();
     writer.transact(&put(2, 2, "newer root")).await.unwrap();
     writer.flush().await.unwrap();
-    let mut listed = Vec::new();
-    for prefix in ["~objects", "catalog"] {
-        listed.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
-    }
-    let walk = cell.storage.walk().await.unwrap();
-    let current: Vec<_> = listed.into_iter().filter(|key| walk.reaches(key)).collect();
-    drop(walk);
+    let current = current_files(&writer).await;
 
     let newest = super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     cell.store.delete(&super::roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    let epoch = writer.authority().unwrap().epoch;
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, epoch, [], None, Vec::new()).await.unwrap();
     assert!(super::roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
-    cell.storage.walk().await.unwrap().finish().await.unwrap();
+    collect_all(&cell).await;
 
     for key in current {
         assert!(cell.store.get(&key).await.is_ok(), "{key} the current root reaches survives a pass whose newest root object is stale");
@@ -3772,7 +3834,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         writer.flush().await.unwrap().expect("live rows are due");
         let announce = writer.state().announces.clone().unwrap().1.announce;
         let epoch = writer.authority().unwrap().epoch;
-        crate::domain::register_roots(cell.store.as_ref(), inc, epoch, vec![(announce.through.0, announce.root, announce.keys.clone())], Vec::new())
+        crate::domain::register_roots(cell.store.as_ref(), inc, epoch, vec![(announce.through.0, announce.root, announce.keys.clone())], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
             name: rtdb_index::catalog::root_name(crate::head::incarnation(inc), rtdb_types::kernel::Pos(announce.through.0)),
@@ -3785,7 +3847,9 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }
-    cell.storage.collect().await.unwrap();
+    for (inc, _) in secrets {
+        cell.storage.collect_db(inc).await.unwrap();
+    }
     for key in tops.iter().chain(&reached) {
         assert!(cell.store.get(key).await.is_ok(), "{key}, which a registered root reaches under its own lineage, survives collection");
     }
@@ -3818,12 +3882,11 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
     crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
+    cell.storage.collect_db(DATABASE).await.unwrap();
 
     let after = root_objects(&cell, DATABASE).await;
-    let superseded = &before[2..before.len() - super::roots::KEPT_NEWEST];
+    let superseded = &before[2..before.len() - 2];
     assert!(!superseded.is_empty());
     let expected: Vec<_> = before.iter().filter(|object| !superseded.contains(object)).cloned().collect();
     assert_eq!(after, expected, "the edge's root, the child's birth root and the two newest survive; the rest go");
@@ -3838,9 +3901,8 @@ async fn root_objects_inside_the_restorable_range_survive_collection() {
         announce_root(&mut writer, key).await;
     }
     let before = root_objects(&cell, DATABASE).await;
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
+    cell.storage.collect_db(DATABASE).await.unwrap();
 
     assert_eq!(root_objects(&cell, DATABASE).await, before, "a restore anywhere above the default floor finds its root");
 }
@@ -3859,9 +3921,8 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     for key in 2..=6 {
         announce_root(&mut parent, key).await;
     }
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
 
-    cell.storage.retire_root_objects_of(DATABASE).await.unwrap();
+    cell.storage.collect_db(DATABASE).await.unwrap();
 
     assert!(cell.store.get(&old).await.is_ok(), "the child's birth root names it");
     let mut child = cell.reader(CHILD).await;
@@ -3903,10 +3964,22 @@ async fn a_key_rotation_without_the_cells_limits_is_refused_as_unavailable() {
 
 const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
+/// Every object under `db`'s own prefixes.
+async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_store::ObjectKey> {
+    let incarnation: String = crate::head::incarnation(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut objects = std::collections::BTreeSet::new();
+    for prefix in [format!("catalog/{incarnation}"), format!("db/{db}"), format!("roots/{}", db.simple()),
+        format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]
+    {
+        objects.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
+    }
+    objects
+}
+
 #[tokio::test]
-async fn retiring_one_databases_roots_touches_no_other_database() {
+async fn one_databases_collection_touches_no_other_databases_objects() {
     let cell = Cell::new();
-    let mut before = std::collections::BTreeMap::new();
+    let mut files = std::collections::BTreeMap::new();
     for db in [DATABASE, OTHER] {
         cell.create(db).await;
         let mut writer = cell.writer(db, 1).await;
@@ -3914,17 +3987,56 @@ async fn retiring_one_databases_roots_touches_no_other_database() {
         for key in 1..=5 {
             announce_root(&mut writer, key).await;
         }
-        crate::domain::forget_roots(cell.store.as_ref(), db).await.unwrap();
-        before.insert(db, root_objects(&cell, db).await);
+        files.insert(db, current_files(&writer).await);
+    }
+    let other = own_objects(&cell, OTHER).await;
+
+    assert!(cell.storage.collect_db(DATABASE).await.unwrap().deleted > 0, "the database that cut roots collects its own");
+    assert_eq!(root_objects(&cell, DATABASE).await.len(), 2, "the newest announced root and the one before it");
+    assert_eq!(own_objects(&cell, OTHER).await, other, "no other database's objects are retired");
+    for file in &files[&OTHER] {
+        assert!(cell.store.get(file).await.is_ok(), "{file} of the other database stays");
+    }
+}
+
+#[tokio::test]
+async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=3 {
+        announce_root(&mut writer, key).await;
+    }
+    let pending = |audit: crate::Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
+    let before = pending(cell.storage.audit().await.unwrap());
+    assert!(before >= 2, "a record per root cut");
+    cell.storage.collect_db(DATABASE).await.unwrap();
+    let after = pending(cell.storage.audit().await.unwrap());
+    assert!(after < before, "a pass deletes the records it carried out");
+    assert!(after >= 1, "the newest root's record waits while the root before it is current");
+}
+
+#[tokio::test]
+async fn a_pass_over_one_database_reads_none_of_the_idle_ones() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=3 {
+        announce_root(&mut writer, key).await;
+    }
+    // State a domain-wide pass would read and refuse: a malformed record and root object for each idle database.
+    for n in 0..32u128 {
+        let idle = Uuid::from_u128(0x9000 + n);
+        let record = rtdb_store::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
+        cell.store.put(&record, bytes::Bytes::from_static(b"not a record")).await.unwrap();
+        let root = super::roots::root_key(idle, Lsn(1)).unwrap();
+        cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
-    cell.storage.collect().await.unwrap();
-    assert_eq!(root_objects(&cell, DATABASE).await, before[&DATABASE], "a domain pass retires no root object");
-    assert_eq!(root_objects(&cell, OTHER).await, before[&OTHER]);
-
-    assert!(cell.storage.retire_root_objects_of(DATABASE).await.unwrap() > 0, "the database that cut roots retires its own");
-    assert_eq!(root_objects(&cell, DATABASE).await.len(), super::roots::KEPT_NEWEST);
-    assert_eq!(root_objects(&cell, OTHER).await, before[&OTHER], "no other database's root objects are read or retired");
+    cell.storage.collect_db(DATABASE).await.expect("the pass reads only its own database's lineage");
+    let audit = cell.storage.audit().await.unwrap();
+    assert!(audit.retirements.len() >= 32, "the audit only counts, and so reads none of them either");
+    assert!(cell.storage.collect_db(Uuid::from_u128(0x9000)).await.is_err(), "while a pass over an idle database reads its own");
 }
 
 #[tokio::test]
@@ -3944,7 +4056,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     for key in 2..=5 {
         announce_root(&mut parent, key).await;
     }
-    parent.retire_root_objects().await.unwrap();
+    parent.collect().await.unwrap();
     assert!(cell.store.get(&pinned).await.is_ok(), "the child's fork pin keeps the root it was born on");
 
     parent.reclaim_keys().await.unwrap();

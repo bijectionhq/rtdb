@@ -10,7 +10,7 @@ mod signed_time;
 pub use signed_time::{FoldedWitness, SignedTime, StampSource, WitnessedTime};
 
 pub use domain::{
-    Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
+    Audit, Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
     grant_digest, grant_issued, UNLEASED_READ,
 };
 pub use multi::{

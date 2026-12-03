@@ -62,7 +62,7 @@ pub struct AgentOptions {
     pub member_ttl: Duration,
     /// Databases a drain moves per second, most unflushed bytes first (§9 Q7).
     pub drain_per_second: u32,
-    /// How often, before jitter, the node considers a collection pass over its storage domain.
+    /// How often, before jitter, the node considers an audit of its storage domain's collection.
     pub collection_every: Duration,
     /// How often each written database plans and dispatches its compaction jobs.
     pub job_every: Duration,
@@ -261,7 +261,7 @@ impl Agent {
             Arc::clone(&self).run_standing(cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
             Arc::clone(&self).run_reseal(cancellation.clone()),
-            Arc::clone(&self).run_collect(cancellation),
+            Arc::clone(&self).run_audit(cancellation),
         );
     }
 
@@ -671,9 +671,9 @@ impl Storage for NodeStorage {
         Box::pin(async move { self.agent()?.dispose_until(Inc(db.0)).await })
     }
 
-    fn retire_roots(&self, db: Db) -> Fut<'_, ()> {
+    fn collect(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            self.agent()?.residences.storage().retire_root_objects_of(db.0).await?;
+            self.agent()?.residences.storage().collect_db(db.0).await?;
             Ok(())
         })
     }

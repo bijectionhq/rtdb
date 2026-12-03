@@ -42,6 +42,9 @@ pub enum ObligationReason {
     RetirementDeadline,
     /// The destroy time of the key of a custody group this database created and revoked, ahead of its legal deadline.
     CustodyDestroy,
+    /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
+    /// own by the holder that cut the root, never folded: the pending retirement records are what the pass reads.
+    Collect,
 }
 
 impl MultiDatabase {
