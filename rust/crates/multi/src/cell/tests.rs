@@ -127,6 +127,10 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _parent: ParentRoot) -> Fut<'_, ForkPoint> {
+        let parent = *self.window.lock();
+        born_child(&self.born, child, parent, window)
+    }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
@@ -1183,7 +1187,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
 }
 
 #[tokio::test]
-async fn an_awake_parent_parks_and_its_fork_child_is_adopted_on_a_fork_basis_naming_the_parked_root() {
+async fn an_awake_parent_forks_without_parking_and_its_child_names_the_root_the_parent_continues() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -1191,15 +1195,20 @@ async fn an_awake_parent_parks_and_its_fork_child_is_adopted_on_a_fork_basis_nam
     let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
     let parent = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
+    let awake = head(&x.log, parent).await;
+    let Head::Hot { genesis, .. } = &awake.head else { panic!("awake") };
+    let Predecessor::Root { digest, through, chain, .. } = &genesis.predecessor else { panic!("woken from a root") };
 
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
-    let Head::Cold { root, through, chain, .. } = head(&x.log, parent).await.head else { panic!("the parent parked to be forked") };
+    assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
+    assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
     let Head::Cold { basis: RootBasis::Fork { parent: named, prev }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
     assert_eq!(named.db.0, parent.0.as_u128());
-    assert_eq!((prev.root, prev.through, prev.chain), (rtdb_journal_logkeeper::log::root_digest(&root), through, chain),
-        "the basis names the parent's parked root by digest");
-    assert_eq!(*cut, through, "the child continues from the parent's root");
+    assert_eq!((prev.root, prev.through, prev.chain), (*digest, *through, *chain),
+        "the basis names the root the parent's head continues");
+    assert!(prev.leaves.is_empty());
+    assert_eq!(cut, through, "the child's log continues from that root");
     assert_eq!(born.version, HeadVersion(1));
 }
 

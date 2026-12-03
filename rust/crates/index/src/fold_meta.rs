@@ -526,6 +526,11 @@ pub struct FoldMeta {
     /// This database is the successor its parent was declared lost to: it serves only once the parent's checked `End` names it as its lost successor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     succeeds_loss: bool,
+    /// How far this database's application positions run ahead of its log's: a fork child cut at a parent root above
+    /// the one its log continues from numbers its own records after the inherited root, not after that log position.
+    /// Zero is not written, so it has one encoding.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    log_offset: u64,
     /// This incarnation's fork ancestors, parent first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
@@ -566,7 +571,7 @@ impl FoldMeta {
             lineage: LineageId(incarnation), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: false, log_offset: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -614,6 +619,15 @@ impl FoldMeta {
     /// The parent this database succeeds as a declared loss, if it is a loss successor.
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> {
         self.succeeds_loss.then(|| self.ancestors.first().map(|parent| parent.incarnation)).flatten()
+    }
+
+    /// How far this database's application positions run ahead of its log positions.
+    pub fn log_offset(&self) -> u64 { self.log_offset }
+
+    /// This fold, numbering application positions `offset` past log positions: a fork child's, set where it is born.
+    pub fn with_log_offset(mut self, offset: u64) -> Self {
+        self.log_offset = offset;
+        self
     }
 
     /// This fork child's fold, marked as the successor of its parent's declared loss.

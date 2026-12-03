@@ -12,10 +12,9 @@ use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
     log::{
-        CellId, DbId, EMPTY_CHAIN, Feed, Head, Log, Next, PoolId, Record, RootBasis, RootPrev, Versioned, WriterKey, db_ref,
+        CellId, DbId, Feed, Head, Log, Next, PoolId, Record, Versioned, WriterKey, db_ref,
         memory::MemoryLog,
         recording::{History, RecordingLog},
-        root_digest,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -102,24 +101,25 @@ impl LogCell {
 
     /// Creates `child` parked on `parent`'s root announced through `at` with top-page digest `root`, read as `cut`, one
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
-    /// a `RootBasis::Fork` cut at `at`.
-    /// `parent` may be awake, with no root Logkeeper's basis binds at `at`, so the basis is a stand-in: `parent`'s birth
-    /// root with `at` placeholder leaves on top, which Logkeeper's check of a fork's own chain admits as a cut at `at`.
+    /// a `RootBasis::Fork` naming the Logkeeper root `parent`'s head holds, when parked, or continues, when awake, which
+    /// has to be at or below `at`.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let parent_depth = super::roots::newest_cold(self.store.as_ref(), parent).await?.map_or(0, |root| root.depth());
-        let birth = self.store.get(&super::roots::root_key(parent, Lsn(0))?).await?;
-        let leaves = vec![[0; 32]; usize::try_from(at).map_err(|_| Anomaly::incorrect("rtdb.log-cell/fork-at", "The cut is past memory"))?];
-        let named = ParentRoot {
-            parent: self.parent_ref(parent),
-            prev: RootPrev { root: root_digest(&birth), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, leaves },
-            last_masking: Lsn(0),
+        let handle = self.handle(OBSERVER);
+        let head = self.head(parent).await?.head;
+        let named = match head.segment() {
+            Some(_) => ParentRoot::continued(self.parent_ref(parent), &handle, &head).await?,
+            None => ParentRoot::parked(self.parent_ref(parent), &head)?,
         };
+        if at < named.prev.through.0 {
+            return Err(Anomaly::incorrect("rtdb.log-cell/fork-at", "A fork inherits a root at or above the one its basis names"));
+        }
         let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot {
-            parent, at, root, parent_root: named.prev.root, last_masking: Lsn(0), cut, depth: parent_depth + 1,
-            window: super::roots::birth_window(window)?,
+            parent, at, root, parent_root: named.prev.root, log_through: named.prev.through, last_masking: named.last_masking,
+            cut, depth: parent_depth + 1, window: super::roots::birth_window(window)?,
         }))?;
         super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
-        named.adopt_child(&self.handle(OBSERVER), DbId(child), cold.root.clone()).await.map_err(log_anomaly)?;
+        named.adopt_child(&handle, DbId(child), cold.root.clone()).await.map_err(log_anomaly)?;
         Ok(cold)
     }
 

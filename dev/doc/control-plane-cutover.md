@@ -563,8 +563,9 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   finds the head and the name its earlier attempt made and finishes it. A planned head its timer already ended
   refuses `rtdb.multi/planned-ended`; that attempt made nothing, so the API plans a new id and drives once more.
 - **Fork at a position.** `ForkRequest.at` is a commit position. `Act::Fork.at_position` reaches the seam as
-  `ForkAt::Position`; the node forks from the root exact there (the head's after a flush, or a retained root) and
-  refuses `rtdb.multi/fork-position` (`Unsupported{fork.position}`) when none is, before the child exists.
+  `ForkAt::Position`; the node forks from the newest root that reaches the position (a retained root, or the head's
+  after a flush), read as of the system time of the batch there, and refuses `rtdb/history-window` below the parent's
+  restorable range, before the child exists.
 - **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
   `RestoreMark{cap, at}` (`rtdb_index::fold_meta::Restore{position, at}`), carried in `Acted.restored` to
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with

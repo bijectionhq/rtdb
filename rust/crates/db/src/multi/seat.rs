@@ -185,16 +185,16 @@ impl MultiDatabase {
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
-    /// - a fork child's `RootBasis::Fork` names the parent and the parent root its `ForkRoot` names
-    ///   ([`FORK_BASIS`]); the parent root, read from the store by that digest, is remembered for Logkeeper's
-    ///   `RootFetch`, and a read that fails only goes unremembered;
+    /// - a fork child's `RootBasis::Fork` names the parent, and the parent root its `ForkRoot` names at the `through`
+    ///   its log continues after ([`FORK_BASIS`]); the parent root, read from the store by that digest, is remembered
+    ///   for Logkeeper's `RootFetch`, and a read that fails only goes unremembered;
     /// - a cold re-root's `prev` names the root object it replaced ([`REROOT_ROOT`]), and its one leaf is the
     ///   `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only that the leaves fold
     ///   the previous chain onto the new one, so a re-root naming leaves of records its root does not hold would pass.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, prev }) => {
-                if Uuid::from_u128(parent.db.0) != fork.parent || prev.root != fork.parent_root {
+                if Uuid::from_u128(parent.db.0) != fork.parent || prev.root != fork.parent_root || prev.through != fork.log_through {
                     return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 let named = ParentRoot { parent: parent.clone(), prev: (**prev).clone(), last_masking: fork.last_masking };
@@ -216,7 +216,9 @@ impl MultiDatabase {
                         "The root a re-root replaced has been collected, so its digest goes unchecked"),
                     Err(error) => return Err(error.into()),
                 }
-                let leaf = super::restore::folded_restore_leaf(&self.state().transactions.head().meta, cold.through())?;
+                let state = self.state();
+                let at = state.coordinates.position(cold.through())?;
+                let leaf = super::restore::folded_restore_leaf(&state.transactions.head().meta, at)?;
                 if prev.leaves.as_slice() != std::slice::from_ref(&leaf) {
                     return Err(Anomaly::fault(REROOT_LEAVES, "A re-root's leaves are not the Restored record its root folded"));
                 }

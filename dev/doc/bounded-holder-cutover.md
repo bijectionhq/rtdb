@@ -446,9 +446,9 @@ Per table is enough: an erase names entities of particular tables, and a publica
 
 ### 11.2 Fork order (§7) and the collection race (§5, T4)
 
-A fork opens its edge in the parent's lineage manifest, `lineage/<parent>` in the domain store, by compare-and-swap, and only then reads its root: `MultiDatabase::cold_fork_point(parent_root, child, cap)` does both, so the order cannot be broken from outside.
-A child is cut at a parked root of its parent, which an awake parent cuts by parking first, and its head is adopted on Logkeeper's `RootBasis::Fork` naming that root.
-The parked root is cut through the parent's head, after a flush, so its system time reaches the fork's cap.
+A fork opens its edge in the parent's lineage manifest, `lineage/<parent>` in the domain store, by compare-and-swap, and only then reads its root: `MultiDatabase::fork_root(parent_root, child, from)` for an awake parent and `MultiDatabase::cold_fork_point(parent_root, child, from)` for a parked one do both, so the order cannot be broken from outside.
+A child inherits the parent's newest root whose system time reaches the cut, read as of the cut: a parked parent's root, or an awake parent's newest retained root, or else one its writer flushes through the head while it keeps writing.
+Its head is adopted on Logkeeper's `RootBasis::Fork` naming the parked root, or the root an awake parent's head continues.
 The lifecycle closes the edge once the child binds or aborts, and on a refused root; a disposal sweeps the manifest.
 Collection still walks every database's registered roots, a superset of the walk through edges §5 describes, so T4 holds with edges listed after the deletions are computed; a collector that walks only a database's family through its edges, for L9, is a later step.
 
@@ -497,7 +497,8 @@ The register of formats:
 | 26 | root objects and `Cold` root bytes in root format 5, which carry no log chain digest: a `Cold` head's chain and its Logkeeper `RootBasis` (`Segment`, `Reroot`, `Empty`) are the one copy, against which a root is checked by digest and position; a cold re-root names the leaf digests of the records it folds; Logkeeper log format 7 (`82749f98`), whose fence replies are signed by keepers' CA-bound identities; refused. |
 | 27 | erase selector records as one create-only object per issuer and key digest (`data/<domain>/erase-ledger/selectors/<issuer>/<sha256 of key>`) holding the selector's digest, where a directory of one empty object per digest stood; audit records (`data/<domain>/erase-ledger/audited/<issuer>/<position>/<sha256 of object key>`) naming each object an erase's audit read clean; refused. |
 | 28 | root objects and `Cold` root bytes in root format 6, whose `ForkRoot` names the parent root object's digest and the parent's last masking position at the cut; fork children adopted on Logkeeper's `RootBasis::Fork` at the parent root's `through`, whose own log continues the parent's positions from there rather than from one; refused. |
-| 29 | written: the `SketchesDropped` journal record (field 38), naming each table whose column sketches it drops by oid with the latest inherited erase time it covers; catalog page format 7, whose stats page records on each table the position and erase time of its last drop; stats pages a reader reads through their successor only once punctured. |
+| 29 | the `SketchesDropped` journal record (field 38), naming each table whose column sketches it drops by oid with the latest inherited erase time it covers; catalog page format 7, whose stats page records on each table the position and erase time of its last drop; stats pages a reader reads through their successor only once punctured; refused. |
+| 30 | written: root objects and `Cold` root bytes in root format 7, whose `ForkRoot` names the `through` of the parent root its head's `RootBasis::Fork` names, which may be below the root the child inherits; fold metadata carrying the offset from a fork child's log positions to its application positions. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

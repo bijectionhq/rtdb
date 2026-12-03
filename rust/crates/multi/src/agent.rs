@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, JobDispatcher, MultiDatabase, ParentRoot, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, ParentRoot, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
@@ -637,14 +637,11 @@ fn owed(due: Vec<rtdb_db::Due>) -> Vec<Owed> {
     due.into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
-/// A fork asked at a commit position lands exactly there, or is refused before its child exists.
-fn exact_fork(at: ForkAt, landed: u64) -> Result<()> {
+fn fork_from(at: ForkAt) -> ForkFrom {
     match at {
-        ForkAt::Position(position) if position != landed => Err(Anomaly::unsupported(
-            "rtdb.multi/fork-position",
-            format!("No root is exact at position {position} (the nearest is at {landed}); fork at a flushed position"),
-        ).with_context("feature", "fork.position".into())),
-        _ => Ok(()),
+        ForkAt::Head => ForkFrom::Head,
+        ForkAt::AsOf(micros) => ForkFrom::AsOf(Timestamp(micros)),
+        ForkAt::Position(position) => ForkFrom::Position(position),
     }
 }
 
@@ -727,9 +724,7 @@ impl Storage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
-            let as_of = match at { ForkAt::AsOf(micros) => Some(Timestamp(micros)), ForkAt::Head | ForkAt::Position(_) => None };
-            let point = database.cold_fork_point(&from, &child.to_string(), as_of).await?;
-            exact_fork(at, point.at)?;
+            let point = database.cold_fork_point(&from, &child.to_string(), fork_from(at)).await?;
             let cold = point.cold(&from, window.of(point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
@@ -740,8 +735,12 @@ impl Storage for NodeStorage {
 
     fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(Inc(lost.0)).await?;
-            let cold = database.fork_lost(&from, successor.0).await?;
+            let agent = self.agent()?;
+            let newest = agent.residences.newest_root(Inc(lost.0)).await?.ok_or_else(|| {
+                Anomaly::unsupported("rtdb/fork-unrooted", format!("{lost} has no root to continue from"))
+            })?;
+            let mut database = agent.residences.scratch(Inc(lost.0)).await?;
+            let cold = database.fork_lost(&from, &newest, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
     }
@@ -839,6 +838,20 @@ impl Writer for NodeWriter {
                 database.restore_to(Timestamp(as_of_micros), None).await?;
             }
             restore_mark(&database, before, as_of_micros).await
+        })
+    }
+
+    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, parent: ParentRoot) -> Fut<'_, ForkPoint> {
+        Box::pin(async move {
+            let mut database = self.serving.database().lock().await;
+            let point = database.fork_root(&parent, &child.to_string(), fork_from(at)).await?;
+            drop(database);
+            let cold = point.cold(&parent, window.of(point.window))?;
+            // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
+            // through here too.
+            let buffers = self.agent()?.residences.storage().buffers();
+            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            Ok(ForkPoint { fork_root: cold.root })
         })
     }
 

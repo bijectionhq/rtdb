@@ -10,8 +10,8 @@
 //! A birth root, an empty database's or a fork child's `ForkRoot`, is its root object at key position zero, written
 //! before its head exists: a failover's genesis walk names a root by digest alone, so the bytes of every root a head
 //! ever held have to be found by listing.
-//! A fork child's log continues its parent's positions: its `ForkRoot` is exact at the parent root's `through`, which
-//! the child's head adopts on Logkeeper's `RootBasis::Fork`.
+//! A fork child's log continues its parent's from the Logkeeper root its head's `RootBasis::Fork` names, at that root's
+//! `through`; the parent root it inherits may be newer, and the child's own records follow that one.
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -26,8 +26,9 @@ use uuid::Uuid;
 
 /// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut;
 /// format 2 no birth history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead;
-/// format 5 a fork root with neither the parent root's digest nor the last masking position at the cut.
-const FORMAT: u8 = 6;
+/// format 5 a fork root with neither the parent root's digest nor the last masking position at the cut; format 6 a fork
+/// root whose log continued from the root it inherits.
+const FORMAT: u8 = 7;
 
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
@@ -53,10 +54,12 @@ pub enum ForkCut {
     DeclaredLoss,
 }
 
-/// A fork child's root: `parent`'s announcement at `at` with top-page digest `root`, in the parent's root object whose
-/// [`root_digest`](rtdb_stream_journal::log::root_digest) is `parent_root`, the root the child head's
-/// `RootBasis::Fork` names as its `prev`.
-/// The parent's root is exact at `at`, so the child's log continues from `at` and `last_masking` is the parent's there.
+/// A fork child's root: `parent`'s announcement at `at` with top-page digest `root`, which the child inherits, read as of
+/// its `cut`.
+/// The child's log continues the parent's after `log_through`, from the parent root object whose
+/// [`root_digest`](rtdb_stream_journal::log::root_digest) is `parent_root`: the root the child head's `RootBasis::Fork`
+/// names as its `prev`, whose last masking position is `last_masking`. That is a root Logkeeper's basis checked, at or
+/// below `at`: a parked parent's root is both, an awake parent's flush root is not one Logkeeper can name yet.
 /// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
 /// creator chose; the parent's does not carry over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,7 @@ pub struct ForkRoot {
     pub at: u64,
     pub root: Digest,
     pub parent_root: Digest32,
+    pub log_through: Lsn,
     pub last_masking: Lsn,
     pub cut: ForkCut,
     pub depth: u32,
@@ -72,6 +76,8 @@ pub struct ForkRoot {
 }
 
 impl ForkRoot {
+    /// The parent system time the child reads its inherited root as of.
+    // TODO(lk-fork-cap): read the cap from the head's `RootBasis::Fork` once Logkeeper carries it there.
     pub fn cap(&self) -> Option<Timestamp> {
         match self.cut {
             ForkCut::AsOf(cap) => Some(cap),
@@ -147,7 +153,7 @@ impl ColdRoot {
     pub fn through(&self) -> Lsn {
         match self {
             Self::Empty { .. } => Lsn(0),
-            Self::Fork(fork) => Lsn(fork.at),
+            Self::Fork(fork) => fork.log_through,
             Self::Root(root) => root.through,
         }
     }
@@ -205,6 +211,7 @@ impl ColdRoot {
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
                 bytes.put_slice(&fork.parent_root);
+                bytes.put_u64(fork.log_through.0);
                 bytes.put_u64(fork.last_masking.0);
                 bytes.put_u32(fork.depth);
                 bytes.put_u64(window_micros(fork.window)?);
@@ -229,7 +236,7 @@ impl ColdRoot {
             EMPTY if bytes.remaining() == 8 => Ok(Self::Empty { window: decoded_window(bytes.get_u64())? }),
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 32 + 8 + 4 + 8 + 1 {
+                if bytes.remaining() < 16 + 8 + 32 + 32 + 8 + 8 + 4 + 8 + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
@@ -239,9 +246,10 @@ impl ColdRoot {
                 bytes.copy_to_slice(&mut root);
                 let mut parent_root = [0; 32];
                 bytes.copy_to_slice(&mut parent_root);
+                let log_through = Lsn(bytes.get_u64());
                 let last_masking = Lsn(bytes.get_u64());
-                if last_masking.0 > at {
-                    return Err(malformed("a fork root's last masking position is past its cut"));
+                if last_masking > log_through || log_through.0 > at {
+                    return Err(malformed("a fork root's log continues past the root it inherits"));
                 }
                 let depth = bytes.get_u32();
                 let window = decoded_window(bytes.get_u64())?;
@@ -251,7 +259,7 @@ impl ColdRoot {
                     (2, 0) => ForkCut::DeclaredLoss,
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, parent_root, last_masking, cut, depth, window }))
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, parent_root, log_through, last_masking, cut, depth, window }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -525,13 +533,13 @@ mod tests {
     fn cold_roots_round_trip_through_their_head_bytes() {
         let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], parent_root: [2; 32], last_masking: Lsn(6), cut: ForkCut::Head,
+            parent: Uuid::from_u128(2), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(6), cut: ForkCut::Head,
             depth: 4, window: DAY,
         };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
         assert_eq!((ColdRoot::Fork(fork).through(), ColdRoot::Fork(fork).last_masking()), (Lsn(7), Lsn(6)),
-            "a fork child's log continues from its parent's root");
+            "a fork child's log continues from the parent root its basis names");
         for cold in [ColdRoot::Empty { window: DAY }, root, ColdRoot::Fork(fork), as_of, loss] {
             let image = ColdImage::of(&cold).unwrap();
             assert_eq!(image.decode().unwrap(), cold);
@@ -625,7 +633,7 @@ mod tests {
     fn a_birth_root_stays_until_a_root_of_the_childs_own_is_at_or_below_its_floor() {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
-            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], last_masking: Lsn(0), cut: ForkCut::Head,
+            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::Head,
             depth: 1, window: DAY,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
@@ -639,7 +647,7 @@ mod tests {
     fn a_loss_successors_birth_root_is_never_retired() {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
-            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], last_masking: Lsn(0), cut: ForkCut::DeclaredLoss,
+            parent: Uuid::from_u128(1), at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::DeclaredLoss,
             depth: 1, window: DAY,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];

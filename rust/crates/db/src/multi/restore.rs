@@ -43,7 +43,7 @@ impl MultiDatabase {
     /// effect, and it holds the database for the whole restore, so no write interleaves with it. To park the database
     /// afterwards, the caller runs `restore_to`, then [`MultiDatabase::park_cold`], then [`MultiDatabase::seal_parked`].
     /// A parked database restores with [`MultiDatabase::restore_cold`] instead.
-    /// Refuses `rtdb/basis-retired` outside [`MultiDatabase::restorable_range`], `rtdb/restore-unflushed` (Busy)
+    /// Refuses `rtdb/history-window` below [`MultiDatabase::restorable_range`], `rtdb/restore-unflushed` (Busy)
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
@@ -109,7 +109,7 @@ impl MultiDatabase {
     /// A hot database restores with [`MultiDatabase::restore_to`] under its writer instead; this refuses
     /// `rtdb/restore-awake` (Conflict) on a head that is not `Cold`, and `rtdb/head-moved` when the head moved after it
     /// was read. A kept fork of the undone head is the control plane's to take first, from the same `Cold` root.
-    /// Refuses `rtdb/basis-retired` outside [`MultiDatabase::restorable_range`]; at or past the head's own time it
+    /// Refuses `rtdb/history-window` below [`MultiDatabase::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
     pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)> {
         Box::pin(async move {
@@ -127,8 +127,9 @@ impl MultiDatabase {
             };
             let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;
             self.install_committed(state);
-            if time < self.restorable_range().await?.from {
-                return Err(super::fork::basis_retired());
+            let from = self.restorable_range().await?.from;
+            if time < from {
+                return Err(super::fork::before_history(from));
             }
             let unchanged = Restored { cap: time, at: parked.announce.through.0, root: parked.announce.root, kept: None };
             let state = self.state();
@@ -183,12 +184,13 @@ impl MultiDatabase {
     }
 }
 
-/// The leaf digest of the `Restored` record a cold restore folded into a root exact at `through`, rebuilt from the newest
-/// restore `meta`, that root's fold, carries: the one leaf the re-root basis installing the root has to name.
-/// Refuses [`super::seat::REROOT_LEAVES`] when that restore's record is not at `through` or kept a fork, which a cold
+/// The leaf digest of the `Restored` record a cold restore folded into a root exact at application position `at`, rebuilt
+/// from the newest restore `meta`, that root's fold, carries: the one leaf the re-root basis installing the root has to
+/// name.
+/// Refuses [`super::seat::REROOT_LEAVES`] when that restore's record is not at `at` or kept a fork, which a cold
 /// restore never does.
-pub(super) fn folded_restore_leaf(meta: &rtdb_index::fold_meta::FoldMeta, through: rtdb_stream_journal::Lsn) -> Result<Digest32> {
-    let restore = meta.restores().last().filter(|restore| restore.at == through.0 && restore.kept.is_none())
+pub(super) fn folded_restore_leaf(meta: &rtdb_index::fold_meta::FoldMeta, at: u64) -> Result<Digest32> {
+    let restore = meta.restores().last().filter(|restore| restore.at == at && restore.kept.is_none())
         .ok_or_else(|| Anomaly::fault(super::seat::REROOT_LEAVES, "A re-root's root folds no Restored record at its position"))?;
     let record = Record::Restored { cap: restore.cap.0, position: restore.position, at: restore.through, root: restore.root, kept: None };
     Ok(leaf_digest(&LogRecord::masking(bytes::Bytes::from(record.encode()?))))

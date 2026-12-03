@@ -2717,7 +2717,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
 
     let cell = Cell::new();
     let fork = ForkRoot {
-        parent: DATABASE, at: 7, root: [1; 32], parent_root: [2; 32], last_masking: Lsn(0), cut: ForkCut::Head, depth: 1,
+        parent: DATABASE, at: 7, root: [1; 32], parent_root: [2; 32], log_through: Lsn(7), last_masking: Lsn(0), cut: ForkCut::Head, depth: 1,
         window: crate::DEFAULT_HISTORY_WINDOW,
     };
     let ordinary = ColdRoot::Fork(fork);

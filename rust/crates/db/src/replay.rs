@@ -17,18 +17,22 @@ use uuid::Uuid;
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
-/// Maps journal positions to application positions, which are the same: a fork child's log continues its parent's
-/// positions from the root it was cut at, so no database numbers its own records from one.
+/// Maps log positions to application positions, `offset` apart: a fork child's log continues its parent's from the
+/// Logkeeper root its basis names, while its own records follow the parent root it inherits, which may be newer
+/// ([`FoldMeta::log_offset`]).
 #[derive(Clone, Copy)]
-pub(crate) struct JournalCoordinates;
+pub(crate) struct JournalCoordinates {
+    pub(crate) offset: u64,
+}
 
 impl JournalCoordinates {
     pub(crate) fn position(self, lsn: Lsn) -> Result<u64> {
-        Ok(lsn.0)
+        self.offset.checked_add(lsn.0).ok_or_else(|| invalid("The journal position overflows the basis"))
     }
 
     pub(crate) fn lsn(self, position: u64) -> Result<Lsn> {
-        Ok(Lsn(position))
+        position.checked_sub(self.offset).map(Lsn)
+            .ok_or_else(|| invalid("The basis precedes the journal suffix"))
     }
 }
 
@@ -251,7 +255,7 @@ impl Committed {
     fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<Announced>) -> Self {
         let announces = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
-        let coordinates = JournalCoordinates;
+        let coordinates = JournalCoordinates { offset: head.meta.log_offset() };
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
@@ -308,9 +312,13 @@ impl Committed {
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap() };
                 let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                let offset = fork.at.checked_sub(fork.log_through.0)
+                    .ok_or_else(|| invalid("A fork root's log continues past the root it inherits"))?;
+                let mut meta = FoldMeta::clone(&head.meta).with_log_offset(offset);
                 if fork.cut == crate::ForkCut::DeclaredLoss {
-                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
+                    meta = meta.succeeding_loss();
                 }
+                head.meta = Arc::new(meta);
                 let mut state = Self::over(head, catalogs, next(cold.through())?, None);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
@@ -496,12 +504,12 @@ impl Committed {
             }),
             _ => None,
         });
-        // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
-        // after that root's position.
+        // A fork child with no root of its own opens from the parent root its first record pins: its own records follow
+        // that root's position, however far along its parent's log its own log starts.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
-            Some((first, Record::Forked { parent, at, root, cap })) if first == floor && Some(first.0) == at.checked_add(1) => {
-                Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
-            }
+            Some((first, Record::Forked { parent, at, root, cap })) if first == floor => at.checked_add(1)
+                .and_then(|position| position.checked_sub(first.0))
+                .map(|offset| (*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }, offset)),
             _ => None,
         };
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
@@ -514,8 +522,12 @@ impl Committed {
         let head = match (&root, forked) {
             (Some(root), _) => crate::head::open(root.root, &root.announce, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin))) => crate::head::open_fork(stream.database, parent, pin, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?,
+            (None, Some((parent, pin, offset))) => {
+                let mut head = crate::head::open_fork(stream.database, parent, pin, catalogs).await
+                    .map_err(|error| ReplayError::failed(error, None))?;
+                head.meta = Arc::new(FoldMeta::clone(&head.meta).with_log_offset(offset));
+                head
+            }
             (None, None) => crate::head::empty(stream.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);
@@ -742,7 +754,8 @@ impl Committed {
                     },
                     evidence: *root,
                 };
-                if self.root.is_some() || Some(lsn.0) != at.checked_add(1) || self.head.0.checked_add(1) != Some(lsn.0)
+                if self.root.is_some() || Some(self.coordinates.position(lsn)?) != at.checked_add(1)
+                    || self.head.0.checked_add(1) != Some(lsn.0)
                     || self.transactions.head().meta.edge() != Some(expected)
                 {
                     return Err(invalid("A fork child's basis is its first record"));

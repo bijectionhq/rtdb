@@ -726,27 +726,30 @@ impl CellLifecycle {
             self.clear(&timer).await;
             return Ok(Outcome::Created { db });
         }
-        // Steps 2 to 4: the edge before the root, the root covering the cut. A child is cut at a parked root of its
-        // parent, the only kind a `RootBasis::Fork` can name with no leaves, so an awake parent this node writes parks
-        // first.
+        // Steps 2 to 4: the edge before the root, the root reaching the cut. The child's basis names the parent's parked
+        // root, or the root an awake parent's head continues, whose writer keeps writing while it flushes the root the
+        // child inherits.
         let (parent_root, point) = {
             let turn = self.turn(parent_db);
             let _turn = turn.lock().await;
             let Some(current) = self.head(parent_db).await? else { return Err(unknown(parent)) };
-            let parked = match current.head {
+            match current.head {
                 Head::End { .. } => return Ok(Outcome::Gone),
                 Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
-                    let parked = self.park_locked(parent_db).await?;
-                    checked(self.own.as_ref(), &parked.head)?;
-                    parked.head
+                    let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
+                    let Some(awake) = self.head(parent_db).await? else { return Err(unknown(parent)) };
+                    let parent_root = ParentRoot::continued(self.db_ref(parent_db)?, self.own.as_ref(), &awake.head).await?;
+                    let point = writer.fork_root(db, from, window, parent_root.clone()).await?;
+                    (parent_root, point)
                 }
-                cold @ Head::Cold { .. } => cold,
-            };
-            let parent_root = ParentRoot::parked(self.db_ref(parent_db)?, &parked)?;
-            let point = self.storage.cold_fork_root(parent_db, parent_root.clone(), db, from, window).await?;
-            (parent_root, point)
+                cold @ Head::Cold { .. } => {
+                    let parent_root = ParentRoot::parked(self.db_ref(parent_db)?, &cold)?;
+                    let point = self.storage.cold_fork_root(parent_db, parent_root.clone(), db, from, window).await?;
+                    (parent_root, point)
+                }
+            }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
         let settled = self.settle_child(child, db, &parent_root, point.fork_root).await;
@@ -919,9 +922,9 @@ impl CellLifecycle {
 
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
     /// 1. the evidence that the lost keepers' instances are terminated;
-    /// 2. `D′` as a fork of `D` from the root `D`'s awake head continues (`Cold{ForkRoot}` cut `DeclaredLoss`, adopted on
-    ///    a `RootBasis::Fork` naming that root, held from service until step 3): its birth root and `D`'s lineage
-    ///    manifest are the loss link storage reads;
+    /// 2. `D′` as a fork of `D` inheriting its newest durable root (`Cold{ForkRoot}` cut `DeclaredLoss`, held from
+    ///    service until step 3), adopted on a `RootBasis::Fork` naming the root `D`'s awake head continues: its birth
+    ///    root and `D`'s lineage manifest are the loss link storage reads;
     /// 3. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
     /// 4. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
     ///
@@ -970,6 +973,7 @@ impl CellLifecycle {
         let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
         self.arm(&edge, Some(&db.to_string())).await?;
         // Step 2.
+        // TODO(lk-loss-basis): adopt `D′` on a `Lost` basis naming the durable root it inherits, once Logkeeper has one.
         let continued = ParentRoot::continued(self.db_ref(db)?, self.own.as_ref(), &Head::hot(genesis.clone())).await?;
         let point = self.storage.loss_successor_root(db, continued.clone(), successor).await?;
         continued.adopt_child(self.own.as_ref(), db_id(successor), point.fork_root).await.map_err(log_error)?;

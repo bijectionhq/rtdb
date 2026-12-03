@@ -7,7 +7,7 @@ use rtdb_stream_journal::log::{
 };
 
 use super::*;
-use crate::multi::{ColdParked, Won, fork::ParentRoot, roots::{ColdImage, ColdRoot}};
+use crate::multi::{ColdParked, Won, fork::{ForkFrom, ParentRoot}, roots::{ColdImage, ColdRoot}};
 
 const KEY: WriterKey = WriterKey([1; 32]);
 
@@ -205,7 +205,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 async fn fork_parked(cell: &Cell, handle: &MemoryLogHandle, parent: Uuid, sealed: &Versioned, child: Uuid) -> (ColdImage, Versioned) {
     let named = ParentRoot::parked(parent_ref(parent), &sealed.head).unwrap();
     let forked = cell.storage.scratch(parent).await.unwrap()
-        .fork_cold(&named, &child.to_string(), None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        .fork_cold(&named, &child.to_string(), ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
     let born = named.adopt_child(handle, DbId(child), forked.root.clone()).await.unwrap();
     (forked, born)
@@ -307,7 +307,7 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
 
     let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
     let forked = cell.storage.scratch(DATABASE).await.unwrap()
-        .fork_cold(&named, &CHILD.to_string(), None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        .fork_cold(&named, &CHILD.to_string(), ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
     let other = ParentRoot { prev: rtdb_stream_journal::log::RootPrev { root: [9; 32], ..named.prev.clone() }, ..named };
     other.adopt_child(&handle, DbId(CHILD), forked.root.clone()).await.unwrap();
@@ -385,7 +385,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         parent = child;
     }
     let named = ParentRoot::parked(parent_ref(parent), &sealed.head).unwrap();
-    let refused = cell.storage.scratch(parent).await.unwrap().fork_cold(&named, "ninth", None, crate::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
+    let refused = cell.storage.scratch(parent).await.unwrap().fork_cold(&named, "ninth", ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fork-depth");
 }
 
@@ -465,12 +465,16 @@ async fn a_loss_successor_carries_its_marker_and_its_loss_link() {
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
     assert_eq!(cell.storage.newest_root(DATABASE).await.unwrap(), Some(parked.cold.clone()));
-    let _awake = wake(&cell, &handle, sealed).await;
+    let mut awake = wake(&cell, &handle, sealed).await;
+    awake.transact(&put(2, 2, "flushed before the loss")).await.unwrap();
+    awake.flush().await.unwrap();
+    let newest = cell.storage.newest_root(DATABASE).await.unwrap().unwrap();
+    assert!(newest.through > parked.cold.through, "a flush root above the parked one");
     let lost = handle.head(db()).await.unwrap();
 
     let successor = Uuid::from_u128(0x3001);
     let named = ParentRoot::continued(parent_ref(DATABASE), &handle, &lost.head).await.unwrap();
-    let cold = cell.storage.scratch(DATABASE).await.unwrap().fork_lost(&named, successor).await.unwrap();
+    let cold = cell.storage.scratch(DATABASE).await.unwrap().fork_lost(&named, &newest, successor).await.unwrap();
     let born = named.adopt_child(&handle, DbId(successor), cold.root.clone()).await.unwrap();
     let (parent, prev) = fork_basis(&born.head);
     assert_eq!(parent, parent_ref(DATABASE));
@@ -481,7 +485,7 @@ async fn a_loss_successor_carries_its_marker_and_its_loss_link() {
     assert_eq!(woken.lost_parent(), Some(DATABASE));
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
         "the DeclaredLoss birth and the lineage manifest's child link the loss");
-    assert_eq!(super::visible_docs(&woken).await, 1);
+    assert_eq!(super::visible_docs(&woken).await, 2, "the successor inherits the newest durable root, not the parked one");
 }
 
 #[tokio::test]
@@ -533,15 +537,92 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
 
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
-    let point = parent.cold_fork_point(&named, "copy", Some(cut)).await.unwrap();
+    let point = parent.cold_fork_point(&named, "copy", ForkFrom::AsOf(cut)).await.unwrap();
     assert_eq!(point.cap, Some(cut));
-    assert_eq!(Lsn(point.at), named.cut().0, "the fork is cut at the parked root");
+    assert_eq!(Lsn(point.at), named.prev.through, "the fork inherits the parked root");
     let edges = crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap();
     assert_eq!(edges["copy"].roots, [(point.at, point.root)], "the edge records the root its fork read");
-    assert_eq!(parent.cold_fork_point(&named, "copy", Some(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
+    assert_eq!(parent.cold_fork_point(&named, "copy", ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
 
     parent.close_fork_edge("copy").await.unwrap();
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_awake_parents_fork_at_a_cut_in_its_unflushed_tail_flushes_without_parking_and_reads_the_parent_at_the_cut() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the cut")).await.unwrap();
+    let cut = writer.head().cut().system_time;
+    writer.transact(&put(2, 2, "after the cut")).await.unwrap();
+    let awake = handle.head(db()).await.unwrap();
+    let named = ParentRoot::continued(parent_ref(DATABASE), &handle, &awake.head).await.unwrap();
+
+    let point = writer.fork_root(&named, &CHILD.to_string(), ForkFrom::AsOf(cut)).await.unwrap();
+    assert_eq!(point.cap, Some(cut));
+    assert!(Lsn(point.at) > named.prev.through, "the child inherits a root flushed above the one its basis names");
+    assert_eq!(handle.head(db()).await.unwrap(), awake, "the parent kept its segment: nothing parked it");
+    writer.transact(&put(3, 3, "after the fork")).await.unwrap();
+
+    let forked = point.cold(&named, crate::DEFAULT_HISTORY_WINDOW).unwrap();
+    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    let born = named.adopt_child(&handle, DbId(CHILD), forked.root.clone()).await.unwrap();
+    assert_eq!(born.head.recorded(), named.prev.through, "the child's log continues after the root its basis names");
+    let mut child = wake_db(&cell, &handle, CHILD).await;
+    assert_eq!(super::visible_docs(&child).await, 1, "the child reads the parent as of the cut");
+    assert!(child.tx_status(&[1; 16]).await.is_ok() && child.tx_status(&[2; 16]).await.is_err());
+    child.transact(&put(4, 4, "the child's own")).await.unwrap();
+    assert_eq!(super::visible_docs(&child).await, 2);
+}
+
+#[tokio::test]
+async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or_below_the_cut() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.transact(&put(1, 1, "before the cut")).await.unwrap();
+    writer.flush().await.unwrap();
+    let cut = writer.head().cut().system_time;
+    writer.transact(&put(2, 2, "after the cut")).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.transact(&put(3, 3, "at the park")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    let sealed = writer.seal_parked(parked).await.unwrap();
+    let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
+
+    for (child, from) in [(CHILD, ForkFrom::AsOf(cut)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
+        let forked = cell.storage.scratch(DATABASE).await.unwrap()
+            .fork_cold(&named, &child.to_string(), from, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        crate::multi::roots::put_birth_root(cell.store.as_ref(), child, &forked).await.unwrap();
+        named.adopt_child(&handle, DbId(child), forked.root.clone()).await.unwrap();
+        let mut woken = wake_db(&cell, &handle, child).await;
+        assert_eq!(super::visible_docs(&woken).await, 1, "{from:?} reads the parked root as of the cut");
+        assert!(woken.tx_status(&[1; 16]).await.is_ok() && woken.tx_status(&[2; 16]).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.transact(&put(1, 1, "below the floor")).await.unwrap();
+    writer.flush().await.unwrap();
+    let cut = writer.head().cut().system_time;
+    cell.at(1_000_000);
+    writer.transact(&put(2, 2, "above it")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(writer.restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
+    let awake = handle.head(db()).await.unwrap();
+    let named = ParentRoot::continued(parent_ref(DATABASE), &handle, &awake.head).await.unwrap();
+
+    let refused = writer.fork_root(&named, &CHILD.to_string(), ForkFrom::AsOf(cut)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/history-window");
 }
 
 /// Parks a database holding one flushed row and one more, and returns its sealed head.
@@ -560,7 +641,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &MemoryLogHandle, sealed: &Vers
     let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
     let (forked, pass) = futures::join!(
-        parent.fork_cold(&named, &CHILD.to_string(), None, crate::DEFAULT_HISTORY_WINDOW),
+        parent.fork_cold(&named, &CHILD.to_string(), ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW),
         cell.storage.collect_db(DATABASE),
     );
     let forked = forked.unwrap();
@@ -797,7 +878,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     let named = ParentRoot::parked(parent_ref(DATABASE), &sealed.head).unwrap();
     let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
     for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
-        let refused = parent.fork_cold(&named, "child", None, window).await.unwrap_err();
+        let refused = parent.fork_cold(&named, "child", ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
     }
     assert!(!crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),

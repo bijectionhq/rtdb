@@ -17,7 +17,7 @@ pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
 pub use rtdb_stream_journal::JournalId;
-pub use multi::fork::{ForkPoint, ParentRoot, RestorableRange};
+pub use multi::fork::{ForkFrom, ForkPoint, ParentRoot, RestorableRange};
 pub use multi::parent_roots::{ParentLogs, ParentRoots};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_cold, newest_root, put_birth_root};
 pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, Won, checked_head, due::{Due, DueKind}};

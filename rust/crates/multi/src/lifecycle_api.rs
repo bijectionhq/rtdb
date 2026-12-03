@@ -431,7 +431,7 @@ impl LifecycleApi {
         };
         let acted = self.acts.act(&parent.pool, Some(parent.db), &act).await?;
         Ok(match self.answer(&parent.pool, &parent.name, Some((parent.db, &parent.named)), &acted).await? {
-            // The node forks exactly at the position or refuses `fork.position`, so the cut is the one asked.
+            // The node forks through the position, reading the parent as of its batch, so the cut is the one asked.
             Ok(Some(child)) => {
                 name_database(self.registers(), self.cell(), &parent.pool, child, &request.child_name).await?;
                 Ok(Done::Forked(proto::Forked {

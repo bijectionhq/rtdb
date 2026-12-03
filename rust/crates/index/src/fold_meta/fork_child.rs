@@ -42,6 +42,7 @@ impl FoldMeta {
             history_window_micros, // (1)
             fork_depth, // (1), one deeper
             succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
+            log_offset: _, // (2): the child's log is numbered where it is born
             ancestors: _, // (3)
             fork_pins: _, // (2)
             pins: _, // (2)
