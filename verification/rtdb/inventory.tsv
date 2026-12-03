@@ -608,8 +608,8 @@ verification/tla/ErasureCustody.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.E
 verification/tla/ErasureCustody.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/ExactMarkerSettlement.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
 verification/tla/ExactMarkerSettlement.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
-verification/tla/ExactRetirementRetry.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
-verification/tla/ExactRetirementRetry.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
+verification/tla/ExactRetirementRetry.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
+verification/tla/ExactRetirementRetry.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/ExactTemporalCut.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
 verification/tla/ExactTemporalCut.tla	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
 verification/tla/ExactTemporalCutBackdatedReach.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
@@ -1061,8 +1061,8 @@ verification/tla/ReferenceReadDisposal.cfg	-	tla	retire	r-w9-retire-docs	RTDB ke
 verification/tla/ReferenceReadDisposal.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/RenewedResidenceHold.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/RenewedResidenceHold.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/RepairAnchorRetention.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
-verification/tla/RepairAnchorRetention.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
+verification/tla/RepairAnchorRetention.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
+verification/tla/RepairAnchorRetention.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/RepairArchiveCustody.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/RepairArchiveCustody.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ReplaySourceHandoff.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
@@ -1088,8 +1088,8 @@ verification/tla/Resolution.cfg	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	desig
 verification/tla/Resolution.tla	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
 verification/tla/RetainedReleaseReceipt.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/RetainedReleaseReceipt.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/RetirementPublication.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
-verification/tla/RetirementPublication.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	active
+verification/tla/RetirementPublication.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
+verification/tla/RetirementPublication.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/S3KeyCustody.cfg	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/S3KeyCustody.tla	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active

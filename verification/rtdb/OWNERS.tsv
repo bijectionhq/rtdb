@@ -959,8 +959,6 @@ verification/tla/ErasureCustody.cfg	r-w7-erase
 verification/tla/ErasureCustody.tla	r-w7-erase
 verification/tla/ExactMarkerSettlement.cfg	r-w9-retire-docs
 verification/tla/ExactMarkerSettlement.tla	r-w9-retire-docs
-verification/tla/ExactRetirementRetry.cfg	r-w3-reclaim
-verification/tla/ExactRetirementRetry.tla	r-w3-reclaim
 verification/tla/ExactTemporalCut.cfg	r-w4-temporal
 verification/tla/ExactTemporalCut.tla	r-w4-temporal
 verification/tla/ExactTemporalCutBackdatedReach.cfg	r-w4-temporal
@@ -1077,8 +1075,6 @@ verification/tla/ReferenceReadDisposal.cfg	r-w9-retire-docs
 verification/tla/ReferenceReadDisposal.tla	r-w9-retire-docs
 verification/tla/RenewedResidenceHold.cfg	r-w9-retire-docs
 verification/tla/RenewedResidenceHold.tla	r-w9-retire-docs
-verification/tla/RepairAnchorRetention.cfg	r-w3-reclaim
-verification/tla/RepairAnchorRetention.tla	r-w3-reclaim
 verification/tla/RepairArchiveCustody.cfg	r-w9-retire-docs
 verification/tla/RepairArchiveCustody.tla	r-w9-retire-docs
 verification/tla/ReplaySourceHandoff.cfg	r-w9-retire-docs
@@ -1101,8 +1097,6 @@ verification/tla/Resolution.cfg	r-w1-log-link
 verification/tla/Resolution.tla	r-w1-log-link
 verification/tla/RetainedReleaseReceipt.cfg	r-w3-reclaim
 verification/tla/RetainedReleaseReceipt.tla	r-w3-reclaim
-verification/tla/RetirementPublication.cfg	r-w3-reclaim
-verification/tla/RetirementPublication.tla	r-w3-reclaim
 verification/tla/S3KeyCustody.cfg	r-w7-erase
 verification/tla/S3KeyCustody.tla	r-w7-erase
 verification/tla/SharedReferenceRevision.cfg	r-w3-reclaim

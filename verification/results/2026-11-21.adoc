@@ -2747,7 +2747,7 @@ The reachability check found a redundant removal completing after settlement wit
 Apalache 0.63.0 checked safety through ten transitions and reproduced the partial-inventory counterexample.
 Lean 4.36.0 checked four theorems for arbitrary keys and version identities, including idempotence and preservation of other versions.
 Removing the version clause or weakening the inventory premise broke its declared theorem.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/exact-retirement-formal-_0xdtvxt/`. link:../tla/ExactRetirementRetry.tla[Retry model] link:https://github.com/bijectionhq/rtdb/blob/ad130398c7bce8b32ad2f722529e0715a77f8907/verification/lean/ExactRetirementRetry.lean[Exact retirement laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/exact-retirement-formal-_0xdtvxt/`. link:https://github.com/bijectionhq/rtdb/blob/6e9d6182d7150cf95dab1f6b3a7a4ba6c233ae8b/verification/tla/ExactRetirementRetry.tla[Retry model] link:https://github.com/bijectionhq/rtdb/blob/ad130398c7bce8b32ad2f722529e0715a77f8907/verification/lean/ExactRetirementRetry.lean[Exact retirement laws]
 
 The native loopback test passed with the SDK request and listing response, and all four removal controls failed at their declared assertions.
 The existing observation replay also passed and rejected its invalid-identifier control.
