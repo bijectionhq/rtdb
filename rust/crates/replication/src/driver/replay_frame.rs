@@ -228,8 +228,12 @@ fn project_entry<V>(
             projected.intake = Some(intake);
             Ok((Entry::Batch(projected), Some(resume)))
         }
+        ChainedBody::Publication(_) => match project(frame)? {
+            entry @ Entry::Publish(_) => Ok((entry, None)),
+            _ => Err(regressed()),
+        },
         _ => match project(frame)? {
-            Entry::Claim(_) | Entry::Announce(_) => Err(regressed()),
+            Entry::Claim(_) | Entry::Announce(_) | Entry::Publish(_) => Err(regressed()),
             Entry::Batch(batch)
                 if batch
                     .intake
@@ -410,6 +414,49 @@ mod tests {
         };
         let (state, _) = step(state, &delivery).ok().unwrap();
         (state, fence)
+    }
+
+    #[test]
+    fn admission_only_projects_catalog_publications_from_publication_frames() {
+        use rtdb_format::log::proto;
+        use rtdb_types::{TableRef, kernel::Publication};
+
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let frame = ChainedReplicaFrame {
+            header: header(state.cursor()),
+            term: Term(1),
+            sequence: TermSequence(1),
+            body: ChainedBody::Publication(proto::Publication {
+                table: Some(proto::publication::Table {
+                    schema: Some("public".into()),
+                    name: Some("inventory".into()),
+                }),
+                base: Some(0),
+                ..Default::default()
+            }),
+        };
+        let published = Publication {
+            table: TableRef::new("public", "inventory"),
+            base: Pos(0),
+            inputs: vec![],
+            tail: None,
+            outputs: vec![],
+            drop_markers_below: None,
+            absorbs_erase: None,
+        };
+        assert!(project_entry(frame.clone(), project).is_err());
+        let (entry, resume) = project_entry(frame.clone(), |_| {
+            Ok(Entry::<()>::Publish(published.clone()))
+        })
+        .unwrap();
+        assert_eq!(entry, Entry::Publish(published.clone()));
+        assert!(resume.is_none());
+
+        let ordinary = ChainedReplicaFrame {
+            body: ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+            ..frame
+        };
+        assert!(project_entry(ordinary, |_| Ok(Entry::<()>::Publish(published))).is_err());
     }
 
     #[test]
