@@ -143,22 +143,26 @@ impl SourceAuthority {
 
     pub(crate) async fn open(&self, bytes: &[u8]) -> Result<Result<SourceRequest>> {
         let _memory;
-        let clear = if SealHeader::recognizes(bytes) {
-            let generation = self.generation.as_ref().ok_or_else(|| Anomaly::new(
-                rtdb_types::AnomalyCategory::Unavailable, "rtdb/source-admission-key", "Source generation authority is unavailable",
-            ))?;
-            _memory = generation.memory.reserve(bytes.len())?;
-            match generation.open(bytes).await {
-                Ok(clear) => clear,
-                Err(error) if matches!(error.code.as_str(), "rtdb/source-admission" | "rtdb.crypt/invalid-envelope") => return Ok(Err(invalid_source())),
-                Err(error) => return Err(error),
+        let clear = match (&self.generation, SealHeader::recognizes(bytes)) {
+            (Some(generation), true) => {
+                _memory = generation.memory.reserve(bytes.len())?;
+                match generation.open(bytes).await {
+                    Ok(clear) => clear,
+                    Err(error) if matches!(error.code.as_str(), "rtdb/source-admission" | "rtdb.crypt/invalid-envelope") => return Ok(Err(invalid_source())),
+                    Err(error) => return Err(error),
+                }
             }
-        } else {
-            if let Err(error) = SourceAdmissionKey::check_envelope(bytes) { return Ok(Err(error)); }
-            let key = self.key(false).await?;
-            match key.open(self.incarnation, bytes) {
-                Ok(clear) => clear,
-                Err(error) => return Ok(Err(error)),
+            (Some(_), false) => return Ok(Err(invalid_source())),
+            (None, true) => return Err(Anomaly::new(
+                rtdb_types::AnomalyCategory::Unavailable, "rtdb/source-admission-key", "Source generation authority is unavailable",
+            )),
+            (None, false) => {
+                if let Err(error) = SourceAdmissionKey::check_envelope(bytes) { return Ok(Err(error)); }
+                let key = self.key(false).await?;
+                match key.open(self.incarnation, bytes) {
+                    Ok(clear) => clear,
+                    Err(error) => return Ok(Err(error)),
+                }
             }
         };
         let request = (|| {
@@ -297,13 +301,24 @@ mod tests {
             .with_generation(authority.clone(), Arc::clone(&memory));
         let replayed = writer.open(&bytes).await.unwrap().unwrap();
         assert_eq!(replayed.transaction.canonical_request().unwrap(), canonical);
-        let other = SourceAuthority::new(store, [8; 16]).with_generation(authority, memory);
+        let other = SourceAuthority::new(Arc::clone(&store), [8; 16]).with_generation(authority, memory);
         assert!(matches!(other.open(&bytes).await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
 
         let mut changed = bytes.to_vec();
         let last = changed.len() - 1;
         changed[last] ^= 1;
         assert!(matches!(writer.open(&changed).await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
+
+        let compatibility_writer = SourceAuthority::new(store, database);
+        let bytes = compatibility_writer.seal(NativeRequest {
+            transaction: canonical.decode().unwrap(),
+            scope: None,
+            claims: VerifiedClaims::default(),
+            funding: None,
+        }).await.unwrap();
+        assert!(compatibility_writer.open(&bytes).await.unwrap().is_ok());
+        assert!(matches!(writer.open(&bytes).await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
+        assert!(writer.key.get().is_none());
     }
 
     #[tokio::test]

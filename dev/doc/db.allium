@@ -189,7 +189,8 @@
 -- Branch Transact submissions with operations append the canonical request and its authenticated admission context to the source log.
 -- The admission context preserves the receipt namespace, label scope, verified claims and any sealed custody request digest.
 -- A source with a generation authority seals new admission payloads under that generation and binds the seal to its database history and admission identity.
--- Nodes that submit or resolve branch requests share the database's source admission key through its private object store.
+-- Nodes using legacy source admission share the database's source admission key through its private object store.
+-- Nodes configured with a generation authority accept source admissions authenticated by that authority.
 -- The confirmed writer resolves source requests in source order and stamps the replica transaction decision with its own admission time.
 -- Each replica transaction decision carries the scoped key, canonical request and decided outcome with its effects.
 -- The canonical request is the request's deterministic binary encoding, and a decoder refuses bytes that do not re-encode to themselves.
