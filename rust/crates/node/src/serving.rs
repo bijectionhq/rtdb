@@ -71,7 +71,7 @@ pub struct QueryView {
     /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
     pub label_filter: Option<visibility::ScopedLabels>,
     pub key_generation: Option<u64>,
-    /// Held for as long as the view reads: a consumer that moves `snapshot` out ends the lease when the view drops.
+    /// A consumer that moves `snapshot` out of the view takes this with it: the lease ends when its last clone drops.
     pub root_lease: Option<RootLease>,
 }
 

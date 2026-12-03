@@ -17,8 +17,12 @@ pub trait RootLeases: Send + Sync {
     async fn end(&self, session: [u8; 16]) -> Result<()>;
 }
 
-/// Passive guard over one session's lease: renews it at half its length until dropped, then ends it.
-pub struct RootLease {
+/// Passive guard over one session's lease: renews it at half its length until its last clone drops, then ends it.
+/// Whatever outlives the read that took it — a moved-out snapshot, a result stream, a session capture — holds a clone.
+#[derive(Clone)]
+pub struct RootLease(Arc<Held>);
+
+struct Held {
     session: [u8; 16],
     leases: Arc<dyn RootLeases>,
     renewal: tokio::task::JoinHandle<()>,
@@ -42,13 +46,13 @@ impl RootLease {
                 }
             }
         });
-        Ok(Self { session, leases, renewal })
+        Ok(Self(Arc::new(Held { session, leases, renewal })))
     }
 
-    pub fn session(&self) -> [u8; 16] { self.session }
+    pub fn session(&self) -> [u8; 16] { self.0.session }
 }
 
-impl Drop for RootLease {
+impl Drop for Held {
     fn drop(&mut self) {
         self.renewal.abort();
         let (leases, session) = (Arc::clone(&self.leases), self.session);
