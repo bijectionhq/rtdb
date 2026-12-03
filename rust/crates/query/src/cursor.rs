@@ -334,6 +334,7 @@ impl PreparedQuery {
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, batching: Batching) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
         let context = context.reopen_sql_snapshot(&self.settings, rtdb_expr::Parameters::Values(&parameters)).await?;
+        let context = context.resident_for(&dependencies(&self.relation)).await?;
         self.check_dependencies(&context)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
             bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))?).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))
@@ -363,6 +364,7 @@ impl PreparedQuery {
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
         let context = context.reopen_sql_snapshot(&self.settings, parameters.evaluator()).await?;
+        let context = context.resident_for(&dependencies(&self.relation)).await?;
         self.require_read_admission(&context, parameters.evaluator())?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.evaluator()); }
         self.check_dependencies(&context)?;

@@ -37,6 +37,14 @@ async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_s
     Ok(admission.map(|admission| admission as Arc<dyn Send + Sync>))
 }
 
+/// Makes the tables one statement scans resident just before it executes, for a capture that holds its cut rather than a
+/// snapshot with every table already resident.
+#[async_trait::async_trait]
+pub trait StatementResidency: Send + Sync {
+    /// `database`'s partitions at the capture's cut, with `tables` resident.
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Vec<Snapshot>>;
+}
+
 #[derive(Clone, Debug)]
 pub struct OrderedIndexStorage {
     pub table: TableRef,
@@ -70,6 +78,7 @@ pub struct CatalogSnapshot {
     read_lease: Option<Arc<rtdb_storage::ReadLease>>,
     read_view: Arc<tokio::sync::OnceCell<Arc<rtdb_storage::HeldView>>>,
     delivery_owner: Option<(Arc<dyn Send + Sync>, std::time::Instant)>,
+    statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
 #[derive(Clone)]
@@ -103,7 +112,7 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.snapshot().partitions.len() != 1) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_residence: None, read_lease: None, read_view: Arc::default(), delivery_owner: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_residence: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
     }
     /// Enable explicit positional control history on a dedicated archive reader.
     pub fn with_archive_history(mut self) -> Self {
@@ -132,6 +141,11 @@ impl CatalogSnapshot {
     pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>, residence: Option<crate::FragmentResidence>) -> Self {
         self.fragmenter = fragmenter;
         self.fragment_residence = residence;
+        self
+    }
+    /// Each statement swaps in its own scanned tables' resident partitions from `residency` before it executes.
+    pub fn with_statement_residency(mut self, residency: Arc<dyn StatementResidency>) -> Self {
+        self.statement_residency = Some(residency);
         self
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
@@ -689,6 +703,32 @@ impl QueryContext {
             }
         }
         PlaintextView::track_protected_cut(view, lease)
+    }
+
+    /// This context with the stored tables in `scans` made resident by the catalog's statement residency, if it has one.
+    pub(crate) async fn resident_for(mut self: Arc<Self>, scans: &[&TableBinding]) -> Result<Arc<Self>> {
+        let Some(residency) = self.catalog.statement_residency.clone() else { return Ok(self); };
+        let mut tables: BTreeMap<&str, Vec<TableRef>> = BTreeMap::new();
+        for scan in scans {
+            let name = &scan.name;
+            if !self.catalog.databases.contains_key(&name.database)
+                || matches!(name.table.schema.as_str(), "xt" | "information_schema" | "pg_catalog") {
+                continue;
+            }
+            tables.entry(name.database.as_str()).or_default().push(name.table.clone());
+        }
+        if tables.is_empty() { return Ok(self); }
+        let mut resident = Vec::with_capacity(tables.len());
+        for (database, tables) in tables {
+            self.check_cancelled()?;
+            resident.push((database, residency.resident(database, &tables).await?));
+        }
+        let catalog = &mut Arc::make_mut(&mut self).catalog;
+        for (database, partitions) in resident {
+            if let Some(capture) = catalog.database_capture_mut(database) { capture.snapshot_mut().partitions = partitions; }
+        }
+        catalog.read_view = Arc::default();
+        Ok(self)
     }
 
     pub fn with_plaintext(mut self: Arc<Self>) -> Arc<Self> {
