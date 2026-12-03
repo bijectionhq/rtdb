@@ -183,7 +183,7 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     })
 }
 
-pub struct Candidate<'a, V> {
+pub struct Candidate<V> {
     pub evidence: Option<Evidence>,
     pub announce_at: u64,
     pub announced: ImageHeader,
@@ -291,14 +291,14 @@ pub enum VerifyImageError<E> {
 pub fn verify_image<C: Codec>(
     codec: &C,
     image: &C::Image,
-    candidate: Candidate<'_, <C::Machine as Machine>::Value>,
+    candidate: Candidate<<C::Machine as Machine>::Value>,
 ) -> Result<VerifiedCut<C::Machine>, VerifyImageError<C::Error>> {
     let decoded = codec.restore(image).map_err(VerifyImageError::Decode)?;
     verify_cut(candidate, decoded).map_err(VerifyImageError::Refused)
 }
 
 pub fn verify_cut<M: Machine>(
-    candidate: Candidate<'_, M::Value>,
+    candidate: Candidate<M::Value>,
     decoded: Decoded<M>,
 ) -> Result<VerifiedCut<M>, Refusal> {
     let suffix = candidate
