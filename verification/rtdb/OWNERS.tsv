@@ -1128,8 +1128,6 @@ verification/tla/TerminalRetirementAdmission.cfg	r-w9-retire-docs
 verification/tla/TerminalRetirementAdmission.tla	r-w9-retire-docs
 verification/tla/TombstoneDisposal.cfg	r-w9-retire-docs
 verification/tla/TombstoneDisposal.tla	r-w9-retire-docs
-verification/tla/TrieGcRetry.cfg	r-w3-reclaim
-verification/tla/TrieGcRetry.tla	r-w3-reclaim
 verification/tla/UnversionedRetirement.cfg	r-w3-reclaim
 verification/tla/UnversionedRetirement.tla	r-w3-reclaim
 verification/tla/WriterClockLease.cfg	r-w6-tenure

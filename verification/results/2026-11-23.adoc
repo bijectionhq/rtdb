@@ -115,7 +115,7 @@ The native control disables the idle retry and fails at the completion assertion
 
 The term supervisor signals native trie collection on entry and while idle when automatic collection is enabled.
 The retry period is the reader lease, bounded between 100 milliseconds and 60 seconds.
-The eight-state link:../tla/TrieGcRetry.tla[retry model] checks held-reader protection and progress for an installed receipt after the successor starts and the hold drains.
+The eight-state link:https://github.com/bijectionhq/rtdb/blob/10ab56c012d45747b050f662a77d6fb0f38f2c21/verification/tla/TrieGcRetry.tla[retry model] checks held-reader protection and progress for an installed receipt after the successor starts and the hold drains.
 Its liveness property assumes fair retry, collection and reaper actions.
 The controls reject release while held and the absence of an idle retry.
 A reachability case observes a completed successor retirement.
