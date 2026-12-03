@@ -66,18 +66,6 @@ pub fn valid_change(run: &SearchRun, root: &TermDirectoryRoot, replaces: Option<
 pub const RELEASE_KIND: &str = "term-directory-release";
 
 impl RetiredTermDirectory {
-    /// The record an `ArtefactsRemoved` carries to forget this retired directory once its pages are released.
-    pub fn to_release(&self) -> Result<ArtefactRecord> {
-        let root = self.root.as_ref().ok_or_else(|| invalid("Retired term directory has no root"))?;
-        Ok(ArtefactRecord {
-            kind: Some(RELEASE_KIND.into()),
-            definition_id: root.definition_id.clone(),
-            definition_version: root.definition_version,
-            stats: Some(self.encode_to_vec()),
-            ..Default::default()
-        })
-    }
-
     pub fn from_release(record: &ArtefactRecord) -> Result<Self> {
         let decoded = Self::decode(record.stats()).map_err(|_| invalid("Term directory release is not decodable"))?;
         let root = decoded.root.as_ref().ok_or_else(|| invalid("Retired term directory has no root"))?;

@@ -10,10 +10,10 @@ use crate::keys::TrieKey;
 use crate::log::proto::{ResolvedTx, Tx};
 
 /// A source record XTDB would otherwise skip or apply without the feature it carries:
-/// a native rtdb.v1 transaction, an artefact record, or a transaction with an RTDB-only field.
+/// a native rtdb.v1 transaction, or a transaction with an RTDB-only field.
 pub fn source_uses_extension(body: &SourceBody) -> bool {
     match body {
-        SourceBody::ServingTransact(_) | SourceBody::ArtefactsAdded(_) | SourceBody::ArtefactsRemoved(_) => true,
+        SourceBody::ServingTransact(_) => true,
         SourceBody::Tx(tx) => tx_uses_extension(tx),
         SourceBody::FlushBlock(_) | SourceBody::AttachDatabase(_) | SourceBody::DetachDatabase(_) => false,
     }
@@ -25,13 +25,13 @@ pub fn tx_uses_extension(tx: &Tx) -> bool {
         || tx.placed_attempt_seed.is_some() || tx.direct_placed_commit.is_some()
 }
 
-/// A replica record XTDB would otherwise skip or misapply: a table retirement, an artefact record,
+/// A replica record XTDB would otherwise skip or misapply: a table retirement,
 /// a resolved transaction or no-op carrying an RTDB-only field or writing an RTDB-only table,
 /// the deletion of a trie of a later naming epoch, of an RTDB-only table or of an L0 trie,
 /// or an offload bound to an object publication.
 pub fn replica_uses_extension(body: &ReplicaBody) -> bool {
     match body {
-        ReplicaBody::TablesRetired(_) | ReplicaBody::ArtefactsAdded(_) | ReplicaBody::ArtefactsRemoved(_) => true,
+        ReplicaBody::TablesRetired(_) => true,
         ReplicaBody::ResolvedTx(tx) => resolved_uses_extension(tx),
         ReplicaBody::NoOp(noop) => noop.placed_slot_reservation.is_some() || noop.serving_record.is_some(),
         ReplicaBody::TriesDeleted(deleted) => deleted.table_name.as_deref().is_some_and(rtdb_only_table)

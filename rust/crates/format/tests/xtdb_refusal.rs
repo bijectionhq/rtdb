@@ -124,10 +124,6 @@ fn oversized(edit: impl FnOnce(&mut pb::OversizedMessage)) -> ReplicaBody {
     ReplicaBody::OversizedMessage(message)
 }
 
-fn artefacts_added() -> pb::ArtefactsAdded {
-    pb::ArtefactsAdded { storage_version: Some(6), storage_epoch: Some(0), table_name: Some("public/docs".into()), ..Default::default() }
-}
-
 fn envelope(message: ReplicaBody) -> ReplicaEnvelope {
     ReplicaEnvelope { term: Term(3), term_sequence: Some(TermSequence(5)), message }
 }
@@ -135,8 +131,6 @@ fn envelope(message: ReplicaBody) -> ReplicaEnvelope {
 /// Replica records that use an RTDB-only feature, each with the fork field it exercises, if any.
 fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)> {
     vec![
-        (Some(("ReplicaLogMessage", 1000)), ReplicaBody::ArtefactsAdded(artefacts_added())),
-        (Some(("ReplicaLogMessage", 1001)), ReplicaBody::ArtefactsRemoved(pb::ArtefactsRemoved::default())),
         (Some(("ReplicaLogMessage", 1002)), ReplicaBody::TablesRetired(pb::TablesRetired { table_names: vec!["rtdb_owned_v1/docs".into()], as_of_micros: Some(7) })),
         (Some(("ResolvedTx", 1000)), resolved(|tx| tx.placed_attempt = Some(vec![1; 96].into()))),
         (Some(("ResolvedTx", 1002)), resolved(|tx| tx.search_delta = Some(vec![1].into()))),
@@ -161,8 +155,6 @@ fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)>
 fn extension_source_bodies() -> Vec<(Option<(&'static str, u32)>, SourceBody)> {
     let tx = || pb::Tx { tx_ops: Some(vec![1].into()), default_tz: Some("UTC".into()), ..Default::default() };
     vec![
-        (Some(("SourceLogMessage", 1000)), SourceBody::ArtefactsAdded(artefacts_added())),
-        (Some(("SourceLogMessage", 1001)), SourceBody::ArtefactsRemoved(pb::ArtefactsRemoved::default())),
         (Some(("SourceLogMessage", 1002)), SourceBody::ServingTransact(vec![9; 16].into())),
         (Some(("Tx", 1000)), SourceBody::Tx(pb::Tx { idempotency_guard: Some(pb::IdempotencyGuard { submitted_at_micros: Some(1), after_bootstrap: Some(false) }), ..tx() })),
         (Some(("Tx", 1001)), SourceBody::Tx(pb::Tx { replay_submission: Some(pb::ReplaySubmission::default()), ..tx() })),

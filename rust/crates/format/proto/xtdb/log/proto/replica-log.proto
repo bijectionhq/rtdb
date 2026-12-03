@@ -13,13 +13,12 @@ message ReplicaLogMessage {
         TriesDeleted tries_deleted = 6;
         OversizedMessage oversized_message = 8;
         // RTDB's fields are numbered from 1000; see log.proto.
-        ArtefactsAdded artefacts_added = 1000;
-        ArtefactsRemoved artefacts_removed = 1001;
         TablesRetired tables_retired = 1002;
     }
 
     // 2 to 4 were TriesAdded, BlockBoundary and BlockUploaded, retired with the block catalog.
-    reserved 2 to 4, 10 to 12;
+    // 1000 and 1001 were ArtefactsAdded and ArtefactsRemoved, retired with derived publication.
+    reserved 2 to 4, 10 to 12, 1000, 1001;
 
     // The recorded leader term used for read-side fencing.
     int64 term_id = 7;

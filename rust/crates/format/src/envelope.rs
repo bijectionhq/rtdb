@@ -40,7 +40,7 @@ impl SourceMessage {
         let mut cursor = 0;
         while cursor < payload.len() {
             let (field, wire, body) = wire_key(payload, cursor).map_err(invalid)?;
-            if matches!(field, 1 | 3 | 4 | SOURCE_TX | SOURCE_ARTEFACTS_ADDED | SOURCE_ARTEFACTS_REMOVED | SOURCE_SERVING_TRANSACT) {
+            if matches!(field, 1 | 3 | 4 | SOURCE_TX | SOURCE_SERVING_TRANSACT) {
                 if wire != 2 { return Err(invalid("Source message body must be length-delimited")); }
                 transaction = matches!(field, SOURCE_TX | SOURCE_SERVING_TRANSACT);
             }
@@ -97,8 +97,6 @@ impl SourceMessage {
 
 // `SourceLogMessage`'s oneof members in log.proto, beyond upstream's 1 to 4.
 const SOURCE_TX: u32 = 6;
-const SOURCE_ARTEFACTS_ADDED: u32 = 1000;
-const SOURCE_ARTEFACTS_REMOVED: u32 = 1001;
 const SOURCE_SERVING_TRANSACT: u32 = 1002;
 
 fn wire_varint(bytes: &mut &[u8]) -> Result<u64> {

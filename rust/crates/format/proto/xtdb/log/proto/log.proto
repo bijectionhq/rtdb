@@ -14,15 +14,14 @@ option java_multiple_files = true;
 message SourceLogMessage {
     // 5 was block_uploaded, only ever written by unreleased builds between 2.1 and 2.2.
     // 2 was tries_added, retired with the block catalog.
-    reserved 2, 5;
+    // 1000 and 1001 were artefacts_added and artefacts_removed, retired with derived publication.
+    reserved 2, 5, 1000, 1001;
 
     oneof message {
         FlushBlock flush_block = 1;
         AttachDatabase attach_database = 3;
         DetachDatabase detach_database = 4;
         Tx tx = 6;
-        ArtefactsAdded artefacts_added = 1000;
-        ArtefactsRemoved artefacts_removed = 1001;
         bytes serving_transact = 1002;
     }
 
@@ -237,11 +236,6 @@ enum ArtefactScope {
     PACK = 2;
 }
 
-message ArtefactEntry {
-    string trie_key = 1;
-    ArtefactRecord record = 2;
-}
-
 message EntityDirectoryRoot {
     bytes root = 1;
     int64 through_block = 2;
@@ -323,23 +317,6 @@ message RetiredSearchRun {
   bool abandoned = 3;
   bool released = 4;
     int64 settled_at_replica_msg_id = 5;
-}
-
-message ArtefactsAdded {
-    int32 storage_version = 1;
-    int32 storage_epoch = 2;
-    string table_name = 3;
-    repeated ArtefactEntry entries = 4;
-    int64 source_msg_id = 5;
-}
-
-// Artefact records to remove from their tries' entries; the artefact lane deletes their files once this is applied.
-message ArtefactsRemoved {
-    int32 storage_version = 1;
-    int32 storage_epoch = 2;
-    string table_name = 3;
-    repeated ArtefactEntry entries = 4;
-    int64 source_msg_id = 5;
 }
 
 message AttachDatabase {
