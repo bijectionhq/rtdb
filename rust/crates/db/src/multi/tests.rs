@@ -92,6 +92,7 @@ impl Cell {
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
             erasure_observer: Some(forced.clone()),
+            read_cache: None,
         };
         let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)

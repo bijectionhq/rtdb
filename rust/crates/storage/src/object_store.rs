@@ -59,6 +59,10 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     digest
 }
 
+pub(crate) fn digest_mismatch(key: &ObjectKey) -> Error {
+    Error::CorruptUnit { key: key.to_string(), reason: "the object does not match the digest its reader expects".into() }
+}
+
 pub(crate) fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
     let mut file = File::open(path).map_err(|error| Error::io(path, error))?;
     let mut context = ring::digest::Context::new(&ring::digest::SHA256);
@@ -480,6 +484,14 @@ pub trait ObjectStore: Send + Sync {
         Ok(self.retirement_version(key).await?.map(rtdb_types::PhysicalObjectPublication::Version))
     }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes>;
+    /// [`ObjectStore::get`] of an object whose bytes, as this store returns them, hash to `sha256`.
+    /// A store that reads through a cache discards a cached or peer-served copy that does not match and reads the
+    /// provider; only a read that names its digest may be served by a peer.
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> {
+        let bytes = self.get(key).await?;
+        if self::sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+        Ok(bytes)
+    }
     /// Reads without creating or trusting a node-local durable cache copy.
     /// Store wrappers must forward this request across any cache boundary.
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> { self.get(key).await }

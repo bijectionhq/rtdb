@@ -1,6 +1,8 @@
 //! A store whose units, the objects under `~objects/` and `catalog/`, are sealed under an incarnation's key generation.
 //! Reads open them by their header's generation; writes seal them under the generation the writer's handle names.
 //! Every other object passes through unchanged.
+//! With [`ReadTiers`], units are read through the node's disk cache and its zone's peers as stored, sealed; every other
+//! object is read from the provider alone.
 //!
 //! A unit is never offered as a local file (see `local_file`), so a scan reads its ranges through the store and opens
 //! only the frames it covers. A plaintext local copy held only while a root lease reaches it is a later step (DEC-E6).
@@ -17,33 +19,118 @@ use super::{
     unit_keys::UnitKeys,
 };
 use crate::{
-    Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::sha256,
-    reclaim::ledger::StoreLedgerRevision,
+    Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::{digest_mismatch, sha256},
+    read_tiers::ReadTiers, reclaim::ledger::StoreLedgerRevision,
 };
+
+/// The families of key a storage domain holds, by whether an object of one is sealed and whether a copy of it may
+/// be kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyFamily {
+    /// `~objects/`: data files and derived artefacts, create-only.
+    Object,
+    /// `catalog/`: catalog pages and roots, create-only.
+    CatalogPage,
+    /// `data/<domain>/erasures/`: erasure notices, create-only.
+    ErasureNotice,
+    /// `unit-keys/`: the wrapped unit keys, which erasure destroys.
+    UnitKey,
+    /// `roots/`: the root registry.
+    Registry,
+    /// `data/<domain>/ledger`: the key ledgers, their sessions and leases, and the ledger key.
+    Ledger,
+    /// Every other key: markers, collection candidates and the other control objects, which are rewritten or written
+    /// by compare-and-swap.
+    Control,
+}
+
+impl KeyFamily {
+    pub fn of(key: &ObjectKey) -> Self {
+        let key = key.as_str();
+        let (head, rest) = key.split_once('/').unwrap_or((key, ""));
+        match head {
+            "~objects" if !rest.is_empty() => Self::Object,
+            "catalog" if !rest.is_empty() => Self::CatalogPage,
+            "unit-keys" => Self::UnitKey,
+            "roots" => Self::Registry,
+            "data" => match rest.split_once('/') {
+                Some((_, path)) if path.starts_with("erasures/") => Self::ErasureNotice,
+                Some((_, path)) if path == "ledger" || path.starts_with("ledger/") => Self::Ledger,
+                _ => Self::Control,
+            },
+            _ => Self::Control,
+        }
+    }
+
+    /// Whether the family's objects are units, sealed under a key generation.
+    pub fn sealed(self) -> bool {
+        match self {
+            Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
+            Self::UnitKey | Self::Registry | Self::Ledger | Self::Control => false,
+        }
+    }
+
+    /// Whether a copy of one of the family's objects may be read from a disk cache or a zone peer: only an object
+    /// that never changes once written may.
+    pub fn cacheable(self) -> bool {
+        match self {
+            Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
+            Self::UnitKey | Self::Registry | Self::Ledger | Self::Control => false,
+        }
+    }
+}
 
 /// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys): a published
 /// object, a catalog page or an erasure notice.
-pub fn is_unit(key: &ObjectKey) -> bool {
-    let key = key.as_str();
-    key.starts_with("~objects/")
-        || key.starts_with("catalog/")
-        || key
-            .strip_prefix("data/")
-            .and_then(|path| path.split_once('/'))
-            .is_some_and(|(_, path)| path.starts_with("erasures/"))
-}
+pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).sealed() }
+
+/// What a cached or peer-served copy opened to.
+enum Opened { Verified(Bytes), Mismatched }
 
 #[derive(Clone)]
 pub struct UnitStore {
     inner: Arc<dyn ObjectStore>,
     keys: Arc<UnitKeys>,
     sealing: Option<KeyName>,
+    tiers: Option<Arc<ReadTiers>>,
 }
 
 impl UnitStore {
     /// A store that opens units and refuses to write one.
     pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeys>) -> Self {
-        Self { inner, keys, sealing: None }
+        Self { inner, keys, sealing: None, tiers: None }
+    }
+
+    /// The same store, reading its units through `tiers`, which read `inner`.
+    pub fn with_read_tiers(self, tiers: Arc<ReadTiers>) -> Self {
+        Self { tiers: Some(tiers), ..self }
+    }
+
+    /// The tiers `key` is read through, when it may be read from a copy.
+    fn tiers(&self, key: &ObjectKey) -> Option<&Arc<ReadTiers>> {
+        self.tiers.as_ref().filter(|_| KeyFamily::of(key).cacheable())
+    }
+
+    /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
+    /// served does not open. An erased generation is refused whichever copy is read.
+    async fn tiered<'a, T, F, R>(&'a self, key: &'a ObjectKey, read: F) -> Result<T>
+    where F: Fn(&'a Arc<dyn ObjectStore>) -> R, R: std::future::Future<Output = Result<T>> {
+        let Some(tiers) = self.tiers(key) else { return read(&self.inner).await };
+        match read(tiers.store()).await {
+            Err(Error::CorruptUnit { .. }) => {
+                tiers.forget(key);
+                read(&self.inner).await
+            }
+            result => result,
+        }
+    }
+
+    async fn opened(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<Opened> {
+        match self.open(key, sealed).await {
+            Ok(plaintext) if sha256(&plaintext) == *expected => Ok(Opened::Verified(plaintext)),
+            Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(Opened::Mismatched),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn keys(&self) -> &Arc<UnitKeys> {
@@ -72,8 +159,8 @@ impl UnitStore {
         unit::open(&unit_key, key, sealed)
     }
 
-    async fn header(&self, key: &ObjectKey) -> Result<UnitHeader> {
-        UnitHeader::parse(key, &self.inner.get_range(key, 0..HEADER_BYTES as u64).await?)
+    async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
+        UnitHeader::parse(key, &store.get_range(key, 0..HEADER_BYTES as u64).await?)
     }
 
     /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or generation.
@@ -91,7 +178,8 @@ impl UnitStore {
 impl ObjectStore for UnitStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !is_unit(key) { return self.inner.head(key).await; }
-        Ok(StoredObject { key: key.clone(), size: self.header(key).await?.length })
+        let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.length) }).await?;
+        Ok(StoredObject { key: key.clone(), size: length })
     }
 
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
@@ -100,9 +188,42 @@ impl ObjectStore for UnitStore {
     }
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        let bytes = self.inner.get(key).await?;
-        if !is_unit(key) { return Ok(bytes); }
-        self.open(key, &bytes).await
+        if !is_unit(key) { return self.inner.get(key).await; }
+        self.tiered(key, move |store| async move { self.open(key, &store.get(key).await?).await }).await
+    }
+
+    /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
+    /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
+    async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
+        if !is_unit(key) { return self.inner.get_expecting(key, expected).await; }
+        if let Some(tiers) = self.tiers(key) {
+            if let Some(sealed) = tiers.local(key) {
+                match self.opened(key, &sealed, expected).await? {
+                    Opened::Verified(plaintext) => return Ok(plaintext),
+                    Opened::Mismatched => tiers.forget(key),
+                }
+            }
+            if tiers.consults_peers() {
+                let size = self.inner.head(key).await?.size;
+                if let Some(sealed) = tiers.peer(key, size).await {
+                    match self.opened(key, &sealed, expected).await {
+                        Ok(Opened::Verified(plaintext)) => {
+                            tiers.keep(key, &sealed);
+                            return Ok(plaintext);
+                        }
+                        _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
+                    }
+                }
+            }
+            match self.opened(key, &tiers.store().get(key).await?, expected).await? {
+                Opened::Verified(plaintext) => return Ok(plaintext),
+                Opened::Mismatched => tiers.forget(key),
+            }
+        }
+        match self.opened(key, &self.inner.get(key).await?, expected).await? {
+            Opened::Verified(plaintext) => Ok(plaintext),
+            Opened::Mismatched => Err(digest_mismatch(key)),
+        }
     }
 
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
@@ -113,12 +234,15 @@ impl ObjectStore for UnitStore {
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_range(key, range).await; }
-        let header = self.header(key).await?;
-        let frames = header.covering(key, &range)?;
-        if frames.is_empty() { return Ok(Bytes::new()); }
-        let unit_key = self.unit_key(key, header.key).await?;
-        let sealed = self.inner.get_range(key, header.physical(&frames)).await?;
-        unit::open_range(&unit_key, key, &header, range, &sealed)
+        let range = &range;
+        self.tiered(key, move |store| async move {
+            let header = Self::header(store, key).await?;
+            let frames = header.covering(key, range)?;
+            if frames.is_empty() { return Ok(Bytes::new()); }
+            let unit_key = self.unit_key(key, header.key).await?;
+            let sealed = store.get_range(key, header.physical(&frames)).await?;
+            unit::open_range(&unit_key, key, &header, range.clone(), &sealed)
+        }).await
     }
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
@@ -187,7 +311,11 @@ impl ObjectStore for UnitStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        self.inner.delete(key).await
+        let tiers = self.tiers(key);
+        if let Some(tiers) = tiers { tiers.forget(key); }
+        self.inner.delete(key).await?;
+        if let Some(tiers) = tiers { tiers.forget(key); }
+        Ok(())
     }
 }
 

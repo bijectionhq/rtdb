@@ -1144,10 +1144,9 @@ fn delta_page<T: for<'de> Deserialize<'de>>(
     decode(bytes).map(Some)
 }
 
+/// A page by the digest its parent records, which lets the store read it from a zone peer and verify any copy.
 async fn fetch(store: &Arc<dyn ObjectStore>, page: PageRef) -> Result<Bytes> {
-    let bytes = store.get(&stored_key(page)?).await?;
-    if sha256(&bytes) != page.digest { return Err(corrupt("A catalog page does not match the digest its parent records")); }
-    Ok(bytes)
+    Ok(store.get_expecting(&stored_key(page)?, &page.digest).await?)
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Bytes> {

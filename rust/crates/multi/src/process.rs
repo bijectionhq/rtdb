@@ -99,7 +99,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // `ErasureObserver` (the metric `Node::metrics_provider` publishes).
     let residences = match crate::application::residences(
         &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, Arc::clone(&settings.table),
-        server.node().erasure_observer(),
+        server.node().erasure_observer(), server.disk_cache(),
     ).await {
         Ok(residences) => residences,
         Err(error) => {

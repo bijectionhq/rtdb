@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
+use rtdb_storage::{read_tiers::ReadTiers, reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -60,6 +60,9 @@ pub struct DomainOptions {
     /// Told of each incarnation a holder's erasure deadline leaves unreadable; scratch readers and workers never destroy
     /// a generation, so they need none.
     pub erasure_observer: Option<Arc<dyn crate::ErasureObserver>>,
+    /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
+    /// zone's peers it consults; `None` reads every object from the provider.
+    pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
 }
 
 /// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
@@ -114,7 +117,14 @@ impl DomainStorage {
                 "retired_generation_grace must be at least collection_grace"));
         }
         let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
-        let units = UnitStore::new(store, unit_keys);
+        let units = UnitStore::new(Arc::clone(&store), unit_keys);
+        let units = match &options.read_cache {
+            Some(cache) => {
+                let namespace = ObjectKey::new(format!("domain/{}", domain.as_str()))?;
+                units.with_read_tiers(Arc::new(ReadTiers::new(Arc::clone(cache), namespace, store)?))
+            }
+            None => units,
+        };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
         Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None })

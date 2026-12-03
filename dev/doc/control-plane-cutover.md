@@ -231,8 +231,9 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
   `peerCache.enabled: false` leaves a process out entirely: it neither asks peers nor serves them, and it advertises no `peer_cache`.
   The worker now takes `--cache PATH` (1 GiB when the configuration names no `diskCache`). It opens the cache itself and closes it after its listeners stop.
 - **Terraform.** `multi_network.tf` adds `aws_vpc_security_group_ingress_rule.multi_peer_cache` on port 3003, one rule for each (listener, source) pair of `node` and `worker`, so traffic is allowed in both directions and from no other group. `multi.tf` maps the port on both task definitions, passes `--peer-cache-port`, and gives workers `--cache`. `terraform fmt` and `validate` pass on a scratch copy (validated through a wrapper root module, because the module declares `aws.replica`).
-- **Gap: nothing reads domain objects through the disk cache.** `rtdb_server::multi::domain_storage` opens the domain's S3 store directly. `DomainStorage` and worker jobs never consult `DiskCache`. So today the peer cache serves only what the node's configured-remote paths put in its disk cache, and a worker's cache stays empty.
-  The peer cache pays off for the multi path only once storage reads the domain's objects through the disk cache (`DomainOptions` taking it). That is a storage change.
+- **Domain reads go through the disk cache.** `domain_storage` and `observed_domain_storage` take `cache: Option<&Arc<DiskCache>>` and pass it as `DomainOptions::read_cache`.
+  The node passes `server.disk_cache()`, and the worker passes the cache its `--cache` opens before it builds its job service. The reconcile drill's scratch residences pass `None`.
+  The domain's units (data files, artefacts, catalog pages and roots, erasure notices) are read from that cache, then from the zone peer it consults, then from S3. Every other key family is read from S3 alone (`KeyFamily`, `rtdb_storage::read_tiers`).
 
 ### Placement gaps
 

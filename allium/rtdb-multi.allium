@@ -554,6 +554,17 @@ contract HostedMulti {
         -- Peers exchange sealed envelopes over mutually authenticated TLS between zone members, so a peer holds no keys and sees no plaintext.
         -- Peer requests in flight are bounded in number and bytes and charged to the requesting node's memory budget.
 
+    @invariant DomainReadTiers
+        -- A storage domain's nodes and worker jobs read its immutable objects through three tiers: the node's or worker's own disk cache, then the zone peer the object's rank prefers, then the provider.
+        -- The immutable objects are data files and derived artefacts, catalog pages and roots, and erasure notices.
+        -- The registry, key ledgers with their sessions and leases, unit keys, markers and every object read by compare-and-swap or conditional read are read from the provider alone and never kept.
+        -- Every key family is classified as one or the other, and a family no classification names is read from the provider alone.
+        -- A whole-object read names the digest its reader expects, from the catalog entry or the page's parent, and a copy is used only if it opens to that digest; a local copy that does not is dropped, and a peer's copy that does not is never kept.
+        -- An object read with no expected digest may come from the local cache, but never from a peer.
+        -- Copies are kept as stored, sealed under their unit's key generation, so a copy opens only while its generation does, and an erased generation's copies are unreadable wherever they are.
+        -- Collection and disposal drop the node's local copy of each object they delete, best-effort, since a surviving copy is only bytes under a dead key.
+        -- The cache's bytes come from the node's or worker's memory budget and disk configuration.
+
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.

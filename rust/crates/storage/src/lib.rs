@@ -12,6 +12,7 @@ pub mod pack;
 pub mod peer_cache;
 pub mod read_lease;
 pub mod reclaim;
+pub mod read_tiers;
 pub mod release;
 pub mod sealing;
 mod local_catalog;

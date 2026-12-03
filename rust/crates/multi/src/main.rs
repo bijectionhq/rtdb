@@ -191,23 +191,26 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     let listening = listener.local_addr().map_err(io)?;
     let addr = process::advertised(listening, arguments.optional("advertise-host"))?;
     let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
-    let jobs = rtdb_multi::application::jobs(&configuration, &identity, &memory).await?;
+    // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
+    // zone's peers read it over mTLS.
+    let disk = match &configuration.disk_cache {
+        Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
+        None => None,
+    };
+    let jobs = rtdb_multi::application::jobs(&configuration, &identity, &memory, disk.as_ref()).await?;
     let zone = arguments.optional("zone").unwrap_or("local").to_owned();
     let cancellation = cancel_on_signal();
-    // The worker's disk cache: its lifetime orders the worker in `rank`, and the zone's peers read it over mTLS.
     let mut peer_tasks = tokio::task::JoinSet::new();
-    let (mut cache, mut peer_cache, mut disk) = (None, None, None);
-    if let Some(settings) = &configuration.disk_cache {
-        let opened = DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?;
+    let (mut cache, mut peer_cache) = (None, None);
+    if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
         cache = Some(lifetime.hyphenated().to_string());
         let peer = zone_peers::PeerCache {
             identity: &identity, table: Arc::clone(&table), domain: jobs.domain(), zone: zone.clone(),
-            settings: &configuration.peer_cache, cache: Arc::clone(&opened), lifetime, memory: &memory,
+            settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
             bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
         };
         peer_cache = zone_peers::join(peer, cancellation.clone(), &mut peer_tasks).await?;
-        disk = Some(opened);
     }
     let settings = WorkerSettings {
         identity, table, jobs, listener, addr, zone,

@@ -9,7 +9,7 @@ mod storage {
 
     use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
-    use rtdb_storage::{IoRegion, ObjectKey};
+    use rtdb_storage::{IoRegion, ObjectKey, disk_cache::DiskCache};
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
 
     use crate::config::NodeConfiguration;
@@ -21,25 +21,27 @@ mod storage {
     const BUFFER_BYTES: usize = 256 << 20;
 
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
-    /// Its databases charge their memory to a scope of the node's `memory`.
+    /// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
+    /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from S3.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
-        open(configuration, scope, stamps, memory, None).await
+        open(configuration, scope, stamps, memory, None, cache).await
     }
 
     /// [`domain_storage`] for a node whose holders destroy key generations, telling `erasure_observer` (the serving
     /// node's `Node::erasure_observer`) of each incarnation an erasure deadline leaves unreadable.
     pub async fn observed_domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
-        erasure_observer: Arc<dyn ErasureObserver>,
+        erasure_observer: Arc<dyn ErasureObserver>, cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
-        open(configuration, scope, stamps, memory, Some(erasure_observer)).await
+        open(configuration, scope, stamps, memory, Some(erasure_observer), cache).await
     }
 
     async fn open(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
-        erasure_observer: Option<Arc<dyn ErasureObserver>>,
+        erasure_observer: Option<Arc<dyn ErasureObserver>>, cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -66,6 +68,7 @@ mod storage {
             retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
             erasure_observer,
+            read_cache: cache.cloned(),
         };
         DomainStorage::new(domain, store, Arc::new(keys), options)
     }

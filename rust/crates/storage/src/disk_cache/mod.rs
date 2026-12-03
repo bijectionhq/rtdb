@@ -319,6 +319,39 @@ impl DiskCache {
         ReadReservation::new(length, charge).finish(Bytes::from(output)).ok()
     }
 
+    /// Whether a miss may ask the zone's peers.
+    pub(crate) fn consults_peers(&self) -> bool { self.peers.get().is_some() }
+
+    /// The whole cached object `key`, when this cache holds all of it. Never waits on or starts a fetch.
+    pub(crate) fn cached_object(&self, key: &ObjectKey) -> Option<RetainedBytes> {
+        let size = self.keeping.as_ref()?.shared.index.lock().known_size(key)?;
+        self.cached(key, 0..size)
+    }
+
+    /// The whole object `key` of `size` bytes from the zone peer its rank prefers, unverified; `None` wherever the
+    /// cache consults no peers or the peer does not answer all of it.
+    pub(crate) async fn peer_object(&self, key: &ObjectKey, size: u64) -> Option<Bytes> {
+        let peers = self.peers.get()?;
+        let answer = self.cancellation.run_until_cancelled(peers.fetch(key, 0..size)).await.flatten()?;
+        Some(answer.bytes.clone())
+    }
+
+    /// Keeps `bytes`, the whole object `key` its caller has verified, as far as the write buffer allows.
+    pub(crate) fn keep_object(&self, key: &ObjectKey, bytes: &Bytes) {
+        let Some(keeping) = &self.keeping else { return };
+        let size = bytes.len() as u64;
+        let mut claims = Claims::new(&keeping.shared, key);
+        let pieces = keeping.shared.index.lock().plan(key, size, 0..size, 0..size, &claims.mine, &mut claims.claimed);
+        for piece in pieces {
+            let Piece::Fetch(blocks) = piece else { continue };
+            let length = (blocks.end - blocks.start) as usize;
+            let Ok(reservation) = self.reserve(length) else { return };
+            let Ok(extent) = ReadReservation::new(length, reservation).finish(bytes.slice(blocks.start as usize..blocks.end as usize)) else { return };
+            self.keep(keeping, key, blocks.start, extent, &claims.mine);
+        }
+        claims.completed();
+    }
+
     /// The size of an object: from the index, or else from the provider.
     /// A ranged provider is asked for the object's last extent, which answers the size and keeps the footer readers fetch next.
     async fn size(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {

@@ -12,6 +12,7 @@ use rtdb_directory::{Domain, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
+use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{MemoryBudget, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -31,11 +32,11 @@ use crate::worker::JobService;
 /// keep `domain_storage`, with neither.
 pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>,
-    table: Arc<dyn Table>, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>,
+    table: Arc<dyn Table>, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>, cache: Option<&Arc<DiskCache>>,
 ) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
     let waker = crate::waker::PoolWaker::new(identity, table, keepers.clone())?;
-    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer)
+    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer, cache)
         .await?
         .with_waker(waker);
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
@@ -45,16 +46,19 @@ pub async fn residences(
 /// The reconciler has no keepers handle of its own, so its scratch installs
 /// read the archive through storage and never reach a keeper.
 pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory, None).await?;
     Ok(Arc::new(DomainResidences { storage, keepers: None, signer: None }))
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
 /// worker's verified listener. Only `node` certificates of the cell may send
 /// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
-/// domain's nodes do (`agent::collect`).
-pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
+/// domain's nodes do (`agent::collect`). With `cache`, the worker's own disk cache, jobs read their inputs through it
+/// and the zone's peers.
+pub async fn jobs(
+    configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>,
+) -> Result<Arc<dyn JobService>> {
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory, cache).await?;
     Ok(Arc::new(Jobs { storage }))
 }
 
