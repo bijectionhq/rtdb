@@ -12,9 +12,9 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
-use rtdb_format::{catalog::TableEntry, keys::TableSlug};
+use rtdb_format::{catalog::TableEntry, keys::TableSlug, log::proto::publication};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_trie::metadata::{ClassMask, FileClass, FileMeta, select_point};
+use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
     Anomaly, Iid, Result, TableRef,
     kernel::{Digest, Incarnation, ObjectName, ObjectRef, Pos, Publication},
@@ -22,7 +22,7 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, TableCat};
+use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat};
 use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
@@ -113,11 +113,20 @@ pub struct BoundedCatalog {
 pub struct TableTries {
     table: TableRef,
     files: Vec<FileMeta>,
+    /// The descriptor each of `files` was published with, in the same order.
+    descriptors: Vec<Arc<publication::File>>,
 }
 
 impl TableTries {
+    fn of(table: &TableRef, body: Option<&TableBody>) -> Self {
+        let live = || body.into_iter().flat_map(|body| body.cat.live_files());
+        Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
+            descriptors: live().map(|file| Arc::clone(file.descriptor())).collect() }
+    }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn files(&self) -> &[FileMeta] { &self.files }
+    /// The descriptor of each of [`TableTries::files`], in the same order.
+    pub fn descriptors(&self) -> &[Arc<publication::File>] { &self.descriptors }
     /// The files a point read of `iid` probes under `class`.
     pub fn select_point(&self, iid: Iid, class: ClassMask) -> Vec<&FileMeta> { select_point(&self.files, iid, class) }
 }
@@ -189,10 +198,10 @@ impl BoundedCatalog {
         let mut next = self.clone();
         next.at = at;
         match e {
-            CatalogEvent::Publish(publication, files) => {
-                let cat = self.table_cat(&publication.table)?;
-                let cat = cat.publish(at, publication, files)?;
-                next.put_table(&publication.table, cat);
+            CatalogEvent::Publish(record) => {
+                let table = &record.publication().table;
+                let cat = self.table_cat(table)?.publish(at, record)?;
+                next.put_table(table, cat);
             }
             CatalogEvent::Removed(names) => {
                 let mut changed = Vec::new();
@@ -233,14 +242,20 @@ impl BoundedCatalog {
 
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
-        let body = match self.resident(table).map_err(|refusal| corrupt(format!("{refusal:?}")))? {
-            Some(body) => body,
-            None if !self.tables.contains_key(table) => {
-                return Ok(Arc::new(TableTries { table: table.clone(), files: Vec::new() }));
-            }
-            None => self.load(table).await?,
+        if !self.tables.contains_key(table) { return Ok(Arc::new(TableTries::of(table, None))); }
+        let body = match self.resident(table) {
+            Ok(Some(body)) => body,
+            _ => self.load(table).await?,
         };
-        Ok(Arc::new(TableTries { table: table.clone(), files: body.cat.live().cloned().collect() }))
+        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()))))
+    }
+
+    /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
+    /// has no files.
+    pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
+        if !self.tables.contains_key(table) { return Some(Arc::new(TableTries::of(table, None))); }
+        let body = self.resident(table).ok().flatten()?;
+        Some(Arc::new(TableTries::of(table, Some(body.as_ref()))))
     }
 
     pub fn write_delta(&self, since: &BoundedCatalog) -> Result<CatalogDelta> {
@@ -466,25 +481,19 @@ impl TablePage {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireFile { incarnation: Digest, seq: u64, digest: Digest, level: u32, part: Vec<u8>, class: u8 }
-
-#[derive(Serialize, Deserialize)]
 struct WireLife { incarnation: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64 }
 
 #[derive(Serialize, Deserialize)]
 struct LeafPage {
-    live: Vec<WireFile>,
+    /// The canonical descriptor body of each live file; its `FileMeta` is projected from it on load.
+    live: Vec<Vec<u8>>,
     life: Vec<WireLife>,
 }
 
 impl LeafPage {
     fn of(leaf: &Leaf) -> Self {
         Self {
-            live: leaf.live.values().map(|file| WireFile {
-                incarnation: file.object.name.incarnation.0, seq: file.object.name.seq, digest: file.object.digest,
-                level: file.level, part: file.part.clone(),
-                class: match file.class { FileClass::L0 => 0, FileClass::Current => 1, FileClass::Historical => 2 },
-            }).collect(),
+            live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
                 incarnation: name.incarnation.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
                 first: life.first.0,
@@ -494,15 +503,10 @@ impl LeafPage {
 
     fn into_leaf(self) -> Result<Leaf> {
         let mut leaf = Leaf::default();
-        for file in self.live {
-            let name = ObjectName { incarnation: Incarnation(file.incarnation), seq: file.seq };
-            let class = match file.class {
-                0 => FileClass::L0,
-                1 => FileClass::Current,
-                2 => FileClass::Historical,
-                class => return Err(corrupt(format!("Unknown file class {class}"))),
-            };
-            leaf.live.insert(name, FileMeta { object: ObjectRef { name, digest: file.digest }, level: file.level, part: file.part, class });
+        for body in self.live {
+            let file = LiveFile::new(publication::File::decode_descriptor_body(&body)?)
+                .map_err(|error| corrupt(format!("A catalog leaf holds an invalid file descriptor: {error}")))?;
+            leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
             leaf.life.insert(ObjectName { incarnation: Incarnation(life.incarnation), seq: life.seq },
@@ -541,10 +545,19 @@ mod tests {
     fn incarnation() -> Incarnation { Incarnation([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }
     fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { incarnation: incarnation(), seq }, digest: [seq as u8; 32] } }
-    fn l0(seq: u64) -> FileMeta { FileMeta { object: output(seq), level: 0, part: Vec::new(), class: FileClass::L0 } }
+    fn l0(seq: u64) -> publication::File {
+        publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
+            }),
+            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::BlockIndex(seq as i64)).unwrap().to_string()),
+            ..Default::default()
+        }
+    }
     fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent {
-        CatalogEvent::Publish(Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
-            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None }, vec![l0(out)])
+        let publication = Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None };
+        CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
 
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
@@ -568,8 +581,10 @@ mod tests {
         assert_eq!(installed.l0_count(&table()), 1);
         assert_eq!(installed.decide(Pos(3), &Publication { table: table(), base: Pos(1), inputs: vec![], tail: Some((Pos(1), Pos(2))),
             outputs: vec![output(101)], drop_markers_below: None, absorbs_erase: None }), Decision::NotResident(table()));
+        assert!(installed.resident_tries(&table()).is_none(), "an installed table's leaves are read only on demand");
         let tries = installed.tries(&table()).await.unwrap();
         assert_eq!(tries.files().len(), 1);
+        assert_eq!(tries.descriptors()[0].as_ref(), &l0(100), "a leaf page keeps the descriptor a file was published with");
 
         let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();

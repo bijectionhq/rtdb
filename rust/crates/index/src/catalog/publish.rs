@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use imbl::OrdMap;
+use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_trie::metadata::{FileClass, FileMeta};
-use rtdb_types::{TableRef, kernel::{EraseScope, ObjectName, Pos, Publication}};
+use rtdb_types::{Result, TableRef, kernel::{EraseScope, ObjectName, Pos, Publication}};
 
 /// When a file was admitted, the lowest position of the rows it may hold, and, once an applied publication consumed
 /// it, when it stopped being live.
@@ -16,10 +17,25 @@ pub struct Life {
     pub first: Pos,
 }
 
+/// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveFile {
+    meta: FileMeta,
+    descriptor: Arc<publication::File>,
+}
+
+impl LiveFile {
+    pub fn new(descriptor: publication::File) -> Result<Self> {
+        Ok(Self { meta: rtdb_format::file_meta(&descriptor)?, descriptor: Arc::new(descriptor) })
+    }
+    pub fn meta(&self) -> &FileMeta { &self.meta }
+    pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
+}
+
 /// The `live` and `life` entries of one IID partition prefix of a table: the unit a catalog leaf page holds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Leaf {
-    pub live: OrdMap<ObjectName, FileMeta>,
+    pub live: OrdMap<ObjectName, LiveFile>,
     pub life: OrdMap<ObjectName, Life>,
 }
 
@@ -55,8 +71,6 @@ pub enum Decision {
     ErasedSincePlan(Pos),
     MarkerAboveFloor,
     IncompleteBelow(ObjectName),
-    /// The publication's file descriptors do not describe its outputs, in order.
-    DescriptorMismatch,
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
     /// The table's leaf pages are not resident: load them with `BoundedCatalog::tries` first.
@@ -67,11 +81,11 @@ pub enum Decision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogRefusal(pub Decision);
 
-/// What the catalog folds. `Publish` carries the `FileMeta` of each output, in output order, because a kernel output
-/// names only the object and its digest.
+/// What the catalog folds. `Publish` carries the record as journalled, with the descriptor of each output, because a
+/// kernel output names only the object and its digest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogEvent {
-    Publish(Publication, Vec<FileMeta>),
+    Publish(PublishRecord),
     Removed(Vec<ObjectName>),
     BatchTouch { tables: Vec<TableRef>, at: Pos },
     Erase { scope: EraseScope, at: Pos },
@@ -80,9 +94,10 @@ pub enum CatalogEvent {
 }
 
 impl TableCat {
-    pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.leaves.values().flat_map(|leaf| leaf.live.values()) }
+    pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.live_files().map(LiveFile::meta) }
+    pub fn live_files(&self) -> impl Iterator<Item = &LiveFile> { self.leaves.values().flat_map(|leaf| leaf.live.values()) }
     pub fn life(&self) -> impl Iterator<Item = (&ObjectName, &Life)> { self.leaves.values().flat_map(|leaf| leaf.life.iter()) }
-    pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.leaves.values().find_map(|leaf| leaf.live.get(name)) }
+    pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.leaves.values().find_map(|leaf| leaf.live.get(name)).map(LiveFile::meta) }
     pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.values().find_map(|leaf| leaf.life.get(name)) }
     pub fn l0_count(&self) -> u32 {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
@@ -133,10 +148,8 @@ impl TableCat {
         Decision::Applied
     }
 
-    pub fn publish(&self, at: Pos, p: &Publication, files: &[FileMeta]) -> Result<Self, CatalogRefusal> {
-        if files.len() != p.outputs.len() || files.iter().zip(&p.outputs).any(|(file, output)| file.object != *output) {
-            return Err(CatalogRefusal(Decision::DescriptorMismatch));
-        }
+    pub fn publish(&self, at: Pos, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
+        let p = record.publication();
         match self.decide(at, p) {
             Decision::Applied => {}
             other => return Err(CatalogRefusal(other)),
@@ -150,17 +163,17 @@ impl TableCat {
                 if let Some(life) = leaf.life.get_mut(input) && life.removed.is_none() { life.removed = Some(at); }
             });
         }
-        for file in files {
+        for (file, descriptor) in record.files().iter().zip(&record.wire().outputs) {
             let leaf = Arc::make_mut(next.leaves.entry(file.part.clone()).or_default());
             leaf.life.insert(file.object.name, Life { admitted: at, removed: None, first });
-            leaf.live.insert(file.object.name, file.clone());
+            leaf.live.insert(file.object.name, LiveFile { meta: file.clone(), descriptor: Arc::new(descriptor.clone()) });
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
         Ok(next)
     }
 
     /// CB-1: refuses `RemovedLive` if any name is live; otherwise forgets the lifetimes of `names`.
-    pub fn remove(&self, names: &[ObjectName]) -> Result<Self, CatalogRefusal> {
+    pub fn remove(&self, names: &[ObjectName]) -> std::result::Result<Self, CatalogRefusal> {
         if let Some(name) = names.iter().find(|name| self.live_file(name).is_some()) {
             return Err(CatalogRefusal(Decision::RemovedLive(*name)));
         }
@@ -198,7 +211,17 @@ mod tests {
 
     fn name(seq: u64) -> ObjectName { ObjectName { incarnation: Incarnation([7; 32]), seq } }
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
-    fn l0(seq: u64) -> FileMeta { FileMeta { object: object(seq), level: 0, part: Vec::new(), class: FileClass::L0 } }
+    /// The record publishing `p`, each of whose outputs is a level-0 file.
+    fn record(p: Publication) -> PublishRecord {
+        let outputs = p.outputs.iter().map(|output| publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
+            }),
+            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::BlockIndex(output.name.seq as i64)).unwrap().to_string()),
+            ..Default::default()
+        }).collect();
+        PublishRecord::new(&p, outputs).unwrap()
+    }
     fn table() -> TableRef { TableRef::new("public", "docs") }
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
         Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))), outputs: vec![object(out)],
@@ -212,7 +235,7 @@ mod tests {
     #[test]
     fn a_tail_publication_advances_flushed_and_a_replay_is_already_applied() {
         let empty = TableCat::default();
-        let flushed = empty.publish(Pos(6), &flush(0, 5, 1), &[l0(1)]).unwrap();
+        let flushed = empty.publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
         assert_eq!(flushed.flushed, Pos(5));
         assert_eq!(flushed.l0_count(), 1);
         assert_eq!(flushed.decide(Pos(7), &flush(0, 5, 1)), Decision::AlreadyApplied);
@@ -221,9 +244,9 @@ mod tests {
 
     #[test]
     fn compaction_retires_its_inputs_and_removed_forgets_only_retired_names() {
-        let catalog = TableCat::default().publish(Pos(6), &flush(0, 5, 1), &[l0(1)]).unwrap()
-            .publish(Pos(8), &flush(5, 7, 2), &[l0(2)]).unwrap();
-        let compacted = catalog.publish(Pos(10), &compact(9, &[1, 2], 3), &[l0(3)]).unwrap();
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(8), &record(flush(5, 7, 2))).unwrap();
+        let compacted = catalog.publish(Pos(10), &record(compact(9, &[1, 2], 3))).unwrap();
         assert_eq!(compacted.retiring(), 2);
         assert_eq!(compacted.remove(&[name(3)]), Err(CatalogRefusal(Decision::RemovedLive(name(3)))));
         let removed = compacted.remove(&[name(1), name(2)]).unwrap();
@@ -236,7 +259,7 @@ mod tests {
 
     #[test]
     fn an_erase_after_the_plan_refuses_unless_witnessed() {
-        let mut catalog = TableCat::default().publish(Pos(6), &flush(0, 5, 1), &[l0(1)]).unwrap();
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
         catalog.last_erase = Some(Pos(8));
         assert_eq!(catalog.decide(Pos(10), &compact(7, &[1], 2)), Decision::ErasedSincePlan(Pos(8)));
         let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..compact(7, &[1], 2) };
