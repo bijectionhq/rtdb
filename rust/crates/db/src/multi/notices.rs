@@ -12,26 +12,27 @@ use bytes::Bytes;
 use rtdb_format::journal::Record;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_tx::transact::{Op, Transact, Window};
-use rtdb_index::fold_meta::EraseBy;
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, kernel::Pos};
+use rtdb_index::{TableCatalog, fold_meta::EraseBy};
+use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::MultiDatabase;
 
-/// The tables an erase removed subjects from, each with how many pages of them the notice holds, and the erase's legal
-/// deadline, which no descendant applying the notice may extend.
+/// The catalog oids of the tables an erase removed subjects from, each with how many pages of them the notice holds,
+/// and the erase's legal deadline, which no descendant applying the notice may extend.
 #[derive(Serialize, Deserialize)]
 struct Notice {
-    tables: Vec<(TableRef, u32)>,
+    tables: Vec<(u32, u32)>,
     erase_by: Timestamp,
 }
 
-/// Up to [`NOTICE_PAGE_SUBJECTS`] of one table's erased subjects, ascending by IID, every IID above the page before.
+/// Up to [`NOTICE_PAGE_SUBJECTS`] of one table's erased subjects by their keyed IIDs, ascending, every IID above the
+/// page before.
 #[derive(Serialize, Deserialize)]
 struct NoticePage {
-    ids: Vec<EntityId>,
+    iids: Vec<Iid>,
 }
 
 /// The subjects one notice page holds, which bounds what a merge holds of each erase it masks.
@@ -65,10 +66,10 @@ async fn read_notice(store: &dyn ObjectStore, domain: &str, ancestor: Uuid, posi
 
 async fn read_page(
     store: &dyn ObjectStore, domain: &str, ancestor: Uuid, position: u64, generation: u64, table: usize, page: u32,
-) -> Result<Vec<EntityId>> {
+) -> Result<Vec<Iid>> {
     let bytes = store.get(&notice_page(domain, ancestor, position, generation, table, page)?).await?;
-    let NoticePage { ids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-    Ok(ids)
+    let NoticePage { iids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    Ok(iids)
 }
 
 /// `ancestor`'s notices in `domain`, by `(position, sealing generation)`, in position order.
@@ -91,13 +92,15 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 /// ancestor erases included, then each ancestor's notices through the position its history is this incarnation's, which
 /// the copied files may still hold rows of. A position names one notice across the chain: each incarnation writes its
 /// notices after it forked.
+///
+/// A notice it reads names tables by the oids of its writer's catalog when it erased. An ancestor's notice it reads
+/// precedes the fork, and the incarnation inherited that catalog at the fork, so the oid names the same table here.
 pub(crate) struct NoticeErasures {
     pub(crate) store: std::sync::Arc<dyn ObjectStore>,
     pub(crate) domain: String,
     pub(crate) inc: Uuid,
     pub(crate) ancestors: Vec<rtdb_index::fold_meta::Ancestor>,
-    /// The lineage key the incarnation and its ancestors share, under which a notice's subjects become iids.
-    pub(crate) iid_key: rtdb_types::IidKey,
+    pub(crate) catalog: std::sync::Arc<TableCatalog>,
 }
 
 impl NoticeErasures {
@@ -117,8 +120,11 @@ impl NoticeErasures {
             .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.forked_at)))
     }
 
+    fn oid(&self, table: &TableRef) -> Option<u32> { self.catalog.entry(table).map(|entry| entry.oid) }
+
     /// The owner, sealing generation of the notice at `at`, and the index of `table` in it.
     async fn locate(&self, table: &TableRef, at: Pos) -> Result<(Uuid, u64, usize)> {
+        let oid = self.oid(table).ok_or_else(|| corrupt(format!("No erasure notice names {table}, which the catalog does not hold")))?;
         let owner = self.owner(at);
         let generation = listed(self.store.as_ref(), &self.domain, owner).await?.into_iter()
             .find(|(position, _)| *position == at.0).map(|(_, generation)| generation)
@@ -126,7 +132,7 @@ impl NoticeErasures {
         let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, owner, at.0, generation).await? else {
             return Err(rtdb_storage::Error::UnitErased { key: notice(&self.domain, owner, at.0, generation)?.to_string(), generation }.into());
         };
-        let index = tables.iter().position(|(erased, _)| erased == table)
+        let index = tables.iter().position(|(erased, _)| *erased == oid)
             .ok_or_else(|| corrupt(format!("The erasure notice at {} names no {table}", at.0)))?;
         Ok((owner, generation, index))
     }
@@ -136,13 +142,14 @@ impl NoticeErasures {
 impl rtdb_maintenance::ErasedSource for NoticeErasures {
     async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_maintenance::Erased>>> {
         let mut erases = Vec::new();
+        let Some(oid) = self.oid(table) else { return Ok(Some(erases)) };
         for (inc, shared) in self.chain() {
             for (position, generation) in listed(self.store.as_ref(), &self.domain, inc).await? {
                 if position <= since.0 || position > through.0.min(shared) { continue; }
                 let Some(Notice { tables, .. }) = read_notice(self.store.as_ref(), &self.domain, inc, position, generation).await? else {
                     return Ok(None);
                 };
-                if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
+                if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| *erased == oid) {
                     erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
                 }
             }
@@ -153,9 +160,7 @@ impl rtdb_maintenance::ErasedSource for NoticeErasures {
 
     async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<rtdb_types::Iid>> {
         let (owner, generation, index) = self.locate(table, at).await?;
-        let ids = read_page(self.store.as_ref(), &self.domain, owner, at.0, generation, index, page).await?;
-        let iids = self.iid_key.table(table);
-        Ok(ids.iter().map(|id| iids.of(id)).collect())
+        read_page(self.store.as_ref(), &self.domain, owner, at.0, generation, index, page).await
     }
 }
 
@@ -231,26 +236,28 @@ impl MultiDatabase {
     /// Writes the notice of the erase this incarnation committed at `position`, sealed under the current generation,
     /// which the erase's rotation retires; a retry finds the same notice.
     /// The pages go first, so that a listed notice is complete.
-    pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, EntityId)>) -> Result<()> {
+    pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, Iid)>) -> Result<()> {
         let EraseBy::Due(own) = self.state().transactions.head().meta.erase_by(position) else {
             return Err(corrupt(format!("The erase at {position} has no open legal deadline")));
         };
         let erase_by = self.applying_erase_by.map_or(own, |inherited| inherited.min(own));
         let (domain, inc, generation) = (&self.options.domain, self.options.database, self.state().generation);
         let sealing = self.sealing();
+        let catalog = self.state().transactions.head().snapshot.table_catalog().clone();
         let mut tables = Vec::new();
-        for (index, (table, mut ids)) in by_table(erased).into_iter().enumerate() {
-            let iids = self.options.iid_key.table(&table);
-            ids.sort_by_key(|id| iids.of(id));
-            ids.dedup_by_key(|id| iids.of(id));
-            let pages = ids.chunks(NOTICE_PAGE_SUBJECTS);
+        for (index, (table, mut iids)) in by_table(erased).into_iter().enumerate() {
+            let oid = catalog.entry(&table).map(|entry| entry.oid)
+                .ok_or_else(|| corrupt(format!("The erase at {position} names {table}, which the catalog does not hold")))?;
+            iids.sort_unstable();
+            iids.dedup();
+            let pages = iids.chunks(NOTICE_PAGE_SUBJECTS);
             let count = u32::try_from(pages.len()).map_err(corrupt)?;
-            for (page, ids) in (0..count).zip(pages) {
+            for (page, iids) in (0..count).zip(pages) {
                 let mut bytes = Vec::new();
-                ciborium::into_writer(&NoticePage { ids: ids.to_vec() }, &mut bytes).map_err(corrupt)?;
+                ciborium::into_writer(&NoticePage { iids: iids.to_vec() }, &mut bytes).map_err(corrupt)?;
                 sealing.put(&notice_page(domain, inc, position, generation, index, page)?, Bytes::from(bytes)).await?;
             }
-            tables.push((table, count));
+            tables.push((oid, count));
         }
         let mut bytes = Vec::new();
         ciborium::into_writer(&Notice { tables, erase_by }, &mut bytes).map_err(corrupt)?;
@@ -296,22 +303,28 @@ impl MultiDatabase {
                 );
                 break;
             };
+            let catalog = self.state().transactions.head().snapshot.table_catalog().clone();
             let mut erased = Vec::new();
-            for (index, (table, pages)) in tables.into_iter().enumerate() {
-                let mut ids = Vec::new();
+            for (index, (oid, pages)) in tables.into_iter().enumerate() {
+                // A table the ancestor registered after the fork may hold no oid here, or another table's. The
+                // iid binds the table's name, so the latter matches none of this incarnation's rows either.
+                let Some(table) = catalog.table_of(oid) else { continue };
+                let mut iids = Vec::new();
                 for page in 0..pages {
-                    ids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);
+                    iids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);
                 }
-                erased.push((table, ids));
+                erased.push((table.clone(), iids));
             }
-            self.applying_erase_by = Some(erase_by);
-            let committed = self.transact(&erase_request(inc, position, erased)).await;
-            self.applying_erase_by = None;
-            match committed {
-                // An erase waits while the previous erase's generation is not yet destroyed; the notice is applied
-                // by a later pass.
-                Err(error) if error.category == rtdb_types::AnomalyCategory::Busy => return Ok((applied, true)),
-                result => { result?; }
+            if !erased.is_empty() {
+                self.applying_erase_by = Some(erase_by);
+                let committed = self.transact(&erase_request(inc, position, erased)).await;
+                self.applying_erase_by = None;
+                match committed {
+                    // An erase waits while the previous erase's generation is not yet destroyed; the notice is applied
+                    // by a later pass.
+                    Err(error) if error.category == rtdb_types::AnomalyCategory::Busy => return Ok((applied, true)),
+                    result => { result?; }
+                }
             }
             self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position, erase_by: erase_by.0 }).await?;
             applied += 1;
@@ -321,7 +334,7 @@ impl MultiDatabase {
 }
 
 /// The erase applying `ancestor`'s notice at `position`, keyed by the notice so that a retry finds its receipt.
-fn erase_request(ancestor: Uuid, position: u64, tables: Vec<(TableRef, Vec<EntityId>)>) -> Transact {
+fn erase_request(ancestor: Uuid, position: u64, tables: Vec<(TableRef, Vec<Iid>)>) -> Transact {
     let digest = Sha256::new().chain_update(b"rtdb/erasure-notice/v1").chain_update(ancestor.as_bytes())
         .chain_update(position.to_be_bytes()).finalize();
     Transact {
@@ -331,16 +344,16 @@ fn erase_request(ancestor: Uuid, position: u64, tables: Vec<(TableRef, Vec<Entit
         require: vec![],
         window: Window::default(),
         guards: vec![],
-        ops: tables.into_iter().map(|(table, ids)| Op::Erase { table, ids }).collect(),
+        ops: tables.into_iter().map(|(table, iids)| Op::EraseIids { table, iids }).collect(),
         otherwise: vec![],
         requires: vec![],
     }
 }
 
-fn by_table(erased: Vec<(TableRef, EntityId)>) -> std::collections::BTreeMap<TableRef, Vec<EntityId>> {
-    let mut tables: std::collections::BTreeMap<TableRef, Vec<EntityId>> = std::collections::BTreeMap::new();
-    for (table, id) in erased {
-        tables.entry(table).or_default().push(id);
+fn by_table(erased: Vec<(TableRef, Iid)>) -> std::collections::BTreeMap<TableRef, Vec<Iid>> {
+    let mut tables: std::collections::BTreeMap<TableRef, Vec<Iid>> = std::collections::BTreeMap::new();
+    for (table, iid) in erased {
+        tables.entry(table).or_default().push(iid);
     }
     tables
 }

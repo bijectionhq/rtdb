@@ -189,14 +189,14 @@ impl Transact {
     /// The tables the request's ops write rows into: those whose level-0 backlog weighs on its admission.
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.ops.iter().filter_map(|op| match op {
-            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::Declare { table, .. }
-            | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
+            | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
             _ => None,
         }).collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. }))
     }
 
     pub fn is_response_release(&self) -> bool {
@@ -433,6 +433,9 @@ pub enum Op {
     StoreAddressCloses { append: StoreAppend, closes: Vec<StoreAddressClose> },
     StoreCloses { append: StoreAppend, closes: Vec<StoreClose> },
     StoreReadmissionEpochs { append: StoreAppend, seeds: ReadmissionEpochSeeds },
+    /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
+    #[serde(deserialize_with = "reject_native_operation")]
+    EraseIids { table: TableRef, iids: Vec<rtdb_types::Iid> },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
@@ -752,14 +755,14 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_)
+            Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_)
             | Effect::StoreSize { .. } | Effect::CountGroup { .. } => None,
         }).collect()
     }
 
     /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)))
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Meta(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

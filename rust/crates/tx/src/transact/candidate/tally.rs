@@ -16,7 +16,7 @@ type Steps = BTreeMap<Timestamp, i64>;
 
 impl Candidate<'_> {
     /// Whether a write to `table` moves a tally, so its prior history has to be kept until [`Self::fold_tallies`].
-    fn tallied(&self, table: &TableRef) -> bool {
+    pub(super) fn tallied(&self, table: &TableRef) -> bool {
         *table == store_table() || self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
     }
 

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, kernel::Pos};
+use rtdb_types::{Anomaly, Iid, Result, TableRef, kernel::Pos};
 
 use super::CatalogEvent;
 use crate::fold_meta::{CustodyGroupId, FoldMeta};
@@ -16,18 +16,18 @@ pub struct Taint {
     at: Pos,
 }
 
-/// The erasure notice an erase at `at` owes: the subjects it removed from each table, which its holder writes before
+/// The erasure notice an erase at `at` owes: the keyed iids it removed from each table, which its holder writes before
 /// the rotation that starts the erasure deadline, so that a rewrite witnessing the erase can mask it.
 #[must_use = "a table tainted by an erase can only be rewritten once its notice is written"]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedNotice {
     at: Pos,
-    erased: Vec<(TableRef, EntityId)>,
+    erased: Vec<(TableRef, Iid)>,
 }
 
 impl OwedNotice {
     pub fn at(&self) -> Pos { self.at }
-    pub fn erased(&self) -> &[(TableRef, EntityId)] { &self.erased }
+    pub fn erased(&self) -> &[(TableRef, Iid)] { &self.erased }
 }
 
 impl Taint {
@@ -35,7 +35,7 @@ impl Taint {
     pub fn at(&self) -> Pos { self.at }
 
     /// The taints of an erase at `at` of `erased`, one per table it removed a subject from, with the notice naming them.
-    pub fn erased(at: Pos, erased: Vec<(TableRef, EntityId)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
+    pub fn erased(at: Pos, erased: Vec<(TableRef, Iid)>) -> (Vec<CatalogEvent>, Option<OwedNotice>) {
         if erased.is_empty() { return (Vec::new(), None); }
         let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _)| table.clone()).collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {
         let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
-        let erased = vec![(docs.clone(), EntityId::Integer(1)), (notes.clone(), EntityId::Integer(2)), (docs.clone(), EntityId::Integer(3))];
+        let erased = vec![(docs.clone(), Iid([1; 16])), (notes.clone(), Iid([2; 16])), (docs.clone(), Iid([3; 16]))];
         let (taints, owed) = Taint::erased(Pos(7), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Pos(7) })));
         assert_eq!(owed, Some(OwedNotice { at: Pos(7), erased }));

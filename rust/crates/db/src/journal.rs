@@ -541,7 +541,7 @@ fn unclassified_settle() -> Anomaly {
 
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } => true,
+        Effect::Erase { .. } | Effect::EraseIid { .. } => true,
         Effect::Meta(change) => fold_meta_masks(change),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::StoreReading(_) | Effect::StoreKey(_)
         | Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,

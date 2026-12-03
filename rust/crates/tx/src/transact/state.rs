@@ -422,7 +422,8 @@ fn taints(
     let at = rtdb_types::kernel::Pos(position);
     let own = before.meta.head().basis.incarnation();
     let erased = effects.iter().filter_map(|effect| match effect {
-        Effect::Erase { table, id } => Some((table.clone(), id.clone())),
+        Effect::Erase { table, id } => Some((table.clone(), before.snapshot.iids(table).of(id))),
+        Effect::EraseIid { table, iid } => Some((table.clone(), *iid)),
         _ => None,
     }).collect();
     let (mut taints, owed) = Taint::erased(at, erased);
@@ -642,6 +643,12 @@ pub(super) fn read_keys(
             }
             Op::Delete { table, ids, .. } | Op::Erase { table, ids, .. } => {
                 keys.extend(ids.iter().map(|id| point(table, id)));
+                constrained(meta, table, &mut keys);
+            }
+            Op::EraseIids { table, iids } => {
+                if *table == store_table() || meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty()) {
+                    keys.extend(iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }));
+                }
                 constrained(meta, table, &mut keys);
             }
             Op::PlaceCustodyRow { table, row, .. } => { keys.insert(point(table, &row.id)); }

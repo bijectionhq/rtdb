@@ -872,6 +872,44 @@ async fn a_parents_erase_after_a_fork_reaches_the_childs_copies_through_its_noti
 }
 
 #[tokio::test]
+async fn a_notice_names_its_rows_by_oid_and_keyed_iid_and_the_child_erases_the_entity_it_inherited() {
+    use rtdb_maintenance::ErasedSource;
+    use rtdb_types::kernel::Pos;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_subject(1, 0)).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    let subject = EntityId::String(SUBJECT.into());
+
+    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject.clone()] })).await.unwrap().basis.position();
+    let directory = rtdb_store::ObjectKey::new(format!("data/{}/erasures", parent.options.domain)).unwrap();
+    let written = parent.store.list(Some(&directory)).await.unwrap();
+    assert!(written.len() >= 2, "the erase wrote its notice and a page");
+    for object in written {
+        let bytes = parent.store.get(&object.key).await.unwrap();
+        assert!(!holds_subject(&bytes), "{} names the erased subject", object.key);
+        assert!(!bytes.windows(4).any(|window| window == b"docs"), "{} names the erased table", object.key);
+    }
+
+    let source = cell.storage.erasures(DATABASE, &parent.state().transactions.head().catalog).unwrap();
+    let erases = source.erases(&table(), Pos(0), Pos(erased)).await.unwrap().expect("the notice is readable");
+    assert_eq!(erases.iter().map(|erase| erase.at).collect::<Vec<_>>(), [Pos(erased)]);
+    let inherited = child.head().snapshot.iids(&table()).of(&subject);
+    assert_eq!(source.subjects(&table(), Pos(erased), 0).await.unwrap(), [inherited],
+        "the parent's notice names the entity the child inherited by the iid the child keys it under");
+
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&child, DATABASE), erased, "the child applied the parent's notice");
+    let owed = child.state().transactions.owed_notice().expect("the child's erase owes its own notice").clone();
+    assert_eq!(owed.erased(), [(table(), inherited)], "the child erased the inherited entity by its iid");
+}
+
+#[tokio::test]
 async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_rows_from_its_copies() {
     use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
     let cell = Cell::new();
@@ -2874,11 +2912,13 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     const SUBJECTS: i64 = 100_000;
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
-    writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), EntityId::Integer(id))).collect()).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, -1, "registers the table")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let keyed = rtdb_types::IidKey::for_tests().table(&table());
+    writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), keyed.of(&EntityId::Integer(id)))).collect()).await.unwrap();
 
-    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog,
-        rtdb_types::IidKey::for_tests()).unwrap());
+    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog).unwrap());
     let erases = erasures.erases(&table(), Pos(0), Pos(7)).await.unwrap().expect("the notice is readable");
     let pages = u32::try_from(usize::try_from(SUBJECTS).unwrap().div_ceil(notices::NOTICE_PAGE_SUBJECTS)).unwrap();
     assert_eq!(erases, [Erased { at: Pos(7), pages }]);
@@ -2886,7 +2926,6 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     let memory = rtdb_types::MemoryBudget::new(page_bytes);
     let mask = EraseMask::new(Pos(7), table(), erases, erasures);
     let mut cursor = mask.cursor(&memory);
-    let keyed = rtdb_types::IidKey::for_tests().table(&table());
     let mut iids: Vec<Iid> = (0..SUBJECTS).map(|id| keyed.of(&EntityId::Integer(id))).collect();
     iids.sort_unstable();
     let mut masked = 0;

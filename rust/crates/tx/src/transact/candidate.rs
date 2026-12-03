@@ -175,6 +175,11 @@ impl<'a> Candidate<'a> {
                         self.erase(table, id)?;
                     }
                 }
+                Op::EraseIids { table, iids } => {
+                    self.require_unrestricted()?;
+                    self.write_definition(table)?;
+                    self.erase_iids(table, iids)?;
+                }
                 Op::Declare { table, change } => {
                     self.require_unrestricted()?;
                     self.fold_tallies()?;
@@ -358,6 +363,27 @@ impl<'a> Candidate<'a> {
         own.versions.clear();
         self.effects.push(Effect::Erase { table: table.clone(), id: id.clone() });
         self.touched.insert(table.clone());
+        Ok(())
+    }
+
+    /// A tallied table's erased row is erased by its id, so that its tallies drop it; an iid no row of the table holds
+    /// is still erased, which its notice may name.
+    fn erase_iids(&mut self, table: &TableRef, iids: &[rtdb_types::Iid]) -> Result<()> {
+        for iid in iids {
+            let id = if self.tallied(table) {
+                self.view.reads.history_iid(table, *iid)?.iter()
+                    .find_map(|version| version.cells.as_ref()?.get("_id")?.entity_id().ok())
+            } else {
+                None
+            };
+            match id {
+                Some(id) => self.erase(table, &id)?,
+                None => {
+                    self.effects.push(Effect::EraseIid { table: table.clone(), iid: *iid });
+                    self.touched.insert(table.clone());
+                }
+            }
+        }
         Ok(())
     }
 

@@ -119,6 +119,9 @@ contract DomainCollection {
         -- A disposed incarnation's registry is deleted once it holds no pin; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
         -- An erase reaches the fork descendants that copied its rows through a create-only erasure notice, sealed under the generation its rotation retires and written before that rotation; each descendant applies every ancestor notice newer than its fold's per-ancestor cursor as an erase of its own, and one it has not applied by the deadline is reported with the generation's namers.
+        -- A notice names each table by its catalog oid and each subject by its keyed iid, never by a table name or an id.
+        -- A descendant shares the eraser's lineage key and inherited its catalog at the fork, so an ancestor's notice names the descendant's copies of the rows by the same oids and iids.
+        -- An oid the descendant's catalog does not hold names a table the ancestor registered after the fork, of which the descendant holds no copy, so applying the notice skips it.
         -- A notice holds only the generation that seals it: that generation goes before its erasure deadline only once every descendant has applied the eraser's newest notice sealed under it, and a rotation with no notice is never held by a descendant.
         -- Each reclaim pass asks the control plane to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per `noticeCadence`, and the control plane can ask whether a descendant still owes one before re-parking it.
         -- A unit key whose generation is destroyed is a collection candidate too, as is every unit key of a disposed incarnation.

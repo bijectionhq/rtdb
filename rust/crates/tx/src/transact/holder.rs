@@ -223,6 +223,7 @@ pub enum Effect {
     StoreSize { bucket: SizeBucket, balance: SizeBalance },
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
+    EraseIid { table: TableRef, iid: Iid },
 }
 
 impl Effect {
@@ -230,16 +231,17 @@ impl Effect {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
-            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
+            Self::EraseIid { .. } | Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. }
+            | Self::CountGroup { .. } => None,
         }
     }
 
-    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. }) }
+    pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. }) }
 
     /// The table a row or definition this effect writes lives in.
     fn written_table(&self) -> Option<&TableRef> {
         match self {
-            Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } => Some(table),
+            Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. } => Some(table),
             Self::Meta(FoldMetaEffect::Define { table, .. }) => Some(table),
             Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
         }
@@ -310,6 +312,10 @@ fn stage_over(
             Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;
+                meta = meta.record_erase()?;
+            }
+            Effect::EraseIid { table, iid } => {
+                buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
             Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
