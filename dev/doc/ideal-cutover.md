@@ -75,5 +75,6 @@ The node wires it in `cell::LogkeeperLogs`:
 
 `--max-batch-bytes` is gone: r4 bounds an append by its record count alone.
 Funded writes and timed Store appends refuse with `rtdb/cell-limits-unset` on a log that names no limits.
+A node whose keeper transport presents a key digest other than its certificate's refuses to start with `rtdb.multi/writer-key-mismatch`, since it would not recognise the heads it wins.
 
 The conformance tests in `log/logkeeper/tests.rs` run each lifecycle scenario against `MemoryLog` and against the adapter over Logkeeper's in-process keepers.

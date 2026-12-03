@@ -42,9 +42,10 @@ use bytes::Bytes;
 use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
 use rtdb_journal_logkeeper::log::{
-    BoxFuture, CellId, DbId, Log, LogLimits, PoolId,
+    BoxFuture, CellId, DbId, Log, LogLimits, Member, PoolId,
     logkeeper::{
-        self, Condition, KeeperEndpoint, LogConfig, LogTier, RegisterError, RegisterStore, Tag, Transport, TransportPort,
+        self, Condition, KeeperEndpoint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore, Tag, Transport,
+        TransportPort,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -61,6 +62,9 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
     PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
 }
 
+/// The node's keeper transport and its certificate name different keys (`LogkeeperLogs::connect`).
+pub const WRITER_KEY_MISMATCH: &str = "rtdb.multi/writer-key-mismatch";
+
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
@@ -74,12 +78,33 @@ impl LogkeeperLogs {
     /// The node's log tier. `limits.quiet_ms` must be the keepers' own `q`.
     pub fn connect(identity: &NodeIdentity, registers: &Registers, keepers: Vec<KeeperEndpoint>, limits: LogLimits) -> Result<Arc<Self>> {
         let transport = logkeeper::connect(identity, &keepers).map_err(tier_error)?;
+        let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
+        let members = keepers.into_iter().map(|endpoint| endpoint.member).collect();
+        Self::over(identity, transport, port, registers, members, limits)
+    }
+
+    /// The agent seals heads as `identity.key().digest()` and Logkeeper writes geneses as `port.key()`; a node whose
+    /// two disagree would lose every head it won, so it refuses to start.
+    fn over(
+        identity: &NodeIdentity,
+        transport: Arc<dyn Transport>,
+        port: Arc<dyn KeeperPort>,
+        registers: &Registers,
+        members: Vec<Member>,
+        limits: LogLimits,
+    ) -> Result<Arc<Self>> {
+        if port.key() != identity.key().digest() {
+            return Err(Anomaly::fault(
+                WRITER_KEY_MISMATCH,
+                "The keepers' transport presents a key digest other than the node certificate's",
+            ));
+        }
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         let tier = LogTier::new(
-            Arc::new(TransportPort::new(Arc::clone(&transport))),
+            port,
             Arc::new(HeadRegisters(Arc::clone(registers.store()))),
-            keepers.into_iter().map(|endpoint| endpoint.member).collect(),
+            members,
             cell,
             limits,
             LogConfig::new(Duration::from_millis(limits.quiet_ms)),

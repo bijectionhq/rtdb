@@ -849,3 +849,65 @@ async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     assert_eq!(heads.put(key, Bytes::from_static(b"stale"), Condition::Matches(first)).await, Err(RegisterError::Lost));
     assert_eq!(heads.get(key).await, Ok(Some((Bytes::from_static(b"hot"), second))));
 }
+
+const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, journal: rtdb_journal_logkeeper::JournalId(9) };
+
+async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
+    let subject = rtdb_identity::Subject {
+        node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
+        scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
+        role: rtdb_identity::Role::Node,
+    };
+    rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
+}
+
+fn endpoints(keepers: &rtdb_journal_logkeeper::log::logkeeper::MemoryKeepers) -> Vec<rtdb_journal_logkeeper::log::logkeeper::KeeperEndpoint> {
+    keepers.members().into_iter().map(|member| rtdb_journal_logkeeper::log::logkeeper::KeeperEndpoint { member, address: "127.0.0.1:1".to_owned() }).collect()
+}
+
+#[tokio::test]
+async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
+    use rtdb_journal_logkeeper::log::{Next, logkeeper::{self, KeeperPort, MemoryKeepers}};
+    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let identity = certified(&authority).await;
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let registers = registers();
+    let me = identity.key().digest();
+    let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
+    let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
+    let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
+    let logs = super::LogkeeperLogs::over(&identity, transport, port, &registers, keepers.members(), LIMITS).unwrap();
+
+    let log = logs.of(&pool("pool")).unwrap();
+    assert_eq!(log.limits(), Some(LIMITS));
+    let db = db_id(Db(uuid::Uuid::from_u128(7)));
+    let born = log.create(db, Bytes::from_static(b"empty")).await.unwrap();
+    let won = log.seal(db, born.version, Next::Hot { writer: WriterKey(me) }).await.unwrap();
+    assert!(matches!(won.head, Head::Hot { writer, .. } if writer == WriterKey(me)), "the agent's `me` is the genesis writer");
+    let segment = won.head.segment().unwrap();
+    log.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
+    use rtdb_journal_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
+    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let identity = certified(&authority).await;
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
+    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
+    let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
+    let refused = super::LogkeeperLogs::over(&identity, transport, port, &registers(), keepers.members(), LIMITS).err().unwrap();
+    assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
+}
+
+#[tokio::test]
+async fn the_keepers_transport_presents_the_node_certificates_key() {
+    use rtdb_journal_logkeeper::log::logkeeper::MemoryKeepers;
+    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let identity = certified(&authority).await;
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let logs = super::LogkeeperLogs::connect(&identity, &registers(), endpoints(&keepers), LIMITS).unwrap();
+    assert_eq!(logs.of(&pool("pool")).unwrap().limits(), Some(LIMITS));
+    logs.renew(&identity).unwrap();
+}

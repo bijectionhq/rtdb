@@ -25,6 +25,8 @@ pub use lk::{
     register::{Condition, RegisterError, RegisterStore, Tag},
 };
 pub use signed_logkeeper::stream::kwire::Transport;
+#[cfg(feature = "testing")]
+pub use lk::memory::MemoryKeepers;
 
 use super::{
     Appended, BoxFuture, CellId, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page,
