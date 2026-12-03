@@ -115,7 +115,7 @@ impl PreparedInteractive {
     pub(crate) fn rejection_budget(&self) -> Arc<MemoryBudget> { Arc::clone(&self.rejection) }
 
     pub(super) fn validate_basis(&self, base: &Snapshot) -> Result<()> {
-        if self.writes.predecessor() != base.tx_basis() || self.writes.block_index() != base.block_index() {
+        if self.writes.predecessor() != base.tx_basis() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/serialization-failure", "The database advanced during the interactive transaction")
                 .with_context("sql-state", "40001".into()));
         }

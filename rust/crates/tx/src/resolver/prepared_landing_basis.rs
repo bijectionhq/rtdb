@@ -8,7 +8,6 @@ use vstd::{laws_eq::obeys_concrete_eq, prelude::*};
 pub(super) struct LandingBasis {
     pub(super) predecessor_id: i64,
     pub(super) predecessor_time: i64,
-    pub(super) block: i64,
     pub(super) storage_version: i32,
     pub(super) storage_epoch: i32,
     pub(super) replica_epoch: i32,
@@ -26,7 +25,6 @@ pub(super) fn generation_matches(
 ) -> bool {
     prepared.predecessor_id == installed.predecessor_id
         && prepared.predecessor_time == installed.predecessor_time
-        && prepared.block == installed.block
         && prepared.storage_version == installed.storage_version
         && prepared.storage_epoch == installed.storage_epoch
         && prepared.replica_epoch == installed.replica_epoch

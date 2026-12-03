@@ -278,7 +278,7 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
     let table = TableRef::new("public", "docs");
     let snapshot = database.snapshot();
     let entry = snapshot.table_entry(&table).unwrap();
-    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
     let primary = rtdb_storage::ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
     let info = client.info("SELECT DISTINCT key FROM docs WHERE world = 1 AND label = 'public' ORDER BY key LIMIT 2", None).await;
     assert_eq!(info.clone().try_decode_schema().unwrap().field(0).data_type(), &DataType::Utf8);
@@ -1017,7 +1017,7 @@ async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
     let snapshot = database.snapshot();
     let table = TableRef::new("public", "docs");
     let entry = snapshot.table_entry(&table).unwrap();
-    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
     let key = entry.slug.data_key(&trie);
     let persisted = database.object_store().list(None).await.unwrap().into_iter()
         .find(|object| object.key.as_str() == key).unwrap();

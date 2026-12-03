@@ -203,7 +203,6 @@ fn trie_node(node: &rtdb_trie::PersistedNode) -> Value {
 fn block_catalog(block: &BlockCatalog) -> Value {
     let block = block.as_proto();
     json!({
-        "block-idx": block.block_index,
         "latest-completed-tx": block.latest_completed_tx.as_ref().map(|key| json!({"tx-id": key.tx_id, "system-time-micros": key.system_time})),
         "latest-processed-msg-id": block.latest_processed_msg_id,
         "table-names": block.tables.iter().map(|entry| format!("{}/{}", entry.schema_name(), entry.table_name())).collect::<Vec<_>>(),
@@ -239,7 +238,7 @@ fn table_block(table: &TableBlock) -> Result<Value> {
     }).collect::<Result<serde_json::Map<_, _>>>()?;
     Ok(json!({"row-count": wire.row_count, "fields": fields, "hlls": hlls,
         "partitions": wire.partitions.iter().map(|part| json!({"level": part.level, "recency-micros": part.recency, "part": part.part,
-            "max-block-idx": part.max_block_index, "tries": part.tries.iter().map(trie_details).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+            "tries": part.tries.iter().map(trie_details).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "legacy-tries": wire.tries.iter().map(trie_details).collect::<Vec<_>>(), "arrow-schema-ipc": wire.arrow_schema}))
 }
 fn trie_details(trie: &rtdb_format::log::proto::TrieDetails) -> Value {

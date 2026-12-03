@@ -3669,7 +3669,7 @@ mod tests {
         let memory = budget();
         let relation = rtdb_types::OwnedRelation::new("facts").unwrap();
         let id = EntityId::Uuid([1; 16]);
-        let origin = rtdb_types::EventOrigin::at([2; 16], 5, rtdb_types::BlockIndex(3));
+        let origin = rtdb_types::EventOrigin::at([2; 16], 5, rtdb_types::kernel::Pos(3));
         let valid = rtdb_types::Interval::new(Timestamp(10), Timestamp(20)).unwrap();
         let source = SourceTransaction::new(vec![TxOp::OwnedReplayResidue {
             relation: relation.clone(), id: id.clone(), origin, valid,

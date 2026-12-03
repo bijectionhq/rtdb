@@ -1,5 +1,5 @@
 use rtdb_format::data::StoredOperation;
-use rtdb_types::{BlockIndex, CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation, OwnedWorld, PlacedAttemptScope};
+use rtdb_types::{CatalogCut, OWNED_ATTEMPT_RELATION, OwnedRelation, OwnedWorld, PlacedAttemptScope};
 
 use super::control_order::{LandingMarker, landing_marker_matches};
 use super::prepared_landing_basis::{LandingBasis, prepared_authority_matches, select_generation};
@@ -151,11 +151,10 @@ fn require_landing(primary: &[Operation], refusal: &[Operation]) -> Result<()> {
     Ok(())
 }
 
-fn landing_basis(predecessor: TransactionKey, block: BlockIndex, catalog: CatalogCut) -> LandingBasis {
+fn landing_basis(predecessor: TransactionKey, catalog: CatalogCut) -> LandingBasis {
     LandingBasis {
         predecessor_id: predecessor.tx_id.0,
         predecessor_time: predecessor.system_time.0,
-        block: block.0,
         storage_version: catalog.storage_version.0,
         storage_epoch: catalog.storage_epoch.0,
         replica_epoch: catalog.replica_epoch.0,
@@ -174,10 +173,10 @@ impl PreparedLanding {
             return Err(OwnedWorld::unavailable());
         }
         let prepared = landing_basis(
-            self.writes.predecessor().ok_or_else(stale)?, self.writes.block_index(), self.catalog,
+            self.writes.predecessor().ok_or_else(stale)?, self.catalog,
         );
         let installed = landing_basis(
-            base.tx_basis().ok_or_else(stale)?, base.block_index(), base.catalog_cut().ok_or_else(stale)?,
+            base.tx_basis().ok_or_else(stale)?, base.catalog_cut().ok_or_else(stale)?,
         );
         let staged_key = self.writes.tx_key();
         let (writes, refused) = select_generation(

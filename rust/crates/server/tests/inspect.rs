@@ -57,7 +57,7 @@ fn decimal_inspection_renders_real_wire_parameters_without_native_annotations() 
 #[test]
 fn block_inspection_preserves_absent_and_zero_term_sequences() {
     for sequence in [None, Some(rtdb_types::TermSequence(0))] {
-        let wire = rtdb_format::block::proto::Block { block_index: Some(0), latest_processed_msg_id: Some(-1),
+        let wire = rtdb_format::block::proto::Block { latest_processed_msg_id: Some(-1),
             boundary_replica_msg_id: Some(-1), term_id: Some(0), boundary_term_seq: sequence.map(|sequence| sequence.0), ..Default::default() };
         let block = rtdb_format::catalog::BlockCatalog::from_proto(wire).unwrap();
         let inspected = inspect_bytes(FileKind::Block, &block.encode(), 1 << 20).unwrap();
