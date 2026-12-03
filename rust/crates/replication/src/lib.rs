@@ -1,7 +1,6 @@
 mod admission;
 mod admission_step;
 mod appender;
-mod blocks;
 mod checkpoint_admin;
 mod checkpoint_bench;
 mod catalog_cut;
@@ -16,6 +15,7 @@ mod fact_history;
 pub mod flush;
 mod applied_prefix;
 mod logs;
+mod open;
 mod maintenance_class;
 mod promotion;
 mod progress;
@@ -44,7 +44,7 @@ pub fn verify_archived_transaction(
 }
 pub use flush::{FlushOutputs, FlushPolicy, flush_cut};
 pub use admission_step::{Admission, TermFence, TermPosition, Verdict};
-pub use blocks::{BlockDiscovery, BlockStore, ProducedBlock, PublishedCheckpoint, RecoveredPartition, latest_stored_block, stage_live_primary, stage_live_primary_bytes};
+pub use open::{Announced, RecoveredPartition, open_from_root};
 pub use checkpoint_admin::{DetachedDefaultCheckpoint, LocalDefaultRestoreSeed};
 pub use driver::{CommittedErasure, ExternalReceipt, DatabaseEffects, DriverStatus, InstalledPrefix, RecoverableExternalToken, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, ServingSearchBuilder, TermHandle};
 pub use logs::{PartitionLogs, ReplicaMetadata, ReplicaReceipt, ReplicaRecord};

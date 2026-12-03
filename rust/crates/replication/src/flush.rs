@@ -57,7 +57,7 @@ pub struct FlushOutputs {
 pub async fn flush_cut(frozen: &FrozenLive, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
                        memory: &Arc<MemoryBudget>) -> Result<FlushOutputs> {
     let hi = frozen.hi();
-    let through = position(hi)?;
+    let through = frozen.hi_position();
     let mut names = FreshNames::new();
     let mut tables: BTreeMap<TableRef, Arc<LiveTable>> = frozen.tables()
         .filter(|(_, live)| live.row_count() > 0)
@@ -190,11 +190,6 @@ async fn digest_file(path: &std::path::Path) -> Result<([u8; 32], u64)> {
         }
         Ok((hash.finalize().into(), length))
     }).await.map_err(|error| Anomaly::fault("rtdb.replication/flush-io", error.to_string()))?
-}
-
-/// Default mode numbers its batches by transaction id, which is the batch's log position.
-pub(crate) fn position(key: TransactionKey) -> Result<Pos> {
-    u64::try_from(key.tx_id.0).map(Pos).map_err(|_| invalid("Flush cut below the first position"))
 }
 
 pub(crate) enum CheckpointPage<'a> {
