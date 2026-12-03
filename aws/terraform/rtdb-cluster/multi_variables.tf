@@ -8,8 +8,13 @@ variable "multi" {
       reconcile serve the whole cell and are named `rtdb.<cell>.<role>`. The issuance function maps the name to the
       certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
     - `journal_id`, `limits`: the cell's Logkeeper journal (hex) and cell limits.
-    - `identity`: the cell's issuance function URL and ARN, and the cell's AWS Private CA, whose certificate and
-      chain become every process's `--trust`. This module creates neither.
+    - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
+      certificate and chain become every process's `--trust`. When null (the default), multi_identity.tf creates the
+      cell's CA (`ca`) and issuance function (`issuer`), and every process defaults to them.
+    - `ca`: the module's own CA when `identity` is null. `type` ROOT (default, for preview cells) is self-signed;
+      SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
+    - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
+      `rtdb-identity-issuer` binary built for Linux arm64.
     - `logkeeper`: how nodes reach keepers (`discovery_domain` or a static `keepers` list, exactly one), the SSM
       parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
       journal), and the region's archive bucket name. Nodes also join `journal_client_security_group_id`.
@@ -31,12 +36,21 @@ variable "multi" {
       max_record_bytes = number
       max_batch_bytes  = number
     })
-    identity = object({
+    identity = optional(object({
       url          = string
       function_arn = string
       ca_arn       = string
       ca_trust_pem = optional(string)
-    })
+    }))
+    ca = optional(object({
+      type                     = optional(string, "ROOT")
+      parent_arn               = optional(string)
+      parent_signing_algorithm = optional(string, "SHA256WITHECDSA")
+      validity_years           = optional(number, 10)
+    }), {})
+    issuer = optional(object({
+      filename = string
+    }))
     logkeeper = object({
       discovery_domain      = optional(string)
       keepers               = optional(string)
@@ -122,13 +136,24 @@ variable "multi" {
   }
 
   validation {
-    condition = var.multi == null || try(
+    condition = var.multi == null || try(var.multi.identity == null || (
       can(regex("^https://[^'\\s]+$", var.multi.identity.url)) &&
       can(regex("^arn:[a-z0-9-]+:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$", var.multi.identity.function_arn)) &&
-      can(regex("^arn:[a-z0-9-]+:acm-pca:[a-z0-9-]+:[0-9]{12}:certificate-authority/[0-9a-f-]+$", var.multi.identity.ca_arn)),
-      false
+      can(regex("^arn:[a-z0-9-]+:acm-pca:[a-z0-9-]+:[0-9]{12}:certificate-authority/[0-9a-f-]+$", var.multi.identity.ca_arn))
+      ), false
     )
-    error_message = "Supply the issuance function URL and ARN and the cell's private CA ARN."
+    error_message = "When supplying identity, give the issuance function URL and ARN and the cell's private CA ARN."
+  }
+
+  validation {
+    condition = var.multi == null || try(var.multi.identity != null || (
+      contains(["ROOT", "SUBORDINATE"], var.multi.ca.type) &&
+      (var.multi.ca.type == "ROOT") == (var.multi.ca.parent_arn == null) &&
+      var.multi.ca.validity_years >= 1 && floor(var.multi.ca.validity_years) == var.multi.ca.validity_years &&
+      var.multi.issuer != null && endswith(var.multi.issuer.filename, ".zip")
+      ), false
+    )
+    error_message = "Without identity, set ca.type to ROOT (no parent_arn) or SUBORDINATE (with parent_arn), whole validity_years, and issuer.filename to the issuance function's zip."
   }
 
   validation {

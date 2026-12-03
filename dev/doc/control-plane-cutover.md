@@ -118,11 +118,29 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
 - **Admit functions.** `admit_any`, `admit_cell` and `admit_roles` check only the cell and the role. None grants by pool.
 - **Keepers handles.** `rtdb_journal_logkeeper::scope` refuses a cell-wide scope with `PermissionDenied`: only node and worker identities open keepers handles, and a cell-wide scope is never mapped to a pool. RTDB runs no steward process; Logkeeper's own reconciler holds that role.
 
+### The issuance function and the cell CA
+
+P6's issuer is deployable code:
+
+- **`rtdb-identity-issuer`** (`rust/crates/identity-issuer`, binary `bootstrap`) is an AWS Lambda custom runtime (`provided.al2023`, arm64).
+  It is only the Lambda Runtime API loop, written over `reqwest` so it adds no Lambda crate; all issuance logic is `Issuance::handle` in `rtdb-identity`.
+  The function URL uses `AWS_IAM` auth, so Lambda verifies the caller's SigV4 signature and passes its assumed-role ARN in `requestContext.authorizer.iam.userArn`.
+  `Issuance` maps that ARN to `{cell, pool?, role}`, takes the node id from the ECS task id, checks the CSR, and signs through `PrivateCa` (`IssueCertificate` with the passthrough template, then `GetCertificate`) for `T_cert` = 24 h.
+  The request and response are `issuance::{Request, Response}`, the bodies `FunctionUrlPort` (`--identity-url`) sends and reads. Refusals are function URL responses (403, 503), not invocation errors.
+  It reads `RTDB_ISSUER_ACCOUNT`, `RTDB_ISSUER_CELL` and `RTDB_ISSUER_CA_ARN`.
+- **Terraform** (`aws/terraform/rtdb-cluster/multi_identity.tf`), created when `var.multi.identity` is null:
+  - `aws_acmpca_certificate_authority` in `SHORT_LIVED_CERTIFICATE` mode with an EC P-256 key (the issuer signs `SHA256WITHECDSA`). `var.multi.ca.type` is `ROOT` by default, for preview cells, and self-signed; `SUBORDINATE` is signed by `ca.parent_arn`, the regional root;
+  - the Lambda and its function URL (`AWS_IAM`). Its resource policy grants `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` (via the function URL only) to the module's task roles and no one else;
+  - the function's own role, allowed only `acm-pca:IssueCertificate` (with the passthrough template) and `acm-pca:GetCertificate` on that CA. It has no CloudWatch Logs grant, so the function does not log.
+  - Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate and chain. A supplied `var.multi.identity` still overrides both.
+  - The package is `var.multi.issuer.filename`, a zip with `bootstrap` at its root.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |
 | --- | --- | --- |
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
+| `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
 | `rtdb-directory` | P4: the one table, name states and transitions | none |
 | `rtdb-tenure` | Writer session, `plan`/`Classification`, the `FencedLog` port | none |
 | `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `LogHandle`, `HeadLin`, proofs | `rtdb-identity`, `rtdb-tenure`, Logkeeper `main` |
@@ -217,7 +235,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 3. **Storage names.** `Agent::install` calls `MultiServing::new(database, memory)`; `main` takes a third `buffers: Arc<BufferPool>`, and neither `DomainStorage` nor `Node` exposes the pool.
    Storage is also expected to change `DomainStorage::residence(inc, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
-5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
+5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity-issuer`, `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
 6. **Verus.** Areas in `verification/verus` name deleted tenure functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.
 7. **Unchecked code.** Peer frames nest an internally tagged `application::Request` inside the externally tagged `peer::Request`. `tokio` is assumed to have the `net`, `signal` and `macros` features through the workspace.
 

@@ -8,7 +8,7 @@ output "multi_ingress_endpoint" {
 }
 
 output "multi_task_roles" {
-  description = "Multi mode: the task role ARN of each service. The issuance function's resource policy must allow each to call its URL; the domain KMS key policy must allow node, worker and reconcile."
+  description = "Multi mode: the task role ARN of each service. A supplied issuance function's resource policy must allow each to call its URL (the module's own function already does); the domain KMS key policy must allow node, worker and reconcile."
   value       = { for role, task_role in aws_iam_role.multi : role => task_role.arn }
 }
 
@@ -20,4 +20,13 @@ output "multi_security_groups" {
 output "multi_services" {
   description = "Multi mode: the ECS service name of each process."
   value       = { for role, service in aws_ecs_service.multi : role => service.name }
+}
+
+output "multi_identity" {
+  description = "Multi mode: the issuance function URL and ARN every process uses, and the cell CA's ARN when the module created it."
+  value = !local.multi_services ? null : {
+    url          = local.multi_identity_url
+    function_arn = local.multi_issuer_arn
+    ca_arn       = local.multi_own_identity ? aws_acmpca_certificate_authority.multi_cell[0].arn : local.multi_config.identity.ca_arn
+  }
 }

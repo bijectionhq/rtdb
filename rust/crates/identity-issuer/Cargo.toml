@@ -1,0 +1,24 @@
+[package]
+name = "rtdb-identity-issuer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The cell's stateless certificate issuance function (SPEC P6), as an AWS Lambda custom runtime"
+
+# Lambda's `provided.al2023` runtime runs the executable named `bootstrap`.
+[[bin]]
+name = "bootstrap"
+path = "src/main.rs"
+
+[dependencies]
+rtdb-identity = { workspace = true, features = ["aws"] }
+aws-config = { version = "=1.13.0" }
+aws-sdk-acmpca = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"] }
+reqwest = { version = "=0.13.4", default-features = false, features = ["json"] }
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

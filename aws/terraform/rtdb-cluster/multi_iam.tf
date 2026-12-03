@@ -45,12 +45,13 @@ locals {
     worker = ["member#${local.multi_config.pool}", "worker#${local.multi_domain}"]
   }, {})
 
+  # A function URL call needs `InvokeFunctionUrl` and `InvokeFunction`. A direct invoke carries no IAM authorizer
+  # context, so the function refuses it.
   multi_issuance = {
-    Sid       = "ObtainNodeCertificate"
-    Effect    = "Allow"
-    Action    = "lambda:InvokeFunctionUrl"
-    Resource  = try(local.multi_config.identity.function_arn, null)
-    Condition = { StringEquals = { "lambda:FunctionUrlAuthType" = "AWS_IAM" } }
+    Sid      = "ObtainNodeCertificate"
+    Effect   = "Allow"
+    Action   = ["lambda:InvokeFunctionUrl", "lambda:InvokeFunction"]
+    Resource = local.multi_issuer_arn
   }
 
   multi_data_list = {

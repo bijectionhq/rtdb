@@ -5,8 +5,11 @@
 #   worker    `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain (R5, OD-SP14).
 #   ingress   `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's public TLS.
 #   reconcile `rtdb-multi reconcile`: classes `deadlines` and `drill`, 2+ tasks, fixed count.
-# Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA.
+# Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by default
+# the ones multi_identity.tf creates.
 
+# A supplied identity's CA, read for `--trust` when no `ca_trust_pem` is given. Without `var.multi.identity`, the
+# module's own CA (multi_identity.tf) is the trust anchor.
 data "aws_acmpca_certificate_authority" "multi_cell" {
   count = local.multi_services && try(var.multi.identity.ca_trust_pem == null, false) ? 1 : 0
   arn   = var.multi.identity.ca_arn
@@ -28,15 +31,9 @@ locals {
   multi_role_name = { for role in local.multi_roles : role => (
     contains(["ingress", "reconcile"], role) ? "rtdb.${local.multi_config.cell}.${role}" : "rtdb.${local.multi_config.cell}.${local.multi_config.pool}.${role}"
   ) }
-  multi_domain    = try(local.multi_config.storage.domain, null)
-  multi_domains   = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
-  multi_data_root = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
-  multi_trust = !local.multi_services ? null : (
-    local.multi_config.identity.ca_trust_pem != null ? local.multi_config.identity.ca_trust_pem : join("\n", compact([
-      data.aws_acmpca_certificate_authority.multi_cell[0].certificate,
-      data.aws_acmpca_certificate_authority.multi_cell[0].certificate_chain,
-    ]))
-  )
+  multi_domain       = try(local.multi_config.storage.domain, null)
+  multi_domains      = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
+  multi_data_root    = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
   multi_size         = try({ node = local.multi_config.node, worker = local.multi_config.worker, ingress = local.multi_config.ingress_tasks, reconcile = local.multi_config.reconcile }, {})
   multi_memory_limit = { for role, size in local.multi_size : role => tostring(floor(size.memory * 0.75) * 1048576) }
 
@@ -100,7 +97,7 @@ locals {
     exec /usr/local/bin/rtdb-multi "$@"
   SH
 
-  multi_identity_arguments = try(["--trust", "trust.pem", "--identity-url", local.multi_config.identity.url], [])
+  multi_identity_arguments = local.multi_services ? ["--trust", "trust.pem", "--identity-url", local.multi_identity_url] : []
 
   multi_command = try({
     node = concat(["node"], local.multi_identity_arguments, [

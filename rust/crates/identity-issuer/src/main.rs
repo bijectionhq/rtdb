@@ -1,0 +1,103 @@
+//! The cell's issuance function (SPEC P6, OD-SP13) as an AWS Lambda custom
+//! runtime. All issuance logic is `rtdb_identity::issuance::Issuance`; this
+//! binary is the Lambda Runtime API loop around it.
+//!
+//! The function sits behind a function URL with `AWS_IAM` auth, so Lambda
+//! authenticates the SigV4 request and puts the caller's assumed-role ARN in
+//! `requestContext.authorizer.iam.userArn`. `Issuance::handle` maps that ARN
+//! to `{cell, pool?, role}` (`rtdb.<cell>.<pool>.<role>` or
+//! `rtdb.<cell>.<role>`), takes the node id from the ECS task id, checks the
+//! CSR, and has the cell's AWS Private CA sign it for `T_cert` (24 h). The
+//! request and response bodies are `issuance::{Request, Response}`, which
+//! `aws::FunctionUrlPort` (`--identity-url`) speaks.
+//!
+//! Configuration, from the environment:
+//! - `RTDB_ISSUER_ACCOUNT`: the account whose task roles may obtain certificates;
+//! - `RTDB_ISSUER_CELL`: the cell this instance serves;
+//! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
+//!
+//! It keeps no state between invocations and reads no database fact.
+
+use std::{process::ExitCode, time::SystemTime};
+
+use rtdb_identity::{aws::PrivateCa, issuance::Issuance, valid_name};
+
+const RUNTIME_API_VERSION: &str = "2018-06-01";
+const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    let Ok(api) = std::env::var("AWS_LAMBDA_RUNTIME_API") else {
+        eprintln!("AWS_LAMBDA_RUNTIME_API is not set: this binary runs only inside AWS Lambda");
+        return ExitCode::FAILURE;
+    };
+    let runtime = format!("http://{api}/{RUNTIME_API_VERSION}/runtime");
+    let http = reqwest::Client::new();
+    let (issuance, ca) = match configure().await {
+        Ok(configured) => configured,
+        Err(message) => {
+            eprintln!("{message}");
+            let _ = http
+                .post(format!("{runtime}/init/error"))
+                .json(&serde_json::json!({ "errorType": "Configuration", "errorMessage": message }))
+                .send()
+                .await;
+            return ExitCode::FAILURE;
+        }
+    };
+    loop {
+        let next = match http.get(format!("{runtime}/invocation/next")).send().await {
+            Ok(next) => next,
+            Err(error) => {
+                eprintln!("The Lambda runtime API is unreachable: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let Some(id) = next
+            .headers()
+            .get(REQUEST_ID)
+            .and_then(|id| id.to_str().ok())
+            .map(str::to_owned)
+        else {
+            eprintln!("The Lambda runtime API sent an invocation without a request id");
+            return ExitCode::FAILURE;
+        };
+        let event = match next.bytes().await.map(|body| serde_json::from_slice::<serde_json::Value>(&body)) {
+            Ok(Ok(event)) => event,
+            _ => {
+                let _ = http
+                    .post(format!("{runtime}/invocation/{id}/error"))
+                    .json(&serde_json::json!({ "errorType": "Event", "errorMessage": "The event is not JSON" }))
+                    .send()
+                    .await;
+                continue;
+            }
+        };
+        // Refusals are function URL responses (403 or 503), not invocation errors.
+        let response = issuance.handle(&ca, &event, SystemTime::now()).await;
+        if let Err(error) = http
+            .post(format!("{runtime}/invocation/{id}/response"))
+            .json(&response)
+            .send()
+            .await
+        {
+            eprintln!("Could not post the response for {id}: {error}");
+        }
+    }
+}
+
+async fn configure() -> Result<(Issuance, PrivateCa), String> {
+    let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
+    let account = variable("RTDB_ISSUER_ACCOUNT")?;
+    let cell = variable("RTDB_ISSUER_CELL")?;
+    let authority = variable("RTDB_ISSUER_CA_ARN")?;
+    if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("RTDB_ISSUER_ACCOUNT is not an AWS account id".into());
+    }
+    if !valid_name(&cell) {
+        return Err("RTDB_ISSUER_CELL is not a cell name".into());
+    }
+    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority);
+    Ok((Issuance::new(account, cell), ca))
+}
