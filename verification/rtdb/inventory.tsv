@@ -380,7 +380,7 @@ verification/lean/ReceiptedCheckpointStartup.lean	-	lean	retire	r-w9-retire-docs
 verification/lean/RecoveryCustodyHandoff.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active
 verification/lean/ReferenceDisposalPublication.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active
 verification/lean/ReferenceReadDisposal.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active
-verification/lean/RepairAnchorRetention.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
+verification/lean/RepairAnchorRetention.lean	-	lean	retire	r-w9-retire-docs	Reclaim reach and replay roots (015ccf0c36, 1638a73e30); durable anchor, stale-pin and collection checks (b07ed26d4a)	design	retired
 verification/lean/RepairArchiveCustody.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/ReplicaPrefix.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active

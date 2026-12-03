@@ -107,10 +107,11 @@ Production cutover requires checkpoint enumeration and collection to use the all
 
 ## Local retention verification
 
-[RepairAnchorRetention](../lean/RepairAnchorRetention.lean) proves coverage for arbitrary file identities and finite schedules of publication, head advance, anchor replacement, selection, removal, and restart.
-The model assumes durable publication and a monotone serving head.
-The block-era installer checked the exact current head and export before publishing the anchor.
-The local collector keeps the filesystem recovery gate through the deletion decision and effect.
+The [historical local anchor proof](https://github.com/bijectionhq/rtdb/blob/eae2776b57d2a813dc4ee1410e0d8da226cbaee3/verification/lean/RepairAnchorRetention.lean) checked coverage for arbitrary file identities and finite schedules over the filesystem repair anchor.
+The anchored filesystem repair path was removed in `d7654ac126`.
+The fresh-anchor coverage law now uses an admitted checkpoint and its precise replay suffix as roots for every dependency. [Authenticated replay dependencies](../rtdb/RTDB/Reclaim/Log.lean) · [Landed audit](../rtdb/evidence/W3-authenticated-replay-dependencies-landed.md)
+For arbitrary names and histories of ledger steps, the step preserves the reachability invariant and every written name reachable from a live root remains present under the provider deletion rule. [Ledger steps](../rtdb/RTDB/Reclaim/Step.lean) · [Reachability safety](../rtdb/RTDB/Reclaim/Safety.lean)
+Advancing recovery coverage can release a superseded file once all roots stop reaching it, at which point the exact grant and settlement steps can proceed. [Grant and settlement laws](../rtdb/RTDB/Reclaim/Liveness.lean)
 The bounded repair anchor configuration distinguishes the visible anchor from its last durable value and requires every file in both required suffixes to remain readable. [Repair anchor configuration](../tla/RTDBReclaim-repair-anchor-retention.cfg)
 The controls reject late admission of an older cut, removal without the anchor check, an acknowledged anchor lost on restart, and removal based on an unsynchronized successor.
 The reachability cases admit a removal after anchor advance and reach deletion using a grant issued before restart. [Landed repair checks](../rtdb/evidence/W3-retirement-publication-repair-anchor-landed.md)

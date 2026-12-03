@@ -229,7 +229,6 @@ verification/cases/lean-RecoveryCustodyHandoff.json	r-w7-erase
 verification/cases/lean-RecoveryWinner.json	eg-multi-agent
 verification/cases/lean-ReferenceDisposalPublication.json	r-w7-erase
 verification/cases/lean-ReferenceReadDisposal.json	r-w7-erase
-verification/cases/lean-RepairAnchorRetention.json	r-w9-retire-docs
 verification/cases/lean-RepairArchiveCustody.json	r-w9-retire-docs
 verification/cases/lean-ReplayClosure.json	eg-multi-agent
 verification/cases/lean-ReplicaHoldClose.json	r-w3-reclaim
@@ -417,7 +416,6 @@ verification/lean/ReceiptedCheckpointStartup.lean	r-w9-retire-docs
 verification/lean/RecoveryCustodyHandoff.lean	r-w7-erase
 verification/lean/ReferenceDisposalPublication.lean	r-w7-erase
 verification/lean/ReferenceReadDisposal.lean	r-w7-erase
-verification/lean/RepairAnchorRetention.lean	r-w9-retire-docs
 verification/lean/RepairArchiveCustody.lean	r-w9-retire-docs
 verification/lean/ReplicaPrefix.lean	r-w1-log-link
 verification/lean/RetirementCertificate.lean	r-w3-reclaim

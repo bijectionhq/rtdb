@@ -278,8 +278,8 @@ lean-reference-read-disposal-baseline
 lean-reference-read-disposal-ignore-held-reads
 lean-reference-read-disposal-release-pending
 lean-reference-read-disposal-skip-copy
-lean-repair-anchor-retention-allow-older-anchor
-lean-repair-anchor-retention-baseline
+# Retired after ports 1638a73e30 and b07ed26d4a: lean-repair-anchor-retention-allow-older-anchor
+# Retired after ports 1638a73e30 and b07ed26d4a: lean-repair-anchor-retention-baseline
 lean-repair-archive-custody-admit-after-close
 lean-repair-archive-custody-baseline
 lean-repair-archive-custody-drop-repair
