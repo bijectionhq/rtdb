@@ -25,6 +25,7 @@ use segment_workers::{SegmentWorkerPool, configured_pool_size};
 use crate::checkpoint_bench::{BlockProbe, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
 #[cfg(feature = "checkpoint-bench")]
 use crate::checkpoint_bench::{BuildTiming, PageDirectoryMode, page_directory_mode};
+use crate::flush::{CheckpointPage, metadata_serialization_bound, write_file_page, write_node};
 use crate::logs::PartitionReplay;
 use crate::serving::{ServingCheckpoint, ServingCheckpointSeal};
 use crate::{AppliedProgress, PartitionLogs, ReplicaRecord, TermFence};
@@ -1226,70 +1227,6 @@ fn decode_staged_table_artefacts(
     Ok(staged.artefacts)
 }
 
-enum CheckpointPage<'a> {
-    Batch(&'a arrow_array::RecordBatch),
-    Encoded(&'a PreparedArrowPage),
-}
-
-fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: Option<&'a PreparedPages<'a>>, memory: &'a Arc<MemoryBudget>, write: &'a mut (impl FnMut(CheckpointPage<'_>) -> Result<u64> + Send), metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken, probe: &'a mut PrimaryProbe) -> BoxFuture<'a, Result<usize>> {
-    Box::pin(async move {
-    check_cancelled(cancellation)?;
-    match node.as_ref() {
-        TrieNode::Branch { children, .. } => {
-            let mut offsets = [None; 4];
-            for (slot, child) in offsets.iter_mut().zip(children) {
-                if let Some(child) = child { *slot = Some(write_node(child, pages, prepared, memory, write, metadata, retained, cancellation, probe).await?); }
-            }
-            metadata.write_iid_branch(offsets)
-        }
-        TrieNode::Leaf(leaf) => {
-            let (node, metadata_charge) = if let Some((encoded, statistics)) = prepared.and_then(|prepared| prepared.encoded(node)) {
-                let mark = probe.mark();
-                let bytes = write(CheckpointPage::Encoded(encoded))?;
-                probe.wrote_page(mark, bytes, true);
-                let mark = probe.mark();
-                let result = metadata.write_prepared_leaf(statistics, memory)?;
-                probe.wrote_statistics(mark, true);
-                result
-            } else {
-                let mark = probe.mark();
-                let rows = leaf.sorted_rows(pages.live_table())?;
-                let batch = pages.copy(&rows)?;
-                probe.gathered(mark);
-                let mark = probe.mark();
-                let bytes = write(CheckpointPage::Batch(batch.batch()))?;
-                probe.wrote_page(mark, bytes, false);
-                let mark = probe.mark();
-                let earlier = prepared.and_then(|prepared| prepared.metadata(node));
-                let result = match earlier {
-                    Some(earlier) => metadata.write_prepared_leaf(earlier, memory)?,
-                    None => metadata.write_leaf_reserved(batch.batch(), memory)?,
-                };
-                probe.wrote_statistics(mark, earlier.is_some());
-                result
-            };
-            retained.push(metadata_charge);
-            tokio::task::yield_now().await;
-            Ok(node)
-        }
-    }
-    })
-}
-
-fn write_file_page(writer: &mut Option<ArrowFileWriter>, temporary: &std::fs::File, memory: &Arc<MemoryBudget>, page: CheckpointPage<'_>, buffered: bool) -> Result<u64> {
-    let CheckpointPage::Batch(page) = page else { return Err(invalid("File staging received a prepared segment page")); };
-    if writer.is_none() {
-        let file = temporary.try_clone().map_err(io_error)?;
-        let schema = page.schema_ref();
-        *writer = Some(if buffered {
-            ArrowFileWriter::new_buffered_reserved(file, schema.as_ref(), memory)?
-        } else {
-            ArrowFileWriter::new_reserved(file, schema.as_ref(), memory)?
-        });
-    }
-    writer.as_mut().expect("Opened page writer").write(page)?;
-    Ok(0)
-}
 
 pub async fn stage_live_primary(
     live: &rtdb_index::LiveTable, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
@@ -1386,10 +1323,6 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     Ok((notice, data, Bytes::from_owner(PrimaryMetadata { bytes, _charge: charge })))
 }
 
-fn metadata_serialization_bound(metadata: &MetadataBuilder, directory: &PageDirectory) -> Result<usize> {
-    metadata.serialization_bound()?.checked_add(directory.serialization_bound()?)
-        .ok_or_else(|| invalid("Primary metadata allocation exceeds addressable memory"))
-}
 
 struct PrimaryMetadata {
     bytes: Vec<u8>,
