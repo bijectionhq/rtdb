@@ -737,6 +737,7 @@ verification/rtdb/evidence/EG-W1-2b-serve-submit.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-3-holder-db.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-3-holder-lineage.md	eg-multi-holder
 verification/rtdb/evidence/EG-W3-8-serve-view-cache-shell.md	eg-multi-serve
+verification/rtdb/evidence/EG-W3-8-serve-view-cache-mirror.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-8-serve-ordered-replay.md	eg-multi-serve
 verification/rtdb/evidence/EG-W3-change-feed.md	eg-multi-holder
 verification/rtdb/evidence/EG-W3-multi-replay.md	eg-multi-holder
