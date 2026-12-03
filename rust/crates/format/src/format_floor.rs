@@ -1,10 +1,11 @@
 use rtdb_types::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
-pub const FORMAT_VERSION: u32 = 2;
+/// Every change to an on-disk encoding raises it; `dev/doc/bounded-holder-cutover.md` §11.4 registers what each brought.
+pub const FORMAT_VERSION: u32 = 3;
 
-/// The lowest format this build reads: format 1 derived iids without a key, and nothing here reads it.
-const MIN_READ_FORMAT_VERSION: u32 = 2;
+/// The lowest format this build reads: with no backward compatibility, the one it writes.
+const MIN_READ_FORMAT_VERSION: u32 = FORMAT_VERSION;
 
 /// The format of every log written before format floors existed, which a log without a floor is read at.
 const FIRST_FORMAT_VERSION: u32 = 1;
@@ -45,10 +46,12 @@ mod tests {
     }
 
     #[test]
-    fn a_floor_one_store_is_refused_below_the_floor() {
-        let refused = require_format(1).unwrap_err();
-        assert_eq!(refused.code, FORMAT_BELOW_FLOOR);
-        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Unsupported);
+    fn a_store_of_an_earlier_format_is_refused_below_the_floor() {
+        for floor in 1..FORMAT_VERSION {
+            let refused = require_format(floor).unwrap_err();
+            assert_eq!(refused.code, FORMAT_BELOW_FLOOR, "format {floor}");
+            assert_eq!(refused.category, rtdb_types::AnomalyCategory::Unsupported);
+        }
     }
 
     #[test]
@@ -60,6 +63,7 @@ mod tests {
     fn a_log_without_a_floor_has_to_raise_it_before_writing() {
         assert!(raises_format_floor(0));
         assert!(raises_format_floor(1));
+        assert!(raises_format_floor(FORMAT_VERSION - 1));
         assert!(!raises_format_floor(FORMAT_VERSION));
     }
 }

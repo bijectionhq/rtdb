@@ -465,7 +465,16 @@ A member advertises `reads_up_to`, the highest record and page format its build 
 `rtdb_directory::format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
 `rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node residence.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the tenure `rtdb.fold/format-gate-closed` (Busy).
-Every build today writes the first format, so no log's floor is raised yet; the gate first matters for the first build that writes format 2.
+Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
+The register of formats:
+
+| Format | Brought |
+| --- | --- |
+| 1 | iids derived without a key; refused. |
+| 2 | keyed iids; refused. |
+| 3 | written: tagged sealing handles, roots written before their `Announce` and carrying the fork depth, `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids. |
+
+The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 
 ### 11.5 Pending edges and unrooted publications (SPEC r4 Q12, Q13)
 

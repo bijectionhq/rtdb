@@ -23,7 +23,8 @@ use rtdb_types::kernel::{Incarnation, KeyName};
 use crate::{Error, ObjectKey};
 
 const MAGIC: &[u8; 5] = b"RTDBU";
-const FORMAT: u8 = 1;
+/// The unit envelope's format; changing it raises `rtdb_format::FORMAT_VERSION`, since an older build refuses the envelope.
+pub const FORMAT: u8 = 1;
 const INFO: &[u8] = b"rtdb/unit/v1";
 pub const HEADER_BYTES: usize = MAGIC.len() + 1 + 32 + 8 + 8 + 16;
 pub const FRAME_BYTES: u64 = 64 * 1024;
