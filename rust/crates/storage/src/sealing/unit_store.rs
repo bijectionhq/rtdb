@@ -16,7 +16,7 @@ use rtdb_crypt::DataKey;
 use rtdb_types::kernel::KeyName;
 
 use super::{
-    plaintext_cache::{CacheInsertion, EntryTag, PlaintextCache},
+    plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache},
     unit::{self, HEADER_BYTES, UnitHeader},
     unit_keys::UnitKeys,
 };
@@ -93,7 +93,7 @@ struct Leased {
     plaintext: Bytes,
     generation: KeyName,
     until: Instant,
-    insertion: Option<CacheInsertion>,
+    insertion: Option<(CacheInsertion, [u8; 32])>,
 }
 
 /// What a cached or peer-served copy opened to.
@@ -133,9 +133,13 @@ impl UnitStore {
     }
 
     /// `key`'s plaintext from the cache, which refuses an erased generation as this store's reads do.
-    async fn cached(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+    async fn cached(
+        &self,
+        key: &ObjectKey,
+        expected: Option<ExpectedDigest<'_>>,
+    ) -> Result<Option<Bytes>> {
         let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).cacheable()) else { return Ok(None) };
-        cache.get(key, &self.keys).await.map_err(|error| match error {
+        cache.get(key, &self.keys, expected).await.map_err(|error| match error {
             Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
             error => error,
         })
@@ -143,11 +147,14 @@ impl UnitStore {
 
     /// Keeps `key`'s verified plaintext for the lease of the key that opened it, and returns it.
     fn remember(&self, key: &ObjectKey, leased: Leased) -> Bytes {
-        if let (Some(cache), Some(insertion)) = (&self.plaintext, &leased.insertion) {
+        if let (Some(cache), Some((insertion, sealed_digest))) =
+            (&self.plaintext, &leased.insertion)
+        {
             cache.insert(
                 insertion,
                 key,
                 &leased.plaintext,
+                *sealed_digest,
                 EntryTag {
                     generation: leased.generation,
                     custody: None,
@@ -229,7 +236,7 @@ impl UnitStore {
             plaintext: unit::open(&unit_key, key, sealed)?,
             generation: header.key,
             until,
-            insertion,
+            insertion: insertion.map(|permit| (permit, sha256(sealed))),
         })
     }
 
@@ -319,7 +326,9 @@ impl ObjectStore for UnitStore {
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get(key).await; }
-        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        if let Some(plaintext) = self.cached(key, None).await? {
+            return Ok(plaintext);
+        }
         let leased = self.tiered(key, move |store| async move { self.open_leased(key, &store.get(key).await?).await }).await?;
         Ok(self.remember(key, leased))
     }
@@ -328,7 +337,12 @@ impl ObjectStore for UnitStore {
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_expecting(key, expected).await; }
-        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        if let Some(plaintext) = self
+            .cached(key, Some(ExpectedDigest::Plaintext(expected)))
+            .await?
+        {
+            return Ok(plaintext);
+        }
         let leased = self.open_expecting(key, expected).await?;
         Ok(self.remember(key, leased))
     }
@@ -337,9 +351,18 @@ impl ObjectStore for UnitStore {
     /// taking the first copy that hashes to `expected` and dropping one that does not, and opens them.
     /// With its length known, the peer's copy is fetched in ranges by [`ObjectStore::prefetch_sealed`], whatever its
     /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
-    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> {
+    async fn get_expecting_sealed(
+        &self,
+        key: &ObjectKey,
+        expected: &ExpectedObject,
+    ) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_expecting_sealed(key, expected).await; }
-        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        if let Some(plaintext) = self
+            .cached(key, Some(ExpectedDigest::Sealed(&expected.sha256)))
+            .await?
+        {
+            return Ok(plaintext);
+        }
         let leased = self.open_expecting_sealed(key, expected).await?;
         Ok(self.remember(key, leased))
     }
@@ -606,6 +629,52 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
         }
+    }
+
+    #[tokio::test]
+    async fn a_cached_unit_checks_plaintext_and_sealed_digests() {
+        let generation = KeyName {
+            domain: Incarnation([8; 32]),
+            generation: 1,
+        };
+        let (raw, _, store, _) = cached_store(generation).await;
+        let unit = ObjectKey::new("~objects/c/1").unwrap();
+        let plaintext = Bytes::from_static(b"verified hot page");
+        let stored = store
+            .sealing(generation)
+            .put_unit(&unit, plaintext.clone())
+            .await
+            .unwrap();
+        assert_eq!(store.get(&unit).await.unwrap(), plaintext);
+        let expected = ExpectedObject {
+            sha256: stored.sha256,
+            length: Some(stored.length),
+        };
+        let wrong = ExpectedObject {
+            sha256: [0; 32],
+            ..expected
+        };
+
+        assert!(matches!(
+            store.get_expecting(&unit, &[0; 32]).await,
+            Err(Error::CorruptUnit { .. })
+        ));
+        assert!(matches!(
+            store.get_expecting_sealed(&unit, &wrong).await,
+            Err(Error::CorruptUnit { .. })
+        ));
+        raw.delete(&unit).await.unwrap();
+        assert_eq!(
+            store
+                .get_expecting(&unit, &sha256(&plaintext))
+                .await
+                .unwrap(),
+            plaintext
+        );
+        assert_eq!(
+            store.get_expecting_sealed(&unit, &expected).await.unwrap(),
+            plaintext
+        );
     }
 
     #[tokio::test]

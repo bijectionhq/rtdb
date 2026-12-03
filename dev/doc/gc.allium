@@ -162,6 +162,12 @@ contract UnitCacheRevocation {
         -- An unwrap or a plaintext cache fill started before revocation cannot reinstall that generation locally.
 }
 
+contract UnitCacheRead {
+    @invariant ExpectedDigest
+        -- A cache hit for a read with an expected digest matches the requested representation.
+        -- A plaintext request checks the cached bytes and a sealed request checks the digest of the bytes originally opened.
+}
+
 ------------------------------------------------------------
 -- XTDB's trie collector
 --

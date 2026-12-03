@@ -29,7 +29,7 @@ use ring::{
 use rtdb_types::{MemoryBudget, MemoryReservation, kernel::KeyName};
 
 use super::unit_keys::UnitKeys;
-use crate::{Error, ObjectKey, Result};
+use crate::{Error, ObjectKey, Result, object_store::sha256};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +145,7 @@ struct Entry {
     until: Instant,
     used: u64,
     plaintext: Bytes,
+    sealed_digest: [u8; 32],
     _charge: Arc<MemoryReservation>,
 }
 
@@ -154,6 +155,7 @@ struct Spilled {
     used: u64,
     nonce: [u8; 12],
     length: u64,
+    sealed_digest: [u8; 32],
     file: PathBuf,
 }
 
@@ -176,6 +178,11 @@ struct State {
 
 /// A pending cache insertion observed before leasing the key that opens the unit.
 pub(super) struct CacheInsertion(Arc<()>);
+
+pub(super) enum ExpectedDigest<'a> {
+    Plaintext(&'a [u8; 32]),
+    Sealed(&'a [u8; 32]),
+}
 
 /// Passive: the opened units of one node, behind one lock.
 pub struct PlaintextCache {
@@ -221,8 +228,23 @@ impl PlaintextCache {
 
     /// `key`'s plaintext, while its tag's unit key is leased; past the lease the key is leased again first, and an
     /// erased generation's entries all go, refusing [`Error::UnitErased`].
-    pub async fn get(&self, key: &ObjectKey, keys: &UnitKeys) -> Result<Option<Bytes>> {
-        let Some((plaintext, tag, until)) = self.lookup(key)? else { return Ok(None) };
+    pub(super) async fn get(
+        &self,
+        key: &ObjectKey,
+        keys: &UnitKeys,
+        expected: Option<ExpectedDigest<'_>>,
+    ) -> Result<Option<Bytes>> {
+        let Some((plaintext, tag, until, sealed_digest)) = self.lookup(key)? else {
+            return Ok(None);
+        };
+        let matches = match expected {
+            Some(ExpectedDigest::Plaintext(expected)) => sha256(&plaintext) == *expected,
+            Some(ExpectedDigest::Sealed(expected)) => sealed_digest == *expected,
+            None => true,
+        };
+        if !matches {
+            return Ok(None);
+        }
         if until > keys.now() { return Ok(Some(plaintext)); }
         match keys.lease(tag.generation).await {
             Ok((_, until)) => {
@@ -251,6 +273,7 @@ impl PlaintextCache {
         insertion: &CacheInsertion,
         key: &ObjectKey,
         plaintext: &[u8],
+        sealed_digest: [u8; 32],
         tag: EntryTag,
         until: Instant,
     ) {
@@ -271,7 +294,17 @@ impl PlaintextCache {
         state.clock += 1;
         let used = state.clock;
         state.resident += plaintext.len();
-        state.entries.insert(key.clone(), Entry { tag, until, used, plaintext: Bytes::from_owner(copy), _charge: charge });
+        state.entries.insert(
+            key.clone(),
+            Entry {
+                tag,
+                until,
+                used,
+                plaintext: Bytes::from_owner(copy),
+                sealed_digest,
+                _charge: charge,
+            },
+        );
     }
 
     /// Drops every entry opened under `generation`, resident or spilled, before returning.
@@ -312,23 +345,23 @@ impl PlaintextCache {
         for spilled in state.spilled.values_mut().filter(|spilled| spilled.tag.generation == generation) { spilled.until = until; }
     }
 
-    fn lookup(&self, key: &ObjectKey) -> Result<Option<(Bytes, EntryTag, Instant)>> {
+    fn lookup(&self, key: &ObjectKey) -> Result<Option<(Bytes, EntryTag, Instant, [u8; 32])>> {
         let mut state = self.state.lock();
         state.clock += 1;
         let used = state.clock;
         if let Some(entry) = state.entries.get_mut(key) {
             entry.used = used;
-            return Ok(Some((entry.plaintext.clone(), entry.tag, entry.until)));
+            return Ok(Some((entry.plaintext.clone(), entry.tag, entry.until, entry.sealed_digest)));
         }
         let (Some(spill), Some(spilled)) = (&self.spill, state.spilled.get_mut(key)) else { return Ok(None) };
         spilled.used = used;
-        let (tag, until) = (spilled.tag, spilled.until);
+        let (tag, until, sealed_digest) = (spilled.tag, spilled.until, spilled.sealed_digest);
         let Some(plaintext) = spill.read(key, spilled) else {
             Self::unspill(&mut state, key);
             return Ok(None);
         };
         let Some(copy) = Plaintext::copy(&plaintext, self.lock.as_ref()) else { return Ok(None) };
-        Ok(Some((Bytes::from_owner(copy), tag, until)))
+        Ok(Some((Bytes::from_owner(copy), tag, until, sealed_digest)))
     }
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
@@ -344,7 +377,18 @@ impl PlaintextCache {
         let file = spill.directory.join(format!("{:016x}", state.clock));
         if spill.write(&key, &entry.plaintext, nonce, &file).is_err() { return; }
         state.on_disk += length;
-        state.spilled.insert(key, Spilled { tag: entry.tag, until: entry.until, used: entry.used, nonce, length, file });
+        state.spilled.insert(
+            key,
+            Spilled {
+                tag: entry.tag,
+                until: entry.until,
+                used: entry.used,
+                nonce,
+                length,
+                sealed_digest: entry.sealed_digest,
+                file,
+            },
+        );
     }
 
     fn unspill(state: &mut State, key: &ObjectKey) {
@@ -428,7 +472,7 @@ mod tests {
         let cache = PlaintextCache::enable(&config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         let until = Instant::now() + Duration::from_secs(30);
         for index in 0..10 {
-            cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], tag(), until);
+            cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], [0; 32], tag(), until);
             assert!(cache.resident_bytes() <= 1_000);
             assert_eq!(memory.used_bytes(), cache.resident_bytes(), "every resident byte is charged, and only those");
         }
@@ -448,10 +492,18 @@ mod tests {
             &before.insertion(),
             &first,
             b"the plaintext of a hot page, spilled",
+            [0; 32],
             tag(),
             until,
         );
-        before.insert(&before.insertion(), &second, &[1; 390], tag(), until);
+        before.insert(
+            &before.insertion(),
+            &second,
+            &[1; 390],
+            [0; 32],
+            tag(),
+            until,
+        );
         let spilled = before.state.lock().spilled.get(&first).map(|spilled| (spilled.file.clone(), spilled.nonce)).expect("the colder page spilled");
         let sealed = std::fs::read(&spilled.0).unwrap();
         assert!(!sealed.windows(9).any(|window| window == b"plaintext"), "the spill is sealed");
