@@ -616,8 +616,8 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(head(&x.log, db).await, parked, "no CAS");
     assert!(y.lifecycle.writing().is_empty());
 
-    // An erasure timer read through the forgery acts on nothing, and stays.
-    let marker = DueMarker::of_db(p.clone(), now_ms(), DueKind::Erasure, db);
+    // A sweep timer read through the forgery acts on nothing, and stays.
+    let marker = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
     registers.arm(&marker, "y").await.expect("arm");
     let runner = Runner {
         registers: registers.clone(), pool: p.clone(), me: NodeId::new("y"), log: Arc::clone(&y.log),
@@ -625,7 +625,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
         awake: Duration::from_secs(300), batch: 100,
     };
     assert_eq!(runner.fire(&marker, now_ms()).await.unwrap_err().code, "rtdb/fence-certificate");
-    assert_eq!(markers(&registers, &p, db, DueKind::Erasure).await.len(), 1, "the marker fires again");
+    assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.len(), 1, "the marker fires again");
     assert_eq!(head(&x.log, db).await, parked);
 }
 

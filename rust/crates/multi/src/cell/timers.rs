@@ -239,7 +239,7 @@ impl Runner {
     }
 
     /// The head of the database a marker is about; `None` when it has none. Checked ([`checked`]) before the marker
-    /// settles on it: an `End` whose certificate is forged would otherwise clear an erasure marker unrun. A refusal
+    /// settles on it: an `End` whose certificate is forged would otherwise clear a sweep or `awake` marker unrun. A refusal
     /// leaves the marker to fire again.
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
