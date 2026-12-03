@@ -61,6 +61,12 @@ pub struct QueryHead {
     pub root_lease: Option<RootLease>,
 }
 
+/// A head whose files the caller reads, with the lease that keeps them until it drops.
+pub struct LeasedHead {
+    pub head: HeadState,
+    pub root_lease: Option<RootLease>,
+}
+
 pub struct QueryView {
     pub snapshot: Snapshot,
     pub cut: Cut,
@@ -488,6 +494,11 @@ pub trait ServingDriver: Send + Sync {
 
     async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<HeadState> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
+    }
+
+    /// `current_custody` for a caller that reads the head's files; a route that takes no root leases holds none.
+    async fn leased_custody(&self, cancellation: &CancellationToken) -> Result<LeasedHead> {
+        Ok(LeasedHead { head: self.current_custody(cancellation).await?, root_lease: None })
     }
 
     async fn original_custody_receipt(&self, _key: &[u8], _basis: Basis, _cancellation: &CancellationToken) -> Result<Receipt> {

@@ -28,8 +28,8 @@ impl MultiServing {
     }
 
     /// The head covering every commit now, and its key generation.
-    pub(super) async fn linearizable_head(&self) -> Result<(HeadState, u64)> {
-        self.writes.confirmed_head().await.map_err(not_held)
+    pub(super) async fn linearizable_head(&self) -> Result<HeadReply> {
+        self.confirmed_head().await.map_err(not_held)
     }
 }
 

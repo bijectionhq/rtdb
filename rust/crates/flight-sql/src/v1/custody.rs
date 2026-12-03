@@ -8,7 +8,7 @@ use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_crypt::tokens::CustodyReadProof;
 use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity, SystemClock,
-    serving::ServingDriver,
+    serving::{LeasedHead, ServingDriver},
     serving::custody_release::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
@@ -450,7 +450,7 @@ impl Service {
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
             let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
                 let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
@@ -513,7 +513,7 @@ impl Service {
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
@@ -542,7 +542,7 @@ impl Service {
             return Ok(inventory);
         }
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let head = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
