@@ -1,4 +1,9 @@
-use super::*;
+use rtdb_format::data::StoredEvent;
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use serde::{Deserialize, Serialize};
+
+use super::FoldMeta;
+use crate::visibility::{custody_group, written_basis};
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;
@@ -38,45 +43,31 @@ impl ScopedHoldCommand {
     }
 }
 
-impl BranchIndex {
+impl FoldMeta {
+    pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
+        self.scoped_holds.get(&(owner, id))
+    }
+
+    /// `publication` is the hold's publication row as the holder's label scope sees it at the hold's basis and valid
+    /// time, from the request's read set.
     pub fn open_scoped_hold(
-        &self,
-        id: [u8; 16],
-        owner: [u8; 32],
-        scope: &LabelScope,
-        now: Timestamp,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
-        let hold = self
-            .scoped_holds
-            .get(&(owner, id))
-            .filter(|hold| now < hold.expires_at)
-            .ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, &self.project_main_visibility(scope)?)?;
+        let hold = self.scoped_holds.get(&(owner, id)).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
+        self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
 
     pub fn check_scoped_hold_view(
-        &self,
-        id: [u8; 16],
-        owner: [u8; 32],
-        now: Timestamp,
-        projection: &VisibleHistory,
-        basis: Basis,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
-        let hold = self
-            .scoped_holds
-            .get(&(owner, id))
+        let hold = self.scoped_holds.get(&(owner, id))
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, projection)
+        self.check_scoped_publication(hold, publication)
     }
 
-    pub fn check_scoped_hold(
-        &self,
-        command: &ScopedHoldCommand,
-        scope: &LabelScope,
-        now: Timestamp,
-    ) -> Result<()> {
+    pub fn check_scoped_hold(&self, command: &ScopedHoldCommand, now: Timestamp, publication: Option<&StoredEvent>) -> Result<()> {
         if command.id() == [0; 16] || command.owner() == [0; 32] {
             return Err(unavailable());
         }
@@ -87,74 +78,32 @@ impl BranchIndex {
                 {
                     return Err(unavailable());
                 }
-                let live_count = self
-                    .scoped_holds
-                    .values()
-                    .filter(|prior| now < prior.expires_at)
-                    .count();
-                let scope_count = self
-                    .scoped_holds
-                    .values()
-                    .filter(|prior| prior.owner == hold.owner && now < prior.expires_at)
-                    .count();
+                let live_count = self.scoped_holds.values().filter(|prior| now < prior.expires_at).count();
+                let scope_count = self.scoped_holds.values()
+                    .filter(|prior| prior.owner == hold.owner && now < prior.expires_at).count();
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Busy,
-                        "rtdb/scoped-hold-quota",
-                        "The projected retention quota is full",
-                    ));
+                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
-                self.check_scoped_publication(hold, &self.project_main_visibility(scope)?)
+                self.check_scoped_publication(hold, publication)
             }
-            ScopedHoldCommand::Release { id, owner } => self
-                .scoped_holds
-                .get(&(*owner, *id))
-                .map(|_| ())
-                .ok_or_else(unavailable),
+            ScopedHoldCommand::Release { id, owner } => self.scoped_holds.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
     }
 
-    fn check_scoped_publication(
-        &self,
-        hold: &ScopedHold,
-        projection: &VisibleHistory,
-    ) -> Result<()> {
-        let projected_index = projection.index();
-        if projected_index
-            .latest_custody_revocation
-            .is_some_and(|revoked| revoked > hold.basis)
-        {
+    fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
+        if self.latest_custody_revocation.is_some_and(|revoked| revoked > hold.basis) {
             return Err(unavailable());
         }
-        let view = projected_index
-            .view(
-                MAIN_BRANCH,
-                At::Exactly(hold.basis),
-                Layer::Merged,
-                hold.valid_at,
-            )
-            .map_err(|_| unavailable())?;
-        let event = view
-            .row(&hold.publication_table, &hold.publication_id, hold.valid_at)
-            .ok_or_else(unavailable)?;
-        if event.written_basis() != Some(hold.publication_written)
-            || event
-                .image
-                .as_ref()
-                .is_none_or(|image| image.custody_group.is_some())
-        {
+        let row = publication.filter(|row| row.iid == hold.publication_id.iid()).ok_or_else(unavailable)?;
+        if written_basis(row) != Some(hold.publication_written) || custody_group(row).is_some() {
             return Err(unavailable());
         }
         Ok(())
     }
 
     pub(super) fn apply_scoped_hold(&mut self, command: ScopedHoldCommand, observed_at: Timestamp) {
-        let expired = self
-            .scoped_holds
-            .iter()
-            .filter(|(_, hold)| hold.expires_at <= observed_at)
-            .map(|(&id, _)| id)
-            .collect::<Vec<_>>();
+        let expired = self.scoped_holds.iter().filter(|(_, hold)| hold.expires_at <= observed_at)
+            .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped_holds.remove(&id);
         }
@@ -170,9 +119,5 @@ impl BranchIndex {
 }
 
 fn unavailable() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::NotFound,
-        "rtdb/scoped-hold",
-        "The projected hold is unavailable",
-    )
+    Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
 }

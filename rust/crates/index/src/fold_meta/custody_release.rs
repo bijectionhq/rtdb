@@ -1,8 +1,10 @@
-use std::num::NonZeroU64;
+use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc};
 
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::*;
+use super::{CustodyGroupId, FoldMeta};
 
 const MAX_LIVE_RELEASES: usize = 256;
 const MAX_RELEASE_MICROS: i64 = 120_000_000;
@@ -115,7 +117,7 @@ impl CustodyResponseAdmission {
     }
 }
 
-impl BranchIndex {
+impl FoldMeta {
     pub fn promoted_custody_registrations(
         &self, authority: CustodyCarrierAuthority, part: CustodyResponsePart,
         contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
@@ -143,7 +145,7 @@ impl BranchIndex {
         {
             return Err(release_conflict());
         }
-        self.exact(admission.selected_basis)?;
+        self.require_applied(admission.selected_basis)?;
         first.require_live_time(self.head.system_time)?;
         for &registration in &admission.registrations {
             if registration.authority != first.authority || registration.part != first.part

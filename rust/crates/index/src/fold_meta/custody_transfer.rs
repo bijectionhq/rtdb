@@ -1,7 +1,11 @@
+use std::sync::Arc;
+
+use rtdb_types::{Anomaly, Result, StructFields, TableRef, Value, rtdb_v1::{Basis, ManagedCheckpointReservation, NativeCheckpointCustody}};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::*;
-use rtdb_types::rtdb_v1::ManagedCheckpointReservation;
+use super::{CustodyGroupId, CustodyInventory, CustodyReleasePhase, FoldMeta, Map, entries};
+use crate::store::StoreWriterState;
 
 mod dependent;
 
@@ -13,7 +17,7 @@ pub(super) struct Forward {
     dependents: Map<CustodyGroupId, dependent::Dependent>,
 }
 
-impl BranchIndex {
+impl FoldMeta {
     pub fn inherited_custody(&self) -> Option<&NativeCheckpointCustody> {
         self.inherited_custody.as_ref()
     }
@@ -28,83 +32,62 @@ impl BranchIndex {
         Ok(())
     }
 
-    pub fn native_checkpoint_at(&self, basis: Basis) -> Result<Self> {
-        self.require_local_custody()?;
-        self.exact(basis)?;
-        if basis != self.head.basis || self.latest_custody_revocation.is_some() {
-            return Err(Anomaly::unsupported(
-                "rtdb/native-checkpoint-cut",
-                "Native custody transfer requires the settled source head with live custody",
-            ));
-        }
-        self.native_checkpoint_groups()?;
-        let mut checkpoint = self.clone();
-        checkpoint.custody_transfers = Map::new();
-        Ok(checkpoint)
-    }
-
+    /// The group commitments a native transfer of this database at its head binds. Every protected row names its group
+    /// in a cell, so the census is over the groups' placements rather than over the rows.
     pub fn native_checkpoint_groups(&self) -> Result<Vec<(CustodyGroupId, [u8; 32])>> {
         self.require_local_custody()?;
         if self.custody.is_empty() || self.custody.len() > 512 {
             return Err(inventory_unavailable());
         }
-        let mut retained = BTreeSet::new();
-        for (branch, table, event, image) in self.retained_images() {
-            if Self::unowned_checkpoint_image(table, image) {
-                return Err(inventory_unavailable());
-            }
-            match (&image.custody_group, &image.custody_payload) {
-                (None, None) => (),
-                (Some(group), Some(payload)) => {
-                    let occurrence = self.checkpoint_occurrence(
-                        *group,
-                        branch,
-                        table,
-                        event,
-                        &payload.envelope,
-                        None,
-                    )?;
-                    if !retained.insert((*group, occurrence.commitment(*group))) {
-                        return Err(inventory_unavailable());
-                    }
-                }
-                _ => return Err(inventory_unavailable()),
-            }
-        }
-
         let mut groups = Vec::with_capacity(self.custody.len());
         for (&group, record) in &self.custody {
-            if record.original.is_none()
-                || record.revoked.is_some()
-                || record.members.len() != record.occurrences().count()
-                || record
-                    .occurrences()
-                    .any(|occurrence| !retained.remove(&(group, occurrence.commitment(group))))
+            if record.original.is_none() || record.revoked.is_some()
+                || record.occurrences().any(|occurrence| occurrence.receipt_key.is_empty())
             {
                 return Err(inventory_unavailable());
             }
             groups.push((group, self.native_group_commitment(group)?));
         }
-        if !retained.is_empty() {
-            return Err(inventory_unavailable());
-        }
         Ok(groups)
     }
 
     pub fn native_checkpoint_receipts(&self) -> impl Iterator<Item = (&[u8], Basis)> {
-        self.custody
-            .values()
-            .flat_map(|group| group.occurrences())
+        self.custody.values().flat_map(|group| group.occurrences())
             .map(|occurrence| (occurrence.receipt_key.as_slice(), occurrence.written))
     }
 
-    pub fn unowned_checkpoint_image(table: &TableRef, image: &RowImage) -> bool {
-        Self::has_unowned_checkpoint_carrier(table, &image.cells)
+    /// Identifies owned relations and carrier encodings that need their Original custody authority.
+    pub fn has_unowned_checkpoint_carrier(table: &TableRef, cells: &StructFields<Value>) -> bool {
+        TableRef::owned_schema(&table.schema) || cells.iter().any(|(column, value)| unowned_carrier(column, value))
     }
 
-    /// Identifies owned relations and carrier encodings that need their Original custody authority.
-    pub fn has_unowned_checkpoint_carrier(table: &TableRef, cells: &rtdb_types::StructFields<Value>) -> bool {
-        TableRef::owned_schema(&table.schema) || cells.iter().any(|(column, value)| unowned_carrier(column, value))
+    /// The destination's metadata for a native transfer of this database at its head, rebased into the target
+    /// incarnation with custody inherited from the source.
+    pub fn restore_native_checkpoint(&self, custody: &NativeCheckpointCustody) -> Result<Self> {
+        require_binding_shape(custody)?;
+        let reservation = custody.reservation;
+        if self.head.basis != reservation.source.basis
+            || !self.custody_transfers.is_empty()
+            || self.native_checkpoint_groups()? != custody.groups
+        {
+            return Err(transfer_conflict());
+        }
+        let incarnation = reservation.target.incarnation;
+        let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
+        let mut next = self.clone();
+        next.store_writer_fences = self.store_writer_fences.values().next_back().map_or_else(Map::new, |fence| {
+            Map::unit(self.head.basis.position(), StoreWriterState { writer: None, claim: None, handoff: None, ..*fence })
+        });
+        next.head.basis = rebase(self.head.basis);
+        next.changed_catalog = self.changed_catalog.map(rebase);
+        next.scoped_holds = Map::new();
+        for history in next.definitions.values_mut() {
+            for (written, _) in Arc::make_mut(history) {
+                *written = rebase(*written);
+            }
+        }
+        next.inherited_custody = Some(custody.clone());
+        Ok(next)
     }
 
     fn native_group_commitment(&self, group: CustodyGroupId) -> Result<[u8; 32]> {
@@ -210,7 +193,7 @@ impl BranchIndex {
         Ok(())
     }
 
-    pub(super) fn custody_inventory_at(
+    pub fn custody_inventory_at(
         &self,
         group: CustodyGroupId,
         at: Basis,
@@ -251,117 +234,6 @@ impl BranchIndex {
             .filter(|forward| contains(&forward.custody, group))
             .all(|forward| forward.destination.is_some()
                 && forward.dependents.get(&group).is_some_and(|dependent| dependent.disposition.is_some()))
-    }
-
-    pub fn restore_native_checkpoint(&mut self, custody: &NativeCheckpointCustody) -> Result<()> {
-        require_binding_shape(custody)?;
-        let reservation = custody.reservation;
-        if self.head.basis != reservation.source.basis
-            || !self.custody_transfers.is_empty()
-            || self.native_checkpoint_groups()? != custody.groups
-        {
-            return Err(transfer_conflict());
-        }
-        self.rebase_history(reservation.target.incarnation);
-        self.inherited_custody = Some(custody.clone());
-        Ok(())
-    }
-
-    pub fn native_inherited_carrier(
-        &self,
-        branch: &str,
-        table: &TableRef,
-        id: &EntityId,
-        envelope: &[u8],
-    ) -> Result<(CustodyGroupId, [u8; 32])> {
-        let custody = self
-            .inherited_custody
-            .as_ref()
-            .ok_or_else(transfer_conflict)?;
-        let mut found = None;
-        for (name, relation, event, image) in self.retained_images() {
-            if name != branch
-                || relation != table
-                || event.id != *id
-                || !image
-                    .custody_payload
-                    .as_ref()
-                    .is_some_and(|payload| payload.envelope == envelope)
-            {
-                continue;
-            }
-            let group = image
-                .custody_group
-                .filter(|&group| contains(custody, group))
-                .ok_or_else(transfer_conflict)?;
-            let occurrence = self.checkpoint_occurrence(group, branch, table, event, envelope, None)?;
-            if found
-                .replace((group, occurrence.commitment(group)))
-                .is_some()
-            {
-                return Err(transfer_conflict());
-            }
-        }
-        found.ok_or_else(transfer_conflict)
-    }
-
-    fn checkpoint_occurrence(
-        &self,
-        group: CustodyGroupId,
-        branch: &str,
-        table: &TableRef,
-        event: &BranchEvent,
-        envelope: &[u8],
-        placement: Option<CustodyPlacementId>,
-    ) -> Result<&CustodyOccurrence> {
-        let source = self
-            .inherited_custody
-            .as_ref()
-            .map_or(event.cut.basis.incarnation(), |custody| {
-                custody.reservation.source.basis.incarnation()
-            });
-        let written = Basis::new(source, event.cut.basis.position());
-        let digest: [u8; 32] = Sha256::digest(envelope).into();
-        let record = self.live_custody(group)?;
-        let matches_event = |occurrence: &&CustodyOccurrence| {
-            occurrence.written == written
-                && occurrence.target.branch == branch
-                && occurrence.target.table == *table
-                && occurrence.target.id == event.id
-                && occurrence.target.valid == event.valid
-                && occurrence.envelope_sha256 == digest
-                && !occurrence.receipt_key.is_empty()
-        };
-        let occurrence = if let Some(placement) = placement {
-            record.original.as_ref()
-                .filter(|occurrence| occurrence.placement_id == placement)
-                .or_else(|| record.reservations.get(&placement)?.occurrence.as_ref())
-                .filter(matches_event)
-                .ok_or_else(inventory_unavailable)?
-        } else {
-            let mut matches = record.occurrences().filter(matches_event);
-            let occurrence = matches.next().ok_or_else(inventory_unavailable)?;
-            if matches.next().is_some() {
-                return Err(inventory_unavailable());
-            }
-            occurrence
-        };
-        let ordinal = occurrence
-            .ordinal
-            .checked_sub(1)
-            .ok_or_else(inventory_unavailable)?;
-        if !record.members.contains(&custody::CustodyMember {
-                branch: branch.to_owned(),
-                table: table.clone(),
-                id: event.id.clone(),
-                written,
-                valid: event.valid,
-                ordinal,
-            })
-        {
-            return Err(inventory_unavailable());
-        }
-        Ok(occurrence)
     }
 
     pub fn check_native_export_read(
