@@ -57,16 +57,16 @@ impl FromStr for Iid {
 
 /// The key behind every iid of one lineage, derived from the lineage secret that every database of the fork family shares.
 #[derive(Clone)]
-pub struct IidKey(std::sync::Arc<IidKeyMaterial>);
+pub struct IidKey(std::sync::Arc<LineageKeyMaterial>);
 
-struct IidKeyMaterial {
+struct LineageKeyMaterial {
     bytes: [u8; 32],
     hmac: ring::hmac::Key,
 }
 
-struct IidKeyLength;
+struct SubkeyLength;
 
-impl ring::hkdf::KeyType for IidKeyLength {
+impl ring::hkdf::KeyType for SubkeyLength {
     fn len(&self) -> usize { 32 }
 }
 
@@ -74,13 +74,9 @@ impl IidKey {
     const INFO: &'static [u8] = b"rtdb/iid/v1";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
-        let failed = |_| Anomaly::fault("rtdb.iid/key-derivation", "Could not derive the iid key");
-        let mut bytes = [0; 32];
-        ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(lineage_secret)
-            .expand(&[Self::INFO], IidKeyLength).map_err(failed)?
-            .fill(&mut bytes).map_err(failed)?;
+        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
         let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes);
-        Ok(Self(std::sync::Arc::new(IidKeyMaterial { bytes, hmac })))
+        Ok(Self(std::sync::Arc::new(LineageKeyMaterial { bytes, hmac })))
     }
 
     #[cfg(any(test, feature = "test-key"))]
@@ -96,6 +92,51 @@ impl Eq for IidKey {}
 
 impl fmt::Debug for IidKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("IidKey(..)") }
+}
+
+/// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
+fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
+    let failed = |_| Anomaly::fault("rtdb.lineage/key-derivation", "Could not derive a key from the lineage secret");
+    let mut bytes = [0; 32];
+    ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(lineage_secret)
+        .expand(&[info], SubkeyLength).map_err(failed)?
+        .fill(&mut bytes).map_err(failed)?;
+    Ok(bytes)
+}
+
+/// The key behind the names of a lineage's content-addressed objects: such an object is named by
+/// `HMAC-SHA256(object-name key, digest of its plaintext)`, which no one without the lineage secret can reproduce
+/// from a guess at the plaintext.
+#[derive(Clone)]
+pub struct ObjectNameKey(std::sync::Arc<LineageKeyMaterial>);
+
+impl ObjectNameKey {
+    const INFO: &'static [u8] = b"rtdb/object-name/v1";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
+        let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes);
+        Ok(Self(std::sync::Arc::new(LineageKeyMaterial { bytes, hmac })))
+    }
+
+    #[cfg(any(test, feature = "test-key"))]
+    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a key") }
+
+    /// The name of the object whose plaintext has `digest`.
+    pub fn name(&self, digest: &[u8; 32]) -> [u8; 32] {
+        let mut name = [0; 32];
+        name.copy_from_slice(ring::hmac::sign(&self.0.hmac, digest).as_ref());
+        name
+    }
+}
+
+impl PartialEq for ObjectNameKey {
+    fn eq(&self, other: &Self) -> bool { self.0.bytes == other.0.bytes }
+}
+impl Eq for ObjectNameKey {}
+
+impl fmt::Debug for ObjectNameKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("ObjectNameKey(..)") }
 }
 
 /// The lineage secret of one database, which the engine reads from its key home when the database opens.
@@ -875,6 +916,18 @@ mod iid_tests {
         let key = IidKey::for_tests();
         let id = EntityId::Integer(1);
         assert_ne!(key.table(&TableRef::new("a.b", "c")).of(&id), key.table(&TableRef::new("a", "b.c")).of(&id));
+    }
+
+    #[test]
+    fn an_object_name_differs_under_another_lineage_and_from_the_iid_key() {
+        let digest = [9; 32];
+        let one = ObjectNameKey::derive(&[1; 32]).unwrap();
+        let two = ObjectNameKey::derive(&[2; 32]).unwrap();
+        assert_ne!(one.name(&digest), two.name(&digest));
+        assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
+        assert_ne!(one.name(&digest), digest);
+        assert_ne!(one.name(&digest), one.name(&[8; 32]));
+        assert_ne!(ObjectNameKey::for_tests().0.bytes, IidKey::for_tests().0.bytes, "each label derives its own key");
     }
 
     #[test]
