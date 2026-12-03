@@ -1,0 +1,161 @@
+import RTDB.Repr.Catalog
+
+namespace RTDB.Repr.Catalog.Bounded
+
+structure State where
+  live : List File := []
+  life : List Life := []
+  flushed : Pos := 0
+  lastWrite : Pos := 0
+  lastErase : Option Pos := none
+  floor : Pos := 0
+  retired : Option Pos := none
+  deriving DecidableEq, Repr
+
+def State.view (state : State) : TableCat :=
+  { live := state.live, life := state.life, flushed := state.flushed,
+    floor := state.floor, retired := state.retired }
+
+def retry (state : State) (pub : Publication) : Bool :=
+  !pub.outputs.isEmpty && pub.outputs.all (fun file => state.view.bornNames.contains file.name) &&
+    pub.inputs.all (fun name => state.life.any (fun life => life.file.name == name && life.removed.isSome))
+
+def staleAfter (pub : Publication) (latest : Option Pos) : Option Pos :=
+  latest.filter fun erase => Decidable.decide (pub.base < erase) && pub.absorbsErase.all fun witness =>
+    Decidable.decide (witness < erase)
+
+def decideB (state : State) (position : Pos) (pub : Publication) : Catalog.Outcome := Id.run do
+  if state.retired.isSome then return .refused .tableRetired
+  if retry state pub then return .alreadyApplied
+  if pub.inputs.isEmpty && pub.tail.isNone then return .refused .empty
+  if position ≤ pub.base then return .refused .baseNotBeforePublication
+  if let some name := pub.firstUnavailableInput state.view then return .refused (.inputNotLive name)
+  if let some name := firstNonFresh pub.outputs state.view.bornNames then
+    return .refused (.outputNotFresh name)
+  if let some tail := pub.tail then
+    if ¬ tailAdjacent state.flushed tail.lower tail.upper position then return .refused .tailMismatch
+  if let some witness := pub.absorbsErase then
+    if position ≤ witness || state.lastErase.all (· < witness) then
+      return .refused (.invalidErasureWitness witness)
+  if let some erase := staleAfter pub state.lastErase then return .refused (.erasedSincePlan erase)
+  if let some prune := pub.dropMarkersBelow then
+    if ¬ canCloseBelow prune state.floor state.flushed then return .refused .markerAboveFloor
+  if let some name := pub.belowFloor state.view then return .refused (.incompleteBelow name)
+  return .applied
+
+inductive Record where
+  | publication (value : Publication)
+  | removed (names : List Name)
+  | batchTouch
+  | retireTable
+  | noteErase
+  | noteFloor (floor : Pos)
+  deriving DecidableEq, Repr
+
+inductive Outcome where
+  | applied
+  | alreadyApplied
+  | refused (cause : Refusal)
+  | removedLive (name : Name)
+  deriving DecidableEq, Repr
+
+def step (state : State) (position : Pos) : Record → State × Outcome
+  | .publication pub =>
+    match decideB state position pub with
+    | .applied =>
+      let result := applyPublication state.view position pub
+      ({ state with live := result.live, life := result.life, flushed := result.flushed }, .applied)
+    | .alreadyApplied => (state, .alreadyApplied)
+    | .refused cause => (state, .refused cause)
+  | .removed names =>
+    match names.find? state.view.liveNames.contains with
+    | none => ({ state with life := state.life.filter (fun entry => !names.contains entry.file.name) }, .applied)
+    | some name => (state, .removedLive name)
+  | .batchTouch => ({ state with lastWrite := max state.lastWrite position }, .applied)
+  | .retireTable =>
+    let result := Catalog.retire state.view position
+    ({ state with live := result.live, life := result.life, retired := result.retired }, .applied)
+  | .noteErase => ({ state with lastErase := some position }, .applied)
+  | .noteFloor floor => ({ state with floor := max state.floor floor }, .applied)
+
+theorem removed_frame (state : State) (position : Pos) (names : List Name)
+    (unavailable : ∀ name ∈ names, name ∉ state.view.liveNames) :
+    step state position (.removed names) =
+      ({ state with life := state.life.filter (fun entry => !names.contains entry.file.name) }, .applied) := by
+  have found : names.find? state.view.liveNames.contains = none :=
+    List.find?_eq_none.mpr (by simpa using unavailable)
+  simp [step, found]
+
+theorem removed_live_refused {state : State} {position : Pos} {names : List Name} {name : Name}
+    (found : names.find? state.view.liveNames.contains = some name) :
+    name ∈ state.view.liveNames ∧ step state position (.removed names) = (state, .removedLive name) := by
+  exact ⟨by simpa using List.find?_some found, by simp [step, found]⟩
+
+private def staleCandidate (pub : Publication) (erase : Pos) : Prop :=
+  pub.base < erase ∧ ∀ witness, pub.absorbsErase = some witness → witness < erase
+
+private theorem stale_candidate_mono {pub : Publication} {earlier latest : Pos}
+    (stale : staleCandidate pub earlier) (before : earlier ≤ latest) : staleCandidate pub latest :=
+  ⟨Nat.lt_of_lt_of_le stale.1 before, fun witness used => Nat.lt_of_lt_of_le (stale.2 witness used) before⟩
+
+private theorem stale_test (pub : Publication) (erase position : Pos) (recorded : erase < position) :
+    (Decidable.decide (eraseBetween pub.base erase position) && !pub.absorbsErase.any (erase ≤ ·)) = true ↔
+      staleCandidate pub erase := by
+  cases witness : pub.absorbsErase <;> simp [staleCandidate, witness, eraseBetween, recorded, Nat.not_le]
+
+private theorem last_stale_test (pub : Publication) (erase : Pos) :
+    (staleAfter pub (some erase)).isSome ↔ staleCandidate pub erase := by
+  cases witness : pub.absorbsErase <;> simp [staleAfter, staleCandidate, witness]
+
+theorem last_erase_equiv (catalog : TableCat) (position : Pos) (pub : Publication)
+    (recorded : ∀ erase ∈ catalog.erased, erase < position) :
+    (pub.firstStaleErase catalog position).isSome ↔ (staleAfter pub catalog.erased.max?).isSome := by
+  unfold Publication.firstStaleErase
+  rw [List.isSome_min?_iff]
+  cases latest : catalog.erased.max? with
+  | none => simp [List.max?_eq_none_iff.mp latest, staleAfter]
+  | some erase =>
+    have ⟨member, upper⟩ := List.max?_eq_some_iff.mp latest
+    rw [last_stale_test]
+    constructor
+    · intro nonempty
+      obtain ⟨first, rest, present⟩ := List.ne_nil_iff_exists_cons.mp nonempty
+      have inFiltered : first ∈ catalog.erased.filter
+          (fun candidate => Decidable.decide (eraseBetween pub.base candidate position) && !pub.absorbsErase.any (candidate ≤ ·)) := by
+        rw [present]
+        exact List.mem_cons_self
+      obtain ⟨known, stale⟩ := List.mem_filter.mp inFiltered
+      exact stale_candidate_mono ((stale_test pub first position (recorded first known)).mp stale)
+        (upper first known)
+    · intro stale
+      have inFiltered : erase ∈ catalog.erased.filter
+          (fun candidate => Decidable.decide (eraseBetween pub.base candidate position) && !pub.absorbsErase.any (candidate ≤ ·)) :=
+        List.mem_filter.mpr ⟨member, (stale_test pub erase position (recorded erase member)).mpr stale⟩
+      exact List.ne_nil_of_mem inFiltered
+
+theorem publish_refusal_frame {state : State} {position : Pos} {pub : Publication} {outcome : Catalog.Outcome}
+    (decision : decideB state position pub = outcome) (refused : outcome ≠ .applied) :
+    (step state position (.publication pub)).1 = state := by
+  cases outcome <;> simp_all [step]
+
+private theorem life_count (life : List Life) :
+    life.length = (life.filter (·.removed.isNone)).length + (life.filter (·.removed.isSome)).length := by
+  induction life with
+  | nil => rfl
+  | cons first rest ih =>
+    cases removed : first.removed <;> simp [removed] <;> omega
+
+theorem catalog_size_bound (state : State)
+    (openLife : ((state.life.filter (·.removed.isNone)).map Life.file) = state.live) :
+    state.life.length = state.live.length + (state.life.filter (·.removed.isSome)).length := by
+  have openCount := congrArg List.length openLife
+  simp only [List.length_map] at openCount
+  exact openCount ▸ life_count state.life
+
+#print axioms removed_frame
+#print axioms removed_live_refused
+#print axioms last_erase_equiv
+#print axioms publish_refusal_frame
+#print axioms catalog_size_bound
+
+end RTDB.Repr.Catalog.Bounded

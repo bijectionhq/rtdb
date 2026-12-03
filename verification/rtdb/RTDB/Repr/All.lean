@@ -1,4 +1,5 @@
 import RTDB.Repr.Catalog
+import RTDB.Repr.Catalog.Bounded
 import RTDB.Repr.Catalog.CheckpointManifest
 import RTDB.Repr.Catalog.LiveContents
 import RTDB.Repr.Catalog.PublicationObservation
