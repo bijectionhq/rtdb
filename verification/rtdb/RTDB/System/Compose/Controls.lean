@@ -52,6 +52,20 @@ example (caller : SessionId) :
     let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩
     partition.view.history = [none, none] ∧ partition.view.head = 2 := ⟨rfl, rfl⟩
 
+example (db : DatabaseId) (caller : SessionId) :
+    let partition : Kafka.Partition Unit := ⟨[.barrier caller 0 0 0], 0, Nat.zero_le _⟩
+    let journal := (Kafka.backend Unit).journal (fun _ => partition) db
+    (Database.Command.replay 1).allows journal none caller Database.freshReplica := by
+  exact ⟨⟨Nat.zero_le _, rfl⟩, Nat.zero_le _, Nat.le_refl _⟩
+
+example (caller : SessionId) :
+    let journal : Database.Journal Unit :=
+      { view := ⟨[none], 0, Nat.zero_le _⟩
+        observed := fun _ _ => False
+        replayError := fun _ _ => some (.malformedRecord 1) }
+    ¬ (Database.Command.replay 1).allows journal none caller Database.freshReplica :=
+  Database.Command.replay_refused rfl
+
 example (caller : SessionId) (frame : Core.Framed Unit) :
     let records := [Kafka.Produced.barrier caller 0 0 0, .claim caller 1 .none 0 frame]
     let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩

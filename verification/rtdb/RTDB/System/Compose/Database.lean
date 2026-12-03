@@ -50,9 +50,14 @@ def Observation.event : Observation → Writer.Session.Event
   | .readBack epoch through _ sameIdentity => .readBack epoch through sameIdentity
   | .head epoch position atRequest linearizable _ => .observe epoch position atRequest linearizable
 
+inductive ReplayError where
+  | malformedRecord (position : Core.Pos)
+  deriving DecidableEq, Repr
+
 structure Journal (Value : Type) where
   view : Log.View (Slot Value)
   observed : SessionId → Observation → Prop
+  replayError : Core.Pos → Core.Pos → Option ReplayError := fun _ _ => none
 
 inductive Command where
   | claim (guard : Writer.Guard) (expect : Option Nat)
@@ -92,8 +97,18 @@ def Command.allows {Value : Type} (journal : Journal Value) (ledger : Option Led
   | .reply (.head epoch position atRequest linearizable invocation) =>
       invocation < replica.nextHead ∧ journal.observed id (.head epoch position atRequest linearizable invocation)
   | .installed epoch => ∃ current, ledger = some current ∧ Reclaim.Installed current.image epoch
-  | .replay through => journal.view.floor ≤ replica.writer.applied ∧
+  | .replay through =>
+      (journal.view.floor ≤ replica.writer.applied ∧
+        journal.replayError replica.writer.applied through = none) ∧
       replica.writer.applied ≤ through ∧ through ≤ journal.view.head
+
+theorem Command.replay_refused {Value : Type} {journal : Journal Value} {ledger : Option Ledger}
+    {id : SessionId} {replica : Replica} {through : Core.Pos} {problem : ReplayError}
+    (refused : journal.replayError replica.writer.applied through = some problem) :
+    ¬ (Command.replay through).allows journal ledger id replica := by
+  intro allowed
+  have decoded := allowed.1.2
+  simp [refused] at decoded
 
 def Command.logRequest (command : Command) (replica : Replica) (proposal : Nat) :
     Writer.Session.Effect → Option Request.Kind

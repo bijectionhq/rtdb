@@ -116,7 +116,7 @@ def backend (Value : Type) : Backend Value where
   requires _ action _ := match action with
     | .partition db (.append records) => records.map (Produced.request db)
     | _ => []
-  journal s db := ⟨(s db).view, (s db).observed⟩
+  journal s db := { view := (s db).view, observed := (s db).observed }
 
 theorem journal_grows {Value : Type} (run : Run (Compose.machine (backend Value))) (db : DatabaseId) :
     JournalGrows run db := fun time => Partition.view_grows (((logRun run).next time).partition_grows db)
