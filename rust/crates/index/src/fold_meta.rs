@@ -523,7 +523,7 @@ pub struct FoldMeta {
     /// Zero is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_depth")]
     fork_depth: u32,
-    /// This database is the successor its parent was declared lost to: it serves only once `lost/<parent>` names it.
+    /// This database is the successor its parent was declared lost to: it serves only once the parent's checked `End` names it as its lost successor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     succeeds_loss: bool,
     /// This incarnation's fork ancestors, parent first.

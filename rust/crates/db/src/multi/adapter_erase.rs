@@ -150,10 +150,10 @@ impl MultiDatabase {
     async fn is_lineage_root(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
         if ancestors.is_empty() { return Ok(true); }
-        let lost = crate::domain::lost_links(self.store.as_ref(), ancestors.iter().copied()).await?;
+        let lost = crate::domain::loss_links(self.store.as_ref(), ancestors.iter().copied()).await?;
         let mut successor = self.options.database;
         for ancestor in ancestors {
-            if lost.get(&ancestor) != Some(&successor) { return Ok(false); }
+            if !lost.contains(&(ancestor, successor)) { return Ok(false); }
             successor = ancestor;
         }
         Ok(true)

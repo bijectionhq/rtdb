@@ -3392,6 +3392,8 @@ value ColdRoot {
     -- What a `Cold` head's root bytes decode to: `Empty{window}` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, cap, depth, window}`.
     -- `window` is the history window the database keeps from its first cut, more than zero and at most 35 days; a create or fork asking for any other is refused `rtdb.multi/history-window` before anything is written.
     -- A declared-loss successor's `ForkRoot` keeps the lost database's window.
+    -- A declared-loss successor serves only once its parent's head, read and checked by the caller (`checked_head`), is a lost `End` naming it as the successor.
+    -- Its loss link to the parent is its birth `ForkRoot` cut `DeclaredLoss` plus the parent's lineage manifest listing it; storage reads no `lost/` marker.
     -- A database's creator writes its birth root, `Empty` or `ForkRoot`, as its root object at position zero before creating its head: a successor segment's genesis names a root by digest alone, so a failover finds every root a head held, and the birth window, by listing.
     -- A fork child's own log starts empty, so its `Cold` head's `through` is zero.
     -- While a child's newest root object is its `ForkRoot`, collection walks the parent's root it names, so the child's state stays readable whether or not the parent's fork edge remains.

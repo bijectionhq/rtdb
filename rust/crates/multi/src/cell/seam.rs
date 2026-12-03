@@ -1,7 +1,7 @@
 //! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
 //!
 //! The storage lane implements it over `rtdb_db::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
-//! `restore_to`, `fork_root`/`close_fork_edge`, `declare_lost`); the lifecycle never touches storage otherwise. Every
+//! `restore_to`, `fork_root`/`close_fork_edge`, `loss_successor_root`); the lifecycle never touches storage otherwise. Every
 //! method that writes through the log does so only through the `Log` it is handed, so a writer appends only to the
 //! segment of the `Hot` head this node's CAS installed.
 
@@ -176,8 +176,8 @@ pub trait Storage: Send + Sync {
     /// reseal installed and the new writer.
     fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
     /// Whether `db`, whose `Cold` head root is `root`, may serve: a declared-loss successor (the parent its fold
-    /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once
-    /// `lost/<parent>` names it (`DomainStorage::lost_successor(parent) == Some(db)`). A wake refuses
+    /// names, storage's `MultiDatabase::lost_parent`, here read from its `ForkRoot`) serves only once the parent's
+    /// checked `End` names it as its lost successor (`DomainStorage::admits_cold_root`). A wake refuses
     /// `rtdb.multi/loss-undeclared` otherwise.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     /// Cold restore (step 1c, storage's `restore_cold`): on a residence with no writer, fold `Restored{cap: as_of}`
@@ -187,12 +187,10 @@ pub trait Storage: Send + Sync {
     /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
     fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked
-    /// as a loss successor so [`Storage::may_serve`] holds it until `lost/<parent>` names it.
+    /// as a loss successor so [`Storage::may_serve`] holds it until the parent's lost `End` names it.
     fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
-    /// `DomainStorage::declare_lost`: writes `lost/<from> = successor`. Idempotent; another successor refuses.
-    fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `DomainStorage::collect_db`. Needs no writer.

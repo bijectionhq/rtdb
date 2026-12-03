@@ -46,7 +46,8 @@ pub struct RootRef {
 pub enum ForkCut {
     Head,
     AsOf(Timestamp),
-    /// A loss successor stays parked until `lost/<parent>` names this child.
+    /// A loss successor: it stays parked until its parent's checked `End` names it as a lost successor.
+    /// Its birth root is kept for the database's life, since with the parent's lineage manifest it is the loss link.
     DeclaredLoss,
 }
 
@@ -350,6 +351,19 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     Ok(())
 }
 
+/// The parent `child` succeeds as a declared loss, from its birth root: a `ForkRoot` cut `DeclaredLoss`, written
+/// create-only before its head and kept for its life. `None` for any other birth, and once a non-loss birth root retired.
+pub(crate) async fn loss_parent(store: &dyn ObjectStore, child: Uuid) -> Result<Option<Uuid>> {
+    match store.get_fresh(&root_key(child, Lsn(0))?).await {
+        Ok(bytes) => Ok(match ColdRoot::decode(&bytes)? {
+            ColdRoot::Fork(fork) if fork.cut == ForkCut::DeclaredLoss => Some(fork.parent),
+            _ => None,
+        }),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// The newest root object of `db`, found by one listing: a root it cut, or the birth root it was created with.
 pub async fn newest_cold(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdRoot>> {
     let listed = store.list(Some(&ObjectKey::new(roots_prefix(db))?)).await?;
@@ -394,7 +408,8 @@ pub(crate) async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Ve
 /// - not announced after `floor`, the database's read floor lowered by its holds and pins, nor the newest announced
 ///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
 ///   object counts as announced once its tag is gone, which happens only after the registry recorded it announced.
-///   A `ForkRoot` stands at or below every floor.
+///   A `ForkRoot` stands at or below every floor;
+/// - never a loss successor's birth root, which is its loss link (`loss_parent`).
 pub(crate) fn retired(
     objects: &[(ObjectKey, ColdRoot)], announced: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,
     tagged: &BTreeSet<ObjectKey>, floor: Timestamp,
@@ -423,7 +438,8 @@ pub(crate) fn retired(
     objects[..kept].iter().enumerate()
         .filter(|(index, (key, root))| Some(*index) != floor_root && below_floor(root) && !tagged.contains(key) && match root {
             ColdRoot::Root(root) => !protected.contains(&(root.announce.through.0, root.announce.root)),
-            ColdRoot::Empty { .. } | ColdRoot::Fork(_) => true,
+            ColdRoot::Fork(fork) => fork.cut != ForkCut::DeclaredLoss,
+            ColdRoot::Empty { .. } => true,
         })
         .map(|(_, (key, _))| key.clone())
         .collect()
@@ -605,6 +621,16 @@ mod tests {
         let announced = all_announced(&objects);
         assert!(retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");
         assert_eq!(retired(&objects, &announced, &Default::default(), &BTreeSet::new(), Timestamp(100)), vec![objects[0].0.clone()]);
+    }
+
+    #[test]
+    fn a_loss_successors_birth_root_is_never_retired() {
+        let child = Uuid::from_u128(3);
+        let birth = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss, depth: 1, window: DAY });
+        let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
+        objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
+        assert_eq!(retired(&objects, &all_announced(&objects), &Default::default(), &BTreeSet::new(), Timestamp(1_000)), vec![objects[1].0.clone()],
+            "the superseded root of its own retires, and the birth root stays");
     }
 
     #[test]

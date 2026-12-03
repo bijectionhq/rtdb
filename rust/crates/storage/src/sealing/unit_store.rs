@@ -52,8 +52,6 @@ pub enum KeyFamily {
     RootOfPositions,
     /// `lineage/`, `unrooted/` and `family/`: manifests of database ids and positions, and each database's parent id.
     ManifestOfIds,
-    /// `lost/`: a lost database's successor id.
-    SuccessorId,
     /// `disposed/`: empty tombstones.
     EmptyTombstone,
     /// `collection/`: collection candidates and condemned object names.
@@ -74,7 +72,6 @@ impl KeyFamily {
             ("roots", _) => Some(Self::RegistryOfNames),
             ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
             ("lineage" | "unrooted" | "family", _) => Some(Self::ManifestOfIds),
-            ("lost", _) => Some(Self::SuccessorId),
             ("disposed", _) => Some(Self::EmptyTombstone),
             ("collection", _) => Some(Self::CollectionOfNames),
             ("tags", _) => Some(Self::TenureTag),
@@ -93,7 +90,7 @@ impl KeyFamily {
         match self {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch => true,
             Self::WrappedTokenKey | Self::RegistryOfNames
-            | Self::RootOfPositions | Self::ManifestOfIds | Self::SuccessorId | Self::EmptyTombstone
+            | Self::RootOfPositions | Self::ManifestOfIds | Self::EmptyTombstone
             | Self::CollectionOfNames | Self::TenureTag => false,
         }
     }
@@ -255,7 +252,7 @@ impl UnitStore {
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, Some(sealing)) => Ok(&sealing.keys),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch, None) => Err(unsealed()),
             (KeyFamily::WrappedTokenKey | KeyFamily::RegistryOfNames
-                | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::SuccessorId | KeyFamily::EmptyTombstone
+                | KeyFamily::RootOfPositions | KeyFamily::ManifestOfIds | KeyFamily::EmptyTombstone
                 | KeyFamily::CollectionOfNames | KeyFamily::TenureTag, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }
     }
@@ -642,7 +639,6 @@ mod tests {
             ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),
             ("lineage/ab/0000000000000001", KeyFamily::ManifestOfIds),
             ("unrooted/ab/0000000000000001", KeyFamily::ManifestOfIds),
-            ("lost/ab", KeyFamily::SuccessorId),
             ("disposed/ab", KeyFamily::EmptyTombstone),
             ("collection/candidates/0000000000000001", KeyFamily::CollectionOfNames),
             ("collection/condemned/0000000000000001", KeyFamily::CollectionOfNames),
@@ -651,8 +647,8 @@ mod tests {
             assert_eq!(KeyFamily::of(&ObjectKey::new(key).unwrap()).unwrap(), family, "{key}");
         }
         assert!(KeyFamily::of(&ObjectKey::new("db/ab/other").unwrap()).is_err());
-        for gone in ["unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001"] {
-            assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: unit keys and key ledgers are gone");
+        for gone in ["lost/ab", "unit-keys/ab/0000000000000001", "data/d/ledger/key", "data/d/ledger/domain/0000000000000001"] {
+            assert!(KeyFamily::of(&ObjectKey::new(gone).unwrap()).is_err(), "{gone}: loss markers, unit keys and key ledgers are gone");
         }
     }
 

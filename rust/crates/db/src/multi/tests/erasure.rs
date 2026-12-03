@@ -142,10 +142,9 @@ async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_cove
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
     parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
+    cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
     let mut successor = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     successor.transact(&erase(2, 1)).await.unwrap();
@@ -247,10 +246,9 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
     parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
+    cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
     let mut successor = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     successor.transact(&erase(3, 1)).await.unwrap();
@@ -287,13 +285,27 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
 }
 
 #[tokio::test]
-async fn a_lineage_reads_only_the_losses_its_chain_crosses() {
+async fn a_lost_marker_places_no_database_in_a_lineage() {
     let cell = Cell::new();
-    let (unrelated, its_successor) = (Uuid::from_u128(0x7701), Uuid::from_u128(0x7702));
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
-    cell.storage.declare_lost(unrelated, its_successor).await.unwrap();
-    let links = cell.storage.lost_links([SIBLING, DATABASE]).await.unwrap();
-    assert_eq!(links, std::collections::BTreeMap::from([(DATABASE, CHILD)]), "a loss outside the chain is never read");
+    cell.at(1_000);
+    cell.create(SIBLING).await;
+    let mut unrelated = cell.writer(SIBLING, 1).await;
+    unrelated.transact(&put(1, 1, "unrelated")).await.unwrap();
+    unrelated.retained_root(None).await.unwrap();
+    drop(unrelated);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let marker = rtdb_store::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
+    rtdb_store::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
+    cell.at(2_000);
+    writer.transact(&erase(2, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+
+    assert!(cell.storage.loss_links([DATABASE, SIBLING]).await.unwrap().is_empty(), "reads follow no lost/ marker");
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(!outcome.reached.contains(&SIBLING), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, 1);
 }
 
 #[tokio::test]

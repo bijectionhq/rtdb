@@ -850,10 +850,10 @@ impl CellLifecycle {
 
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
     /// 1. the evidence that the lost keepers' instances are terminated;
-    /// 2. `D′` as a fork of `D` from its newest root (`Cold{ForkRoot}`, held from service until step 3);
-    /// 3. `lost/<D> = D′` in the storage domain (erasure scope), before the decision; a failure aborts;
-    /// 4. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
-    /// 5. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
+    /// 2. `D′` as a fork of `D` from its newest root (`Cold{ForkRoot}` cut `DeclaredLoss`, held from service until
+    ///    step 3): its birth root and `D`'s lineage manifest are the loss link storage reads;
+    /// 3. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
+    /// 4. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
     pub async fn declare_lost(&self, name: &str, evidence: &LossEvidence) -> Result<Outcome> {
         if !evidence.is_complete() {
             return Err(Anomaly::new(
@@ -880,9 +880,7 @@ impl CellLifecycle {
         // Step 2.
         let point = self.storage.loss_successor_root(db, successor).await?;
         self.own.create(db_id(successor), point.fork_root).await.map_err(log_error)?;
-        // Step 3: never seal without it.
-        self.storage.declare_lost(db, successor).await?;
-        // Step 4: the fence timer, then the decision.
+        // Step 3: the fence timer, then the decision.
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
@@ -897,7 +895,7 @@ impl CellLifecycle {
         };
         self.own.seal(db_id(db), current.version, lost).await.map_err(log_error)?;
         self.release(db).await;
-        // Step 5.
+        // Step 4.
         let observed = self.registers.name(&self.options.pool, name).await?;
         if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(db) {
             self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
@@ -1003,13 +1001,13 @@ pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Duration> {
     }
 }
 
-/// The code a declared-loss successor answers until `lost/<parent>` names it.
+/// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
 pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
 
 pub(crate) fn loss_undeclared(db: Db) -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable, LOSS_UNDECLARED,
-        format!("{db} succeeds a declared loss that is not recorded yet; it serves once lost/ names it"),
+        format!("{db} succeeds a declared loss; it serves only once its parent's End names it as a lost successor"),
     )
 }
 

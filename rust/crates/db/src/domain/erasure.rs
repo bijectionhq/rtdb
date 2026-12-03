@@ -118,7 +118,7 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = super::lost_links(self.store.as_ref(), seeds).await?;
+            let lost = super::loss_links(self.store.as_ref(), seeds).await?;
             let chain = through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
@@ -227,7 +227,7 @@ impl EraseAudit {
 /// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
 /// lost incarnations whose declared successor it is and by the successors of any it lost, transitively, so that a
 /// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
-pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &BTreeMap<Uuid, Uuid>) -> Vec<Uuid> {
+pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
     let mut chain: Vec<Uuid> = Vec::new();
     let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
     pending.reverse();
@@ -236,8 +236,8 @@ pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &BTreeM
             if chain.contains(&db) { continue; }
             chain.push(db);
         }
-        let linked = lost.iter().filter(|(_, successor)| **successor == db).map(|(predecessor, _)| *predecessor)
-            .chain(lost.get(&db).copied());
+        let linked = lost.iter().filter(|(_, successor)| *successor == db).map(|(predecessor, _)| *predecessor)
+            .chain(lost.iter().filter(|(predecessor, _)| *predecessor == db).map(|(_, successor)| *successor));
         for next in linked.collect::<Vec<_>>().into_iter().rev() {
             if next != database && !chain.contains(&next) { pending.push(next); }
         }
@@ -247,10 +247,10 @@ pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &BTreeM
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every incarnation declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
-fn family(issuer: Uuid, lost: &BTreeMap<Uuid, Uuid>) -> BTreeSet<Uuid> {
+fn family(issuer: Uuid, lost: &super::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
     while let Some(predecessor) = lost.iter()
-        .find(|(predecessor, successor)| family.contains(successor) && !family.contains(*predecessor))
+        .find(|(predecessor, successor)| family.contains(successor) && !family.contains(predecessor))
         .map(|(predecessor, _)| *predecessor)
     {
         family.insert(predecessor);
@@ -299,7 +299,7 @@ impl DomainStorage {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),
                 None => recorded,
             };
-            let lost = super::lost_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
+            let lost = super::loss_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), database, &chain);
             members.push(Member { database, root, catalog: Arc::new(catalog.with_successors(Arc::new(successors))), through, chain });
@@ -326,7 +326,7 @@ impl DomainStorage {
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
         let Some(lineage) = own.catalog.fold_meta()?.map(|meta| meta.lineage()) else { return Ok(outcomes) };
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = super::lost_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut failed = Vec::new();
         for position in positions {
@@ -365,7 +365,7 @@ impl DomainStorage {
         let domain = self.domain.as_str();
         let members = self.members().await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = super::lost_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.store.as_ref(), domain, issuer).await? {

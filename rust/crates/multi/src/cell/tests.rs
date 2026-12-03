@@ -1,6 +1,6 @@
 //! The phase 3 gate tests: one winning seal, the crash between an acknowledgement and its timer, the `awake` timer
 //! before the wake's CAS, a pool move through `End{successor}`, a stale ring answered by a redirect, and a declared
-//! loss's successor refused service until `lost/<D>` names it. Then the r4 writer seam: an orphan timer that fences a
+//! loss's successor refused service until `D`'s lost `End` names it. Then the r4 writer seam: an orphan timer that fences a
 //! silent writer's segment and fails it over, a self-seal after `Fenced`, and a planned move's takeover.
 
 use std::collections::HashMap;
@@ -149,10 +149,8 @@ struct FakeStorage {
     born: Arc<Mutex<HashMap<Db, Duration>>>,
     /// The pending keeper witness every writer shares.
     witness: Arc<Witness>,
-    /// `lost/<from> = successor` (`DomainStorage::lost_successor`).
-    lost: Mutex<HashMap<Db, Db>>,
-    refuse_lost: AtomicBool,
-    successors: Mutex<Vec<(Db, Db)>>,
+    /// The heads `may_serve` reads a loss successor's parent from: the first node's log.
+    heads: Mutex<Option<Arc<dyn Log>>>,
     refuse_close: AtomicBool,
     /// Each fork edge closed, `(parent, child)`.
     closed_edges: Mutex<Vec<(Db, Db)>>,
@@ -192,11 +190,23 @@ impl Storage for FakeStorage {
         })
     }
 
-    /// The root's loss parent stands for the fold's `lost_parent()`; the successor serves once `lost/<parent>` names it.
+    /// The root's loss parent stands for the fold's `lost_parent()`; the successor serves once the parent's checked
+    /// lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
         let parent = std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
             .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db);
-        ok(parent.is_none_or(|parent| self.lost.lock().get(&parent) == Some(&db)))
+        let heads = self.heads.lock().clone();
+        Box::pin(async move {
+            let Some(parent) = parent else { return Ok(true) };
+            let Some(heads) = heads else { return Ok(false) };
+            let head = match heads.head(db_id(parent)).await {
+                Ok(versioned) => versioned.head,
+                Err(LogError::NotFound) => return Ok(false),
+                Err(error) => return Err(super::lifecycle::log_error(error)),
+            };
+            super::lifecycle::checked(&head)?;
+            Ok(matches!(head, Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(db)))
+        })
     }
 
     fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
@@ -206,8 +216,7 @@ impl Storage for FakeStorage {
         born_child(&self.born, child, parent, window)
     }
 
-    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
-        self.successors.lock().push((lost, successor));
+    fn loss_successor_root(&self, lost: Db, _successor: Db) -> Fut<'_, ForkPoint> {
         ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
     }
 
@@ -216,14 +225,6 @@ impl Storage for FakeStorage {
             return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "edge close refused")) });
         }
         self.closed_edges.lock().push((parent, child));
-        ok(())
-    }
-
-    fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()> {
-        if self.refuse_lost.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/storage-unavailable", "lost/ refused")) });
-        }
-        self.lost.lock().insert(from, successor);
         ok(())
     }
 
@@ -350,6 +351,7 @@ struct Node {
 fn node(registers: &Registers, storage: &Arc<FakeStorage>, logs: Vec<(Pool, Arc<dyn Log>)>, name: &str, me: WriterKey) -> Node {
     let pool = logs[0].0.clone();
     let log = Arc::clone(&logs[0].1);
+    storage.heads.lock().get_or_insert_with(|| Arc::clone(&log));
     let options = Options {
         cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
     };
@@ -949,11 +951,10 @@ async fn a_declared_loss_needs_confirmed_termination() {
     assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
 }
 
-/// The successor `D′` exists as a fork before `lost/<D>` is written, and is refused service until it is. A failed
-/// `declare_lost` aborts: `D` is never sealed. A retry records `lost/<D>`, then seals `End{successor: D″, lost}` and
-/// moves the name; only then does the successor serve.
+/// A declaration Logkeeper refused leaves its successor `D′` forked while `D` stays `Hot`: no lost `End` names `D′`, so
+/// it is refused service. A declaration that seals `End{successor: D″, lost}` and moves the name lets `D″` serve.
 #[tokio::test]
-async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
+async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
@@ -969,17 +970,14 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     shared.lose_quorum(genesis.id());
     let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
 
-    storage.refuse_lost.store(true, Ordering::SeqCst);
-    assert!(o.lifecycle.declare_lost("n", &evidence()).await.is_err());
-    assert_eq!(head(&o.log, db).await, before, "no lost/ record, no seal");
-    let (_, orphan) = storage.successors.lock()[0];
-    let refused = o.lifecycle.wake(orphan, false).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb.multi/loss-undeclared");
+    let orphan = Db(uuid::Uuid::new_v4());
+    let point = storage.loss_successor_root(db, orphan).await.expect("successor root");
+    o.log.create(db_id(orphan), point.fork_root).await.expect("create");
+    assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
+    assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
 
-    storage.refuse_lost.store(false, Ordering::SeqCst);
     let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
-    assert_eq!(storage.lost.lock().get(&db), Some(&successor));
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
@@ -987,9 +985,7 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     // Gone (the name binds the successor), not Elsewhere in its own pool.
     assert_eq!(o.lifecycle.wake(db, false).await.expect("the lost head reads back"), Outcome::Gone);
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
-    // The abandoned first successor is still refused, and its fork timer ends it.
-    assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, "rtdb.multi/loss-undeclared");
-    assert!(!markers(&registers, &p, orphan, DueKind::Fork).await.is_empty());
+    assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED, "the End names another successor");
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1344,25 +1340,21 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
     assert_eq!(y.lifecycle.writing(), vec![db]);
 }
 
-/// A declared-loss successor exists as a fork before `lost/<D>` names it; until then `may_serve` refuses it and a wake
-/// answers `rtdb.multi/loss-undeclared`. Once `declare_lost` records it, it serves.
 #[tokio::test]
-async fn may_serve_is_refused_before_declare_lost() {
+async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let o = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
-    let (lost, successor) = (Db(uuid::Uuid::new_v4()), Db(uuid::Uuid::new_v4()));
-    let point = storage.loss_successor_root(lost, successor).await.expect("successor root");
-    o.log.create(db_id(successor), point.fork_root.clone()).await.expect("create");
-
-    assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"));
-    assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);
-    assert!(matches!(head(&o.log, successor).await.head, Head::Cold { .. }), "a refused wake seals nothing");
-
-    storage.declare_lost(lost, successor).await.expect("declare");
-    assert!(storage.may_serve(successor, &point.fork_root).await.expect("may serve"));
-    assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
+    let lost = created(&o, "n").await;
+    for parent in [lost, Db(uuid::Uuid::new_v4())] {
+        let successor = Db(uuid::Uuid::new_v4());
+        let point = storage.loss_successor_root(parent, successor).await.expect("successor root");
+        o.log.create(db_id(successor), point.fork_root.clone()).await.expect("create");
+        assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
+        assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);
+        assert!(matches!(head(&o.log, successor).await.head, Head::Cold { .. }), "a refused wake seals nothing");
+    }
 }
 
 #[tokio::test]

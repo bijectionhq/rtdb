@@ -240,46 +240,17 @@ impl DomainStorage {
         crate::multi::roots::newest_cold(self.store.as_ref(), db).await?.map(|root| crate::ColdImage::of(&root)).transpose()
     }
 
-    /// The successor `lost/<from>` names, once `from` has been declared lost.
-    pub async fn lost_successor(&self, from: Uuid) -> Result<Option<Uuid>> {
-        match self.store.get_fresh(&lost(from)?).await {
-            Ok(bytes) => Uuid::from_slice(&bytes).map(Some)
-                .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed"))),
-            Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+    /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
+    pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+        loss_links(self.store.as_ref(), seeds).await
     }
 
-    /// Records that `from` was declared lost and succeeded by `successor`, a fork of it. Erasure then treats `from`'s
-    /// descendants as `successor`'s: its erases reach the forks taken of `from` before the loss, and their copies count
-    /// as its family's. Repeatable; a different successor for the same `from` is refused.
-    pub async fn declare_lost(&self, from: Uuid, successor: Uuid) -> Result<()> {
-        let store = self.store.as_ref();
-        let key = lost(from)?;
-        match store.get_fresh(&key).await {
-            Ok(bytes) if bytes.as_ref() == successor.as_bytes() => Ok(()),
-            Ok(_) => Err(rtdb_types::Anomaly::incorrect("rtdb.multi/lost-successor", format!("{from} already has another successor"))),
-            Err(rtdb_storage::Error::MissingObject(_)) => Ok(store.put(&key, bytes::Bytes::copy_from_slice(successor.as_bytes())).await?),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    /// The declared losses a lineage seeded with `seeds` crosses, by [`lost_links`].
-    pub(crate) async fn lost_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
-        lost_links(self.store.as_ref(), seeds).await
-    }
-
-    /// A declared-loss successor can wake only once the domain's loss record names it.
-    pub async fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot) -> Result<bool> {
-        let crate::ColdRoot::Fork(fork) = root else { return Ok(true); };
-        if fork.cut != crate::ForkCut::DeclaredLoss {
-            return Ok(true);
-        }
-        let key = lost(fork.parent)?;
-        match self.store.get_fresh_exact(&key, 16).await {
-            Ok(bytes) => Ok(bytes.as_ref() == database.as_bytes()),
-            Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+    /// A declared-loss successor can wake only once `lost_end`, its parent's `End` as the caller read and checked it
+    /// (`checked_head`), names `database` as the successor it was lost to.
+    pub fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot, lost_end: Option<Uuid>) -> bool {
+        match root {
+            crate::ColdRoot::Fork(fork) if fork.cut == crate::ForkCut::DeclaredLoss => lost_end == Some(database),
+            _ => true,
         }
     }
 
@@ -315,30 +286,27 @@ impl DomainStorage {
     }
 }
 
-const LOST: &str = "lost";
+/// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
+/// successor that never wakes beside the one a later declaration made.
+pub(crate) type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
 
-fn lost(inc: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{LOST}/{}", inc.simple()))?)
-}
-
-/// The declared losses along a lineage: for each of `seeds`, and each successor a loss names transitively, the
-/// successor `lost/<inc>` names, read one key at a time rather than by listing the domain's losses.
+/// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the fork children
+/// its lineage manifest lists whose birth root is cut `DeclaredLoss` (`roots::loss_parent`). Both records are written
+/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss.
 /// A loss's successor is a fork of the lost incarnation, so the predecessor of any database in a chain is already one
 /// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
-pub(crate) async fn lost_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
-    let mut links = std::collections::BTreeMap::new();
+pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+    let mut links = LossLinks::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut pending: Vec<Uuid> = seeds.into_iter().collect();
     while let Some(from) = pending.pop() {
         if !seen.insert(from) { continue; }
-        let successor = match store.get_fresh(&lost(from)?).await {
-            Ok(bytes) => Uuid::from_slice(&bytes)
-                .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed")))?,
-            Err(rtdb_storage::Error::MissingObject(_)) => continue,
-            Err(error) => return Err(error.into()),
-        };
-        links.insert(from, successor);
-        pending.push(successor);
+        for child in lineage::lineage(store, from).await?.children {
+            if crate::multi::roots::loss_parent(store, child).await? == Some(from) {
+                links.insert((from, child));
+                pending.push(child);
+            }
+        }
     }
     Ok(links)
 }

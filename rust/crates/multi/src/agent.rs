@@ -25,7 +25,7 @@ use parking_lot::Mutex;
 use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, Lsn, Predecessor, Versioned, WriterKey};
+use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch;
@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
-use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, loss_undeclared};
+use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
@@ -374,11 +374,26 @@ impl Agent {
         }
     }
 
+    /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
+    /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
+    async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
+        let head = match self.log.head(DbId(parent)).await {
+            Ok(versioned) => versioned.head,
+            Err(LogError::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
+        };
+        checked(&head)?;
+        Ok(match head {
+            Head::End { successor: Some((_, successor)), lost: true, .. } => Some(successor.0),
+            _ => None,
+        })
+    }
+
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
-    /// `MultiDatabase::lost_parent`): only once `lost/<parent>` names it (`DomainStorage::lost_successor`).
+    /// `MultiDatabase::lost_parent`): only once the parent's checked `End` names it as its lost successor.
     async fn loss_declared(&self, db: Db, lost_parent: Option<uuid::Uuid>) -> Result<bool> {
         let Some(parent) = lost_parent else { return Ok(true) };
-        Ok(self.residences.storage().lost_successor(parent).await? == Some(db.0))
+        Ok(self.lost_to(parent).await? == Some(db.0))
     }
 
     /// Opens a writer on the `Hot` head `won` this node's CAS installed, and attaches it to the serving node.
@@ -415,7 +430,7 @@ impl Agent {
     }
 
     /// Opens a fresh residence of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
-    /// `lost/<parent>` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
+    /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
         let inc = Inc(db.0);
@@ -647,11 +662,13 @@ impl Storage for NodeStorage {
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
         let root = ColdRoot::decode(root);
         Box::pin(async move {
-            let lost_parent = match root? {
-                ColdRoot::Fork(fork) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => Some(fork.parent),
+            let root = root?;
+            let agent = self.agent()?;
+            let lost_end = match &root {
+                ColdRoot::Fork(fork) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => agent.lost_to(fork.parent).await?,
                 _ => None,
             };
-            self.agent()?.loss_declared(db, lost_parent).await
+            Ok(agent.residences.storage().admits_cold_root(db.0, &root, lost_end))
         })
     }
 
@@ -702,10 +719,6 @@ impl Storage for NodeStorage {
                 None => agent.residences.scratch(Inc(parent.0)).await?.close_fork_edge(&child.to_string()).await,
             }
         })
-    }
-
-    fn declare_lost(&self, from: Db, successor: Db) -> Fut<'_, ()> {
-        Box::pin(async move { self.agent()?.residences.storage().declare_lost(from.0, successor.0).await })
     }
 
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {

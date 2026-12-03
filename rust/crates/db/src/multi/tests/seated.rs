@@ -388,7 +388,7 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
 }
 
 #[tokio::test]
-async fn a_loss_successor_carries_its_marker_until_the_loss_names_it() {
+async fn a_loss_successor_carries_its_marker_and_its_loss_link() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&log).await;
@@ -403,10 +403,8 @@ async fn a_loss_successor_carries_its_marker_until_the_loss_names_it() {
     handle.create(DbId(successor), cold.root.clone()).await.unwrap();
     let woken = wake_db(&cell, &handle, successor).await;
     assert_eq!(woken.lost_parent(), Some(DATABASE));
-    assert_eq!(cell.storage.lost_successor(DATABASE).await.unwrap(), None, "may_serve refuses until the loss is declared");
-
-    cell.storage.declare_lost(DATABASE, successor).await.unwrap();
-    assert_eq!(cell.storage.lost_successor(DATABASE).await.unwrap(), Some(successor));
+    assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(),
+        "the DeclaredLoss birth and the lineage manifest's child link the loss");
     assert_eq!(super::visible_docs(&woken).await, 1);
 }
 

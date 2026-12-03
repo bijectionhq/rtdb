@@ -16,7 +16,7 @@
 //! | pool move | `→ End{root, successor: B}` | B adopts the head from the `End`, binds the name; control updates the route |
 //! | fork | (parent's edge and root by storage) | `fork` timer before; child `Cold{ForkRoot}`; name; close the edge |
 //! | restore | hot: an append under the writer; cold: `Cold{R} → Cold{R′}` | `keep_as` forks first |
-//! | declared loss | `Hot → End{successor: D′, lost}` | operator evidence, `D′` as a fork, `lost/<D>` before the CAS |
+//! | declared loss | `Hot → End{successor: D′, lost}` | operator evidence, `D′` as a `DeclaredLoss` fork before the CAS |
 //!
 //! **Timer before decision:** any timer that covers a decision is created before that decision's CAS. Timers are
 //! create-only, never seal, and never act outside their pool; a fired timer sends a request into its pool, where a

@@ -114,6 +114,8 @@ entity RootObject {
 entity LineageManifest {
     -- One per database, `lineage/<database>`: the parent it was forked from, every fork child born of it, and its open fork edges.
     -- A child is recorded on both sides, its own first, before its birth `ForkRoot` is written, and stays a child after its edge closes, until its disposal has finished.
+    -- A child whose birth `ForkRoot` is cut `DeclaredLoss` is the declared-loss successor of the database whose manifest lists it.
+    -- That pair, both written before the successor exists and both naming it, is the only loss link storage reads; erasure, compaction's erase scope and reads take their loss chains from it, and no `lost/` object exists.
     -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
     -- See: db/src/domain/lineage.rs, db/src/multi/roots.rs (put_birth_root)
@@ -280,6 +282,7 @@ rule RetireRootObject {
     -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.
     -- It stays while it was announced after the floor, or is the newest announced at or below it, so a restore anywhere in the restorable range finds a root at or below its cut.
     -- A birth `ForkRoot` stands at or below every floor, so it goes once the child has a root of its own at or below its floor.
+    -- A declared-loss successor's birth `ForkRoot` never goes while the successor exists: with the lost database's lineage manifest naming the successor as a child, it is the loss link.
     -- The pass reads the registrations, edges and birth roots again just before its deletions, and keeps a root object they name by then.
     -- A read whose root object has gone restarts on the newest, which is never retired.
     when: RootsMayRetire(database)

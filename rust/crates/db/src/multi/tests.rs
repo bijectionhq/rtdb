@@ -145,6 +145,11 @@ impl Cell {
         self.child_for(CHILD, parent, at, root).await;
     }
 
+    /// Creates `CHILD` as `parent`'s declared-loss successor, on its root announced through `at`.
+    async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    }
+
     async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
         self.logs.bear_fork(child, parent, at, root, ForkCut::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
@@ -2708,19 +2713,17 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
 
 #[tokio::test]
-async fn a_declared_loss_root_requires_its_exact_successor_record() {
+async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     use crate::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
     let fork = ForkRoot { parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: crate::DEFAULT_HISTORY_WINDOW };
     let ordinary = ColdRoot::Fork(fork);
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
-    assert!(cell.storage.admits_cold_root(CHILD, &ordinary).await.unwrap());
-    assert!(!cell.storage.admits_cold_root(CHILD, &loss).await.unwrap());
-
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
-    assert!(cell.storage.admits_cold_root(CHILD, &loss).await.unwrap());
-    assert!(!cell.storage.admits_cold_root(SIBLING, &loss).await.unwrap());
+    assert!(cell.storage.admits_cold_root(CHILD, &ordinary, None));
+    assert!(!cell.storage.admits_cold_root(CHILD, &loss, None), "an aborted declaration leaves no lost End");
+    assert!(cell.storage.admits_cold_root(CHILD, &loss, Some(CHILD)));
+    assert!(!cell.storage.admits_cold_root(CHILD, &loss, Some(SIBLING)), "the End names another successor");
 }
 
 
@@ -3386,9 +3389,8 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     parent.transact(&erasable(2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
+    cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
-    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
     let mut successor = cell.writer(CHILD, 1).await;
     successor.erase_rows(adapter_erase(9, Family)).await.expect("the declared successor of the lost root is the root");
 }

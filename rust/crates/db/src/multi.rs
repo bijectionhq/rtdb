@@ -892,7 +892,7 @@ impl MultiDatabase {
     }
 
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
-    /// only once `lost/<parent>` names it.
+    /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
         self.committed.as_ref()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
     }
