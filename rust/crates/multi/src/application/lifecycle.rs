@@ -509,12 +509,15 @@ impl Lifecycle {
 
     /// `fork_child`, with the refusals that mean the recorded basis can never
     /// be pinned answered as false: the root left retention before the pin
-    /// (`basis-retired`), or the child was pinned at another position
-    /// (`fork-conflict`).
+    /// (`basis-retired`), the child was pinned at another position
+    /// (`fork-conflict`), or the child was already disposed by an abort that
+    /// raced this driver (`fork-child-disposed`).
     async fn pinned(&self, holding: &dyn Holding, child: Incarnation, basis: &Basis) -> Result<bool> {
         match self.fork_child(holding, child, basis).await {
             Ok(pinned) => Ok(pinned),
-            Err(error) if error.code == "rtdb/basis-retired" || error.code == "rtdb/fork-conflict" => {
+            Err(error)
+                if matches!(error.code.as_str(), "rtdb/basis-retired" | "rtdb/fork-conflict" | "rtdb/fork-child-disposed") =>
+            {
                 tracing::warn!(target: "rtdb_multi::lifecycle", child = %child, code = %error.code, "The recorded basis cannot be pinned");
                 Ok(false)
             }
