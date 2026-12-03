@@ -1,9 +1,9 @@
 = RTDB cluster
 
 This AWS module runs one ECS service of RTDB nodes behind a private Arrow Flight endpoint.
-Use the same immutable Linux ARM64 `rtdb` image for both modes.
-The default-mode image needs the Kafka and S3 backends, such as the `all-backends` runtime image.
-The separate `rtdb-multi` image hosts directory-managed cells with a commissioned signed application journal.
+Pin `image` to an immutable Linux ARM64 image by digest.
+Default mode runs the `rtdb` runtime image and needs the Kafka and S3 backends, such as the `all-backends` runtime image.
+Multi mode runs the separate `rtdb-multi` image, whose `rtdb-multi` binary hosts directory-managed cells.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and the security groups of the Flight clients.
 Supply a private DNS zone and a matching ACM certificate for `tls.hostname`.
@@ -16,7 +16,6 @@ Allow the task role to use the key in the key policy, and allow the ECS executio
 Keep sessions on their Flight connection and establish a new Flight session after a disconnect.
 
 Pass `root_password_secret` as a Secrets Manager selector for the root password.
-Use a version-pinned Secrets Manager selector for the complete signed journal binding in Multi mode.
 Terraform stores these selectors. ECS retrieves their values at task startup.
 
 == Default mode
@@ -34,31 +33,39 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-The `all-backends` runtime image launches `rtdb node --multi` with the same serving driver as `rtdb dev --multi`.
+Each task runs `rtdb-multi node`; see `rtdb-multi --help` for its flags.
+The module sets the container entry point to `/bin/sh -ec` with a launcher script that writes the configuration and identity secrets to files in a private temporary directory, then runs `rtdb-multi node` over them with the task's own address as `--advertise-host`.
+It does not use the image's `rtdb-multi-entrypoint`.
+
+Set `multi_cell` to the cell the nodes join:
+
+* `table`, the cell directory as `dynamodb:NAME`; the module grants the node role item access to that table.
+* `journal_id`, the cell's journal ID in hex.
+* `trust_secret`, a Secrets Manager selector for the PEM trust anchor.
+* Either `identity_url`, the identity issuance function URL, or `certificate_secret` and `private_key_secret` for one static node identity: a PEM certificate and a base64-encoded PKCS#8 DER key.
+  A static identity is never renewed and names one node, so it requires `node_count = 1`.
+  `identity_url` needs an `rtdb-multi` built with the `aws` feature, which the release image does not enable.
+* `limits`, the cell limits: `q_cell_ms`, `quota_bytes`, `max_record_bytes` and `max_batch_bytes`.
+
+Set `domain_storage` to the pool's storage domain: `domain`, an optional object `prefix`, and `key_service` with `primary_bucket`, `replica_bucket` and the domain's multi-Region `kms_key_arn`.
+The nodes keep their objects in `bucket` under that prefix, rooted at `data/<domain>/`.
+The module projects these settings into the task environment as `RTDB_BUCKET`, `RTDB_STORAGE_PREFIX`, `RTDB_STORAGE_DOMAIN`, `RTDB_KEY_PRIMARY_BUCKET`, `RTDB_KEY_REPLICA_BUCKET` and `RTDB_KEY_KMS_KEY_ARN`, and grants the node role object and key access to the two key buckets and the KMS key.
+link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
+
 Commission the Logkeeper journal before starting the node service.
-Use Logkeeper's journal initializer to obtain the named keeper URL and binary trust anchor for the shared journal binding secret.
 Attach an existing Logkeeper client security group through `journal_client_security_group_id` and admit it through the keeper module's `client_security_group_ids`.
+Nodes accept verified peer requests on port 3001 within the node security group.
+See the https://github.com/bijectionhq/logkeeper/blob/90eb4251f2885910af25c56e0ad14573737c2f2e/deploy/README.md[Logkeeper deployment guide] for client issuance.
 
-The JSON secret contains `url` (the named `logkeeper+tls://UUID@HOST:PORT,...`), `anchor` (the binary anchor encoded as standard base64) and a `clients` array.
-Each client contains `certificate`, `private_key`, and `ca` as PEM strings.
-Issue one distinct read-write identity per node in slot order.
-Set `journal_binding_secret` to the whole secret version, using `<secret ARN>:::<version ID>`.
-The module projects it as `RTDB_JOURNAL_BINDING` and sets `RTDB_JOURNAL_CLIENT_COUNT` from the desired node count.
-RTDB leases one slot for the lifetime of the process and discovers live nodes through private DNS.
-A Multi pool can have up to eight nodes.
+A node binds its own pgwire and Flight listeners to loopback and serves clients only through `rtdb-multi ingress`, which this module does not run.
+The Flight load balancer forwards to port 3000 on the node tasks, so in Multi mode it reaches no listener until an ingress is placed behind it.
 
-ECS mounts an IAM-restricted, KMS-encrypted EFS access point for durable database generation keys and credential slot leases.
-Multi stores its immutable objects in the S3 bucket.
-Supply permanent database UUIDs in `databases` to run an explicitly provisioned catalog, or use the generated UUID for the initial `xtdb` database.
-Keep the same bucket, cluster name and catalog across node replacement.
-See the https://github.com/bijectionhq/logkeeper/blob/90eb4251f2885910af25c56e0ad14573737c2f2e/deploy/README.md[Logkeeper deployment guide] for client issuance and named credentials.
-
-The bundled Multi configuration grants no deployment administration access.
+The default Multi configuration serves Flight on port 3000, caches under `/var/lib/rtdb/cache`, authenticates the root user from `RTDB_ROOT_PASSWORD`, reads `domainStorage` from the environment above and grants no deployment administration access.
 To supply a deployment administrator, store the complete node YAML in an operator-owned secret and set `multi_configuration_secret` to its ECS Secrets Manager selector.
-Use the bundled `rust/release/cluster-multi.yaml` as the starting configuration and retain the Flight listener on port 3000.
+Keep its `domainStorage` section reading the environment variables above with `!Env`, so that `domain_storage` stays the one source of those settings.
 Configure the authentication provider that verifies the deployment administrator, and list its exact authenticated principal name under `deploymentAdminPrincipals`.
 Use `deploymentCreatePrincipals` for identities that need only `CreateDeployment`, such as an assigned cell provisioning new databases.
-The ECS execution role receives read access to the selected secret and needs access to its encryption key.
+The ECS execution role receives read access to the selected secrets and needs access to their encryption keys.
 
 === Private native dependent custody
 

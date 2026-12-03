@@ -16,26 +16,83 @@ locals {
     local.multi ? [{ containerPort = local.peer_port, protocol = "tcp" }] : [],
     local.native_dependent_ingress == null ? [] : [{ containerPort = local.native_dependent_ingress.port, protocol = "tcp" }]
   )
+  multi_cell             = local.multi ? var.multi_cell : null
+  domain_storage         = local.multi ? var.domain_storage : null
+  static_multi_identity  = try(local.multi_cell.identity_url == null, false)
+  memory_limit_bytes     = "3221225472"
+  multi_cache_directory  = "/var/lib/rtdb/cache"
+  multi_default_settings = <<-YAML
+    diskCache:
+      path: ${local.multi_cache_directory}
+      maxSizeBytes: 8589934592
+    flightSql:
+      host: 0.0.0.0
+      port: ${local.flight_port}
+    authn: !SingleRootUser
+      password: !Env RTDB_ROOT_PASSWORD
+    domainStorage:
+      bucket: !Env RTDB_BUCKET
+      %{if try(local.domain_storage.prefix, null) != null}prefix: !Env RTDB_STORAGE_PREFIX
+      %{endif}domain: !Env RTDB_STORAGE_DOMAIN
+      keyService:
+        primaryBucket: !Env RTDB_KEY_PRIMARY_BUCKET
+        replicaBucket: !Env RTDB_KEY_REPLICA_BUCKET
+        kmsKeyArn: !Env RTDB_KEY_KMS_KEY_ARN
+  YAML
   secrets = merge(
     { RTDB_ROOT_PASSWORD = var.root_password_secret },
-    local.custom_multi_configuration ? { RTDB_MULTI_CONFIG_YAML = var.multi_configuration_secret } : {},
-    local.multi && var.journal_binding_secret != null ? { RTDB_JOURNAL_BINDING = var.journal_binding_secret } : {}
+    local.custom_multi_configuration ? { RTDB_CONFIGURATION = var.multi_configuration_secret } : {},
+    local.multi_cell == null ? {} : { RTDB_TRUST = local.multi_cell.trust_secret },
+    local.static_multi_identity ? {
+      RTDB_CERTIFICATE = local.multi_cell.certificate_secret
+      RTDB_PRIVATE_KEY = local.multi_cell.private_key_secret
+    } : {}
   )
-  multi_command = concat(
-    ["node", "--multi"],
-    local.custom_multi_configuration ? ["--config-env", "RTDB_MULTI_CONFIG_YAML"] : ["--file", "/etc/rtdb/cluster-multi.yaml"]
+  # Run as `sh -ec SCRIPT rtdb-multi ARGUMENTS...`, so `"$@"` below is ARGUMENTS.
+  multi_launcher = <<-SH
+    umask 077
+    cd "$(mktemp -d /tmp/rtdb-node.XXXXXXXX)"
+    printf '%s' "$RTDB_CONFIGURATION" > config.yaml
+    printf '%s' "$RTDB_TRUST" > trust.pem
+    if [ -n "$RTDB_CERTIFICATE" ]; then
+      printf '%s' "$RTDB_CERTIFICATE" > certificate.pem
+      printf '%s' "$RTDB_PRIVATE_KEY" | base64 --decode > private-key.der
+    fi
+    address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
+    unset RTDB_CONFIGURATION RTDB_TRUST RTDB_CERTIFICATE RTDB_PRIVATE_KEY
+    exec /usr/local/bin/rtdb-multi "$@" --advertise-host "$address"
+  SH
+  multi_node_arguments = local.multi_cell == null || local.domain_storage == null ? [] : concat(
+    ["node", "--trust", "trust.pem"],
+    local.static_multi_identity ? ["--certificate", "certificate.pem", "--private-key", "private-key.der"] : ["--identity-url", local.multi_cell.identity_url],
+    [
+      "--table", local.multi_cell.table,
+      "--domain", local.domain_storage.domain,
+      "--journal", local.multi_cell.journal_id,
+      "--config", "config.yaml",
+      "--cache", local.multi_cache_directory,
+      "--peer", "0.0.0.0:${local.peer_port}",
+      "--q-cell-ms", tostring(local.multi_cell.limits.q_cell_ms),
+      "--quota-bytes", tostring(local.multi_cell.limits.quota_bytes),
+      "--max-record-bytes", tostring(local.multi_cell.limits.max_record_bytes),
+      "--max-batch-bytes", tostring(local.multi_cell.limits.max_batch_bytes),
+      "--memory-limit", local.memory_limit_bytes,
+    ]
   )
+  command = local.multi ? concat([local.multi_launcher, "rtdb-multi"], local.multi_node_arguments) : ["node", "--file", "/etc/rtdb/cluster-default.yaml"]
 
   environment = merge({
     AWS_REGION              = data.aws_region.current.region
     RTDB_BUCKET             = var.bucket
     RTDB_KMS_KEY            = var.kms_key
-    RTDB_MEMORY_LIMIT_BYTES = "3221225472"
+    RTDB_MEMORY_LIMIT_BYTES = local.memory_limit_bytes
     }, local.multi ? {
-    RTDB_JOURNAL_CLIENT_COUNT = tostring(var.node_count)
-    RTDB_KEY_DIRECTORY        = "/var/lib/rtdb/keys"
-    RTDB_DATABASES            = jsonencode(var.databases == null ? { xtdb = uuidv5("dns", "${var.name}.${var.bucket}.rtdb") } : var.databases)
-    RTDB_PEERS                = local.peer_discovery_host
+    RTDB_CONFIGURATION      = local.custom_multi_configuration ? null : local.multi_default_settings
+    RTDB_STORAGE_PREFIX     = try(local.domain_storage.prefix, null)
+    RTDB_STORAGE_DOMAIN     = try(local.domain_storage.domain, null)
+    RTDB_KEY_PRIMARY_BUCKET = try(local.domain_storage.key_service.primary_bucket, null)
+    RTDB_KEY_REPLICA_BUCKET = try(local.domain_storage.key_service.replica_bucket, null)
+    RTDB_KEY_KMS_KEY_ARN    = try(local.domain_storage.key_service.kms_key_arn, null)
     } : {
     RTDB_KAFKA_BOOTSTRAP = var.kafka_bootstrap
     RTDB_KAFKA_TOPIC     = var.kafka_topic
@@ -130,12 +187,12 @@ resource "aws_ecs_task_definition" "node" {
       }
     }
   }
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode([merge(local.multi ? { entryPoint = ["/bin/sh", "-ec"] } : {}, {
     name        = "rtdb"
     image       = var.image
     essential   = true
     user        = "20000:20000"
-    command     = local.multi ? local.multi_command : ["node", "--file", "/etc/rtdb/cluster-default.yaml"]
+    command     = local.command
     environment = [for name, value in local.environment : { name = name, value = value } if value != null]
     secrets     = [for name, value in local.secrets : { name = name, valueFrom = value }]
     mountPoints = concat(
@@ -151,18 +208,21 @@ resource "aws_ecs_task_definition" "node" {
       awslogs-region        = data.aws_region.current.region
       awslogs-stream-prefix = "node"
     } }
-  }])
+  })])
   lifecycle {
     precondition {
       condition = local.multi ? (
-        var.journal_binding_secret != null &&
-        var.node_count <= 8 && var.journal_client_security_group_id != null &&
+        var.multi_cell != null && var.domain_storage != null && var.journal_client_security_group_id != null &&
         var.kafka_bootstrap == null && var.kafka_topic == null
         ) : (
         try(length(trimspace(var.kafka_bootstrap)) > 0, false) && try(length(trimspace(var.kafka_topic)) > 0, false) &&
-        var.journal_binding_secret == null && var.journal_client_security_group_id == null && var.databases == null
+        var.multi_cell == null && var.domain_storage == null && var.journal_client_security_group_id == null
       )
-      error_message = "Default mode requires Kafka bootstrap and topic. Multi mode requires a commissioned signed journal binding secret, at most eight nodes and a journal client security group."
+      error_message = "Default mode requires Kafka bootstrap and topic. Multi mode requires the cell, its storage domain and a journal client security group."
+    }
+    precondition {
+      condition     = !local.static_multi_identity || var.node_count == 1
+      error_message = "A static Multi node certificate identifies one node: issue identities through identity_url to run more."
     }
     precondition {
       condition     = local.multi || var.multi_configuration_secret == null
@@ -183,6 +243,42 @@ resource "aws_ecs_task_definition" "node" {
     }
   }
   tags = var.tags
+}
+
+resource "aws_iam_role_policy" "cell" {
+  count = local.multi_cell == null || local.domain_storage == null ? 0 : 1
+  role  = aws_iam_role.node.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:DescribeTable", "dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
+          "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:ConditionCheckItem", "dynamodb:TransactGetItems",
+          "dynamodb:TransactWriteItems",
+        ]
+        Resource = "arn:${data.aws_partition.current.partition}:dynamodb:${data.aws_region.current.region}:*:table/${trimprefix(local.multi_cell.table, "dynamodb:")}"
+      },
+      {
+        Effect = "Allow"
+        Action = ["s3:GetBucketLocation", "s3:ListBucket"]
+        Resource = [for bucket in [local.domain_storage.key_service.primary_bucket, local.domain_storage.key_service.replica_bucket] :
+        "arn:${data.aws_partition.current.partition}:s3:::${bucket}"]
+      },
+      {
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = [for bucket in [local.domain_storage.key_service.primary_bucket, local.domain_storage.key_service.replica_bucket] :
+        "arn:${data.aws_partition.current.partition}:s3:::${bucket}/*"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+        Resource = local.domain_storage.key_service.kms_key_arn
+      },
+    ]
+  })
 }
 
 resource "aws_ecs_service" "node" {
@@ -221,6 +317,7 @@ resource "aws_ecs_service" "node" {
     aws_iam_role_policy.original_private_replay_approvals,
     aws_vpc_security_group_egress_rule.node,
     aws_iam_role_policy.objects,
+    aws_iam_role_policy.cell,
     aws_iam_role_policy.secrets,
     aws_iam_role_policy_attachment.execution,
     aws_s3_bucket_server_side_encryption_configuration.objects,

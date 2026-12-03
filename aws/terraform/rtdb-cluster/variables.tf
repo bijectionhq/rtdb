@@ -8,7 +8,7 @@ variable "name" {
 }
 
 variable "image" {
-  description = "Immutable Linux ARM64 RTDB runtime image reference."
+  description = "Immutable Linux ARM64 image reference: the `rtdb` runtime image in default mode, the `rtdb-multi` image in Multi mode."
   type        = string
   validation {
     condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
@@ -39,7 +39,7 @@ variable "client_security_group_ids" {
 }
 
 variable "mode" {
-  description = "Default runs the Kafka driver. Multi uses the RTDB Journal driver."
+  description = "Default runs the Kafka driver. Multi runs `rtdb-multi node` cell processes."
   type        = string
   default     = "default"
   validation {
@@ -83,7 +83,7 @@ variable "root_password_secret" {
 }
 
 variable "multi_configuration_secret" {
-  description = "Optional ECS Secrets Manager selector whose value is the complete Multi node YAML."
+  description = "Optional ECS Secrets Manager selector whose value is the complete Multi node YAML, including its domainStorage section."
   type        = string
   default     = null
   validation {
@@ -160,24 +160,56 @@ variable "kafka_topic" {
   default     = null
 }
 
-variable "journal_binding_secret" {
-  description = "Multi-only ECS Secrets Manager selector for the commissioned signed journal binding JSON, pinned by version ID."
-  type        = string
-  default     = null
+variable "multi_cell" {
+  description = "Multi-only: the cell directory, journal, node identity and cell limits each `rtdb-multi node` joins with. Supply identity_url, or a certificate and private-key secret for a single node."
+  type = object({
+    table              = string
+    journal_id         = string
+    trust_secret       = string
+    identity_url       = optional(string)
+    certificate_secret = optional(string)
+    private_key_secret = optional(string)
+    limits = object({
+      q_cell_ms        = number
+      quota_bytes      = number
+      max_record_bytes = number
+      max_batch_bytes  = number
+    })
+  })
+  default = null
 
   validation {
-    condition = var.journal_binding_secret == null || try(can(regex(
-      "^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+-[A-Za-z0-9]{6}:::[A-Za-z0-9-]{32,64}$",
-      var.journal_binding_secret
-    )), false)
-    error_message = "Select the whole signed journal binding secret with an exact ECS Secrets Manager version ID."
+    condition = var.multi_cell == null || try(
+      can(regex("^dynamodb:[A-Za-z0-9_.-]{3,255}$", var.multi_cell.table)) &&
+      can(regex("^[0-9a-f]{1,32}$", var.multi_cell.journal_id)) &&
+      (var.multi_cell.identity_url == null ?
+        var.multi_cell.certificate_secret != null && var.multi_cell.private_key_secret != null :
+        can(regex("^https://[^'\\s]+$", var.multi_cell.identity_url)) && var.multi_cell.certificate_secret == null && var.multi_cell.private_key_secret == null
+      ) &&
+      alltrue([for limit in values(var.multi_cell.limits) : limit >= 1 && floor(limit) == limit]),
+      false
+    )
+    error_message = "Name a dynamodb:NAME directory table and a hex journal ID, supply either identity_url or both certificate_secret and private_key_secret, and give whole positive cell limits."
   }
 }
 
-variable "databases" {
-  description = "Multi database names mapped to permanent Journal UUIDs. Omit to bootstrap one xtdb database for this cluster."
-  type        = map(string)
-  default     = null
+variable "domain_storage" {
+  description = "Multi-only `domainStorage` settings: the storage domain and optional object prefix in `bucket`, and the domain's key service. The default node configuration reads them from the task environment."
+  type = object({
+    domain = string
+    prefix = optional(string)
+    key_service = object({
+      primary_bucket = string
+      replica_bucket = string
+      kms_key_arn    = string
+    })
+  })
+  default = null
+
+  validation {
+    condition     = var.domain_storage == null || try(can(regex("^[a-z0-9-]{1,63}$", var.domain_storage.domain)), false)
+    error_message = "Name the storage domain with 1 to 63 lowercase letters, digits or hyphens."
+  }
 }
 
 variable "journal_client_security_group_id" {
