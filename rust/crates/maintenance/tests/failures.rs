@@ -27,7 +27,7 @@ fn denied() -> Anomaly {
 fn state() -> Arc<PartitionState> {
     let table = TableRef::new("public", "foo");
     let catalog = TrieCatalog::default().with_tries(table, [CatalogTrie { key: "l00-rc-b00".parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size: None, run_index: None }], Timestamp(0)).unwrap();
-    Arc::new(PartitionState::new(PartitionValue::loaded(catalog, TableCatalog::default(), TrieConfig::default()).unwrap()))
+    Arc::new(PartitionState::new(PartitionValue::loaded(catalog, TableCatalog::default(), None, TrieConfig::default())))
 }
 
 struct FailedJob { error: Anomaly, calls: AtomicUsize }
@@ -294,7 +294,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         store.put(&ObjectKey::new(slug.metadata_key(&input)).unwrap(), Bytes::from(metadata.write().unwrap())).await.unwrap();
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
         let tries = TrieCatalog::default().with_tries(table, [CatalogTrie { key: input, data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size: None, run_index: None }], Timestamp(0)).unwrap();
-        let state = Arc::new(PartitionState::new(PartitionValue::loaded(tries, tables, TrieConfig::default()).unwrap()));
+        let state = Arc::new(PartitionState::new(PartitionValue::loaded(tries, tables, None, TrieConfig::default())));
         let memory = MemoryBudget::new(64 << 20);
         let executor = Arc::new(SegmentCompactor::new(store.clone(), state.clone(), memory.clone(), StorageVersion(6), StorageEpoch(0),
             MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());

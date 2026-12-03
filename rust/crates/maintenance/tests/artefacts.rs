@@ -69,7 +69,7 @@ impl DerivedPublisher for Applying {
 
 #[tokio::test]
 async fn building_all_records_every_available_artefact_once() {
-    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), TrieConfig::default()).unwrap());
+    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default()));
     let builder = Arc::new(Builder { state: state.clone(), built: Mutex::new(Vec::new()) });
     let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying(state.clone())), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
@@ -109,7 +109,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
 
     let catalog = TrieCatalog::new(100).unwrap().with_tries(table(), [trie("l01-rc-b00", 100)], Timestamp(100)).unwrap();
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
-    let state = headed(PartitionValue::loaded(catalog, tables, TrieConfig::default()).unwrap());
+    let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default()));
     let selected = CatalogCut { storage_version: StorageVersion(7), storage_epoch: StorageEpoch(0),
         replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
     state.publish_catalog_cut(selected).unwrap();
@@ -228,7 +228,7 @@ impl ArtefactBuilder for Deciding {
 }
 
 async fn build_all_deciding(decision: Decision) -> Result<()> {
-    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), TrieConfig::default()).unwrap());
+    let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default()));
     let (driver, handle) = ArtefactDriver::new(state.clone(), Arc::new(Deciding(decision)), Arc::new(Applying(state)),
         (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
