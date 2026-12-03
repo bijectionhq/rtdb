@@ -851,9 +851,8 @@ async fn an_idle_database_drains_a_retired_generation_with_no_user_write() {
     let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
         .await.unwrap().expect("the root offers the rewrite");
     assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
-    writer.reclaim_keys().await.unwrap();
     let (_, newest) = writer.state().announces.clone().unwrap();
-    assert_eq!(newest.announce.through, through, "a catalog-only announce keeps the newest root's cut");
+    assert_eq!(newest.announce.through, through, "the job pass announces the catalog alone, at the newest root's cut");
     assert_eq!(newest.announce.keys, [keys.name(2)], "it names the rewrite and the re-sealed pages, and nothing under the retired generation");
     assert!(cell.storage.root_registered(DATABASE, newest.announce.through.0, newest.announce.root).await.unwrap());
 

@@ -1021,7 +1021,7 @@ mod capture_tests {
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
     use rtdb_index::{
         IndexBatch, LiveIndex, StagedWrite, TableWrite,
-        catalog::{CatalogEvent, PageCache, page_key},
+        catalog::{CatalogEvent, PageCache},
         fold_meta::FoldMeta,
         head::HeadState,
     };
@@ -1078,7 +1078,7 @@ mod capture_tests {
             .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
             .step(Pos(4), &flush(other(), 2, 11)).unwrap();
         let delta = flushed.image().unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();
-        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
             LiveIndex::new(None, TrieConfig::default())).await.unwrap()
     }

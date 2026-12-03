@@ -153,7 +153,8 @@ impl MultiDatabase {
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
 
-    /// Appends a builder's derived publication as the next record and reports the catalog's decision on it.
+    /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
+    /// announces the catalog alone if no rows wait to flush.
     /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
     pub async fn publish_derived(&mut self, record: PublishRecord) -> Result<Decision> {
         self.refresh().await?;
@@ -167,6 +168,10 @@ impl MultiDatabase {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
+            // With no rows to flush, nothing else would name the publication in a root.
+            if let Err(error) = self.announce_catalog(tenure).await {
+                tracing::warn!(code = %error.code, "The catalog-only announce after a publication did not finish; key reclamation retries it");
+            }
         }
         Ok(decision)
     }
