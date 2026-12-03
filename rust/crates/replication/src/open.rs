@@ -893,15 +893,28 @@ mod tests {
             })
             .with_fold_meta(&meta)
             .unwrap();
-        let (root, _) = crate::flush::write_root(&complete, &empty, Pos(1), &store)
+        let (root, written) = crate::flush::write_root(&complete, &empty, at, &store)
             .await
             .unwrap();
         announcement.root = root.digest;
+        announcement.fold = written.fold_digest().unwrap();
         assert_eq!(root_of(empty.incarnation(), &announcement), root);
-        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
+        let names = rtdb_types::ObjectNameKey::for_tests();
+        let object = rtdb_index::catalog::pages::root_key(&root, &names).unwrap();
+        let damaged: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        damaged
+            .put(&object, bytes::Bytes::from_static(b"substituted catalog root"))
             .await
             .unwrap();
-        announcement.fold = installed.fold_digest().unwrap();
+        let error = BoundedCatalog::install(
+            root, &damaged, names.clone(), PageCache::new(MemoryBudget::new(1 << 20)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/corrupt-unit");
+        let installed = BoundedCatalog::install(root, &store, names, PageCache::new(MemoryBudget::new(1 << 20)))
+            .await
+            .unwrap();
         validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
         let future_cut = Announce { through: Pos(2), ..announcement.clone() };
         let future_root = root_of(installed.incarnation(), &future_cut);

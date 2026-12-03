@@ -265,7 +265,7 @@ impl<M: Machine> KafkaRestart<M> {
     }
 }
 
-fn announced<'a>(evidence: &Evidence, announce: &'a Announce) -> ImageHeader<'a> {
+fn announced(evidence: &Evidence, announce: &Announce) -> ImageHeader {
     ImageHeader {
         incarnation: evidence.incarnation,
         through: announce.through.0,
