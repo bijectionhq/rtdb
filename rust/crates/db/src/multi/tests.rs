@@ -355,7 +355,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     cell.storage.dispose(DATABASE, None).await.unwrap();
     super::fork::ForkMarker::remove(cell.store.as_ref(), CHILD).await.unwrap();
     cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_000);
+    cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
     let mut reader = cell.reader(CHILD, &child_log).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "collection kept the parent pages the child names");
@@ -392,7 +392,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 
     cell.storage.dispose(CHILD, None).await.unwrap();
     cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_000);
+    cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
     assert_eq!(pages(&cell).await, 0, "once the child goes, collection reclaims the parent's pages");
 }
@@ -412,7 +412,7 @@ async fn a_disposed_child_cannot_be_forked_and_a_late_marker_does_not_pin_the_pa
     marker.write(cell.store.as_ref(), CHILD).await.unwrap();
     cell.storage.dispose(DATABASE, None).await.unwrap();
     cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_000);
+    cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
     assert!(super::fork::ForkMarker::read(cell.store.as_ref(), CHILD).await.unwrap().is_none());
     let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
@@ -426,7 +426,9 @@ async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
     cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 
     assert_eq!(cell.storage.collect().await.unwrap().deleted, 0);
-    cell.at(10 + 60_000_000);
+    cell.at(10 + 60_000_004);
+    assert_eq!(cell.storage.collect().await.unwrap().deleted, 0, "the grace and the drift margin run from when it was first seen");
+    cell.at(10 + 60_000_005);
     assert_eq!(cell.storage.collect().await.unwrap().deleted, 1);
     assert!(cell.store.get(&stray).await.is_err());
 }
@@ -508,7 +510,7 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     let registered = writer.state().announces.clone().unwrap().1.announce;
     crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_000);
+    cell.at(10 + 60_000_005);
     let first = cell.storage.walk().await.unwrap();
 
     crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), [(registered.through.0, registered.root, registered.keys.clone())]).await.unwrap();
@@ -519,6 +521,50 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     for file in files {
         assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root registered mid-walk");
     }
+}
+
+#[tokio::test]
+async fn a_lease_taken_between_the_walk_and_the_deletions_keeps_its_roots_files() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "leased")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let files = cell.store.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap()
+        .into_iter().map(|object| object.key).collect::<Vec<_>>();
+    assert!(!files.is_empty(), "the cut wrote its files");
+
+    let root = writer.state().announces.clone().unwrap().1.announce;
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_005);
+    let walked = cell.storage.walk().await.unwrap();
+    let leased = rtdb_storage::reclaim::key_ledger::LeasedRoot { inc: DATABASE, through: root.through.0, digest: root.root };
+    cell.storage.lease_session(DATABASE, [3; 16], crate::SessionLease {
+        expires: Timestamp(10 + 120_000_000), roots: [leased].into(), keys: Default::default(),
+    }).await.unwrap();
+    walked.finish().await.unwrap();
+    for file in files {
+        assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root leased after the walk");
+    }
+}
+
+#[tokio::test]
+async fn collection_prunes_the_sessions_whose_leases_lapsed() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let _writer = cell.writer(DATABASE, &log, 1).await;
+    let root = |through| rtdb_storage::reclaim::key_ledger::LeasedRoot { inc: DATABASE, through, digest: [0; 32] };
+    for (session, expires) in [([1; 16], 100), ([2; 16], 10_000)] {
+        cell.storage.lease_session(DATABASE, session, crate::SessionLease {
+            expires: Timestamp(expires), roots: [root(expires as u64)].into(), keys: Default::default(),
+        }).await.unwrap();
+    }
+    cell.at(100 + 5);
+    cell.storage.collect().await.unwrap();
+    let ledger = cell.storage.ledger(DATABASE).await.unwrap();
+    assert_eq!(ledger.leased_roots(Timestamp(0)).await.unwrap(), [root(10_000)].into(),
+        "only the lease that lapsed, by the drift margin too, is pruned");
 }
 
 #[tokio::test]

@@ -4,7 +4,10 @@
 //! - Each holder registers its retained roots under `roots/<inc>`, before it announces a new one.
 //! - The candidate ledger records when each unreachable object was first seen. Collectors merge into it by
 //!   compare-and-swap, and a first-seen time only ever moves earlier.
-//! - Just before each deletion the collector re-reads the registry and walks any root registered since its walk.
+//! - Just before each deletion the collector re-reads the registry and the session leases, and walks any root
+//!   registered or leased since its walk.
+//! - Both the grace and lease expiry are widened by the domain's clock drift, since another node's clock wrote them.
+//! - Each pass prunes the sessions whose leases expired, so the lease registers stay bounded.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -150,6 +153,7 @@ impl DomainStorage {
     /// One collection pass: an object no registered or pinned root reaches is deleted once it has stayed
     /// unreachable for `collection_grace`.
     pub async fn collect(&self) -> Result<Collected> {
+        self.prune_sessions().await?;
         let mut collected = self.walk().await?.finish().await?;
         collected.named_generations = self.registered().await?.into_iter()
             .flat_map(|(_, roots)| roots.into_iter().flat_map(|(_, _, keys)| keys))
@@ -184,17 +188,9 @@ impl DomainStorage {
         for (inc, registered) in self.registered().await? {
             roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
         }
-        let now = (self.options.clock)();
-        let ledgers = format!("data/{}/ledger", self.domain.as_str());
-        let mut leased = BTreeSet::new();
-        for object in store.list(Some(&ObjectKey::new(ledgers.clone())?)).await? {
-            let inc = object.key.as_str().strip_prefix(&ledgers).and_then(|rest| rest.split('/').nth(1));
-            if let Some(inc) = inc.and_then(|inc| Uuid::try_parse(inc).ok()) {
-                leased.insert(inc);
-            }
-        }
-        for inc in leased {
-            for root in self.ledger(inc).await?.leased_roots(now).await? {
+        let expired = self.lease_expiry();
+        for inc in self.leased().await? {
+            for root in self.ledger(inc).await?.leased_roots(expired).await? {
                 roots.push(root_ref(root.inc, root.through, root.digest));
             }
         }
@@ -207,6 +203,33 @@ impl DomainStorage {
             roots.push(root_ref(marker.parent, marker.pin.at, marker.pin.root));
         }
         Ok(roots)
+    }
+
+    /// The incarnations with a lease register.
+    async fn leased(&self) -> Result<BTreeSet<Uuid>> {
+        let ledgers = format!("data/{}/ledger", self.domain.as_str());
+        let mut leased = BTreeSet::new();
+        for object in self.store.list(Some(&ObjectKey::new(ledgers.clone())?)).await? {
+            let inc = object.key.as_str().strip_prefix(&ledgers).and_then(|rest| rest.split('/').nth(1));
+            if let Some(inc) = inc.and_then(|inc| Uuid::try_parse(inc).ok()) {
+                leased.insert(inc);
+            }
+        }
+        Ok(leased)
+    }
+
+    /// Leases that expired at or before this time have lapsed on every node, whatever its clock.
+    fn lease_expiry(&self) -> rtdb_types::Timestamp {
+        rtdb_types::Timestamp((self.options.clock)().0.saturating_sub(self.options.drift_micros))
+    }
+
+    /// Removes the sessions whose leases have lapsed from every lease register.
+    async fn prune_sessions(&self) -> Result<()> {
+        let expired = self.lease_expiry();
+        for inc in self.leased().await? {
+            self.ledger(inc).await?.prune_expired(expired).await?;
+        }
+        Ok(())
     }
 
     /// The pages and published files each root reaches.
@@ -251,7 +274,8 @@ impl Collection<'_> {
     pub(crate) async fn finish(mut self) -> Result<Collected> {
         let store = self.storage.store.as_ref();
         let now = (self.storage.options.clock)().0;
-        let grace = i64::try_from(self.storage.options.collection_grace.as_micros()).unwrap_or(i64::MAX);
+        let grace = i64::try_from(self.storage.options.collection_grace.as_micros()).unwrap_or(i64::MAX)
+            .saturating_add(self.storage.options.drift_micros);
         let ledger = Versioned::new(CANDIDATES);
         let unreachable: Vec<ObjectKey> = self.listed.difference(&self.reachable).cloned().collect();
         let due = loop {

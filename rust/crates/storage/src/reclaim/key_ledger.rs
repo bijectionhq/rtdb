@@ -146,6 +146,16 @@ impl KeyLedger {
             .await
     }
 
+    /// Removes every session whose lease expired at or before `before`, so that the register stays bounded by the
+    /// sessions still live.
+    pub async fn prune_expired(&self, before: Timestamp) -> Result<()> {
+        self.update(|register| {
+            let live = register.sessions.len();
+            register.sessions.retain(|_, lease| lease.expires > before);
+            Ok(if register.sessions.len() == live { Step::Keep(()) } else { Step::Write(()) })
+        }).await
+    }
+
     /// The holder's own references to keys another register's owner destroys.
     pub async fn set_foreign_ref(&self, key: KeyName, held: bool) -> Result<()> {
         self.update(|register| {
@@ -408,6 +418,21 @@ mod tests {
         assert_eq!(revisions().await, 3, "a lease writer never deletes");
         ledger(&store).end_lease([1; 16]).await.unwrap();
         assert!(revisions().await < 4, "the holder's write prunes what it superseded");
+    }
+
+    #[tokio::test]
+    async fn pruning_drops_only_the_sessions_expired_by_its_bound() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let root = |through| LeasedRoot { inc: uuid::Uuid::from_u128(7), through, digest: [through as u8; 32] };
+        for (session, expires) in [([1; 16], 10), ([2; 16], 20)] {
+            ledger.lease(session, SessionLease { expires: Timestamp(expires), roots: BTreeSet::from([root(expires as u64)]), keys: BTreeSet::new() })
+                .await.unwrap();
+        }
+        ledger.prune_expired(Timestamp(10)).await.unwrap();
+        assert_eq!(ledger.leased_roots(Timestamp(0)).await.unwrap(), BTreeSet::from([root(20)]));
+        ledger.prune_expired(Timestamp(10)).await.unwrap();
+        assert_eq!(ledger.leased_roots(Timestamp(0)).await.unwrap(), BTreeSet::from([root(20)]), "pruning again changes nothing");
     }
 
     #[tokio::test]
