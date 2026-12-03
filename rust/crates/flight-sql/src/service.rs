@@ -46,7 +46,7 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1OriginalFamily, V1OriginalFamilyReadback, V1OriginalPrivateReplay, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
@@ -77,14 +77,6 @@ impl CallKind {
 
     fn allows_original_custody_control(self) -> bool {
         matches!(self, Self::Handshake | Self::V1CustodyRelease)
-    }
-
-    fn allows_original_family(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1Capabilities | Self::V1Query | Self::V1OriginalFamily)
-    }
-
-    fn allows_original_family_readback(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1Capabilities | Self::V1OriginalFamilyReadback)
     }
 
     fn allows_workload_grant(self) -> bool {
@@ -382,14 +374,12 @@ impl Service {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
                 } else if grant.is_store_grant() {
                     kind.allows_store_grant()
-                } else if grant.is_original_private_replay() {
-                    matches!(kind, CallKind::Handshake | CallKind::V1OriginalPrivateReplay)
+                } else if grant.is_original_private_replay() || grant.is_original_family()
+                    || grant.is_original_family_readback()
+                {
+                    false
                 } else if grant.is_original_custody_control() {
                     kind.allows_original_custody_control()
-                } else if grant.is_original_family() {
-                    kind.allows_original_family()
-                } else if grant.is_original_family_readback() {
-                    kind.allows_original_family_readback()
                 } else if grant.is_funded_appointment() {
                     kind.allows_funded_appointment()
                 } else if grant.is_custody_reader() {
@@ -587,7 +577,7 @@ impl Service {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(&attachment, false))
             } else if let Some(grant) = caller.principal.workload_grant()
-                .filter(|grant| grant.is_original_family_readback() || grant.is_original_private_replay() || grant.is_placement_fence())
+                .filter(|grant| grant.is_placement_fence())
             {
                 Some(SessionPlacement::catalog(&catalog.database(grant.database()).map_err(status)?, false))
             } else if catalog.is_placed() {
@@ -748,9 +738,6 @@ impl FlightService for Service {
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
         let call = self.call_with_kind(&request, 0, CallKind::Handshake).await?;
-        if crate::v1::original_family_readback::is_readback(&call) {
-            self.check_family_readback_handshake(&call).await.map_err(|status| call.error(status))?;
-        }
         let release = if call.minted { call.session.store_release } else { None };
         let drain_proof = if call.minted && call.session.store_drain_enrolled {
             let session = Uuid::parse_str(&call.session.id).map_err(arrow)?;
@@ -957,9 +944,6 @@ impl FlightService for Service {
                 crate::v1::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
                 crate::v1::TX_STATUS => CallKind::TxStatus,
                 crate::v1::custody::RELEASE => CallKind::V1CustodyRelease,
-                crate::v1::original_family_landing::ACTION => CallKind::V1OriginalFamily,
-                crate::v1::original_family_readback::ACTION => CallKind::V1OriginalFamilyReadback,
-                crate::v1::original_family_landing::private_replay::ACTION => CallKind::V1OriginalPrivateReplay,
                 crate::v1::TRANSACT => CallKind::V1Appointment,
                 name if crate::v1::is_store_reader_action(name) => CallKind::StoreRead,
                 name if crate::v1::is_store_writer_action(name) => CallKind::StoreWriter,
@@ -1096,7 +1080,7 @@ mod tests {
             assert!(kind.allows_funded_appointment());
         }
         for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
-            CallKind::V1Changes, CallKind::V1Action, CallKind::V1CustodyRelease, CallKind::V1OriginalFamily,
+            CallKind::V1Changes, CallKind::V1Action, CallKind::V1CustodyRelease,
             CallKind::ManagedCreate, CallKind::ManagedWorkload] {
             assert!(!kind.allows_funded_appointment());
         }
@@ -1118,43 +1102,6 @@ mod tests {
         assert!(!release.allows_workload_grant());
         assert!(!release.allows_workload_root_read());
         assert!(!release.serves_assigned_follower());
-    }
-
-    #[test]
-    fn original_family_admits_only_its_handshake_capabilities_review_and_action() {
-        for kind in [CallKind::Handshake, CallKind::V1Capabilities, CallKind::V1Query, CallKind::V1OriginalFamily] {
-            assert!(kind.allows_original_family());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes,
-            CallKind::V1Action, CallKind::V1CustodyRelease, CallKind::ManagedCreate, CallKind::ManagedWorkload,
-            CallKind::TxStatus] {
-            assert!(!kind.allows_original_family());
-        }
-        let family = CallKind::V1OriginalFamily;
-        assert!(!family.allows_workload_grant());
-        assert!(!family.allows_workload_root_read());
-        assert!(!family.allows_original_custody_control());
-        assert!(!family.allows_label_scope());
-        assert!(!family.serves_assigned_follower());
-    }
-
-    #[test]
-    fn original_family_readback_admits_only_its_handshake_capabilities_and_action() {
-        for kind in [CallKind::Handshake, CallKind::V1Capabilities, CallKind::V1OriginalFamilyReadback] {
-            assert!(kind.allows_original_family_readback());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
-            CallKind::V1Changes, CallKind::V1Action, CallKind::V1CustodyRelease, CallKind::V1OriginalFamily,
-            CallKind::V1Appointment, CallKind::ManagedCreate, CallKind::ManagedWorkload, CallKind::TxStatus] {
-            assert!(!kind.allows_original_family_readback());
-        }
-        let readback = CallKind::V1OriginalFamilyReadback;
-        assert!(!readback.allows_original_family());
-        assert!(!readback.allows_workload_grant());
-        assert!(!readback.allows_workload_root_read());
-        assert!(!readback.allows_original_custody_control());
-        assert!(!readback.allows_label_scope());
-        assert!(!readback.serves_assigned_follower());
     }
 
     #[tokio::test]

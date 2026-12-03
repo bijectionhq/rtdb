@@ -33,7 +33,6 @@ use crate::{
 
 use super::{
     MAX_PAGE_ROWS, MAX_WAIT, error, head,
-    original_family_landing::{MANAGED_FEATURE, is_managed_family},
     proto::{self, at::Selection},
     tokens::{self, cursor_expired},
     trailer,
@@ -359,19 +358,7 @@ impl Service {
             let generation = generation.ok_or_else(|| error::unavailable("The follower cut has no readable generation"))?;
             return route.reader.check_delivery(_basis, generation, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
         }
-        if is_managed_family(call) {
-            let family = self.managed_family(call).await?;
-            if !std::ptr::eq(family.database.as_ref(), database) || _basis > family.head
-                || _basis.incarnation() != family.head.incarnation()
-                || groups.len() != 1 || !groups.contains(&family.scope.group)
-            {
-                return Err(error::unsupported(MANAGED_FEATURE));
-            }
-            let driver = database.serving_driver().ok_or_else(|| error::unsupported(MANAGED_FEATURE))?;
-            let index = driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
-            rtdb_tx::transact::workload::require_family_branch(&index, &family.scope.branch,
-                family.created()?, self.0.node.now()).map_err(error::anomaly)?;
-        } else if call.session.caller.principal.workload_grant().is_some() {
+        if call.session.caller.principal.workload_grant().is_some() {
             let (admitted, cut) = self.workload_root_cut(call).await?;
             if !std::ptr::eq(admitted.as_ref(), database) || !groups.is_empty()
                 || _basis.incarnation() != cut.basis.incarnation() || _basis > cut.basis
@@ -538,17 +525,7 @@ impl Service {
             return Err(error::unsupported(super::exact_read::FEATURE));
         }
         let workload = call.session.caller.principal.workload_grant();
-        let managed_family = is_managed_family(call);
-        if managed_family && (
-            !matches!(selection, Some(Selection::Exactly(_))) || !request.track
-                || request.custody_review.is_none() || !request.custody_release_evidence
-                || request.page.is_some() || request.scoped_hold.is_some() || request.observe_receiver_clock
-                || request.observe_applied_position || request.require_clear_rank_input
-                || request.verify_ranked_artefacts || request.ranked_ivf.is_some()
-        ) {
-            return Err(error::unsupported(MANAGED_FEATURE));
-        }
-        if workload.is_some() && !managed_family && (
+        if workload.is_some() && (
             !matches!(selection, Some(Selection::Exactly(_) | Selection::Linearizable(_) | Selection::AtLeast(_)))
                 || request.custody_release_evidence
                 || request.require_clear_rank_input
@@ -571,19 +548,7 @@ impl Service {
                 return Err(error::unsupported("query.follower-authority"));
             }
         }
-        let family = if managed_family {
-            let family = self.managed_family(call).await?;
-            if source.branch != family.scope.branch || layer != proto::Layer::Merged {
-                return Err(error::unsupported(MANAGED_FEATURE));
-            }
-            Some(family)
-        } else {
-            None
-        };
-        let database = match &family {
-            Some(family) => Arc::clone(&family.database),
-            None => self.wire_database(call, &source.branch, layer).await?,
-        };
+        let database = self.wire_database(call, &source.branch, layer).await?;
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
         let driver = database.serving_driver();
@@ -652,7 +617,7 @@ impl Service {
             if visibility.is_some() {
                 self.authorize_scoped_custody(call)?;
             } else {
-                if !managed_family { self.custody_route(call)?; }
+                self.custody_route(call)?;
                 if driver.is_none_or(|driver| !driver.supports_query_tokens()) || !database.wire_tokens_supported() {
                     return Err(error::unsupported("custody release proof"));
                 }
@@ -672,14 +637,10 @@ impl Service {
             Some(driver) => uuid::Uuid::from_bytes(driver.incarnation()),
             None => database.wire_incarnation().await.map_err(error::anomaly)?,
         };
-        let scope = if let Some(grant) = workload.filter(|_| managed_family) {
-            uuid::Uuid::from_bytes(*grant.receipt_namespace().first_chunk::<16>().expect("receipt namespace width"))
-        } else {
-            visibility.as_ref().map_or(raw_scope, |scope| {
-                uuid::Uuid::from_bytes(scope.labels.main_read_incarnation(*raw_scope.as_bytes()))
-            })
-        };
-        let workload_binding = workload.filter(|_| !managed_family).map(|grant| {
+        let scope = visibility.as_ref().map_or(raw_scope, |scope| {
+            uuid::Uuid::from_bytes(scope.labels.main_read_incarnation(*raw_scope.as_bytes()))
+        });
+        let workload_binding = workload.map(|grant| {
             let driver = driver.ok_or_else(|| error::unsupported("managed-workload.read-root"))?;
             let (authority, _, _) = grant.assignment(&call.database, driver.incarnation(), self.0.node.now())
                 .map_err(error::anomaly)?;
@@ -724,7 +685,6 @@ impl Service {
             None => (None, None),
         };
         let mut ranked_catalog = None;
-        let mut family_region = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
             let (source, _, offset) = applied_source(selection, continuation, read.time)?;
             let At::Exactly(basis) = source.at else {
@@ -738,12 +698,7 @@ impl Service {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now)?;
-            let SelectedQuery { view, storage, follower } = if let Some(family) = &family {
-                let selection = request.custody_review.as_ref().ok_or_else(|| error::unsupported(MANAGED_FEATURE))?;
-                let (view, region) = self.managed_family_review(call, family, query_source, selection).await?;
-                family_region = Some(region);
-                SelectedQuery { view, storage: None, follower: None }
-            } else if let Some(ranked) = &ranked_ivf {
+            let SelectedQuery { view, storage, follower } = if let Some(ranked) = &ranked_ivf {
                 let (view, catalog, progress) = self.ranked_view(call, driver, query_source, &ranked.target, now, request.observe_applied_position).await?;
                 ranked_catalog = Some(catalog);
                 SelectedQuery { view, storage: None, follower: progress }
@@ -860,13 +815,7 @@ impl Service {
                 scope: rtdb_node::serving::claim_scope(page.basis),
                 footprint,
             };
-            let claim = if let Some(family) = &family {
-                let region = family_region.as_ref().ok_or_else(|| error::unsupported(MANAGED_FEATURE))?;
-                if !evidence.footprint.regions().is_some_and(|regions| regions.len() == 1 && regions.contains(region)) {
-                    return Err(error::unsupported(MANAGED_FEATURE));
-                }
-                family.seal_review_claim(call, issuer, &evidence, request_hash).await?
-            } else if let Some(binding) = workload_binding {
+            let claim = if let Some(binding) = workload_binding {
                 issuer.seal_workload_claim(&evidence, binding).await.map_err(error::anomaly)?
             } else {
                 issuer.seal_claim(&evidence).await.map_err(error::anomaly)?
@@ -896,7 +845,7 @@ impl Service {
                 let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("custody release proof"))?;
                 let review = request.custody_review.as_ref().map(|review| (source.branch.as_str(), review));
                 let (proof, inventory) = self.custody_read_proof(call, &database, issuer, page.basis, key_generation,
-                    contributors, review, claim.as_ref()).await?;
+                    contributors, review).await?;
                 (Some(proof), Some(inventory))
             }
         } else { (None, None) };

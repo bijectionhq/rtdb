@@ -17,7 +17,7 @@ use rtdb_node::{
     },
 };
 use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, OriginalClosureRequest, Outcome, Transact};
-use rtdb_types::{TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{sync::Mutex, time::Instant};
@@ -96,51 +96,10 @@ impl ScopedReads {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct OriginalFamilyReadbackLayout {
-    pub carrier: TableRef,
-    pub member_mapping: TableRef,
-    pub admission: TableRef,
-    pub business_receipt: TableRef,
-    pub execution: TableRef,
-    pub publication: TableRef,
-    pub root_version: TableRef,
-}
-
-impl OriginalFamilyReadbackLayout {
-    pub fn validate(&self, writer: &TableRef, registry: &TableRef) -> rtdb_types::Result<()> {
-        let tables = [
-            &self.carrier, &self.member_mapping, &self.admission, &self.business_receipt,
-            &self.execution, &self.publication, &self.root_version,
-        ];
-        let bounded = |name: &str| rtdb_tx::transact::workload::bounded(name) && !name.contains(['.', '/']);
-        if !tables.iter().enumerate().all(|(idx, &table)| {
-            let schema = table.schema.to_ascii_lowercase();
-            bounded(&table.schema) && bounded(&table.table)
-                && !matches!(schema.as_str(), "xt" | "information_schema" | "pg_catalog")
-                && !TableRef::owned_schema(&schema)
-                && table != writer && table != registry
-                && !tables[..idx].contains(&table)
-        }) {
-            return Err(rtdb_types::Anomaly::incorrect(
-                "rtdb/custody-provider-configuration",
-                "Original family readback requires seven distinct schema-qualified application relations",
-            ));
-        }
-        Ok(())
-    }
-}
-
 pub struct CustodyProviderRoute {
     installation: CustodyProviderInstallation,
     owner: Option<String>,
     mount: Mutex<Option<CustodyProviderMount>>,
-    pub(super) family_vault: Option<super::original_family_landing::NativeFamilyVault>,
-    pub(super) family_line_registry: Option<rtdb_types::TableRef>,
-    pub(super) family_authoring_key: Option<[u8; 32]>,
-    pub(super) family_readback_layout: Option<OriginalFamilyReadbackLayout>,
-    pub(super) private_replay: Option<super::original_family_landing::private_replay::ReplayApprovals>,
-    pub(super) family_authoring_controls: std::collections::BTreeSet<rtdb_types::TableRef>,
 }
 impl fmt::Debug for CustodyProviderRoute {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -154,12 +113,6 @@ impl CustodyProviderRoute {
             installation,
             owner: None,
             mount: Mutex::new(None),
-            family_vault: None,
-            family_line_registry: None,
-            family_authoring_key: None,
-            family_readback_layout: None,
-            private_replay: None,
-            family_authoring_controls: Default::default(),
         }
     }
 
@@ -172,84 +125,8 @@ impl CustodyProviderRoute {
         self.owner.as_deref().filter(|owner| !owner.is_empty())
     }
 
-    pub fn with_original_family_authoring_key(mut self, key: [u8; 32]) -> Self {
-        self.family_authoring_key = Some(key);
-        self
-    }
-
-    pub fn with_original_family_authoring_controls(
-        mut self, tables: std::collections::BTreeSet<rtdb_types::TableRef>,
-    ) -> rtdb_types::Result<Self> {
-        if !rtdb_tx::transact::workload::valid_family_authoring_controls(&tables)
-            || !tables.is_empty() && (self.family_authoring_key.is_none()
-                || self.family_line_registry.is_none()
-                || tables.contains(&self.installation.writer.table)
-                || self.family_line_registry.as_ref().is_some_and(|table| tables.contains(table)))
-        {
-            return Err(rtdb_types::Anomaly::incorrect(
-                "rtdb/custody-provider-configuration",
-                "Registered family authoring requires distinct commissioned application tables",
-            ));
-        }
-        self.family_authoring_controls = tables;
-        Ok(self)
-    }
-
     pub(crate) fn authority(&self) -> CustodyCarrierAuthority {
         self.installation.authority
-    }
-
-    pub fn with_original_family_vault(mut self, path: &std::path::Path) -> rtdb_types::Result<Self> {
-        self.family_vault = Some(super::original_family_landing::NativeFamilyVault::open(path, self.installation.authority)?);
-        Ok(self)
-    }
-
-    pub fn with_original_family_line_registry(mut self, table: rtdb_types::TableRef) -> rtdb_types::Result<Self> {
-        if let Some(layout) = &self.family_readback_layout {
-            layout.validate(&self.installation.writer.table, &table)?;
-        }
-        let vault = self.family_vault.as_ref().ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect(
-                "rtdb/custody-provider-configuration",
-                "An Original family line registry requires a family vault",
-            )
-        })?;
-        vault.bind_line_registry(self.installation.authority, &table)?;
-        self.family_line_registry = Some(table);
-        Ok(self)
-    }
-
-    pub fn with_original_family_readback_layout(
-        mut self, layout: OriginalFamilyReadbackLayout,
-    ) -> rtdb_types::Result<Self> {
-        let registry = self.family_line_registry.as_ref().filter(|_| self.owner().is_some())
-            .ok_or_else(|| rtdb_types::Anomaly::incorrect(
-                "rtdb/custody-provider-configuration",
-                "Original family readback requires the configured Original owner and family line registry",
-            ))?;
-        layout.validate(&self.installation.writer.table, registry)?;
-        self.family_readback_layout = Some(layout);
-        Ok(self)
-    }
-
-    pub fn with_original_private_replay(
-        mut self, key: [u8; 32], directory: std::path::PathBuf,
-    ) -> rtdb_types::Result<Self> {
-        if key == [0; 32] || self.family_authoring_key == Some(key)
-            || self.family_authoring_controls.is_empty() || self.family_readback_layout.is_none()
-            || !directory.is_absolute() || !directory.is_dir()
-        {
-            return Err(rtdb_types::Anomaly::incorrect(
-                "rtdb/custody-provider-configuration",
-                "Original private replay requires distinct approval trust and a mounted approval directory",
-            ));
-        }
-        self.private_replay = Some(super::original_family_landing::private_replay::ReplayApprovals { key, directory });
-        Ok(self)
-    }
-
-    pub(crate) fn private_replay_configured(&self) -> bool {
-        self.private_replay.is_some()
     }
 
     pub(super) async fn acquire(
@@ -508,14 +385,6 @@ pub(super) fn session_binding(call: &Call) -> [u8; 32] {
     Sha256::digest(call.session.id.as_bytes()).into()
 }
 
-pub(super) fn family_review_commitment(source: [u8; 32], claim: &[u8]) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb/v1/original-family-review\0");
-    hash.update(source);
-    hash.update(Sha256::digest(claim));
-    hash.finalize().into()
-}
-
 fn read_proofs_commitment(proofs: &[Vec<u8>]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/v1/custody-read-proofs\0");
@@ -564,25 +433,12 @@ impl Service {
         generation: Option<u64>,
         contributors: CustodyContributors,
         review: Option<(&str, &proto::CustodyReviewSelection)>,
-        claim: Option<&proto::Claim>,
     ) -> Result<(Vec<u8>, proto::CustodyReadInventory), Status> {
         if !contributors.is_empty() && generation.is_none() {
             return Err(unavailable());
         }
-        let (route, owner, deadline) = if super::original_family_landing::is_managed_family(call) {
-            let family = self.managed_family(call).await?;
-            if !Arc::ptr_eq(database, &family.database)
-                || !review.is_some_and(|(branch, selection)| branch == family.scope.branch
-                    && selection.group.as_slice() == family.scope.group)
-                || basis > family.head || basis.incarnation() != family.head.incarnation()
-            {
-                return Err(unavailable());
-            }
-            (family.route, family.owner, family.expires_at)
-        } else {
-            let route = self.custody_route(call)?;
-            (route, route.acquire(self, call, database).await?, Timestamp::MAX)
-        };
+        let route = self.custody_route(call)?;
+        let owner = route.acquire(self, call, database).await?;
         let release = owner
             .response_release(&SystemClock, &call.cancellation)
             .map_err(error::anomaly)?;
@@ -591,7 +447,7 @@ impl Service {
             .await
             .map_err(error::anomaly)?;
         let expires_at = self.0.node.now().0.checked_add(120_000_000)
-            .map(Timestamp).ok_or_else(unavailable)?.min(deadline);
+            .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
         let mut reviewed_source_sha256 = None;
         if !contributors.is_empty() || review.is_some() {
@@ -621,11 +477,7 @@ impl Service {
                     confirmed_occurrence(call, driver, group, original_commitment, original, written_at).await?
                 };
                 let source = review.commitment(group, original_commitment, selected);
-                reviewed_source_sha256 = Some(if super::original_family_landing::is_managed_family(call) {
-                    family_review_commitment(source, &claim.ok_or_else(unavailable)?.value)
-                } else {
-                    source
-                });
+                reviewed_source_sha256 = Some(source);
                 inventory.reviewed_source = Some(proto::CustodyReviewedSource {
                     cut: Some(proto::CustodyReviewCut {
                         branch: review.branch, basis: Some(review.basis.into()), valid_at_micros: review.valid_at.0,
@@ -680,15 +532,8 @@ impl Service {
             let tokens = database.token_authority().await.map_err(error::anomaly)?;
             let proof = tokens.open_custody_read(read_proof, route.proof_owner(owner), session_binding(call)).await.map_err(error::anomaly)?;
             let reviewed_source = source.commitment(*group, reservation.original, reservation.source);
-            let matches_query = if super::original_family_landing::is_managed_family(call) {
-                request.requires.iter().any(|guard| matches!(guard,
-                    rtdb_tx::transact::Guard::Unchanged(claim)
-                        if proof.reviewed_source_sha256 == Some(family_review_commitment(reviewed_source, claim.as_bytes()))))
-            } else {
-                proof.reviewed_source_sha256 == Some(reviewed_source)
-            };
             if proof.basis != source.basis || proof.expires_at < cutoff || cutoff <= self.0.node.now()
-                || !matches_query
+                || proof.reviewed_source_sha256 != Some(reviewed_source)
                 || !proof.contributors.contains(&(*group, reservation.source))
             {
                 return Err(unavailable());

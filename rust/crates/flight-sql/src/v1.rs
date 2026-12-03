@@ -17,8 +17,6 @@ use crate::{
 
 mod changes;
 pub(crate) mod custody;
-pub(crate) mod original_family_landing;
-pub(crate) mod original_family_readback;
 pub(crate) mod error;
 pub(crate) mod exact_read;
 mod query;
@@ -51,6 +49,11 @@ pub(crate) const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
 pub(crate) use store::ACTIONS as STORE_ACTIONS;
 pub(crate) use store::WRITER_FENCE_HEADER;
 pub(crate) use store::access as store_access;
+const RETIRED_BRANCH_ACTIONS: [&str; 3] = [
+    "rtdb.v1.OriginalFamilyLanding",
+    "rtdb.v1.ManagedOriginalFamilyReadback",
+    "rtdb.v1.OriginalPrivateReplay",
+];
 pub(crate) const ACTIONS: [&str; 6] = [
     CAPABILITIES,
     exact_read::OPEN,
@@ -100,7 +103,7 @@ pub(crate) fn is_store_writer_action(name: &str) -> bool {
 }
 
 pub(crate) fn is_action(name: &str) -> bool {
-    ACTIONS.contains(&name) || store::ACTIONS.contains(&name) || name == custody::RELEASE || name == scoped_hold::ACTION || name == original_family_landing::ACTION || name == original_family_readback::ACTION || name == original_family_landing::private_replay::ACTION || name.starts_with("rtdb.admin.v1.")
+    ACTIONS.contains(&name) || store::ACTIONS.contains(&name) || name == custody::RELEASE || name == scoped_hold::ACTION || RETIRED_BRANCH_ACTIONS.contains(&name) || name.starts_with("rtdb.admin.v1.")
 }
 
 pub(crate) fn requests_funded_offer(name: &str) -> bool {
@@ -139,11 +142,6 @@ impl Service {
         call: Call,
         action: flight::Action,
     ) -> Result<Response<Output<flight::Result>>, Status> {
-        if action.r#type == original_family_readback::ACTION
-            || action.r#type == CAPABILITIES && original_family_readback::is_readback(&call)
-        {
-            return self.family_readback_action(call, action);
-        }
         if action.r#type == custody::RELEASE {
             return rtdb_types::boxed(|| self.custody_release_action(call, &action.body)).await;
         }
@@ -153,32 +151,6 @@ impl Service {
             CAPABILITIES if appointment::is_managed(&call) => Box::pin(async {
                 decode::<proto::CapabilitiesRequest>(action.body)?;
                 self.managed_appointment_capabilities(&call).await
-            }).await,
-            CAPABILITIES if original_family_landing::is_managed_family(&call) => Box::pin(async {
-                decode::<proto::CapabilitiesRequest>(action.body)?;
-                let family = self.managed_family(&call).await?;
-                let mut features = [
-                    original_family_landing::FEATURE, original_family_landing::MANAGED_FEATURE,
-                    ROW_CUSTODY, REVIEWED_CUSTODY_PLACEMENT, "query", "query.track",
-                ].map(str::to_owned).to_vec();
-                if family.route.family_authoring_controls.is_empty() || family.route.private_replay_configured() {
-                    features.push(original_family_landing::RETAINED_AUTHORING_REVIEW.into());
-                }
-                if family.route.private_replay_configured() {
-                    features.push(original_family_landing::private_replay::FEATURE.into());
-                }
-                if !family.route.family_authoring_controls.is_empty() {
-                    features.push(original_family_landing::REGISTERED_AUTHORING.into());
-                }
-                Ok(proto::CapabilitiesResponse {
-                    api: API.into(),
-                    features,
-                    limits: Some(proto::Limits {
-                        max_page_rows: 0, max_change_groups: 0, max_wait_millis: 0,
-                        min_key_bytes: 16, max_key_bytes: 64,
-                    }),
-                    server_time_micros: self.0.node.now().0,
-                }.encode_to_vec())
             }).await,
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
                 decode::<proto::CapabilitiesRequest>(action.body)?;
@@ -265,13 +237,6 @@ impl Service {
                                     features.retain(|feature| feature != ROW_CUSTODY);
                                 } else if self.reviewed_custody_writer(&call, &database).await.is_ok() {
                                     features.push(REVIEWED_CUSTODY_PLACEMENT.into());
-                                    if original_family_landing::installed_native_authority(&database)
-                                        && self.custody_route(&call).is_ok_and(|route| {
-                                            route.family_vault.is_some() && route.family_line_registry.is_some()
-                                        })
-                                    {
-                                        features.push(original_family_landing::FEATURE.into());
-                                    }
                                 }
                             }
                         } else if database.wire_linearizable_reads() {
@@ -342,8 +307,7 @@ impl Service {
             exact_read::CLOSE => decode::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             scoped_hold::ACTION => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            original_family_landing::ACTION => rtdb_types::boxed(|| self.original_family_landing(&call, &action.body)).await,
-            original_family_landing::private_replay::ACTION => rtdb_types::boxed(|| self.original_private_replay(&call, &action.body)).await,
+            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_node::serving::branches_retired())),
             name if store::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,

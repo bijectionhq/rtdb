@@ -46,7 +46,7 @@ mod admin;
 pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority};
 #[cfg(feature = "multi")]
 pub mod admin_client;
-pub use v1::custody::{CustodyProviderRoute, OriginalFamilyReadbackLayout};
+pub use v1::custody::CustodyProviderRoute;
 pub use v1::{STORE_API, STORE_SCOPED_GRANTS_FEATURE};
 
 pub mod rtdb {
