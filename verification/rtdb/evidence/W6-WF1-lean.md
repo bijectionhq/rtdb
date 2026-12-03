@@ -1,10 +1,10 @@
 # W6 WF1-lean
 
-- SHA: `11bc30bd2b48247107728dd810d4237ad9e2c8e2`
+- SHA: `2ad5637a829333b4e5e241c8240a7407d2d0ee6a`
 - Host: `sachas-mini.home`
 - Range: `HEAD..HEAD`
 - Worktree changes: none
-- free_disk_gib: 70.5
+- free_disk_gib: 36.4
 - lean: Lean (version 4.35.0, arm64-apple-darwin24.6.0, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/code/rtdb-kernel-wave/reports/r-evidence-run.pa5ROU/w0-heavy.sh /Users/sachaichbiah/.elan/bin/lake +leanprover/lean4:v4.35.0 build RTDB` (verification/rtdb): exit 0
 - `BIJECTION_LOCAL_EXECUTION=owner-authorized /Users/sachaichbiah/.local/share/mise/installs/python/3.13/bin/python3 /Users/sachaichbiah/code/kernel-wave/r-evidence/verification/rtdb/audit_axioms.py --module RTDB` (verification/rtdb): exit 0
@@ -12,17 +12,17 @@
 Result: PASS
 
 A fresh Lake build directory was used for the build.
-Lake completed 207 jobs.
-Audited 17195 RTDB declarations
+Lake completed 222 jobs.
+Audited 18850 RTDB declarations
 
 ### Input digests
 
 Each group is SHA-256 over sorted repository-relative paths, a NUL separator, and the raw SHA-256 of each file.
 
-- RTDB root, proof sources and tracked fixtures (226 files) — `f04ef9144158ce9b2b8120f2683ab0a178ca08135b4fc13573771eea5ded5195`
-- Core proofs (21 files) — `e40ae37d20dc152ace7dd1f0473a506b2a25600009f69212dfb610603774901f`
+- RTDB root, proof sources and tracked fixtures (241 files) — `3f7023d20f7bc2d5e87091a1cb21b75a6826edb967a6e89694e5a53098f660b7`
+- Core proofs (21 files) — `6a15358c76dc6ad5edcc80088d959393307830e01edfe8366fd011878d900f1f`
 - Lake configuration and toolchain pin (2 files) — `545d8a537aa24aa1efe33387a163a23afe41958888764e70036d3733260cd341`
-- Gate runner, axiom audit and environment pins (3 files) — `8f4656da52def9e56ec924843a54305e6de789c34a5dc75afbdbd0ce44b7de33`
+- Gate runner, axiom audit and environment pins (3 files) — `ba07cd760435355fd1f7e88b9b81b12024007d73eb007ddb24fb21016a09831d`
 
 ### Checklist coverage
 
