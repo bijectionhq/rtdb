@@ -27,16 +27,17 @@ G5.8 Change pages::
 For a database and a range `(after, through]`, Changes projects committed history in order and keeps each projected batch whole.
 A page records the covered interval even when it contains no visible changes.
 When an in-place restore interrupts that interval, a cursor before the cap can read its intact prefix through the cap.
-For `cap ≤ after < marker`, the typed reply supplies the cap to rebuild at and the marker to resume after when the requested interval contains the marker.
-The reply carries no rows.
-If the cursor is in that interval and the upper bound precedes the marker, the request refuses coverage of the undone interval.
+The Multi adapter returns a typed restore marker for `cap ≤ after < marker`, including when the requested upper bound precedes the marker.
+The reply carries no rows and grants no page coverage.
+A cursor at the cap can resume after the marker.
+A cursor strictly inside the undone interval rebuilds from the cap first. link:https://github.com/bijectionhq/rtdb/commit/c645c3621f635db519a75b32703550da4042fc3a[Adapter Changes and restore markers]
 For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and that table's logical history floor.
 A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
 An erasure at or below `through` hides the erased events at every page position.
 An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
 An explicit feed hold protects the journal suffix required by a starting cut from trimming, including after the consumer's session ends.
-Its deadline is recorded history time and the first applied history time at or above the deadline expires it.
+In Multi, the fold expires the hold when the keeper-witnessed lower bound reaches its recorded deadline. link:../../rust/crates/index/src/fold_meta/pins.rs[Multi hold expiry]
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
 The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission link] checks equivalent Rust and Lean decisions and rejects omission of the logical history floor on either side.
 
@@ -54,6 +55,8 @@ An overlapping frame that disagrees with a retained chain digest also reveals re
 Detection depends on surviving evidence outside the supported fault model.
 After detected loss, writes stop until an authorized, client-visible declaration creates a fresh successor at a cut `s` verified against the predecessor.
 In Multi the evidence is a survivor certificate or verified backup checked against the journal anchor.
+The loss successor stays parked until its predecessor's checked `End` names it.
+Its retained birth root and the lineage edge record which database it succeeds. link:https://github.com/bijectionhq/rtdb/commit/6c34225bd0[Loss successor identity]
 In default mode the evidence is a verified checkpoint or backup.
 The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
 

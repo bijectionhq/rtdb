@@ -24,8 +24,9 @@ The holder's new Submit frame encodes the principal, retry key, fingerprint and 
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
 The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5) · [Ordered resolution](https://github.com/bijectionhq/rtdb/commit/f544663ba4ff7ac109eed965a291aad549334959) · [Flight Submit](../rust/crates/flight-sql/src/adapter.rs)
-Submit receipt expiry uses the folded keeper-witnessed lower bound and a retention of one day or the current history window, whichever is shorter.
-The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc)
+Submit receipt expiry uses the folded keeper-witnessed lower bound and the configured database retention subject to the current history window.
+The configured retention defaults to one day.
+The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc) · [Database retention option](https://github.com/bijectionhq/rtdb/commit/29d85957976b31ef6ad1b69bb6a0aaa2730c32d2)
 The current RTDB descriptor adds distinct `HoldConflict` and `NameTaken` refusals.
 Bijection's vendored descriptor at `90e606cddde` predates those fields.
 The release gate needs the corresponding client pin and agreement on the typed refusals. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection descriptor](https://github.com/bijectionhq/bijection/blob/90e606cdddee25b9e2bdf89946fe13b56595bf79/crates/rtdb/vendor/rtdb/rtdb.adapter.v1.proto)
@@ -177,7 +178,7 @@ Archive and independent fork preparation now carry each planned provider version
 Durable repair archive admission now covers serving, recapture and transfer. Local copies keep the existing maintenance witness through provider completion.
 The S3 adapter now executes and settles a removal addressed to an exact immutable object version.
 
-Multi checkpoint export records a named hold in the database's own history until release or the first folded system time at or above its expiry.
+Multi checkpoint export records a named hold in the database's own history until release or until the folded keeper-witnessed lower bound reaches its expiry.
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
 While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
 The 35-day bound applies to history pins.
