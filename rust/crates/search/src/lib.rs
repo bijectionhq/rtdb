@@ -25,7 +25,7 @@ pub use lane::{GROUP_BYTES, KIND, SearchArtefacts, SearchBuilder, search_pages};
 pub use accelerate::{OwnedSearchBatch, OwnedSearchHit, OwnedSearchPage, SearchAccelerator, owned_corpus, owned_ranked, owned_ranked_with_overlay, owned_ranked_overlay_batch};
 pub use held_corpus::{HeldTextCorpus, TextShadows, owned_search_analyzer, owned_text_column};
 pub use nearest::{HeldVectorOverlay, NearestPartition, NearestQuery, owned_nearest_batch};
-pub use runtime::{SearchRuntime, Suspect};
+pub use runtime::{SearchRuntime, Suspect, visit_run_versions};
 
 /// Whether a held owned read's one snapshot is capped exactly at its own transaction basis, no later than the read's clock.
 /// The read's clock is a receiver-clock reading taken after the basis was reserved, so it may trail it by any amount.

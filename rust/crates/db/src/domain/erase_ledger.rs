@@ -51,9 +51,10 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 4] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 5] {
     [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
-        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer)]
+        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
+        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple())]
 }
 
 fn selectors(domain: &str, issuer: Uuid) -> String {
@@ -108,6 +109,35 @@ pub(crate) async fn covered(store: &dyn ObjectStore, domain: &str, issuer: Uuid,
 /// Records, through `sealing`, that the erase job covered `database` through its root at `through`.
 pub(crate) async fn record_covered(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid, through: u64) -> Result<()> {
     let key = ObjectKey::new(format!("{}/{}/{through:016x}", covered_prefix(domain, issuer, position), database.simple()))?;
+    match sealing.put(&key, Bytes::new()).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Where the audit records, for `issuer`'s erase at `position`, each object it read and found no subject version at or
+/// below `t_e` in. An object is immutable, so the record holds for good and a later pass of the audit resumes past it.
+fn audited_prefix(domain: &str, issuer: Uuid, position: u64) -> String {
+    format!("data/{domain}/erase-ledger/audited/{}/{position:016x}", issuer.simple())
+}
+
+/// The name an audited object is recorded under: its key's digest, so that no record name holds an object key.
+pub(crate) fn audited_name(object: &ObjectKey) -> String {
+    use sha2::{Digest as _, Sha256};
+    super::tags::hex(&Sha256::digest(object.as_str().as_bytes()))
+}
+
+/// Every object the audit of `issuer`'s erase at `position` has read clean, by [`audited_name`].
+pub(crate) async fn audited(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeSet<String>> {
+    let prefix = audited_prefix(domain, issuer, position);
+    Ok(store.list(Some(&ObjectKey::new(prefix.clone())?)).await?.into_iter()
+        .filter_map(|object| object.key.as_str().strip_prefix(&prefix).map(|name| name.trim_start_matches('/').to_owned()))
+        .collect())
+}
+
+/// Records, through `sealing`, that the audit of `issuer`'s erase at `position` read the object `name` clean.
+pub(crate) async fn record_audited(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, name: &str) -> Result<()> {
+    let key = ObjectKey::new(format!("{}/{name}", audited_prefix(domain, issuer, position)))?;
     match sealing.put(&key, Bytes::new()).await {
         Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),

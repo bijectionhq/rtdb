@@ -75,6 +75,9 @@ pub struct DomainOptions {
     /// Each database's `MultiOptions::erase_ledger_bytes`, and the bound on what one job reads of a chain's ledgers;
     /// [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment names one.
     pub erase_ledger_bytes: u64,
+    /// The data and search-run pages one erase job pass reads for its audit; an audit that would read more resumes at
+    /// the next pass. [`crate::DEFAULT_ERASE_AUDIT_PAGES`] unless a deployment names one.
+    pub erase_audit_pages: usize,
     /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
     /// deployment names one.
     pub adapter_receipt_retention: Duration,

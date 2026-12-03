@@ -426,3 +426,44 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     assert!(due.at(DATABASE, crate::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
     assert!(child.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
+
+#[tokio::test]
+async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds_none() {
+    use rtdb_index::footprint::{DataLocator, Locator as _, Reach};
+    let (cell, _parent, child) = erased_in_a_family().await;
+    let ledger = crate::domain::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
+    let (_, subjects) = crate::domain::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
+    let table = table();
+    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
+
+    let mut caught = 0;
+    for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
+        if !cell.storage.content_holds(&table, &slug, descriptor, &subjects).await.unwrap() { continue; }
+        let mut misleading = descriptor.as_ref().clone();
+        misleading.summary.get_or_insert_with(Default::default).metadata.get_or_insert_with(Default::default)
+            .temporal_metadata.get_or_insert_with(Default::default).min_system_from = Some(i64::MAX);
+        assert_eq!(DataLocator.reach(&table, &misleading, &subjects).unwrap(), Reach::Untouched,
+            "the summary says the file holds no version at or below t_e");
+        assert!(cell.storage.content_holds(&table, &slug, &misleading, &subjects).await.unwrap(),
+            "the audit finds the erased version in the file's pages whatever its summary says");
+        caught += 1;
+    }
+    assert!(caught > 0, "before the job runs, the child reads files holding the erased row");
+}
+
+#[tokio::test]
+async fn a_later_pass_reads_the_replacements_an_earlier_one_wrote_and_rewrites_none_that_hold_no_erased_version() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    let first = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(first.replaced > 0, "{first:?}");
+    let written = patches(&cell, DATABASE).await;
+    child.transact(&put(6, 7, "unrelated")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+
+    let again = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(again.reached, [CHILD].into(), "the child's later root is walked");
+    assert_eq!(again.replaced, 0, "the child reads its erased files through replacements that hold no erased version");
+    assert_eq!(patches(&cell, DATABASE).await, written);
+    assert_eq!(again.audit, Some(crate::domain::EraseAudit::default()));
+}

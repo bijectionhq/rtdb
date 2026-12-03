@@ -504,17 +504,24 @@ pub(crate) struct LogicalDocument {
 impl TreeFile {
     pub async fn remote(storage: Arc<BufferPool>, object: ObjectKey, cache: Arc<PageCache>, locator: &TreeLocator,
         columns: &[String], identity: &str, version: i64, inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
-        Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, columns, identity, version, inline, memory).await
+        Self::open(PageSource::Remote(PageOwner::new(&storage, object, cache)), locator, Some(columns), identity, version, inline, memory).await
     }
 
     pub async fn local(bytes: Buffer, cache: Option<(Arc<BufferPool>, ObjectKey, Arc<PageCache>)>, locator: &TreeLocator,
         columns: &[String], identity: &str, version: i64, inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
         if bytes.len() as u64 != locator.length { return Err(corrupt("Search root size disagrees with the object")); }
         let owner = cache.map(|(storage, object, cache)| PageOwner::new(&storage, object, cache));
-        Self::open(PageSource::Local { bytes, owner }, locator, columns, identity, version, inline, memory).await
+        Self::open(PageSource::Local { bytes, owner }, locator, Some(columns), identity, version, inline, memory).await
     }
 
-    async fn open(source: PageSource, locator: &TreeLocator, columns: &[String], identity: &str, version: i64,
+    /// A tree held in memory, opened under the columns its root records rather than its definition's: for a reader
+    /// that holds only the run's record, which names its identity and version but not its columns.
+    pub(crate) async fn under_recorded_columns(bytes: Buffer, locator: &TreeLocator, identity: &str, version: i64, memory: Arc<MemoryBudget>) -> Result<Self> {
+        if bytes.len() as u64 != locator.length { return Err(corrupt("Search root size disagrees with the object")); }
+        Self::open(PageSource::Local { bytes, owner: None }, locator, None, identity, version, None, memory).await
+    }
+
+    async fn open(source: PageSource, locator: &TreeLocator, columns: Option<&[String]>, identity: &str, version: i64,
         inline: Option<(&str, &Arc<MemoryBudget>)>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let reader = TreeReader::new(source, locator.length, locator.format, memory);
         let root = if let Some((hex, memory)) = inline && let Some(page) = locator.admit_inline_root(hex, memory)? {
@@ -539,7 +546,8 @@ impl TreeFile {
         Ok(Self { reader, root, directories, routes, format: locator.format })
     }
 
-    fn check_root_identity(root: &RecordBatch, format: i32, columns: &[String], identity: &str, version: i64) -> Result<()> {
+    /// `columns` is `None` for a reader that takes the columns the root records.
+    fn check_root_identity(root: &RecordBatch, format: i32, columns: Option<&[String]>, identity: &str, version: i64) -> Result<()> {
         let header = table(root, Table::Header);
         let definitions = header.column(2).as_primitive::<Int64Type>();
         let names = table(root, Table::Columns);
@@ -548,14 +556,14 @@ impl TreeFile {
             || header.column(0).as_primitive::<Int32Type>().value(0) != format
             || header.column(1).as_primitive::<Int32Type>().value(0) != rtdb_text::ANALYZER_VERSION
             || keys.value(0) != artefact_digest(identity)
-            || !names.column(0).as_string::<i32>().iter().eq(columns.iter().map(|column| Some(column.as_str()))) {
+            || columns.is_some_and(|columns| !names.column(0).as_string::<i32>().iter().eq(columns.iter().map(|column| Some(column.as_str())))) {
             return Err(corrupt("Search tree belongs to another index"));
         }
         Ok(())
     }
 
     pub fn check_identity(&self, columns: &[String], identity: &str, version: i64) -> Result<()> {
-        Self::check_root_identity(&self.root, self.format, columns, identity, version)
+        Self::check_root_identity(&self.root, self.format, Some(columns), identity, version)
     }
 
     pub(super) fn root(&self) -> &RecordBatch { &self.root }

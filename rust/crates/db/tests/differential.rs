@@ -103,6 +103,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         journal_keys: rtdb_db::KeyHomeJournalKeys::in_memory(),
         erase_backlog: rtdb_db::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_db::DEFAULT_ERASE_LEDGER_BYTES,
+        erase_audit_pages: rtdb_db::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_db::DEFAULT_ADAPTER_RECEIPT_RETENTION,
     };
     let storage = DomainStorage::new(

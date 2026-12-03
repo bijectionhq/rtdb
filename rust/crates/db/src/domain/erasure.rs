@@ -10,16 +10,18 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_format::{keys::published_object_key, log::proto::publication};
+use rtdb_format::{keys::{TableSlug, published_object_key}, log::proto::publication};
 use rtdb_index::{
-    catalog::{BoundedCatalog, Successors},
-    footprint::{ArtefactLocator, DataLocator, ErasedSubjects, Locator as _, MetadataLocator, Reach, SearchRunLocator, locators},
+    CatalogTrie,
+    catalog::{BoundedCatalog, NoSuccessors, Successors},
+    footprint::{ErasedSubjects, Reach, locators},
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
 use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Successor, UnitKeyrings}, unit_store::UnitStore};
 use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
-    Anomaly, Result, Timestamp,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp,
     kernel::{KeyringId, ObjectName, Pos, UnitSeal},
 };
 use serde::{Deserialize, Serialize};
@@ -207,21 +209,143 @@ pub struct EraseOutcome {
     pub audit: Option<EraseAudit>,
 }
 
-/// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant: each
-/// retained root is walked unfollowed, and every object a locator says an erased version may be in must be read
-/// through a successor. The erase counts as complete only once every count is zero.
+/// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
+/// retained root is walked as its database reads it, through its successors, and every file of an erased table it
+/// reaches is read: the data pages its page index routes a subject to, and every document of each search run it
+/// carries. No file summary or locator is trusted. The erase counts as complete only once the audit passes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseAudit {
-    /// Data files read as they were published although a version at or below `t_e` of an erased iid may be in them.
+    /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,
-    /// Files read as they were published although they hold a search run over blocks beyond their own.
+    /// Search runs read that hold a document of such a version.
     pub search_runs: usize,
     /// Stats pages read with a sketch of an erased table, or punctured with no successor for a reader.
     pub stats_pages: usize,
+    /// Whether the pass's page budget ran out before the audit read every object it had to.
+    pub unfinished: bool,
 }
 
 impl EraseAudit {
     pub fn passed(&self) -> bool { *self == Self::default() }
+
+    /// Whether the audit found an erased version still reachable, rather than only running out of budget.
+    pub fn failed(&self) -> bool { self.data_files > 0 || self.search_runs > 0 || self.stats_pages > 0 }
+}
+
+/// What reading one object for an erase's subjects found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Read {
+    Clean,
+    Holds,
+    /// The pass's page budget ran out before the object was read.
+    Unread,
+}
+
+/// Where a [`ContentAudit`] records the objects it read clean.
+struct AuditRecord<'a> {
+    sealing: Arc<dyn ObjectStore>,
+    domain: &'a str,
+    issuer: Uuid,
+    position: u64,
+}
+
+/// Passive: one erase's content-level reads over one pass, owned by the pass. An object it reads clean is recorded
+/// through `record`, and objects are immutable, so a later pass of the same erase resumes past it.
+pub(crate) struct ContentAudit<'a> {
+    subjects: &'a ErasedSubjects,
+    buffers: Arc<BufferPool>,
+    memory: Arc<MemoryBudget>,
+    /// Each object read clean, by [`erase_ledger::audited_name`]: by an earlier pass, or by this one.
+    clean: BTreeSet<String>,
+    /// Each object this pass found holding a subject, so that it is read once.
+    held: BTreeSet<String>,
+    record: Option<AuditRecord<'a>>,
+    remaining: usize,
+    unfinished: bool,
+}
+
+impl<'a> ContentAudit<'a> {
+    /// Whether budget is left to read another object; where none is, the pass is unfinished.
+    fn admit(&mut self) -> bool {
+        if self.remaining == 0 { self.unfinished = true; }
+        self.remaining > 0
+    }
+
+    async fn settle(&mut self, name: String, holds: bool, pages: usize) -> Result<Read> {
+        self.remaining = self.remaining.saturating_sub(pages.max(1));
+        if holds {
+            self.held.insert(name);
+            return Ok(Read::Holds);
+        }
+        if let Some(record) = &self.record {
+            erase_ledger::record_audited(record.sealing.as_ref(), record.domain, record.issuer, record.position, &name).await?;
+        }
+        self.clean.insert(name);
+        Ok(Read::Clean)
+    }
+
+    fn known(&self, name: &str) -> Option<Read> {
+        if self.clean.contains(name) { return Some(Read::Clean) }
+        self.held.contains(name).then_some(Read::Holds)
+    }
+
+    /// Whether `file`'s data object holds a version at or below `t_e` of a subject of `table`, read from the pages its
+    /// page index routes a subject to. A punctured object opens for no reader, so nothing of it is held.
+    pub(crate) async fn data_file(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Read> {
+        let erased: &'a ErasedSubjects = self.subjects;
+        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(Read::Clean) };
+        let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
+        let name = erase_ledger::audited_name(&key);
+        if let Some(known) = self.known(&name) { return Ok(known) }
+        if !self.admit() { return Ok(Read::Unread) }
+        let trie = CatalogTrie::published(file)?;
+        let t_e = erased.t_e;
+        let mut holds = false;
+        let read = rtdb_query::visit_trie_headers_of(&self.buffers, &self.memory, &CancellationToken::new(), slug, &trie, subjects,
+            |header| { holds |= header.system_from <= t_e; Ok(()) }).await;
+        match read {
+            Ok(pages) => self.settle(name, holds, pages).await,
+            Err(error) if error.code == "rtdb/unit-erased" => Ok(Read::Clean),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The search runs `file` carries that hold a document of a version at or below `t_e` of a subject of `table`.
+    pub(crate) async fn holding_runs(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Vec<ObjectKey>> {
+        let mut holding = Vec::new();
+        let erased: &'a ErasedSubjects = self.subjects;
+        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(holding) };
+        for record in file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()) {
+            if record.kind() != rtdb_format::search_manifest::RECORD_KIND { continue }
+            let Some(run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run else { continue };
+            if run.object.is_none() { continue }
+            let key = ObjectKey::new(run.object_key()?)?;
+            let name = erase_ledger::audited_name(&key);
+            let found = match self.known(&name) {
+                Some(known) => known,
+                None if !self.admit() => Read::Unread,
+                None => {
+                    let t_e = erased.t_e;
+                    let mut holds = false;
+                    let read = rtdb_search::visit_run_versions(&self.buffers, &self.memory, slug, &run,
+                        |iid, system_from| { holds |= system_from <= t_e && subjects.contains(&iid); Ok(()) }).await;
+                    match read {
+                        Ok(pages) => self.settle(name, holds, pages).await?,
+                        Err(error) if error.code == "rtdb/unit-erased" => Read::Clean,
+                        Err(error) => return Err(error),
+                    }
+                }
+            };
+            if found == Read::Holds { holding.push(key); }
+        }
+        Ok(holding)
+    }
+}
+
+/// The key `file`'s data object is read under, where it has one.
+fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectKey>> {
+    if file.data.is_none() { return Ok(None) }
+    Ok(Some(CatalogTrie::published(file)?.data_key(slug)?))
 }
 
 /// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
@@ -328,39 +452,66 @@ impl DomainStorage {
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
-        let mut failed = Vec::new();
+        let (mut failed, mut unfinished) = (Vec::new(), Vec::new());
         for position in positions {
             let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
             let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
-            let mut outcome = self.erase(issuer, &family, tenure, &members, &covered, &subjects, entry.erase_by).await?;
+            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
+            let sealing = self.units.sealing(Arc::clone(&keys), super::tags::TenureTag::new(Arc::clone(&self.store), issuer, Some(tenure)));
+            let clean = erase_ledger::audited(self.store.as_ref(), &domain, issuer, position).await?;
+            let record = AuditRecord { sealing: Arc::clone(&sealing), domain: &domain, issuer, position };
+            let mut content = self.content_audit(&subjects, clean, Some(record));
+            let mut outcome = self.erase(issuer, &family, tenure, &members, &covered, &subjects, entry.erase_by, &mut content).await?;
             if !outcome.fenced && !outcome.reached.is_empty() {
-                let audit = self.audit(&family, &subjects).await?;
-                if !audit.passed() {
+                let audit = self.audit(&family, &subjects, &mut content).await?;
+                if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
                     failed.push(position);
+                } else if audit.unfinished {
+                    unfinished.push(position);
                 }
                 outcome.audit = Some(audit);
             }
             if !outcome.fenced && outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
-                let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-                let sealing = self.units.sealing(Arc::clone(&keys), super::tags::TenureTag::new(Arc::clone(&self.store), issuer, Some(tenure)));
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
                     erase_ledger::record_covered(sealing.as_ref(), &domain, issuer, position, member.database, member.through).await?;
                 }
-                keys.publish().await?;
             }
+            keys.publish().await?;
             outcomes.insert(position, outcome);
         }
+        // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
         if !failed.is_empty() {
-            // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
             return Err(Anomaly::fault("rtdb.multi/erase-audit-failed",
                 format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {failed:?}")));
+        }
+        if !unfinished.is_empty() {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-audit-unfinished",
+                format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {unfinished:?}")));
         }
         Ok(outcomes)
     }
 
-    /// The audit of each erase in `issuer`'s ledger as the domain stands now, by ledger position.
+    /// A content-level audit of the erase of `subjects` for one pass, past the objects `clean` names.
+    fn content_audit<'a>(&self, subjects: &'a ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'a>>) -> ContentAudit<'a> {
+        ContentAudit {
+            subjects, buffers: self.unshared_buffers(self.options.buffer_bytes), memory: Arc::clone(&self.options.memory),
+            clean, held: BTreeSet::new(), record, remaining: self.options.erase_audit_pages, unfinished: false,
+        }
+    }
+
+    /// Whether `file` of `table` holds a version at or below `t_e` of a subject of `subjects`, read whatever its
+    /// summary says.
+    #[cfg(test)]
+    pub(crate) async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
+        let mut content = self.content_audit(subjects, BTreeSet::new(), None);
+        content.remaining = usize::MAX;
+        Ok(content.data_file(table, slug, file).await? == Read::Holds)
+    }
+
+    /// The audit of each erase in `issuer`'s ledger as the domain stands now, by ledger position, past what earlier
+    /// passes read clean; it records nothing.
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
         let domain = self.domain.as_str();
         let members = self.members().await?;
@@ -370,15 +521,18 @@ impl DomainStorage {
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.store.as_ref(), domain, issuer).await? {
             let (_, subjects) = erase_ledger::subjects(self.store.as_ref(), domain, issuer, position).await?;
-            audits.insert(position, self.audit(&family, &subjects).await?);
+            let clean = erase_ledger::audited(self.store.as_ref(), domain, issuer, position).await?;
+            let mut content = self.content_audit(&subjects, clean, None);
+            audits.insert(position, self.audit(&family, &subjects, &mut content).await?);
         }
         Ok(audits)
     }
 
     /// The audit after an erase pass, over every database of the issuer's subtree with a root, each read as it is
     /// now: see [`EraseAudit`].
-    async fn audit(&self, family: &BTreeSet<Uuid>, subjects: &ErasedSubjects) -> Result<EraseAudit> {
+    async fn audit(&self, family: &BTreeSet<Uuid>, subjects: &ErasedSubjects, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
+        let (mut files, mut runs) = (BTreeSet::new(), BTreeSet::new());
         let tables: Vec<_> = subjects.tables.keys().cloned().collect();
         let members = self.members().await?;
         for member in members.iter().filter(|member| in_subtree(family, member)) {
@@ -393,27 +547,20 @@ impl DomainStorage {
                         Err(error) => return Err(error.into()),
                     }
                 }
-                let published = catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
                 for table in &tables {
-                    for descriptor in published.tries(table).await?.descriptors() {
-                        let Some((data, _)) = data_object(descriptor)? else { continue };
-                        let held = DataLocator.reach(table, descriptor, subjects)?.touched()
-                            || MetadataLocator.reach(table, descriptor, subjects)?.touched()
-                            || ArtefactLocator.reach(table, descriptor, subjects)?.touched();
-                        let runs = SearchRunLocator.reach(table, descriptor, subjects)?.touched();
-                        if !held && !runs { continue; }
-                        let unreplaced = match successors.follow(descriptor).await? {
-                            Some(served) => data_object(&served)?.is_some_and(|(served, _)| served == data),
-                            None => false,
-                        };
-                        if unreplaced {
-                            audit.data_files += usize::from(held);
-                            audit.search_runs += usize::from(runs);
+                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+                    for descriptor in catalog.tries(table).await?.descriptors() {
+                        if content.data_file(table, &slug, descriptor).await? == Read::Holds {
+                            files.extend(data_key(descriptor, &slug)?);
                         }
+                        runs.extend(content.holding_runs(table, &slug, descriptor).await?);
                     }
                 }
             }
         }
+        audit.data_files = files.len();
+        audit.search_runs = runs.len();
+        audit.unfinished = content.unfinished;
         Ok(audit)
     }
 
@@ -457,9 +604,14 @@ impl DomainStorage {
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
     /// whose newest root `covered` does not already reach.
+    ///
+    /// A file a database already reads through a successor is a replacement an earlier pass wrote, which a pass after
+    /// a failed or unfinished audit reaches again: `content` reads it first, and it is rewritten only if it holds a
+    /// subject version. One whose read the budget leaves for a later pass is left as it is, and the audit is unfinished.
+    #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, issuer: Uuid, family: &BTreeSet<Uuid>, tenure: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
-        subjects: &ErasedSubjects, erase_by: Timestamp,
+        subjects: &ErasedSubjects, erase_by: Timestamp, content: &mut ContentAudit<'_>,
     ) -> Result<EraseOutcome> {
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let due: Vec<&Member> = members.iter()
@@ -490,11 +642,21 @@ impl DomainStorage {
             for catalog in &catalogs {
                 for table in &tables {
                     let tries = catalog.tries(table).await?;
+                    let mut published = BTreeSet::new();
+                    for descriptor in catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?.descriptors() {
+                        published.extend(data_object(descriptor)?.map(|(key, _)| key));
+                    }
+                    let slug = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone());
                     for (index, descriptor) in tries.descriptors().iter().enumerate() {
                         let reached = locators().iter().map(|locator| locator.reach(table, descriptor, subjects))
                             .collect::<Result<Vec<_>>>()?.iter().any(Reach::touched);
                         let Some((key, _)) = data_object(descriptor)? else { continue };
-                        if !reached || !seen.insert(key) { continue; }
+                        if !reached || !seen.insert(key.clone()) { continue; }
+                        if !published.contains(&key) && let Some(slug) = &slug
+                            && content.data_file(table, slug, descriptor).await? != Read::Holds
+                        {
+                            continue;
+                        }
                         let fold = catalog.fold_meta()?;
                         let job = successor_job(&tries, index, catalog.at(), fold.as_ref(), scoped.clone())?;
                         let value = super::jobs::partition_of(

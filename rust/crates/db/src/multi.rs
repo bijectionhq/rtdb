@@ -205,6 +205,10 @@ pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 /// (`MultiOptions::erase_ledger_bytes`).
 pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 
+/// The data and search-run pages one erase job pass reads for its audit in a deployment that names none
+/// (`DomainOptions::erase_audit_pages`).
+pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
+
 pub struct MultiOptions {
     pub database: Uuid,
     /// The log holding the database.

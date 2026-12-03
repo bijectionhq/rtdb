@@ -867,6 +867,8 @@ struct RoutedPages {
     file: DataFileReader,
     /// Each data page whose metadata path an admitted IID range meets, with that path's IID bounds and its published row count.
     pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>,
+    /// Whether the trie's metadata holds a page index; without one, no page is routed and every page may hold any IID.
+    indexed: bool,
     _compact: Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>,
     _full: Option<OpenedTrieMetadata>,
 }
@@ -913,7 +915,30 @@ async fn route_pages(
             PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
-    Ok(RoutedPages { file, pages, _compact: compact, _full: full })
+    Ok(RoutedPages { file, pages, indexed: root.is_some(), _compact: compact, _full: full })
+}
+
+/// The header of every event of one persisted trie whose IID is among `iids`, reading only the pages its page index
+/// routes one of them to, or every page of a trie without one. Returns the number of pages read.
+#[doc(hidden)]
+pub async fn visit_trie_headers_of(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeSet<Iid>, mut visit: impl FnMut(EventHeader) -> Result<()>,
+) -> Result<usize> {
+    let routed = route_pages(storage, memory, cancellation, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
+    let RoutedPages { mut file, pages, indexed, .. } = routed;
+    let count = file.open(memory).await?.layout.decoder.page_count();
+    let pages: Vec<usize> = if indexed { pages.into_keys().collect() } else { (0..count).collect() };
+    for &page in &pages {
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::PutColumns(&[]), true).await?;
+        let events = EventBatch::new(batch)?;
+        let page_iids = events.iids()?;
+        for row in 0..events.len() {
+            if iids.contains(&page_iids.get(row)?) { visit(events.header(row)?)?; }
+        }
+    }
+    Ok(pages.len())
 }
 
 /// Every event, with its document, whose IID lies in `lower..=upper` in one persisted trie, in the trie's order.

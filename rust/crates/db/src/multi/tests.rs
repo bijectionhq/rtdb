@@ -124,6 +124,7 @@ impl Cell {
             journal_keys: journal_keys.clone(),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),

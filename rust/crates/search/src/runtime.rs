@@ -1143,6 +1143,33 @@ impl SearchRuntime {
     pub async fn reported(&self, database: &str) { self.notifier(database).notified().await }
 }
 
+/// The IID and system time of every document of the logical search run `run` over the table `slug` names, read from
+/// the run's object as it is stored now, under the columns its root records: what an erase's audit reads to confirm
+/// that no erased version remains in a reachable run. Returns the number of document pages read.
+pub async fn visit_run_versions(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_format::keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
+    mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp) -> Result<()> + Send,
+) -> Result<usize> {
+    let key = ObjectKey::new(run.object_key()?)?;
+    let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode_route_with_inline)
+        .map(|(locator, _)| locator)
+        .filter(|locator| locator.format() == crate::file::LOGICAL_FORMAT_VERSION && locator.length == run.file_size() as u64)
+        .ok_or_else(|| corrupt_file("Search run has no matching root locator"))?;
+    let identity = crate::lane::run_identity(slug, &run.artefact_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
+    let bytes = bytes::Bytes::from_owner(storage.get(&key).await?);
+    let tree = crate::file::TreeFile::under_recorded_columns(bytes.into(), &locator, &identity, run.definition_version(), Arc::clone(memory)).await?;
+    let mut pages = 0;
+    tree.visit_document_pages(|documents| {
+        pages += 1;
+        for document in documents {
+            let document = document?;
+            visit(document.iid, document.position.0)?;
+        }
+        Ok(())
+    }).await?;
+    Ok(pages)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

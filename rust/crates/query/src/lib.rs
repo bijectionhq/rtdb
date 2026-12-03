@@ -37,7 +37,7 @@ mod scan;
 #[doc(hidden)]
 pub use scan::{trie_row_count_up_to, visit_trie_iids};
 #[doc(hidden)]
-pub use scan::{visit_full_trie_events, visit_projected_data_events, visit_trie_events};
+pub use scan::{visit_full_trie_events, visit_projected_data_events, visit_trie_events, visit_trie_headers_of};
 mod fragment;
 mod columnar;
 mod cosine;

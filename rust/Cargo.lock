@@ -5053,6 +5053,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-query",
  "rtdb-replication",
+ "rtdb-search",
  "rtdb-storage",
  "rtdb-store",
  "rtdb-trie",
