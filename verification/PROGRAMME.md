@@ -256,6 +256,10 @@ The [fold row law](rtdb/RTDB/Core/Temporal/FoldRows.lean) gives the canonical ro
 The [order checks](rtdb/RTDB/Core/Temporal/OrderedRead.lean) also give a witness when event order or erasure refuses the read.
 Both proof modules passed the [temporal law audit](rtdb/evidence/W4-temporal-laws-audit.md).
 
+The time-map proof covers the split between live batch-time rows above the flush cut and persisted `rtdb$batches` rows through that cut.
+With rows in newest-first order, the split lookup returns the greatest batch position at or below the requested cut when one exists.
+Keeping the newest row below the history floor preserves lookup at every admitted cut. [Time-map laws](rtdb/RTDB/Repr/Temporal/TimeMap.lean) · [Lean audit](rtdb/evidence/W4-time-map-lean-audit.md)
+
 The [Lean temporal oracle](rtdb/RTDB/Trace/Temporal.lean) generates explicit-cut and cap fixtures, including reads that refuse after an erasure.
 The Rust replay checks resolver and point-cell rows and visibility rectangle membership against 4,096 point and 1,024 range observations.
 The [oracle gate](rtdb/evidence/W4-temporal-oracle-audit.md) confirms exact regeneration and audits the Lean trace.
