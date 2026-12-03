@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
-                  --keepers UUID/ZONE@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
+                  --keepers UUID/ZONE/FENCE-KEY@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--control ADDR]\n\

@@ -30,8 +30,8 @@ pub use signed_logkeeper::stream::kwire::Transport;
 pub use lk::memory::MemoryKeepers;
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page,
-    PoolId, Query, Record, SegmentId, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits,
+    LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
 };
 
 /// One keeper the node may place segments on: its id and zone, and where it listens.
@@ -41,7 +41,8 @@ pub struct KeeperEndpoint {
     pub address: String,
 }
 
-/// Parses `<uuid>/<zone>@<host:port>,...`, the node's `--keepers` list.
+/// Parses `<uuid>/<zone>/<fence-key>@<host:port>,...`, the node's `--keepers` list. `fence-key` is the keeper's Ed25519
+/// fence key in 64 hex digits: the key its signed fence replies verify under, which every genesis names.
 pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
     let endpoints = list
@@ -50,16 +51,18 @@ pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
         .map(|entry| {
             let (named, address) = entry
                 .split_once('@')
-                .ok_or_else(|| invalid(format!("{entry}: a keeper is <uuid>/<zone>@<host:port>")))?;
-            let (id, zone) = named
-                .split_once('/')
-                .ok_or_else(|| invalid(format!("{entry}: a keeper names its zone, <uuid>/<zone>")))?;
+                .ok_or_else(|| invalid(format!("{entry}: a keeper is <uuid>/<zone>/<fence-key>@<host:port>")))?;
+            let mut parts = named.splitn(3, '/');
+            let (Some(id), Some(zone), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
+                return Err(invalid(format!("{entry}: a keeper names its zone and fence key, <uuid>/<zone>/<fence-key>")));
+            };
             let keeper = uuid::Uuid::try_parse(id).map_err(|_| invalid(format!("{entry}: {id} is not a keeper UUID")))?;
             if zone.is_empty() || address.is_empty() {
                 return Err(invalid(format!("{entry}: an empty zone or address")));
             }
+            let key = parse_fence_key(key).ok_or_else(|| invalid(format!("{entry}: the fence key is not 64 hex digits")))?;
             Ok(KeeperEndpoint {
-                member: Member { keeper: contract::KeeperId(keeper.as_u128()), zone: zone.to_owned() },
+                member: Member { keeper: contract::KeeperId(keeper.as_u128()), zone: zone.to_owned(), key },
                 address: address.to_owned(),
             })
         })
@@ -71,6 +74,18 @@ pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
         return Err(invalid("a keeper is listed twice".to_owned()));
     }
     Ok(endpoints)
+}
+
+/// A keeper's fence key in 64 hex digits, as `--keepers` and a segment timer's subject name it.
+pub fn parse_fence_key(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (byte, pair) in key.iter_mut().zip(hex.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(key)
 }
 
 /// The node's mTLS transport to `keepers`, presenting `identity`'s certificate. The keepers derive the caller's key,
@@ -125,7 +140,7 @@ impl LogTier {
         if let Some(log) = pools.get(pool) {
             return Ok(Arc::clone(log));
         }
-        let log: Arc<dyn LogApi> = Arc::new(lk::Log::new(
+        let writer = Arc::new(lk::Log::new(
             Arc::clone(&self.port),
             Arc::clone(&self.registers),
             self.keepers.clone(),
@@ -134,7 +149,9 @@ impl LogTier {
             self.config.clone(),
         )
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?);
-        let log = Arc::new(LogkeeperLog { log, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits });
+        let log = Arc::new(LogkeeperLog {
+            log: Arc::clone(&writer) as Arc<dyn LogApi>, writer, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits,
+        });
         pools.insert(pool.clone(), Arc::clone(&log));
         Ok(log)
     }
@@ -143,6 +160,8 @@ impl LogTier {
 /// RTDB's [`Log`] for one `{cell, pool}`, over Logkeeper's.
 pub struct LogkeeperLog {
     log: Arc<dyn LogApi>,
+    /// The same handle as `log`, for what Logkeeper's `Log` answers beyond its `LogApi`: the writer's oldest epoch.
+    writer: Arc<lk::Log>,
     cell: CellId,
     pool: PoolId,
     limits: LogLimits,
@@ -161,10 +180,12 @@ fn db_id(db: contract::DbId) -> DbId {
 fn head(head: contract::Head) -> Head {
     match head {
         contract::Head::Hot { segment, writer, genesis } => Head::Hot { segment, writer: WriterKey(writer), genesis },
-        contract::Head::Cold { root, through, last_masking } => Head::Cold { root, through, last_masking },
-        contract::Head::End { end, root, successor, lost, last_masking } => {
-            Head::End { end, root, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking }
+        contract::Head::Cold { root, through, chain, sealed, last_masking } => {
+            Head::Cold { root, through, chain, sealed, last_masking }
         }
+        contract::Head::End { end, root, chain, sealed, successor, lost, last_masking } => Head::End {
+            end, root, chain, sealed, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
+        },
     }
 }
 
@@ -175,7 +196,7 @@ fn versioned(value: contract::Versioned<contract::Head>) -> Versioned {
 fn next(next: Next) -> contract::Next {
     match next {
         Next::Hot { writer } => contract::Next::Hot { writer: writer.0 },
-        Next::Cold { root, through, last_masking } => contract::Next::Cold { root, through, last_masking },
+        Next::Cold { root, through, chain, last_masking } => contract::Next::Cold { root, through, chain, last_masking },
         Next::End { root, successor, lost, evidence } => contract::Next::End {
             root,
             successor: successor.map(|(pool, db)| (pool, contract::DbId(db.0.as_u128()))),
@@ -227,6 +248,9 @@ fn error(error: contract::LogError) -> LogError {
         E::Needed { through } => LogError::Needed { through },
         E::Expired => LogError::Expired,
         E::TooLarge { max } => LogError::TooLarge { max },
+        E::ChainMismatch { chain } => LogError::ChainMismatch { chain },
+        E::InvalidFence => LogError::InvalidFence,
+        E::Punctured => LogError::Punctured,
         E::Busy => LogError::Busy,
         E::Unavailable => LogError::Unavailable,
         E::Corrupted => LogError::Corrupted,
@@ -251,9 +275,11 @@ impl Log for LogkeeperLog {
         Box::pin(async move { self.log.create(&self.db(db), root).await.map(versioned).map_err(error) })
     }
 
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+        -> BoxFuture<'_, LogResult<Versioned>>
+    {
         Box::pin(async move {
-            self.log.adopt(&self.db(db), root, through, last_masking).await.map(versioned).map_err(error)
+            self.log.adopt(&self.db(db), root, through, chain, sealed, last_masking).await.map(versioned).map_err(error)
         })
     }
 
@@ -275,10 +301,8 @@ impl Log for LogkeeperLog {
         self.log.needs_reseal(segment)
     }
 
-    // TODO(lk-repin): `self.log.oldest_epoch_held(segment)` once pinned at Logkeeper phase 4; until then keepers seal
-    // under no epoch key, so the writer's fixed cadence is the only one.
-    fn oldest_epoch_held(&self, _segment: SegmentId) -> Option<u32> {
-        None
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> {
+        self.writer.oldest_epoch_held(segment)
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
@@ -305,7 +329,7 @@ impl Log for LogkeeperLog {
         Box::pin(async move { self.log.read(segment, from, max).await.map(page).map_err(error) })
     }
 
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> {
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> {
         Box::pin(async move { self.log.fence(segment).await.map_err(error) })
     }
 

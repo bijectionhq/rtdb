@@ -389,8 +389,10 @@ impl Agent {
         let Some(segment) = won.head.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
+        previous.verify_recorded()
+            .map_err(|_| Anomaly::fault("rtdb/fence-certificate", "The parked head's fence certificate does not admit its end"))?;
         let won = match previous {
-            Head::Cold { root, through, last_masking } => Won {
+            Head::Cold { root, through, last_masking, .. } => Won {
                 log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through, last_masking }, tail: Vec::new(),
             },
             // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the

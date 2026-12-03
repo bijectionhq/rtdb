@@ -8,7 +8,18 @@ use std::io;
 
 use signed_logkeeper::stream::transport;
 
-pub use journal_contract::{BoxFuture, CellId, Epoch, JournalId, KeyDigest, Lsn, NodeId, PoolId, Record, StreamId, Tenure};
+pub use journal_contract::{BoxFuture, CellId, JournalId, KeyDigest, Lsn, NodeId, PoolId, Record, StreamId};
+
+/// A writer's tenure over a database's history: the head version its own seal installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Epoch(pub u64);
+
+/// The role of the session that holds an epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tenure {
+    Writer,
+    Custody,
+}
 pub use journal::{JournalError, Page, Result};
 
 pub mod journal;

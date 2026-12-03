@@ -1,9 +1,12 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_stream_journal::log::{DbId, Head, Log, Next, SegmentRef, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}};
+use rtdb_stream_journal::log::{
+    DbId, Head, Log, Next, Predecessor, SegmentRef, Versioned, WriterKey,
+    memory::{MemoryLog, MemoryLogHandle},
+};
 
 use super::*;
-use crate::multi::{Won, roots::{ColdImage, ColdRoot}};
+use crate::multi::{ColdParked, Won, roots::{ColdImage, ColdRoot}};
 
 const KEY: WriterKey = WriterKey([1; 32]);
 
@@ -19,7 +22,7 @@ async fn born(log: &MemoryLog) -> (MemoryLogHandle, Versioned) {
 
 /// Wakes the database from `cold` and returns its seated writer.
 async fn wake(cell: &Cell, handle: &MemoryLogHandle, cold: Versioned) -> MultiDatabase {
-    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
+    let Head::Cold { root, through, last_masking, .. } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
     let won = handle.seal(db(), cold.version, Next::Hot { writer: KEY }).await.unwrap();
     let segment = won.head.segment().expect("the wake installs a Hot head");
     let mut database = residence(cell).await;
@@ -80,9 +83,11 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
-    assert_eq!(sealed.head, Head::Cold {
-        root: parked.cold.root.clone(), through: parked.cold.through, last_masking: parked.cold.last_masking,
-    });
+    let Head::Cold { root, through, chain, sealed: Some(_), last_masking } = &sealed.head else {
+        panic!("a park records the segment it sealed")
+    };
+    assert_eq!((root, *through, *last_masking), (&parked.cold.root, parked.cold.through, parked.cold.last_masking));
+    assert_eq!(parked.cold.decode().unwrap().log_chain(), Some(*chain), "the root carries the chain the fence recovered");
     assert!(parked.due.iter().any(|due| due.kind == crate::DueKind::Collect), "the root moved past the empty one it opened from");
     assert_eq!(crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.cold.through));
 
@@ -129,6 +134,32 @@ async fn park_folds_a_record_a_keeper_accepted_after_its_fence_and_seals_again()
 }
 
 #[tokio::test]
+async fn a_park_whose_fence_certificate_is_short_of_a_quorum_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    log.short_fence(segment(&handle).await.id, 1);
+    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/fence-certificate");
+    assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }), "nothing was sealed");
+}
+
+#[tokio::test]
+async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    let ColdRoot::Root(root) = parked.cold.decode().unwrap() else { panic!("a park cuts a root of the database's own") };
+    let forged = ColdImage::of(&ColdRoot::Root(crate::RootRef { log_chain: Some([9; 32]), ..root })).unwrap();
+    assert_eq!(writer.seal_parked(ColdParked { cold: forged, ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
+    assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }), "nothing was sealed");
+}
+
+#[tokio::test]
 async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_state() {
     let cell = Cell::new();
     let log = MemoryLog::default();
@@ -144,10 +175,18 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     let mut restorer = cell.storage.scratch(DATABASE).await.unwrap();
     let (sealed, restored) = restorer.restore_cold(&handle, db(), c).await.unwrap();
     assert_eq!(restored.cap, c);
-    let Head::Cold { through, .. } = &sealed.head else { panic!("a cold restore leaves the database parked") };
+    let Head::Cold { through, chain, sealed: None, .. } = &sealed.head else { panic!("a cold restore leaves the database parked") };
     assert_eq!(*through, Lsn(parked.cold.through.0 + 1), "the restore is one folded record past the parked end");
+    let parked_chain = parked.cold.decode().unwrap().log_chain().unwrap();
+    assert_ne!(*chain, parked_chain, "the folded record extends the log chain");
+    let Some(ColdRoot::Root(root)) = crate::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap() else { panic!("a restored root") };
+    assert_eq!(root.log_chain, Some(*chain), "the restored root carries the extended chain");
+    let restored_chain = *chain;
 
     let woken = wake(&cell, &handle, sealed).await;
+    let genesis = segment(&handle).await.genesis;
+    assert!(matches!(genesis.predecessor, Predecessor::Root { chain, .. } if chain == restored_chain),
+        "the wake's genesis continues the extended chain");
     assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
@@ -203,7 +242,7 @@ async fn an_idle_awake_writer_trims_its_log_once_an_epoch() {
 /// Wakes database `id` from its `Cold` head in `handle`'s log and returns its seated writer.
 async fn wake_db(cell: &Cell, handle: &MemoryLogHandle, id: Uuid) -> MultiDatabase {
     let cold = handle.head(DbId(id)).await.unwrap();
-    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
+    let Head::Cold { root, through, last_masking, .. } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
     let won = handle.seal(DbId(id), cold.version, Next::Hot { writer: KEY }).await.unwrap();
     let segment = won.head.segment().expect("the wake installs a Hot head");
     let mut database = cell.storage.residence(id, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
@@ -493,7 +532,7 @@ async fn a_waker_whose_segment_expired_before_its_first_append_reseals_and_commi
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&log).await;
-    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("born Cold") };
+    let Head::Cold { root, through, last_masking, .. } = cold.head.clone() else { panic!("born Cold") };
     let sealed = handle.seal(db(), cold.version, Next::Hot { writer: KEY }).await.unwrap();
     let segment = sealed.head.segment().unwrap();
 

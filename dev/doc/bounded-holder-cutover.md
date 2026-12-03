@@ -487,7 +487,8 @@ The register of formats:
 | 15 | `Publish` records whose publication names its table by the oid the table registry gave it (`table_oid`, field 11), never by name; refused. |
 | 16 | sealed meta files whose byte-column statistics carry, beside the bloom, the least and greatest 64-byte prefix of the column's values on each page (`bytes.min`, `bytes.max`); refused. |
 | 17 | `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them; refused. |
-| 18 | written: table slugs, and so every keyed object path under `tables/<slug>/`, that are the decimal oid the table was first registered under, never its name. |
+| 18 | table slugs, and so every keyed object path under `tables/<slug>/`, that are the decimal oid the table was first registered under, never its name; refused. |
+| 19 | written: root objects and `Cold` root bytes in root format 4, whose root of the database's own carries the Logkeeper log's chain digest at its `through` when a `Cold` head names it (a park's or a cold restore's) and none when a flush cut it. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

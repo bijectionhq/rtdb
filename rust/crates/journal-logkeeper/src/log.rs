@@ -1,4 +1,4 @@
-//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `b14c9c1d`).
+//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `fd416799`).
 //!
 //! A database is a chain of segments; `head/<pool>/<hh>/<db>` says which segment, if any, is being written.
 //! [`Log::seal`] is the one handover act: it fences the current segment, prepares `next` and compares-and-sets the head.
@@ -14,17 +14,21 @@ use bytes::Bytes;
 
 pub use journal_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
 pub use journal_contract::next::log::{
-    Appended, BatchSeal, CellId, DbRef, Digest32, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS, Member, Predecessor, QUORUM,
-    SegmentGenesis, SegmentId, SegmentRef, TimeWitness, chain_base, root_digest,
+    Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS,
+    Member, Predecessor, QUORUM, SealedEnd, SegmentGenesis, SegmentId, SegmentRef, SignedFenced, Signer, TimeWitness,
+    chain_base, chain_fold, chain_step, root_digest, test_fence_signer, verify_signature,
 };
 pub use signed_logkeeper::stream::log::keeper::seal_verifies;
 
-/// Whether `predecessor`, as a successor's genesis names it, is what `older`'s writer signed at its end: the chain
-/// digest and the seal of the batch ending there, or the empty chain at `base − 1` when it appended nothing. This is
-/// the check Logkeeper's new writer runs on its own predecessor (phase 2 step 0), for a reader walking further back.
+/// Whether `predecessor`, as a successor's genesis names it, is what `older`'s writer signed at its end and what a
+/// quorum of its keepers held when it was fenced: the chain digest and the seal of the batch ending there, or the empty
+/// chain at `base − 1` when it appended nothing, and a fence certificate whose max `accepted` is that end with that
+/// chain. This is the check Logkeeper's new writer runs on its own predecessor (phase 2 step 0), for a reader walking
+/// further back.
 pub fn continues(older: &SegmentRef, predecessor: &Predecessor) -> bool {
-    let Predecessor::Segment { id, end, chain, seal, .. } = predecessor else { return false };
+    let Predecessor::Segment { id, end, chain, seal, fence, .. } = predecessor else { return false };
     *id == older.id
+        && fence.admits(older, *end, chain, false).is_ok()
         && match seal {
             None => *end == older.genesis.floor() && *chain == chain_base(older.id),
             Some(seal) => seal.last == *end && seal.chain == *chain && seal_verifies(&older.genesis, older.id, seal),
@@ -73,13 +77,25 @@ pub enum Head {
     /// predecessor and `masking_base` with one GET; `segment == genesis.id()` and `writer == genesis.writer`.
     Hot { segment: SegmentId, writer: WriterKey, genesis: SegmentGenesis },
     /// Parked: no keeper holds anything for the database. Its image is the opaque `root`, exact at `through`, and
-    /// `last_masking` is the history's at `through`.
-    Cold { root: Bytes, through: Lsn, last_masking: Lsn },
+    /// `last_masking` is the history's at `through`. `chain` is the history's chain digest at `through`, and `sealed`
+    /// the segment a park from `Hot` fenced with its certificate, whose max `accepted` is `through` with `chain`;
+    /// `None` after a create, a cold re-root or an adopt without one.
+    Cold { root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn },
     /// Terminal. `end` is the recorded end of the history; `root`, when present, is the image exact at `end`, from which
     /// a pool move's successor pool rebuilds its own head. `successor` names the database that continues the history (a
     /// pool move or a declared loss); `lost` marks a declared loss, a CAS without a quorum fence. `last_masking` is the
-    /// history's at `end`, from which a pool move's successor adopts its own.
-    End { end: Lsn, root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool, last_masking: Lsn },
+    /// history's at `end`, from which a pool move's successor adopts its own. `chain` is the history's chain digest at
+    /// `end`, and `sealed` the fenced segment with its certificate (a minority one for a declared loss), or the parked
+    /// root's.
+    End {
+        end: Lsn,
+        root: Option<Bytes>,
+        chain: Digest32,
+        sealed: Option<SealedEnd>,
+        successor: Option<(PoolId, DbId)>,
+        lost: bool,
+        last_masking: Lsn,
+    },
 }
 
 impl Head {
@@ -105,6 +121,18 @@ impl Head {
             Head::End { end, .. } => *end,
         }
     }
+
+    /// Checks the fence certificate a `Cold` or `End` value carries against the end and chain it records: a quorum's,
+    /// or a declared loss's. `InvalidFence` when it does not hold; a value with none, or a `Hot` one, passes.
+    pub fn verify_recorded(&self) -> LogResult<()> {
+        match self {
+            Head::Cold { through: end, chain, sealed: Some(sealed), .. }
+            | Head::End { end, chain, sealed: Some(sealed), .. } => {
+                sealed.admits_recorded(*end, chain).map_err(|_| LogError::InvalidFence)
+            }
+            Head::Hot { .. } | Head::Cold { sealed: None, .. } | Head::End { sealed: None, .. } => Ok(()),
+        }
+    }
 }
 
 /// A head as read, with the version a seal over it expects.
@@ -124,7 +152,9 @@ pub enum Next {
     /// (`TailBeyondRoot` or `RootBeyondTail`). From `Cold{R}`, it must pass `R.through` (`StaleRoot`): a catalog-only
     /// root folds `n ≥ 1` records no segment holds, so `through = R.through + n`, the caller's invariant.
     /// `last_masking` is the history's at `through`; the register keeps the larger of it and what recovery found.
-    Cold { root: Bytes, through: Lsn, last_masking: Lsn },
+    /// `chain` is the history's chain digest at `through`: from `Hot` the recovered chain at `E` (`ChainMismatch`
+    /// otherwise), from `Cold` the caller's, the parked chain extended over the records the new root folds.
+    Cold { root: Bytes, through: Lsn, chain: Digest32, last_masking: Lsn },
     /// Terminal, with `end = E`. `root`, when given, must be exact at `E`; from `Cold{R}` an absent root records `R`.
     /// `lost` needs `evidence`, and evidence needs `lost` (`UnprovenLoss`). The seal still tries the quorum fence first;
     /// only when that reaches a minority, and the evidence names at least two distinct members of the segment, does it
@@ -203,6 +233,11 @@ pub enum LogError {
     TailBeyondRoot { end: Lsn },
     /// Park: the root claims positions the history does not hold.
     RootBeyondTail { end: Lsn },
+    /// Park from `Hot`: `Next::Cold.chain` is not the recovered chain digest at `E`, which is `chain`.
+    ChainMismatch { chain: Digest32 },
+    /// A fence certificate does not hold: a reply that does not verify under its member's key, from a non-member or
+    /// repeated, fewer than a quorum outside a declared loss, or an end or chain other than its max `accepted`'s.
+    InvalidFence,
     /// `End{lost}` without evidence, evidence without `lost`, or evidence that does not cover a lost quorum.
     UnprovenLoss,
     /// Cold re-root: the new root must move past `through`.
@@ -237,11 +272,14 @@ pub trait Log: Send + Sync {
     fn limits(&self) -> Option<LogLimits>;
     /// A linearizable read of the head register. `NotFound` if never created.
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// Creates the head as `Cold { root, through: 0, last_masking: 0 }`, create-only: a database is born parked.
+    /// Creates the head as `Cold { root, through: 0, chain: EMPTY_CHAIN, last_masking: 0 }`, create-only: a database
+    /// is born parked.
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// Creates the head as `Cold { root, through, last_masking }`, create-only: a pool move's successor rebuilt from the
-    /// old pool's `End{root, end}`, or a fork. `Exists` when a head is there, which a repair forward treats as done.
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Creates the head as `Cold { root, through, chain, sealed, last_masking }`, create-only: a pool move's successor
+    /// rebuilt from the old pool's `End{root, end, chain, sealed}`, or a fork. `sealed`, when given, must admit `through`
+    /// and `chain` (`InvalidFence`). `Exists` when a head is there, which a repair forward treats as done.
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+        -> BoxFuture<'_, LogResult<Versioned>>;
     /// Fence the current segment and recover its end, prepare `next`, then CAS the head from `expected`.
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>>;
     /// The writer's self-seal: if the head names a segment of this key, seal it onto fresh members with this key as
@@ -267,8 +305,9 @@ pub trait Log: Send + Sync {
     fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>>;
     /// Committed records from `from`, at most `max`. `Trimmed` below the segment's floor.
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>>;
-    /// Fence at a quorum, recover the end and re-replicate it to a quorum. A minority refuses (`Unavailable`).
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>>;
+    /// Fence at a quorum, recover the end and re-replicate it to a quorum, answering the quorum's signed fence replies:
+    /// the recovered end and its chain are their [`FenceCertificate::end`]. A minority refuses (`Unavailable`).
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>>;
     /// Writer only: keepers may forget records at or below `through`, a root's `through`. `last_masking` survives.
     fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>>;
     /// Hygiene: the members drop a sealed segment to a tombstone. Refused, with nothing dropped, unless the segment is

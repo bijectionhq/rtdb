@@ -71,7 +71,7 @@ A failover's walk checks each predecessor end against the seal its writer signed
 `Log::feed` reads a change feed back through the segment chain and answers `Feed::History { floor }` below it.
 
 The node wires it in `cell::LogkeeperLogs`:
-- `--keepers <uuid>/<zone>@<host:port>,...` names the keepers segments go on, and the mTLS transport reaches them with the node certificate;
+- `--keepers <uuid>/<zone>/<fence-key>@<host:port>,...` names the keepers segments go on and the Ed25519 key each signs its fence replies under, in 64 hex digits, and the mTLS transport reaches them with the node certificate;
 - the head registers live in the node's `--registers` store, under Logkeeper's `head/<pool>/<hh>/<db>` keys;
 - `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--journal` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
 - the certificate renewal hook installs a renewed chain into the keepers' transport.

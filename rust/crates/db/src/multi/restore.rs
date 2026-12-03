@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use rtdb_stream_journal::log::{DbId, Head, Log, Versioned};
+use rtdb_stream_journal::log::{DbId, Head, Log, Record as LogRecord, Versioned, chain_step};
 
 use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::log_anomaly};
 use crate::{journal::next, replay::Committed};
@@ -102,6 +102,9 @@ impl MultiDatabase {
     /// Restores a parked database in place to system time `time` with one CAS and nothing woken (SPEC r4 §3.3 restore,
     /// step 1c): from the `Cold` head's root, folds `Restored { cap: time }` at the position after the root's `through`
     /// into a catalog-only root exact there, and seals the head to it. Run on a residence with no writer.
+    /// The new root's log chain is the head's extended by the folded record, as a masking record of its plaintext; a
+    /// head whose fence certificate or root does not carry its chain is refused `rtdb/fence-certificate` or
+    /// `rtdb/root-mismatch`.
     ///
     /// A hot database restores with [`MultiDatabase::restore_to`] under its writer instead; this refuses
     /// `rtdb/restore-awake` (Conflict) on a head that is not `Cold`, and `rtdb/head-moved` when the head moved after it
@@ -114,13 +117,17 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head(db).await.map_err(log_anomaly)?;
-            let Head::Cold { root, through, last_masking } = head.head.clone() else {
+            let Head::Cold { root, through, chain: log_chain, last_masking, .. } = head.head.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
+            head.head.verify_recorded().map_err(log_anomaly)?;
             let ColdRoot::Root(parked) = (ColdImage { root, through, last_masking }).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
+            if parked.log_chain != Some(log_chain) {
+                return Err(Anomaly::fault("rtdb/root-mismatch", "The parked root does not carry the log chain its head names"));
+            }
             let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;
             self.install_committed(state);
             if time < self.restorable_range().await?.from {
@@ -149,10 +156,12 @@ impl MultiDatabase {
             state.transactions.rebase(restored)?;
             state.head = at;
             // The record lives only folded into the root, so the chain links its plaintext in place of a stored frame.
-            let chain = rtdb_fold::digest::chain_link(parked.announce.chain, rtdb_fold::digest::stored_frame_digest(&record.encode()?));
+            let plaintext = record.encode()?;
+            let chain = rtdb_fold::digest::chain_link(parked.announce.chain, rtdb_fold::digest::stored_frame_digest(&plaintext));
+            let log_chain = chain_step(&log_chain, &LogRecord::masking(bytes::Bytes::from(plaintext)));
             let tenure = super::Tenure { epoch: rtdb_stream_journal::Epoch(head.version.0) };
-            let cold = self.cut_root(tenure, at, chain, at).await?;
-            let sealed = log.seal(db, head.version, cold.next()).await.map_err(log_anomaly)?;
+            let cold = self.cut_root(tenure, at, chain, log_chain, at).await?;
+            let sealed = log.seal(db, head.version, cold.next()?).await.map_err(log_anomaly)?;
             Ok((sealed, Restored { cap: time, ..unchanged }))
         }).await
     }

@@ -14,8 +14,8 @@ use journal_contract::{
 };
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next,
-    Page, PoolId, Query, Record, SegmentId, SegmentRef, Versioned,
+    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits,
+    LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned,
 };
 
 /// One test's history of head writes, appends and fresh reads, for the databases of one `{cell, pool}`.
@@ -91,8 +91,10 @@ impl Log for RecordingLog {
         self.history.head_write(db, Op::Create, || self.inner.create(db, root))
     }
 
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
-        self.history.head_write(db, Op::Adopt { through }, || self.inner.adopt(db, root, through, last_masking))
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+        -> BoxFuture<'_, LogResult<Versioned>>
+    {
+        self.history.head_write(db, Op::Adopt { through }, || self.inner.adopt(db, root, through, chain, sealed, last_masking))
     }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -170,7 +172,7 @@ impl Log for RecordingLog {
         self.inner.read(segment, from, max)
     }
 
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> {
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> {
         self.inner.fence(segment)
     }
 
@@ -190,10 +192,12 @@ fn db_id(db: DbId) -> contract::DbId {
 fn head(head: &Head) -> contract::Head {
     match head.clone() {
         Head::Hot { segment, writer, genesis } => contract::Head::Hot { segment, writer: writer.0, genesis },
-        Head::Cold { root, through, last_masking } => contract::Head::Cold { root, through, last_masking },
-        Head::End { end, root, successor, lost, last_masking } => {
-            contract::Head::End { end, root, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking }
+        Head::Cold { root, through, chain, sealed, last_masking } => {
+            contract::Head::Cold { root, through, chain, sealed, last_masking }
         }
+        Head::End { end, root, chain, sealed, successor, lost, last_masking } => contract::Head::End {
+            end, root, chain, sealed, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
+        },
     }
 }
 
@@ -224,8 +228,9 @@ fn error(error: &LogError) -> contract::LogError {
         LogError::Needed { through } => E::Needed { through: *through },
         LogError::Expired => E::Expired,
         LogError::TooLarge { max } => E::TooLarge { max: *max },
-        // TODO(lk-repin): `E::Punctured` once the contract is pinned at Logkeeper phase 4.
-        LogError::Punctured => E::Unavailable,
+        LogError::ChainMismatch { chain } => E::ChainMismatch { chain: *chain },
+        LogError::InvalidFence => E::InvalidFence,
+        LogError::Punctured => E::Punctured,
         LogError::Busy => E::Busy,
         LogError::Unavailable => E::Unavailable,
         LogError::Corrupted => E::Corrupted,

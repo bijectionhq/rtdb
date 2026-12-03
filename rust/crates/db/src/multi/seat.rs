@@ -35,7 +35,7 @@ impl Won {
     /// predecessor's writer signed, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches a parked root older than every root object, or a database with none, opens from that root,
     /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
-    /// root object at a parked root's position is not the root the genesis names.
+    /// root object at a parked root's position is not the root the genesis names, by digest or by log chain digest.
     pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Self> {
         let Some(current) = won.head.segment() else { return Err(super::no_writer()) };
         let version = won.version;
@@ -45,8 +45,8 @@ impl Won {
         let root = loop {
             let covering = newest.as_ref().filter(|root| root.through() >= segment.genesis.floor());
             match (&segment.genesis.predecessor, covering) {
-                (Predecessor::Root { digest, through }, Some(root)) if root.through() == *through => {
-                    if root_digest(&root.encode()?) != *digest {
+                (Predecessor::Root { digest, through, chain }, Some(root)) if root.through() == *through => {
+                    if root_digest(&root.encode()?) != *digest || root.log_chain() != Some(*chain) {
                         return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
                     }
                     break root.clone();
@@ -109,6 +109,12 @@ impl MultiDatabase {
             _ => return Err(super::no_writer()),
         }
         let cold = won.root.decode()?;
+        if let Predecessor::Root { digest, chain, .. } = &won.segment.genesis.predecessor
+            && root_digest(&won.root.root) == *digest
+            && cold.log_chain() != Some(*chain)
+        {
+            return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from does not carry the log chain its genesis names"));
+        }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
@@ -160,6 +166,10 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
             "The log recovered records past the root"),
         LogError::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
         LogError::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
+        LogError::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
+            "A park names a log chain digest other than the one its fence recovered"),
+        LogError::InvalidFence => Anomaly::fault("rtdb/fence-certificate",
+            "A fence certificate does not hold a quorum of signed replies naming the recorded end"),
         LogError::Fenced | LogError::Expired | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
         LogError::NotInScope => Anomaly::new(AnomalyCategory::Forbidden, "rtdb/log-scope", "The database is outside this node's scope"),
         LogError::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),

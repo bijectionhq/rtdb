@@ -559,13 +559,14 @@ impl CellLifecycle {
     /// alone, and bind the name in `B`. Idempotent: a repeat finds both done.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
         let old = self.logs.of(from)?.head(db_id(db)).await.map_err(log_error)?;
-        let Head::End { end, root: Some(root), successor: Some((pool, successor)), last_masking, .. } = old.head else {
+        old.head.verify_recorded().map_err(log_error)?;
+        let Head::End { end, root: Some(root), chain, sealed, successor: Some((pool, successor)), last_masking, .. } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
         };
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
         }
-        match self.own.adopt(db_id(db), root, end, last_masking).await {
+        match self.own.adopt(db_id(db), root, end, chain, sealed, last_masking).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }
@@ -636,7 +637,7 @@ impl CellLifecycle {
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
                     writer.fork_root(db, from, window).await?
                 }
-                Head::Cold { root, through, last_masking } => {
+                Head::Cold { root, through, last_masking, .. } => {
                     self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, from, window).await?
                 }
             }
@@ -906,7 +907,9 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
             AnomalyCategory::Forbidden
         }
         LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
-        LogError::FormatUnsupported | LogError::Corrupted => AnomalyCategory::Fault,
+        LogError::FormatUnsupported | LogError::Corrupted | LogError::ChainMismatch { .. } | LogError::InvalidFence => {
+            AnomalyCategory::Fault
+        }
         LogError::Unavailable => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))

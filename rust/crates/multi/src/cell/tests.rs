@@ -13,8 +13,8 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record,
-    SegmentId, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn,
+    Member, Next, Page, Predecessor, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -43,7 +43,7 @@ struct FakeWriter {
     version: HeadVersion,
     segment: SegmentRef,
     owed: Arc<Mutex<Vec<Owed>>>,
-    end: Mutex<Lsn>,
+    end: Mutex<(Lsn, Digest32)>,
     /// The history window, shared with the storage double (storage keeps it in the database's fold).
     window: Arc<Mutex<Duration>>,
     /// Each database's birth window, shared with the storage double.
@@ -73,18 +73,29 @@ struct Witness {
     beacons: std::sync::atomic::AtomicUsize,
 }
 
+impl FakeWriter {
+    /// Fences the writer's segment and takes the end and chain digest a quorum of its keepers signed.
+    async fn fenced(&self) -> Result<(Lsn, Digest32)> {
+        let certificate = self.log.fence(&self.segment).await.map_err(super::lifecycle::log_error)?;
+        match certificate.check(&self.segment) {
+            Ok((end, chain, true)) => Ok((end, chain)),
+            _ => Err(Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum")),
+        }
+    }
+}
+
 impl Writer for FakeWriter {
     fn stop(&self) -> Fut<'_, ()> { ok(()) }
 
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
-        Box::pin(async move { self.log.fence(&self.segment).await.map_err(super::lifecycle::log_error) })
+        Box::pin(async move { Ok(self.fenced().await?.0) })
     }
 
     fn needs_reseal(&self) -> bool { self.log.needs_reseal(self.segment.id) }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
-            let end = self.log.fence(&self.segment).await.map_err(super::lifecycle::log_error)?;
+            let end = self.fenced().await?;
             *self.end.lock() = end;
             Ok(self.owed.lock().clone())
         })
@@ -92,9 +103,10 @@ impl Writer for FakeWriter {
 
     fn seal_parked(&self) -> Fut<'_, Versioned> {
         Box::pin(async move {
-            let through = *self.end.lock();
+            let (through, chain) = *self.end.lock();
             let root = Bytes::from(format!("root@{}", through.0));
-            self.log.seal(self.db, self.version, Next::Cold { root, through, last_masking: Lsn(0) }).await.map_err(super::lifecycle::log_error)
+            self.log.seal(self.db, self.version, Next::Cold { root, through, chain, last_masking: Lsn(0) }).await
+                .map_err(super::lifecycle::log_error)
         })
     }
 
@@ -154,7 +166,7 @@ impl FakeStorage {
     fn writer(&self, db: Db, log: Arc<dyn Log>, won: &Versioned) -> Arc<dyn Writer> {
         let segment = won.head.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
-            log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
+            log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
         })
     }
@@ -240,8 +252,10 @@ impl Hooked {
 impl Log for Hooked {
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.head(db) }
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
-        self.inner.adopt(db, root, through, last_masking)
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+        -> BoxFuture<'_, LogResult<Versioned>>
+    {
+        self.inner.adopt(db, root, through, chain, sealed, last_masking)
     }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -270,7 +284,7 @@ impl Log for Hooked {
     fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
         self.inner.read(segment, from, max)
     }
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> { self.inner.fence(segment) }
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> { self.inner.fence(segment) }
     fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> { self.inner.trim(segment, through) }
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { self.inner.drop_segment(segment) }
 }
@@ -471,11 +485,12 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
 
     control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("move");
 
-    let Head::End { end, root: Some(root), successor: Some((to, successor)), lost: false, last_masking } = head(&x.log, db).await.head else {
+    let Head::End { end, root: Some(root), chain, sealed, successor: Some((to, successor)), lost: false, last_masking } = head(&x.log, db).await.head else {
         panic!("A's head is not End with a successor");
     };
     assert_eq!((to, successor), (pool_id(&b).expect("pool"), db_id(db)));
-    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, last_masking });
+    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, chain, sealed, last_masking },
+        "the adopted head carries the chain and fence certificate of the end it continues");
     assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
     assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
     assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));

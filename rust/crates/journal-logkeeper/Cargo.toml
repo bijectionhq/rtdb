@@ -13,7 +13,7 @@ journal-history.workspace = true
 rtdb-identity = { path = "../identity" }
 tokio = { workspace = true, optional = true }
 uuid.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "b14c9c1dee84e31ed30d7020a350510496211a5b", features = ["stream"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "fd41679986c23235163ea06b68c04c3dc760c28d", features = ["stream"] }
 
 [features]
 # Logkeeper's in-process keepers for RTDB tests, and its history checker.
@@ -24,7 +24,7 @@ dst = ["testing", "dep:tokio"]
 [dev-dependencies]
 journal-contract = { workspace = true, features = ["conformance", "serde"] }
 serde_json.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "b14c9c1dee84e31ed30d7020a350510496211a5b", features = ["testing"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "fd41679986c23235163ea06b68c04c3dc760c28d", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

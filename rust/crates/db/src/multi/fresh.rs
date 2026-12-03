@@ -153,11 +153,13 @@ mod tests {
     #[tokio::test]
     async fn a_fenced_segment_sends_the_reader_back_to_the_head() {
         let log = MemoryLog::default();
-        let (_, version) = awake(&log).await;
+        let (segment, version) = awake(&log).await;
         let handle = log.as_writer(KEY);
         let probe = FreshProbe::new(Arc::new(handle.clone()), db());
         assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
-        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), last_masking: Lsn(0) }).await.unwrap();
+        let chain = rtdb_stream_journal::log::chain_base(segment.id);
+        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) })
+            .await.unwrap();
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
     }
 }
