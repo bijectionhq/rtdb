@@ -4,7 +4,7 @@
 # `{cell, pool, role}` (P6).
 #
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
-# every pool. The registers (`head/`, `name/`, `member/`, `due/`, `route/`, `retire/`) and their per-role grants are
+# every pool. The registers (`head/`, `name/`, `member/`, `due/`, `route/`) and their per-role grants are
 # multi_registers.tf's; the keeper role is multi_keeper.tf's. This file grants the domain's `data/` and key home to
 # nodes and workers (IDEAL §9: "`data/` and the key home to the domain").
 #
@@ -12,26 +12,33 @@
 # collection, granted in its own `multi_node_disposal` policy. Nodes collect: the first node by `rank` of each pool
 # runs `collect` (rust/crates/multi/src/agent/collect.rs). Workers are denied every delete and never collect.
 #
-# The key home (rust/crates/keyhome: home.rs, keyring.rs, lineage.rs, custody.rs, epoch.rs, aws_kms.rs,
+# The key home (rust/crates/keyhome: home.rs, keyring.rs, lineage.rs, custody.rs, aws_kms.rs,
 # object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`multi_key_buckets`), each a
 # revisioned envelope. Every keyhome write is conditional: `If-None-Match: *` to create a name, `If-Match: <etag>` to
 # replace what was read. The primary bucket decides; the secondary follows by revision, create-only where it holds
-# nothing and If-Match over a lower revision. Nothing is deleted: a tombstone overwrites the key material and keeps the
-# name from being created again. A tombstone is itself a conditional write, If-Match over the object read, or
-# create-only for a name never written, so no grant here allows a blind PutObject. IAM cannot tell a tombstone from
-# any other If-Match write, so an If-Match grant on a prefix is also the right to retire every name under it.
+# nothing and If-Match over a lower revision. Retirement is a tombstone, which overwrites the key material and keeps
+# the name from being created again; the only deletes are a lineage key's destruction and a dropped segment's key. A
+# tombstone is itself a conditional write, If-Match over the object read, or create-only for a name never written, so
+# no grant here allows a blind PutObject. IAM cannot tell a tombstone from any other If-Match write, so an If-Match
+# grant on a prefix is also the right to retire every name under it.
 #   path under keys/<domain>/                    what                            writers and writes
 #   lineage/<lineage>                            a fork family's lineage key     node: create-only (database birth)
 #   lineage/<lineage>/custody/<origin>/<group>   custody group key               node: create-only; revoke If-Match
 #   keyrings/<lineage>/<keyring>                 a publication's keyring         node, worker: create-only, If-Match
 #                                                                                (successors, punctures, names; and
 #                                                                                retirement by tombstone, nodes)
-#   logkeeper/<pool>/epoch/<day>                 Logkeeper epoch key             node: create-only; keeper: create-only
-#                                                                                and forget (If-Match tombstone)
+#   seg/<segment>                                a Logkeeper segment's data key  node: create-only (the sealer, at
+#                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
+#                                                its pool's KEK                  delete (the dropper, when S drops)
+#   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
+#                                                                                the pool); read
 #   <incarnation>/<generation>                   token keys (BucketKeyService)   node: create-only
-# A lineage key and an epoch key are wrapped by `kms:Encrypt` on the domain key under the encryption context
+# A lineage key and a pool's KEK are wrapped by `kms:Encrypt` on the domain key under the encryption context
 # `{"domain": <domain>, "keyhome-context": <hex>}` (`AwsKms`), and opened by `kms:Decrypt`; every key a lineage key
-# seals (keyrings, custody group keys) is sealed and opened locally once the lineage key is unwrapped, with no KMS call.
+# seals (keyrings, custody group keys) is sealed and opened locally once the lineage key is unwrapped, and every
+# segment key is wrapped and unwrapped locally under the KEK, which each node unwraps once and caches: no KMS call
+# per segment. The KEK path `kek/<pool>` is this module's choice until the Logkeeper staging interface
+# (`journal_contract::next::log::ideal`) names one.
 # Lineage keys are unwrapped at most `L_KEY` (30 s) apart. A GetObject of a name never written must answer 404, which
 # S3 gives only to a caller with `s3:ListBucket`; keyhome reads 403 as "unavailable", never as "absent".
 # BucketKeyService (rust/crates/crypt/src/bucket.rs) still keeps each database's token keys, generation 1 under the
@@ -40,17 +47,19 @@
 # Who runs what (rust/crates/storage sealing/keyrings.rs, rust/crates/db domain/lineage_secrets.rs and
 # domain/collection.rs, rust/crates/server resources.rs):
 #   node      creates lineage keys, publishes keyrings (create, then name their objects by If-Match), punctures and
-#             retires them in collection, creates and revokes custody keys, creates its pool's epoch keys and seals
-#             journal records under them, creates token keys. kms:Encrypt and kms:Decrypt.
+#             retires them in collection, creates and revokes custody keys, creates token keys. As a Logkeeper
+#             writer it creates its pool's KEK (first node) and each segment's key, and seals payloads under it;
+#             as a reader it fetches segment keys; as the dropper (successor writer, parker or timer) it deletes a
+#             dropped segment's key. kms:Encrypt and kms:Decrypt.
 #   worker    `application::jobs`: compaction opens its inputs' keyrings and publishes its outputs' own keyring; the
 #             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
 #             key, so kms:Decrypt. A job's lineage key already exists (its database's writer created it before
 #             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
+#             Workers read no Logkeeper log (no `--keepers` or `--journal`), so they need no segment key or KEK.
 #   ingress   no domain storage and no keys.
+#   keeper    no keys and no key-home access (multi_keeper.tf): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
 # keys (`multi_key_buckets`, `multi_domain_keys`).
-#
-# Logkeeper epoch keys share this key home: the keeper role (multi_keeper.tf) is granted `logkeeper/*/epoch/*` alone.
 
 locals {
   multi_partition   = data.aws_partition.current.partition
@@ -62,7 +71,8 @@ locals {
     keyrings = "keyrings/*"
     lineage  = "lineage/*"
     custody  = "lineage/*/custody/*"
-    epoch    = "logkeeper/*/epoch/*"
+    segments = "seg/*"
+    kek      = "kek/*"
     # A token-key generation, `<incarnation>/<generation>`: the incarnation is 64 hex digits, which no key-home
     # directory name matches.
     tokens = "${join("", [for _ in range(64) : "?"])}/*"
@@ -164,15 +174,15 @@ locals {
       local.multi_data_write,
       local.multi_key_posture,
       local.multi_key_list,
-      # Every key object of the domain: lineage keys, keyrings, custody keys, epoch keys, token keys.
+      # Every key object of the domain: lineage keys, keyrings, custody keys, segment keys and KEKs, token keys.
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
-      # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, its pool's epoch
-      # key for the day, a token-key generation.
+      # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
+      # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
       {
         Sid       = "KeyObjectsCreateOnly"
         Effect    = "Allow"
         Action    = "s3:PutObject"
-        Resource  = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.epoch, local.multi_key_paths.tokens)
+        Resource  = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.segments, local.multi_key_paths.kek, local.multi_key_paths.tokens)
         Condition = local.multi_key_create_only
       },
       # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
@@ -181,7 +191,7 @@ locals {
       # Revoke a custody group: its key is overwritten by a tombstone, If-Match over the key read.
       { Sid = "CustodyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_key_paths.custody, Condition = local.multi_key_if_match },
       local.multi_key_describe,
-      # Encrypt: wrap a new lineage key, epoch key or token-key generation. Decrypt: unwrap them.
+      # Encrypt: wrap a new lineage key, pool KEK or token-key generation. Decrypt: unwrap them.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
@@ -243,10 +253,11 @@ resource "aws_iam_role_policy" "multi" {
 }
 
 # The node's removals: disposal of ended incarnations and the domain's collection, scoped to the domain's data
-# objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings, custody keys and
-# epoch keys by an If-Match tombstone, never a delete. The one key-bucket delete: disposing the last member of a fork
-# family destroys its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace
-# a live family's key). The key buckets are never versioned, replicated or locked (storage.tf), so the delete leaves
+# objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
+# by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family destroys
+# its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace a live family's
+# key); and the dropper of a Logkeeper segment S deletes its key `seg/<S>` before keepers drop its bytes (IDEAL
+# §0.1), which erases every copy of S. A KEK is never deleted. The key buckets are never versioned, replicated or locked (storage.tf), so the delete leaves
 # no readable copy. Everything below a lineage (`lineage/<lineage>/…`: custody keys and the create-only marker that
 # forbids re-creating a destroyed lineage) stays undeletable by an explicit deny.
 resource "aws_iam_role_policy" "multi_node_disposal" {
@@ -267,6 +278,12 @@ resource "aws_iam_role_policy" "multi_node_disposal" {
         Effect   = "Allow"
         Action   = "s3:DeleteObject"
         Resource = local.multi_key_paths.lineage
+      },
+      {
+        Sid      = "SegmentKeyDrop"
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = local.multi_key_paths.segments
       },
       {
         Sid      = "LineageChildrenNeverDeleted"

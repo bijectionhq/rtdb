@@ -28,10 +28,6 @@ variable "multi" {
       journal). Nodes also join `journal_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
-    - `keeper_retire_principals`: optional IAM principal ARNs (operator roles; give a role's ARN, not an assumed-role
-      session's) that may write keeper retirements, `retire/<cell>/<keeper>` in the registers bucket, and list and read
-      `keeper/<cell>/` and `retire/<cell>/`. The bucket
-      policy denies that write to every other principal; keepers only read it (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
     - `node_configuration_secret`: optional complete node YAML; keep its `domainStorage` section equal to the one
@@ -87,8 +83,7 @@ variable "multi" {
       segment_expiry_secs   = optional(number, 21600)
       anchor_parameter_arns = map(string)
     })
-    control_principals       = optional(list(string), [])
-    keeper_retire_principals = optional(list(string), [])
+    control_principals = optional(list(string), [])
     storage = object({
       domain              = string
       prefix              = optional(string)
@@ -169,13 +164,12 @@ variable "multi" {
     condition = var.multi == null || try(
       length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
       alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
-      alltrue([for principal in var.multi.keeper_retire_principals : can(regex("^arn:[a-z0-9-]+:iam::[0-9]{12}:.+$", principal))]) &&
       alltrue([for journal, arn in var.multi.logkeeper.anchor_parameter_arns :
         can(regex("^[0-9a-f]{1,32}$", journal)) && can(regex("^arn:[a-z0-9-]+:ssm:[a-z0-9-]+:[0-9]{12}:parameter/.+$", arn))
       ]),
       false
     )
-    error_message = "Supply the anchor parameter ARNs keyed by journal ID in hex, IAM ARNs in control_principals, and IAM (not STS) ARNs in keeper_retire_principals."
+    error_message = "Supply the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
   }
 
   validation {
