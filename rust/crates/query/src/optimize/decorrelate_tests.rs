@@ -1312,7 +1312,10 @@ fn join_reordering_keeps_volatile_predicates_at_their_original_cardinality() {
 #[test]
 fn relations_without_estimates_keep_the_written_order() {
     struct Unknown;
-    impl TableStatistics for Unknown { fn row_count(&mut self, _: &QualifiedTable) -> Result<Option<u64>> { Ok(None) } }
+    impl TableStatistics for Unknown {
+        fn row_count(&mut self, _: &QualifiedTable) -> Result<Option<u64>> { Ok(None) }
+        fn distinct_values(&mut self, _: &QualifiedTable, _: &str) -> Result<Option<u64>> { Ok(None) }
+    }
     let [a, b, c] = [0, 1, 2].map(|id| integer(id, &format!("c{id}")));
     let scan = |field: &Field| {
         use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};

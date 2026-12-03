@@ -33,22 +33,28 @@ fn decorrelates() -> bool { DECORRELATES.with(std::cell::Cell::get) }
 #[cfg(not(test))]
 fn decorrelates() -> bool { true }
 
-/// The row counts of the tables a plan scans, which order its joins.
+/// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
 pub(crate) trait TableStatistics {
     /// The rows `table` holds, or `None` where nothing is known of it.
     fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>>;
+    /// The distinct values `column` of `table` holds, from its column sketches, or `None` where no sketch covers it.
+    fn distinct_values(&mut self, table: &QualifiedTable, column: &str) -> Result<Option<u64>>;
 }
 
 #[derive(Default)]
-pub(crate) struct JoinStatistics(BTreeMap<QualifiedTable, Option<u64>>);
+pub(crate) struct JoinStatistics {
+    counts: BTreeMap<QualifiedTable, Option<u64>>,
+    distinct: BTreeMap<(QualifiedTable, String), Option<u64>>,
+}
 
 impl JoinStatistics {
     pub(crate) fn into_recorded(self) -> Option<Arc<Self>> {
-        (!self.0.is_empty()).then(|| Arc::new(self))
+        (!self.counts.is_empty() || !self.distinct.is_empty()).then(|| Arc::new(self))
     }
 
     pub(crate) fn matches(&self, catalog: &CatalogSnapshot) -> bool {
-        self.0.iter().all(|(table, count)| table_rows(catalog, table) == *count)
+        self.counts.iter().all(|(table, count)| table_rows(catalog, table) == *count)
+            && self.distinct.iter().all(|((table, column), values)| table_distinct(catalog, table, column) == *values)
     }
 }
 
@@ -60,18 +66,84 @@ pub(crate) struct RecordStatistics<'a> {
 
 impl TableStatistics for RecordStatistics<'_> {
     fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>> {
-        if let Some(count) = self.counts.0.get(table) {
+        if let Some(count) = self.counts.counts.get(table) {
             return Ok(*count);
         }
+        self.reserve(table, "")?;
+        let count = table_rows(self.catalog, table);
+        self.counts.counts.insert(table.clone(), count);
+        Ok(count)
+    }
+
+    fn distinct_values(&mut self, table: &QualifiedTable, column: &str) -> Result<Option<u64>> {
+        let key = (table.clone(), column.to_owned());
+        if let Some(values) = self.counts.distinct.get(&key) {
+            return Ok(*values);
+        }
+        self.reserve(table, column)?;
+        let values = table_distinct(self.catalog, table, column);
+        self.counts.distinct.insert(key, values);
+        Ok(values)
+    }
+}
+
+impl RecordStatistics<'_> {
+    fn reserve(&mut self, table: &QualifiedTable, column: &str) -> Result<()> {
         let bytes = self.reservation.bytes().checked_add(1024)
             .and_then(|bytes| bytes.checked_add(table.database.len()))
             .and_then(|bytes| bytes.checked_add(table.table.schema.len()))
             .and_then(|bytes| bytes.checked_add(table.table.table.len()))
+            .and_then(|bytes| bytes.checked_add(column.len()))
             .ok_or_else(|| crate::invalid("plan-size", "Join statistics size exceeds addressable memory"))?;
-        self.reservation.grow_to(bytes)?;
-        let count = table_rows(self.catalog, table);
-        self.counts.0.insert(table.clone(), count);
-        Ok(count)
+        self.reservation.grow_to(bytes)
+    }
+}
+
+/// The distinct values of `column` across the partitions' column sketches, at most the table's rows. `None` where a
+/// partition holding flushed rows of the table has no sketch of the column, as after an erase, which drops them.
+/// Live rows are not sketched, so this counts the flushed rows' values.
+pub(crate) fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Option<u64> {
+    let mut combined: Option<Vec<u8>> = None;
+    for partition in &catalog.database(&table.database).ok()?.partitions {
+        let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
+        if meta.row_count == 0 { continue; }
+        let sketch = meta.hlls.get(column)?;
+        combined = Some(match combined {
+            Some(held) => rtdb_format::hll::combine(&held, sketch).ok()?,
+            None => sketch.clone(),
+        });
+    }
+    let estimate = rtdb_format::hll::Hll::from_bytes(combined?).ok()?.estimate();
+    let rows = table_rows(catalog, table)?;
+    Some((estimate.round() as u64).clamp(1, rows.max(1)))
+}
+
+/// The scanned table and column `id` of `relation` reads unchanged, through the operators that pass a column through.
+fn column_origin(relation: &Relation, id: ColumnId) -> Option<(&QualifiedTable, &str)> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
+        RelationNode::Scan(scan) => scan.columns.iter().find(|field| field.id == id).map(|field| (&scan.table.name, field.name.as_str())),
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+            let named = expressions.iter().find(|named| named.field.id == id)?;
+            let Expr::Column { id: inner, .. } = &named.expr else { return None };
+            column_origin(input, *inner)
+        }
+        RelationNode::Extend { input, .. } | RelationNode::Filter { input, .. } | RelationNode::Sort { input, .. }
+        | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
+        | RelationNode::Ordinality { input, .. } | RelationNode::Window { input, .. } =>
+            input.schema().get(id).and_then(|_| column_origin(input, id)),
+        RelationNode::Join { left, right, .. } =>
+            if left.schema().get(id).is_some() { column_origin(left, id) } else { column_origin(right, id) },
+        RelationNode::Let { body, .. } => column_origin(body, id),
+        RelationNode::Reference { binding } => column_origin(&binding.relation, id),
+        _ => None,
+    })
+}
+
+/// The distinct values of column `id` of `relation`, where it is a scanned column with a sketch.
+fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
+    match column_origin(relation, id) {
+        Some((table, column)) => statistics.distinct_values(table, column),
+        None => Ok(None),
     }
 }
 
@@ -109,9 +181,10 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
         RelationNode::Scan(scan) => {
             let table = statistics.row_count(&scan.table.name)?;
-            let rows = scan.predicates.iter().fold(table, |rows, predicate| {
-                smaller_estimate(rows, filtered_rows(table, predicate))
-            });
+            let mut rows = table;
+            for predicate in &scan.predicates {
+                rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);
+            }
             Ok(if scan.iids.as_ref().is_some_and(BTreeSet::is_empty) { Some(0) } else { rows })
         }
         RelationNode::Values { rows } => Ok(Some(rows.len() as u64)),
@@ -122,17 +195,40 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
         RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. }
         | RelationNode::Sort { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::Window { input, .. }
         | RelationNode::Distinct { input } => estimated_rows(input, statistics),
-        RelationNode::Filter { input, predicate } => Ok(filtered_rows(estimated_rows(input, statistics)?, predicate)),
+        RelationNode::Filter { input, predicate } => {
+            let rows = estimated_rows(input, statistics)?;
+            filtered_rows(rows, predicate, &mut |id| column_distinct(input, id, statistics))
+        }
         RelationNode::Limit { input, fetch, .. } | RelationNode::SortLimit { input, fetch, .. } =>
             Ok(smaller_estimate(estimated_rows(input, statistics)?, literal_fetch(fetch.as_ref()))),
         RelationNode::Aggregate { groups, .. } if groups.is_empty() => Ok(Some(1)),
-        RelationNode::Aggregate { input, .. } => estimated_rows(input, statistics),
+        RelationNode::Aggregate { input, groups, .. } => {
+            let rows = estimated_rows(input, statistics)?;
+            let mut groups_at_most = Some(1u64);
+            for group in groups {
+                let values = match &group.expr {
+                    Expr::Column { id, .. } => column_distinct(input, *id, statistics)?,
+                    _ => None,
+                };
+                groups_at_most = groups_at_most.zip(values).map(|(product, values)| product.saturating_mul(values));
+            }
+            Ok(smaller_estimate(rows, groups_at_most))
+        }
         RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } => {
             let left_rows = estimated_rows(left, statistics)?;
             let right_rows = estimated_rows(right, statistics)?;
             let equijoin = condition.as_ref().is_some_and(|expr| direct_equijoin(expr, left.schema(), right.schema()));
+            let key_values = match condition.as_ref().and_then(direct_join_columns) {
+                Some((a, b)) if equijoin => {
+                    let (left_key, right_key) = if left.schema().get(a).is_some() { (a, b) } else { (b, a) };
+                    let left_values = column_distinct(left, left_key, statistics)?;
+                    let right_values = column_distinct(right, right_key, statistics)?;
+                    left_values.max(right_values)
+                }
+                _ => None,
+            };
             Ok(literal_equijoin_rows(left, right, condition.as_ref())
-                .or_else(|| joined_rows(left_rows, right_rows, equijoin)))
+                .or_else(|| joined_rows(left_rows, right_rows, equijoin, key_values)))
         }
         RelationNode::Let { body, .. } => estimated_rows(body, statistics),
         RelationNode::Reference { binding } => estimated_rows(&binding.relation, statistics),
@@ -153,21 +249,26 @@ fn smaller_estimate(first: Option<u64>, second: Option<u64>) -> Option<u64> {
     }
 }
 
-fn filtered_rows(rows: Option<u64>, predicate: &Expr) -> Option<u64> {
+/// `rows` filtered by `predicate`: an equality with a constant keeps a row per one of the column's `distinct` values,
+/// where its sketch gives them. A conjunction is discounted by its strongest term.
+fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>) -> Result<Option<u64>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match predicate {
-        Expr::Literal(Value::Bool(false) | Value::Null) => Some(0),
+        Expr::Literal(Value::Bool(false) | Value::Null) => Ok(Some(0)),
         Expr::Binary { op: BinaryOp::And, left, right } =>
-            smaller_estimate(filtered_rows(rows, left), filtered_rows(rows, right)),
+            Ok(smaller_estimate(filtered_rows(rows, left, distinct)?, filtered_rows(rows, right, distinct)?)),
         Expr::Binary { op, left, right } if column_constant(left, right) || column_constant(right, left) => {
-            // Without column distributions, discount a conjunction by its strongest term.
+            let column = match (left.as_ref(), right.as_ref()) {
+                (Expr::Column { id, .. }, _) | (_, Expr::Column { id, .. }) => Some(*id),
+                _ => None,
+            };
             let divisor = match op {
-                BinaryOp::Eq => 4,
+                BinaryOp::Eq => match column { Some(id) => distinct(id)?.unwrap_or(4), None => 4 },
                 BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => 2,
                 _ => 1,
             };
-            rows.map(|rows| rows.div_ceil(divisor))
+            Ok(rows.map(|rows| rows.div_ceil(divisor.max(1))))
         }
-        _ => rows,
+        _ => Ok(rows),
     })
 }
 
@@ -201,11 +302,15 @@ fn direct_join_key(data_type: &LogicalType) -> bool {
         | ScalarType::F32 | ScalarType::F64 | ScalarType::Bool | ScalarType::Utf8 | ScalarType::Uuid))
 }
 
-fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool) -> Option<u64> {
+/// An equality join of inputs whose key has `key_values` distinct values, the larger side's, matches each row of one
+/// input with `rows / key_values` of the other; without a sketch of either key it holds the larger input's rows.
+fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool, key_values: Option<u64>) -> Option<u64> {
     match (left, right) {
         (Some(0), _) | (_, Some(0)) => Some(0),
-        // Use the larger input as the equality-join estimate when distinct counts are unavailable.
-        (Some(left), Some(right)) if equijoin => Some(left.max(right)),
+        (Some(left), Some(right)) if equijoin => Some(match key_values {
+            Some(values) => left.saturating_mul(right).div_ceil(values.max(1)),
+            None => left.max(right),
+        }),
         (Some(left), Some(right)) => Some(left.saturating_mul(right)),
         _ => None,
     }
@@ -987,12 +1092,21 @@ impl JoinInput {
         (self.rows.is_none(), self.rows.unwrap_or_default())
     }
 
-    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, estimate: bool) -> Result<Self> {
+    /// `statistics` is present where the run is ordered by estimates, and gives the join key's distinct values.
+    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: Option<&mut dyn TableStatistics>) -> Result<Self> {
+        let estimate = statistics.is_some();
         let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, self.plan.schema(), other.plan.schema()));
         let build_left = !direct || self.rank() <= other.rank();
         let (build_rows, probe_rows) = if build_left { (self.rows, other.rows) } else { (other.rows, self.rows) };
         let literal_rows = if direct { literal_equijoin_rows(&self.plan, &other.plan, condition.as_ref()) } else { None };
-        let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct));
+        let key_values = match (statistics, condition.as_ref().and_then(direct_join_columns)) {
+            (Some(statistics), Some((a, b))) if direct => {
+                let (own, others) = if self.plan.schema().get(a).is_some() { (a, b) } else { (b, a) };
+                column_distinct(&self.plan, own, statistics)?.max(column_distinct(&other.plan, others, statistics)?)
+            }
+            _ => None,
+        };
+        let rows = literal_rows.or_else(|| joined_rows(self.rows, other.rows, direct, key_values));
         let mut plan = Relation::join(self.plan, other.plan, kind, condition)?;
         if estimate && kind == JoinKind::Inner {
             let reason = match (build_rows, probe_rows) {
@@ -1023,7 +1137,7 @@ fn has_volatile_input(relation: &Relation) -> bool {
 }
 
 /// Greedily joins connected inputs in stable rank order, then crosses the disconnected groups.
-fn reorder_by(relation: Arc<Relation>, statistics: Option<&mut dyn TableStatistics>) -> Result<Arc<Relation>> {
+fn reorder_by(relation: Arc<Relation>, mut statistics: Option<&mut dyn TableStatistics>) -> Result<Arc<Relation>> {
     fn flatten(relation: &Arc<Relation>, leaves: &mut Vec<Arc<Relation>>, conditions: &mut Vec<Expr>) {
         stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
             RelationNode::Join { left, right, condition, .. } if reorderable_join(relation) => {
@@ -1041,7 +1155,7 @@ fn reorder_by(relation: Arc<Relation>, statistics: Option<&mut dyn TableStatisti
     let (mut leaves, mut conditions) = (Vec::new(), Vec::new());
     flatten(&relation, &mut leaves, &mut conditions);
     let estimate = statistics.is_some();
-    let mut inputs = match statistics {
+    let mut inputs = match statistics.as_deref_mut() {
         None => {
             if leaves.len() < 3 { return Ok(relation); }
             leaves.into_iter().map(|plan| JoinInput { plan, rows: None }).collect::<Vec<_>>()
@@ -1082,19 +1196,19 @@ fn reorder_by(relation: Arc<Relation>, statistics: Option<&mut dyn TableStatisti
             let (used, kept): (Vec<_>, Vec<_>) = conditions.into_iter().partition(|(columns, _)| !columns.is_empty() && columns.is_subset(&joined));
             conditions = kept;
             let condition = used.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
-            plan = plan.join(candidate, JoinKind::Inner, condition, estimate)?;
+            plan = plan.join(candidate, JoinKind::Inner, condition, statistics.as_deref_mut())?;
         }
         groups.push(plan);
     }
     let last = groups.pop().expect("a join has relations");
     let mut groups = groups.into_iter();
     let crossed = match groups.next() {
-        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, estimate))?),
+        Some(first) => Some(groups.try_fold(first, |left, right| left.join(right, JoinKind::Cross, None, statistics.as_deref_mut()))?),
         None => None,
     };
     let condition = conditions.into_iter().map(|(_, condition)| condition).reduce(|first, second| Expr::binary(BinaryOp::And, first, second));
     let reordered = match crossed {
-        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, estimate)?.plan,
+        Some(crossed) => crossed.join(last, if condition.is_some() { JoinKind::Inner } else { JoinKind::Cross }, condition, statistics.as_deref_mut())?.plan,
         None => match condition { Some(condition) => Arc::new(last.plan.filter(condition)?), None => last.plan },
     };
     if reordered.schema().fields().iter().map(|field| field.id).eq(relation.schema().fields().iter().map(|field| field.id)) { return Ok(reordered); }
@@ -1215,6 +1329,19 @@ mod tests {
         fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>> {
             Ok(self.0.get(table.table.table.as_str()).copied())
         }
+        fn distinct_values(&mut self, _: &QualifiedTable, _: &str) -> Result<Option<u64>> { Ok(None) }
+    }
+
+    /// Row counts, with each table's every column holding `distinct` values.
+    struct Sketched { rows: BTreeMap<&'static str, u64>, distinct: BTreeMap<&'static str, u64> }
+
+    impl TableStatistics for Sketched {
+        fn row_count(&mut self, table: &QualifiedTable) -> Result<Option<u64>> {
+            Ok(self.rows.get(table.table.table.as_str()).copied())
+        }
+        fn distinct_values(&mut self, table: &QualifiedTable, _: &str) -> Result<Option<u64>> {
+            Ok(self.distinct.get(table.table.table.as_str()).copied())
+        }
     }
 
     fn named_scan(name: &str, field: &Field) -> Arc<Relation> {
@@ -1259,6 +1386,18 @@ mod tests {
     }
 
     #[test]
+    fn a_sketched_column_sizes_equality_filters_and_equijoins_by_its_distinct_values() {
+        let [a, b] = [0, 1].map(field);
+        let mut sketched = Sketched { rows: BTreeMap::from([("a", 100), ("b", 20)]), distinct: BTreeMap::from([("a", 50), ("b", 5)]) };
+        let filtered = named_scan("a", &a).filter(equals(&a, 7)).unwrap();
+        assert_eq!(estimated_rows(&filtered, &mut sketched).unwrap(), Some(2), "one of the column's 50 values keeps 100 / 50 rows");
+        let join = equijoin(named_scan("a", &a), named_scan("b", &b), &a, &b);
+        assert_eq!(estimated_rows(&join, &mut sketched).unwrap(), Some(40), "each of 100 rows matches 20 / 50 of the other side");
+        let unsketched = estimated_rows(&join, &mut TableCounts(BTreeMap::from([("a", 100), ("b", 20)]))).unwrap();
+        assert_eq!(unsketched, Some(100), "without a sketch the join holds the larger input's rows");
+    }
+
+    #[test]
     fn zero_and_bounded_unknown_inputs_rank_ahead_of_unbounded_unknown_inputs() {
         let [a, b] = [0, 1].map(field);
         for fetch in [0, 3] {
@@ -1274,8 +1413,8 @@ mod tests {
             }));
         }
         assert_eq!(partition_rows([(None, 0), (Some(0), 0)]), Some(0));
-        assert_eq!(joined_rows(Some(0), None, true), Some(0));
-        assert_eq!(joined_rows(Some(u64::MAX), Some(2), false), Some(u64::MAX));
+        assert_eq!(joined_rows(Some(0), None, true, None), Some(0));
+        assert_eq!(joined_rows(Some(u64::MAX), Some(2), false, None), Some(u64::MAX));
     }
 
     #[test]
