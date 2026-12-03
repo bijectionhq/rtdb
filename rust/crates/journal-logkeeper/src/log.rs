@@ -259,6 +259,9 @@ pub enum LogError {
     /// A root basis does not admit the `through` and chain a root claims: `Empty` off zero, a re-root that folds no
     /// leaf or a count of leaves other than the positions it moves, or a chain other than the fold.
     InvalidBasis,
+    ForkParent,
+    RootUnavailable,
+    ChainTooLong { links: u32, max: u32 },
     /// `End{lost}` without evidence, evidence without `lost`, evidence that does not cover a lost quorum, or a loss
     /// declared of a head that is not `Hot`.
     UnprovenLoss,

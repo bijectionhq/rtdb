@@ -213,7 +213,7 @@ fn versioned(value: contract::Versioned<contract::Head>) -> Versioned {
 
 fn next(next: Next) -> contract::Next {
     match next {
-        Next::Hot { writer } => contract::Next::Hot { writer: writer.0 },
+        Next::Hot { writer } => contract::Next::Hot { writer: writer.0, checkpoint: None },
         Next::Cold { root, through, chain, leaves, last_masking } => {
             contract::Next::Cold { root, through, chain, leaves, last_masking }
         }
@@ -222,6 +222,7 @@ fn next(next: Next) -> contract::Next {
             successor: successor.map(|(pool, db)| (pool, contract::DbId(db.0.as_u128()))),
             lost,
             evidence,
+            durable: None,
         },
     }
 }
@@ -273,6 +274,9 @@ pub(crate) fn error(error: contract::LogError) -> LogError {
         E::ChainMismatch { chain } => LogError::ChainMismatch { chain },
         E::InvalidFence => LogError::InvalidFence,
         E::InvalidBasis => LogError::InvalidBasis,
+        E::ForkParent => LogError::ForkParent,
+        E::RootUnavailable => LogError::RootUnavailable,
+        E::ChainTooLong { links, max } => LogError::ChainTooLong { links, max },
         E::Punctured => LogError::Punctured,
         E::Busy => LogError::Busy,
         E::Unavailable => LogError::Unavailable,

@@ -395,7 +395,7 @@ impl MemoryLogHandle {
                             certificate.admits(&sealed, end, &chain, false, identities.as_ref()).map_err(logkeeper::error)?;
                             let predecessor = Predecessor::Segment {
                                 id: *segment, base: genesis.base, end, members: genesis.members.clone(), chain, seal: fenced.seal(),
-                                fence: certificate.clone(),
+                                fence: certificate.clone(), checkpoint: None,
                             };
                             let basis = RootBasis::sealed(&sealed, end, certificate);
                             (end.0, fenced.last_masking(&fenced.records), chain, basis, predecessor, true)
@@ -406,7 +406,7 @@ impl MemoryLogHandle {
                             let certificate = FenceCertificate {
                                 replies: fenced.certificate(&identities, fenced.genesis.members.len(), at_ms)?.replies.split_off(survivor),
                             };
-                            let basis = RootBasis::lost(&sealed, certificate, evidence);
+                            let basis = RootBasis::lost(&sealed, certificate, evidence, None);
                             (genesis.floor().0, genesis.masking_base.0, chain_base(genesis.id()), basis, Predecessor::Empty, true)
                         }
                         (Err(error), _) => return Err(error),

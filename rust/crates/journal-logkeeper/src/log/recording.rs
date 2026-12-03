@@ -250,6 +250,9 @@ fn error(error: &LogError) -> contract::LogError {
         LogError::ChainMismatch { chain } => E::ChainMismatch { chain: *chain },
         LogError::InvalidFence => E::InvalidFence,
         LogError::InvalidBasis => E::InvalidBasis,
+        LogError::ForkParent => E::ForkParent,
+        LogError::RootUnavailable => E::RootUnavailable,
+        LogError::ChainTooLong { links, max } => E::ChainTooLong { links: *links, max: *max },
         LogError::Punctured => E::Punctured,
         LogError::Busy => E::Busy,
         LogError::Unavailable => E::Unavailable,
@@ -269,6 +272,15 @@ mod tests {
     fn the_recorder_preserves_root_basis_and_loss_refusals() {
         assert_eq!(error(&LogError::InvalidBasis), contract::LogError::InvalidBasis);
         assert_eq!(error(&LogError::NotLost), contract::LogError::NotLost);
+    }
+
+    #[test]
+    fn the_adapter_and_recorder_preserve_fork_refusals() {
+        use contract::LogError as E;
+
+        for refusal in [E::ForkParent, E::RootUnavailable, E::ChainTooLong { links: 17, max: 16 }] {
+            assert_eq!(error(&super::super::logkeeper::error(refusal.clone())), refusal);
+        }
     }
 
     #[tokio::test]

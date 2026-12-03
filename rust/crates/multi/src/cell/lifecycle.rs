@@ -1100,7 +1100,7 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
     }
     let category = match &error {
         LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
-        | LogError::Needed { .. } | LogError::NotLost => AnomalyCategory::Conflict,
+        | LogError::Needed { .. } | LogError::NotLost | LogError::ChainTooLong { .. } => AnomalyCategory::Conflict,
         LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
         LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } | LogError::Punctured => AnomalyCategory::NotFound,
         LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {
@@ -1108,10 +1108,10 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
         }
         LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
         LogError::FormatUnsupported | LogError::Corrupted | LogError::ChainMismatch { .. } | LogError::InvalidFence
-        | LogError::InvalidBasis => {
+        | LogError::InvalidBasis | LogError::ForkParent => {
             AnomalyCategory::Fault
         }
-        LogError::Unavailable => AnomalyCategory::Unavailable,
+        LogError::Unavailable | LogError::RootUnavailable => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))
 }
