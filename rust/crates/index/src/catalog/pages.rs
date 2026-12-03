@@ -14,7 +14,7 @@ use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
     Anomaly, Iid, Result, TableRef, Timestamp,
@@ -50,6 +50,43 @@ pub struct CatalogDelta {
 impl CatalogDelta {
     /// The reference an `Announce` names as its root.
     pub fn root(&self) -> Option<ObjectRef> { self.pages.last().map(|(name, _)| ObjectRef { name: *name, digest: self.top }) }
+
+    /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
+    pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<Edge>>> {
+        let Some(root) = self.root() else { return Ok(BTreeMap::new()) };
+        let pages: BTreeMap<_, _> = self.pages.iter().map(|(name, bytes)| (*name, bytes)).collect();
+        if pages.len() != self.pages.len() {
+            return Err(corrupt("A catalog delta repeats a page name"));
+        }
+        let top: TopPage = delta_page(&pages, PageRef { name: root.name, digest: root.digest })?
+            .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
+        let mut edges = BTreeMap::new();
+        let tables: Vec<_> = top.tables.into_iter().map(|table| table.page.into_ref()).collect();
+        let meta_pages = match top.fold_meta {
+            TopMeta::Inline(_) => Vec::new(),
+            TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
+        };
+        let root_children = tables.iter().chain(&meta_pages).copied().map(PageRef::edge).collect();
+        edges.insert(root.name, root_children);
+        for page in meta_pages {
+            if delta_page::<MetaPage>(&pages, page)?.is_some() {
+                edges.insert(page.name, Vec::new());
+            }
+        }
+        for table in tables {
+            let Some(page): Option<TablePage> = delta_page(&pages, table)? else { continue };
+            let leaves: Vec<_> = page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect();
+            edges.insert(table.name, leaves.iter().copied().map(PageRef::edge).collect());
+            for leaf in leaves {
+                let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
+                edges.insert(leaf.name, page.life_edges()?);
+            }
+        }
+        if edges.len() != pages.len() {
+            return Err(corrupt("A catalog delta contains a page outside its root"));
+        }
+        Ok(edges)
+    }
 }
 
 /// Fold metadata the top page carries beside the per-table catalog, and which `σ_cat` binds.
@@ -93,6 +130,12 @@ const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PageRef { name: ObjectName, digest: Digest }
+
+impl PageRef {
+    fn edge(self) -> Edge {
+        Edge { name: Name::Obj(self.name), digest: self.digest }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Scalars {
@@ -577,6 +620,26 @@ struct LeafPage {
 }
 
 impl LeafPage {
+    fn life_edges(&self) -> Result<Vec<Edge>> {
+        let mut edges = BTreeMap::new();
+        for body in &self.live {
+            let descriptor = publication::File::decode_descriptor_body(body)?;
+            for object in [descriptor.data.as_ref(), descriptor.metadata.as_ref()].into_iter()
+                .chain(descriptor.artefacts.iter().map(|file| file.object.as_ref()))
+            {
+                let object = object.ok_or_else(|| corrupt("A live catalog descriptor lacks an object"))?;
+                let name: ObjectName = object.name.clone()
+                    .ok_or_else(|| corrupt("A live catalog object lacks its name"))?.try_into()?;
+                let digest: Digest = object.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())
+                    .ok_or_else(|| corrupt("A live catalog object lacks its full digest"))?;
+                if edges.insert(name, digest).is_some_and(|existing| existing != digest) {
+                    return Err(corrupt("One catalog object has conflicting digests"));
+                }
+            }
+        }
+        Ok(edges.into_iter().map(|(name, digest)| Edge { name: Name::Obj(name), digest }).collect())
+    }
+
     fn of(leaf: &Leaf) -> Self {
         Self {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
@@ -600,6 +663,17 @@ impl LeafPage {
         }
         Ok(leaf)
     }
+}
+
+fn delta_page<T: for<'de> Deserialize<'de>>(
+    pages: &BTreeMap<ObjectName, &Bytes>,
+    page: PageRef,
+) -> Result<Option<T>> {
+    let Some(bytes) = pages.get(&page.name) else { return Ok(None) };
+    if sha256(bytes) != page.digest {
+        return Err(corrupt("A catalog delta page does not match its parent digest"));
+    }
+    decode(bytes).map(Some)
 }
 
 async fn fetch(store: &Arc<dyn ObjectStore>, page: PageRef) -> Result<Bytes> {
@@ -691,6 +765,58 @@ mod tests {
         );
         assert!(Arc::ptr_eq(&cache.table(&original).unwrap(), &body));
         assert!(cache.table(&other).is_none());
+    }
+
+    #[tokio::test]
+    async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let publish = |sequence: u64, base: Pos, tail, inputs| {
+            let mut file = l0(sequence);
+            let metadata = output(sequence + 1_000);
+            file.metadata = Some(publication::PhysicalObject {
+                name: Some(metadata.name.into()),
+                sha256: Some(metadata.digest.to_vec()),
+                length: Some(32),
+                version: None,
+            });
+            let publication = Publication {
+                table: table(), base, inputs, tail, outputs: vec![output(sequence)],
+                drop_markers_below: None, absorbs_erase: None,
+            };
+            CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![file]).unwrap())
+        };
+        let first = empty.step(Pos(2), &publish(100, Pos(1), Some((Pos(0), Pos(1))), vec![])).unwrap();
+        let replaced = first.step(Pos(3), &publish(101, Pos(2), None, vec![output(100).name])).unwrap();
+        for (delta, sequence) in [
+            (first.write_delta(&empty, Pos(1)).unwrap(), 100),
+            (replaced.write_delta(&first, Pos(2)).unwrap(), 101),
+        ] {
+            let root = delta.root().unwrap();
+            let graph = delta.life_edges().unwrap();
+            let Name::Obj(table) = &graph[&root.name][0].name else { unreachable!() };
+            let Name::Obj(leaf) = &graph[table][0].name else { unreachable!() };
+            assert_eq!(graph[leaf], [
+                PageRef { name: output(sequence).name, digest: output(sequence).digest }.edge(),
+                PageRef { name: output(sequence + 1_000).name, digest: output(sequence + 1_000).digest }.edge(),
+            ]);
+        }
+    }
+
+    #[test]
+    fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(0));
+        let catalog = empty.with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
+        let first = catalog.write_delta(&empty, Pos(1)).unwrap();
+        let second = catalog.write_delta(&catalog, Pos(2)).unwrap();
+        let first_edges = first.life_edges().unwrap();
+        let second_edges = second.life_edges().unwrap();
+        let children = &first_edges[&first.root().unwrap().name];
+        assert!(!children.is_empty());
+        assert_eq!(&second_edges[&second.root().unwrap().name], children);
+        assert_eq!(first_edges.len(), 1 + children.len());
+        assert_eq!(second_edges.len(), 1);
     }
 
     #[tokio::test]
