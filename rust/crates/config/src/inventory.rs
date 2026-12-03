@@ -86,7 +86,7 @@ fn walk(value: &Yaml, shape: Shape, path: &str, report: &mut QualificationReport
                     "credentials" => Shape::Fields(&["accessKey", "secretKey"]),
                     "server" => Shape::Fields(&["host", "port", "readOnlyPort", "numThreads", "ssl"]),
                     "ssl" => Shape::Fields(&["keyStore", "keyStorePassword"]),
-                    "flightSql" => Shape::Fields(&["host", "port", "transactionIdleTimeout", "preparedStatementIdleTimeout", "sessionIdleTimeout", "sessionUnclaimedTimeout"]),
+                    "flightSql" => Shape::Fields(&["host", "port", "transactionIdleTimeout", "preparedStatementIdleTimeout", "sessionIdleTimeout", "sessionUnclaimedTimeout", "pageTokenTtl"]),
                     "healthz" => Shape::Fields(&["host", "port"]),
                     "memoryCache" => Shape::Fields(&["maxSizeBytes", "maxSizeRatio"]),
                     "diskCache" => Shape::Fields(&["path", "maxSizeBytes", "maxSizeRatio"]),

@@ -140,6 +140,7 @@ pub struct FlightConfig {
     pub prepared_statement_idle_timeout: Duration,
     pub session_idle_timeout: Duration,
     pub session_unclaimed_timeout: Duration,
+    pub page_token_ttl: Duration,
     pub sweep_interval: Duration,
     pub maximum_message_bytes: usize,
     /// Serve only `rtdb.store.v1` and `rtdb.admin.v1` of the v1 surface: the
@@ -168,7 +169,7 @@ pub struct FlightConfig {
 }
 impl Default for FlightConfig {
     fn default() -> Self {
-        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, store_only: false, custody_providers: Default::default(), maximum_concurrent_calls: 256, playground: false, forwarded_peer: None, exact_replicas: None,
+        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), page_token_ttl: Duration::from_secs(900), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, store_only: false, custody_providers: Default::default(), maximum_concurrent_calls: 256, playground: false, forwarded_peer: None, exact_replicas: None,
             #[cfg(feature = "multi")]
             timed_store_writer: None,
             #[cfg(feature = "multi")]
@@ -189,7 +190,7 @@ impl FlightConfig {
         if standalone_custody_owner.is_none() && self.custody_providers.values().any(|route| route.owner().is_none()) {
             return Err(Anomaly::incorrect("rtdb.flight-sql/custody-provider", "Custody providers require the installed owner on the original Flight listener"));
         }
-        if [self.transaction_idle_timeout, self.prepared_statement_idle_timeout, self.session_idle_timeout, self.session_unclaimed_timeout, self.sweep_interval].iter().any(Duration::is_zero) || self.maximum_message_bytes == 0 || self.maximum_concurrent_calls == 0 {
+        if [self.transaction_idle_timeout, self.prepared_statement_idle_timeout, self.session_idle_timeout, self.session_unclaimed_timeout, self.page_token_ttl, self.sweep_interval].iter().any(Duration::is_zero) || self.maximum_message_bytes == 0 || self.maximum_concurrent_calls == 0 {
             return Err(Anomaly::incorrect("rtdb.flight-sql/configuration", "Flight timeouts and transport limits must be positive"));
         }
         #[cfg(feature = "multi")]

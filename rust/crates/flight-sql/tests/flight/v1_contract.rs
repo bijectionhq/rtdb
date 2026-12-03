@@ -1927,6 +1927,34 @@ fn ints(batches: &[RecordBatch]) -> Vec<i64> {
 }
 
 #[tokio::test]
+async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
+    let running = Running::start(None, FlightConfig::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
+    let mut request = input("SELECT _id FROM pagettl ORDER BY _id");
+    request.page = Some(v1::Page { limit: 1, after: vec![] });
+    let (rows, first) = query(&mut client, request.clone()).await;
+    assert_eq!(ints(&rows), [1]);
+    let mut continuation = request.clone();
+    continuation.page.as_mut().unwrap().after = first.next.unwrap();
+    assert_eq!(ints(&query(&mut client, continuation).await.0), [2]);
+    running.stop().await;
+
+    let running = Running::start(None, FlightConfig { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
+    let (_, first) = query(&mut client, request.clone()).await;
+    let mut continuation = request.clone();
+    continuation.page.as_mut().unwrap().after = first.next.unwrap();
+    let status = get::<_, v1::QueryTrailer>(&mut client, continuation.clone()).await.unwrap_err();
+    error(status, v1::AnomalyCategory::Incorrect, "rtdb/page-token-expired");
+    continuation.sql = "SELECT _id FROM pagettl ORDER BY _id DESC".into();
+    let status = get::<_, v1::QueryTrailer>(&mut client, continuation).await.unwrap_err();
+    error(status, v1::AnomalyCategory::Incorrect, "rtdb/page-token-expired");
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc() {
     fn batch(name: &str, values: Vec<i64>) -> RecordBatch {
         RecordBatch::try_from_iter([(name, Arc::new(Int64Array::from(values)) as ArrayRef)]).unwrap()

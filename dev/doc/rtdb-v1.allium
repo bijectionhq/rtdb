@@ -116,7 +116,8 @@ surface StatelessDatabase {
         -- A continuation reopens the same read basis and interpretation for the same ordered query and parameters.
         -- The continuation binds the submitted parameter IPC bytes, including field metadata.
         -- A successful final page has no continuation.
-        -- Any authorized route to the same database incarnation can redeem a continuation while its cut and key generation are readable.
+        -- Any authorized route to the same database incarnation can redeem a continuation while its cut and key generation are readable and before its sealed expiry.
+        -- An expired continuation is refused with page-token-expired before its request binding is compared.
         -- A continuation binds its query, execution clock and next offset to the captured basis.
         -- Successive pages preserve the original token generation and share its retirement deadline.
 

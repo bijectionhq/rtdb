@@ -139,6 +139,14 @@ fn startup_defaults_match_the_pinned_factories() {
 }
 
 #[test]
+fn flight_page_token_ttl_defaults_to_fifteen_minutes_and_must_be_positive() {
+    assert_eq!(decode("{}").unwrap().flight_sql.unwrap().page_token_ttl, Duration::from_secs(900));
+    assert_eq!(decode("flightSql: {pageTokenTtl: PT2M30S}").unwrap().flight_sql.unwrap().page_token_ttl, Duration::from_secs(150));
+    assert!(decode("flightSql: {pageTokenTtl: PT0S}").is_err());
+    assert!(decode("flightSql: {pageTokenTtl: -PT1M}").is_err());
+}
+
+#[test]
 fn retired_classic_checkpoint_options_are_removed() {
     let error = decode("multiCheckpoints: {deferred: true}").unwrap_err();
     assert!(error.message.as_deref().is_some_and(|message| message.contains("multiCheckpoints")));

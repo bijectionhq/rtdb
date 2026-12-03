@@ -289,6 +289,13 @@ flightSql:
   #
   # Default is "PT1M".
   sessionUnclaimedTimeout: PT1M
+
+  # How long a query's page continuation stays redeemable after it is issued.
+  # Presenting it later fails with rtdb/page-token-expired, and the client restarts the query.
+  # Must be positive.
+  #
+  # Default is "PT15M".
+  pageTokenTtl: PT15M
 ```
 
 ### Compactor

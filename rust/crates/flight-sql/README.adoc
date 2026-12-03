@@ -224,6 +224,9 @@ Query and Changes bases are scoped to the database incarnation.
 The temporal read driver encodes system-time boundaries as positions in the shared basis format.
 Claims and continuations are sealed under token keys wrapped by a key service generation.
 New tokens use the current generation, and earlier tokens remain redeemable while their generation and view are readable.
+A continuation also seals its expiry, `flightSql.pageTokenTtl` (default 15 minutes) after it was issued on the node's clock, and each page issues a fresh one.
+Presenting it at or after that expiry fails with `rtdb/page-token-expired` (category `Incorrect`) before the request is compared with the one that issued it, so the client restarts the query.
+Continuations issued before expiries were sealed no longer open.
 Token keys live in the node's key service, which a server opens from its `domainStorage` section, so every serving node of a domain shares them.
 Without one, only an in-memory database issues tokens, under a volatile key service.
 

@@ -36,14 +36,14 @@ pub struct KeyStoreSettings { pub path: PathBuf, pub password: Secret }
 #[derive(Clone, Debug)]
 pub struct FlightSettings {
     pub host: String, pub port: i32, pub transaction_idle_timeout: Duration, pub prepared_statement_idle_timeout: Duration,
-    pub session_idle_timeout: Duration, pub session_unclaimed_timeout: Duration,
+    pub session_idle_timeout: Duration, pub session_unclaimed_timeout: Duration, pub page_token_ttl: Duration,
     pub store_only: bool,
     pub kernel_timed_store_principal: Option<String>,
     pub kernel_timed_store_tls_directory: Option<PathBuf>,
     pub custody_providers: Vec<CustodyProviderSettings>,
 }
 impl Default for FlightSettings {
-    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), store_only: false, kernel_timed_store_principal: None, kernel_timed_store_tls_directory: None, custody_providers: Vec::new() } }
+    fn default() -> Self { Self { host: "127.0.0.1".into(), port: 0, transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), page_token_ttl: Duration::from_secs(900), store_only: false, kernel_timed_store_principal: None, kernel_timed_store_tls_directory: None, custody_providers: Vec::new() } }
 }
 #[derive(Clone, Debug)]
 pub struct HealthSettings { pub host: String, pub port: i32 }
@@ -361,9 +361,13 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
     if kernel_timed_store_tls_directory.as_ref().is_some_and(|path| kernel_timed_store_principal.is_none() || !path.is_absolute()) {
         return Err(invalid("flightSql.kernelTimedStoreTlsDirectory requires an absolute path and a kernelTimedStorePrincipal"));
     }
+    let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
+    if page_token_ttl.is_zero() {
+        return Err(invalid("flightSql.pageTokenTtl must be positive"));
+    }
     let config = FlightSettings { host: fields.string("host")?.map(normalize_bind_host).unwrap_or_else(|| "127.0.0.1".into()), port: decode_port(&mut fields, "port", 0)?,
         transaction_idle_timeout: duration(&mut fields, "transactionIdleTimeout", 1800)?, prepared_statement_idle_timeout: duration(&mut fields, "preparedStatementIdleTimeout", 1800)?,
-        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)?, store_only: false,
+        session_idle_timeout: duration(&mut fields, "sessionIdleTimeout", 1800)?, session_unclaimed_timeout: duration(&mut fields, "sessionUnclaimedTimeout", 60)?, page_token_ttl, store_only: false,
         kernel_timed_store_principal, kernel_timed_store_tls_directory, custody_providers };
     fields.finish()?;
     Ok(config)

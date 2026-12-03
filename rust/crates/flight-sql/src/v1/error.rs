@@ -146,7 +146,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         Native::Fault => Category::Fault,
     };
     let stable = match native.code.as_str() {
-        "rtdb/erased-under-view" | "rtdb/unit-erased" | "rtdb/history-window" | "rtdb/cursor-expired" | "rtdb/unknown-branch"
+        "rtdb/erased-under-view" | "rtdb/unit-erased" | "rtdb/history-window" | "rtdb/cursor-expired" | "rtdb/page-token-expired" | "rtdb/unknown-branch"
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
         | "rtdb.store/derivation-work-bound"
@@ -276,6 +276,7 @@ mod tests {
         for (native, code, category, grpc) in [
             (Native::Forbidden, "rtdb/unit-erased", Category::Forbidden, Code::PermissionDenied),
             (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
+            (Native::Incorrect, "rtdb/page-token-expired", Category::Incorrect, Code::InvalidArgument),
         ] {
             let status = map_status(crate::error::status(Anomaly::new(native, code, "Historical read refused")));
             let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();

@@ -37,7 +37,7 @@
   "flightSql": {
     "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,
-    "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true,
+    "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true, "pageTokenTtl": true,
     "custodyProviders": [{
       "database": true, "owner": true, "endpoint": true, "bearerToken": true, "writerTable": true,
       "writerId": true, "writerValidAtMicros": true, "incarnation": true, "sourceHistory": true,

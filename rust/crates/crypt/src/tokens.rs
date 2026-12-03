@@ -166,7 +166,7 @@ const CUSTODY_READ_HEADER: usize = Basis::WIDTH + 1 + 8 + 8 + 32 + 32;
 const CUSTODY_REVIEW_COMMITMENT_BYTES: usize = 32;
 const MAX_CUSTODY_CONTRIBUTORS: usize = 512;
 
-const PAGE_BYTES: usize = Basis::WIDTH + 8 + 8 + 32;
+const PAGE_BYTES: usize = Basis::WIDTH + 8 + 8 + 32 + 8;
 const EXPORT_BYTES: usize = Basis::WIDTH + 16 + 32;
 const OBSERVATION_BYTES: usize = Basis::WIDTH + 16 + 64;
 const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
@@ -397,12 +397,12 @@ impl TokenAuthority {
         Ok(ClaimEvidence { scope: ClaimScope { basis, branch: MAIN_BRANCH.into(), layer: Layer::Merged }, footprint: Default::default() })
     }
 
-    pub async fn seal_page(&self, page: &PageToken) -> Result<Vec<u8>> {
-        self.issuer().await?.seal_page(page).await
+    pub async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
+        self.issuer().await?.seal_page(page, expires_at).await
     }
 
-    pub async fn open_page(&self, token: &[u8]) -> Result<PageToken> {
-        self.resume_page(token).await.map(|(page, _)| page)
+    pub async fn open_page(&self, token: &[u8], now: Timestamp) -> Result<PageToken> {
+        self.resume_page(token, now).await.map(|(page, _)| page)
     }
 
     pub async fn seal_export(&self, ticket: ExportTicket) -> Result<Vec<u8>> {
@@ -531,19 +531,27 @@ impl TokenAuthority {
         Ok(TokenIssuer { authority: self.clone(), key })
     }
 
-    pub async fn resume_page(&self, token: &[u8]) -> Result<(PageToken, TokenIssuer)> {
-        self.resume_page_in(token, None).await
+    pub async fn resume_page(&self, token: &[u8], now: Timestamp) -> Result<(PageToken, TokenIssuer)> {
+        self.resume_page_in(token, None, now).await
     }
 
-    pub async fn resume_page_in(&self, token: &[u8], scope: Option<&LabelScope>) -> Result<(PageToken, TokenIssuer)> {
+    /// Refuses a token at or past its sealed expiry before any of its contents are compared.
+    pub async fn resume_page_in(
+        &self, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
+    ) -> Result<(PageToken, TokenIssuer)> {
         let (bytes, key) = self.open(Purpose::Page, token).await?;
         let invalid = || Purpose::Page.invalid();
         let (basis, bytes) = bytes
             .split_first_chunk::<{ Basis::WIDTH }>()
             .ok_or_else(invalid)?;
-        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
         let (clock, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (offset, request) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
+        let (offset, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
+        let (request, expires_at) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+        let expires_at = Timestamp(i64::from_be_bytes(expires_at.try_into().map_err(|_| invalid())?));
+        if now >= expires_at {
+            return Err(page_token_expired());
+        }
+        let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
         let incarnation = *self.incarnation.as_bytes();
         if basis.incarnation() != scope.map_or(incarnation, |scope| scope.main_read_incarnation(incarnation)) {
             return Err(invalid());
@@ -552,7 +560,7 @@ impl TokenAuthority {
             basis,
             clock: Timestamp(i64::from_be_bytes(*clock)),
             offset: u64::from_be_bytes(*offset),
-            request: request.try_into().map_err(|_| invalid())?,
+            request: *request,
         };
         Ok((page, TokenIssuer { authority: self.clone(), key }))
     }
@@ -675,8 +683,8 @@ impl TokenIssuer {
         Ok(Claim::from_bytes(self.authority.seal(&self.key, Purpose::Claim, &bytes).await?))
     }
 
-    pub async fn seal_page(&self, page: &PageToken) -> Result<Vec<u8>> {
-        self.seal_page_in(page, None).await
+    pub async fn seal_page(&self, page: &PageToken, expires_at: Timestamp) -> Result<Vec<u8>> {
+        self.seal_page_in(page, None, expires_at).await
     }
 
     pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
@@ -717,7 +725,7 @@ impl TokenIssuer {
         Ok(Claim::from_bytes(self.authority.seal(&self.key, Purpose::Claim, &bytes).await?))
     }
 
-    pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>) -> Result<Vec<u8>> {
+    pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
         let incarnation = *self.authority.incarnation.as_bytes();
         if page.basis.incarnation() != scope.map_or(incarnation, |scope| scope.main_read_incarnation(incarnation)) {
             return Err(Purpose::Page.invalid());
@@ -726,6 +734,7 @@ impl TokenIssuer {
         bytes.extend_from_slice(&page.clock.0.to_be_bytes());
         bytes.extend_from_slice(&page.offset.to_be_bytes());
         bytes.extend_from_slice(&page.request);
+        bytes.extend_from_slice(&expires_at.0.to_be_bytes());
         self.authority.seal(&self.key, Purpose::Page, &bytes).await
     }
 
@@ -781,6 +790,10 @@ fn siv(key: &DataKey) -> Result<Aes256Siv> {
         .fill(derived.as_mut())
         .map_err(|_| invalid_metadata())?;
     Ok(Aes256Siv::new((&*derived).into()))
+}
+
+fn page_token_expired() -> Anomaly {
+    Anomaly::incorrect("rtdb/page-token-expired", "The page token has expired; restart the query")
 }
 
 fn invalid_metadata() -> Anomaly {
@@ -928,7 +941,7 @@ mod tests {
         let proof = authority.issuer().await.unwrap().seal_receiver_clock(observation).await.unwrap();
         assert_eq!(authority.open_receiver_clock(&proof, observation.session).await.unwrap(), observation);
         assert_eq!(authority.open_receiver_clock(&proof, [6; 32]).await.unwrap_err().code, "rtdb/invalid-receiver-observation");
-        assert!(authority.open_page(&proof).await.is_err());
+        assert!(authority.open_page(&proof, Timestamp(0)).await.is_err());
     }
 
     #[tokio::test]
@@ -974,10 +987,40 @@ mod tests {
 
         let page = PageToken { basis: Basis::new(read.main_read_incarnation(incarnation), 1),
             clock: Timestamp(13), offset: 2, request: [4; 32] };
-        let token = issuer.seal_page_in(&page, Some(&read)).await.unwrap();
-        assert_eq!(authority.resume_page_in(&token, Some(&read)).await.unwrap().0, page);
-        assert!(authority.resume_page_in(&token, Some(&other)).await.is_err());
-        assert!(authority.open_page(&token).await.is_err());
+        let token = issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
+        assert_eq!(authority.resume_page_in(&token, Some(&read), Timestamp(99)).await.unwrap().0, page);
+        assert!(authority.resume_page_in(&token, Some(&other), Timestamp(99)).await.is_err());
+        assert!(authority.open_page(&token, Timestamp(99)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn page_tokens_resume_until_their_sealed_expiry() {
+        let database = Uuid::from_u128(42);
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
+        let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32] };
+        let token = authority.seal_page(&page, Timestamp(1_000)).await.unwrap();
+        assert_eq!(authority.open_page(&token, Timestamp(999)).await.unwrap(), page);
+        assert_eq!(authority.open_page(&token, Timestamp(1_000)).await.unwrap_err().code, "rtdb/page-token-expired");
+        let mut tampered = token.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(authority.open_page(&tampered, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+    }
+
+    #[tokio::test]
+    async fn page_tokens_without_a_sealed_expiry_do_not_open() {
+        let database = Uuid::from_u128(42);
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
+        let issuer = authority.issuer().await.unwrap();
+        let mut legacy = Basis::new(*database.as_bytes(), 3).to_bytes().to_vec();
+        legacy.extend_from_slice(&13_i64.to_be_bytes());
+        legacy.extend_from_slice(&2_u64.to_be_bytes());
+        legacy.extend_from_slice(&[4; 32]);
+        let token = authority.seal(&issuer.key, Purpose::Page, &legacy).await.unwrap();
+        assert_eq!(authority.open_page(&token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
     }
 
 }

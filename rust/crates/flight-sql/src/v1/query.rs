@@ -282,7 +282,7 @@ impl Service {
                 if more {
                     let next = PageToken { offset: page.offset.checked_add(sent).ok_or_else(|| error::incorrect("Page offset overflow"))?, ..page };
                     let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.page"))?;
-                    trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref()).await.map_err(error::anomaly)?);
+                    trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(error::anomaly)?);
                     break;
                 }
             }
@@ -328,6 +328,11 @@ impl Service {
                 self.check_target_attachment(call, target)
             }
         }
+    }
+
+    fn page_token_expiry(&self) -> Timestamp {
+        let ttl = i64::try_from(self.0.config.page_token_ttl.as_micros()).unwrap_or(i64::MAX);
+        Timestamp(self.0.node.now().0.saturating_add(ttl))
     }
 
     fn check_hold_deadline(&self, deadline: Option<Timestamp>) -> Result<(), Status> {
@@ -422,7 +427,7 @@ impl Service {
         };
         let (continuation, issuer) = match authority {
             Some(authority) if !after.is_empty() => {
-                let (page, issuer) = authority.resume_page_in(after, None).await.map_err(error::anomaly)?;
+                let (page, issuer) = authority.resume_page_in(after, None, self.0.node.now()).await.map_err(error::anomaly)?;
                 if page.request != request_hash {
                     return Err(error::incorrect("Continuation belongs to a different query"));
                 }
@@ -670,7 +675,7 @@ impl Service {
         };
         let (continuation, issuer) = match authority {
             Some(authority) if !after.is_empty() => {
-                let (page, issuer) = authority.resume_page_in(after, visibility.as_ref().map(|scope| &scope.labels)).await.map_err(error::anomaly)?;
+                let (page, issuer) = authority.resume_page_in(after, visibility.as_ref().map(|scope| &scope.labels), self.0.node.now()).await.map_err(error::anomaly)?;
                 if page.request != request_hash {
                     return Err(error::incorrect("Continuation belongs to a different query"));
                 }

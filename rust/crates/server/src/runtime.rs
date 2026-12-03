@@ -266,7 +266,7 @@ impl ServerDriver {
             }
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
-                session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, playground: config.playground,
+                session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, page_token_ttl: settings.page_token_ttl, playground: config.playground,
                 forwarded_peer: flight_peer, exact_replicas, store_only: settings.store_only, custody_providers,
                 #[cfg(feature = "multi")]
                 timed_store_writer,
