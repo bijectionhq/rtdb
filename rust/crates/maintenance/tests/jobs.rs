@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint}};
-use rtdb_maintenance::{RecencyMode, available_jobs};
+use rtdb_maintenance::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_incarnation}};
-use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{TableRef, Timestamp, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {
     ObjectName { incarnation: legacy_incarnation(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
@@ -71,6 +71,34 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
     let jobs = available_jobs(&catalog).await.unwrap();
     assert_eq!(jobs[0].base, catalog.at());
     assert_eq!(jobs[0].output.through(), Pos(1), "the output is named by its rows, not by the planning position");
+}
+
+#[tokio::test]
+async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
+    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
+    let horizon = Some(Timestamp(25));
+    let complete = catalog(vec![file(1, 0, &[])]);
+    let jobs = available_jobs_erasing(&complete, &source, horizon).await.unwrap();
+    assert_eq!(jobs[0].horizon(), horizon);
+
+    let untouched = catalog(vec![file(1, 0, &[]), file(2, 2, &[1])]);
+    let jobs = available_jobs_erasing(&untouched, &source, horizon).await.unwrap();
+    assert_eq!(jobs[0].horizon(), None);
+
+    let touched = CatalogEvent::BatchTouch { tables: vec![TableRef::new("public", "foo")], at: Pos(3) };
+    let unflushed = complete.step(Pos(3), &touched).unwrap();
+    let jobs = available_jobs_erasing(&unflushed, &source, horizon).await.unwrap();
+    assert_eq!(jobs[0].horizon(), None);
+}
+
+#[tokio::test]
+async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
+    let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
+    let mut historical = file(1, 1, &[]);
+    let date = rtdb_types::CivilDate::from_ymd(1970, 1, 1).unwrap();
+    historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Pos(1)).unwrap().to_string());
+    let jobs = available_jobs_erasing(&catalog(vec![historical]), &source, Some(Timestamp(25))).await.unwrap();
+    assert!(jobs.is_empty());
 }
 
 #[tokio::test]

@@ -30,6 +30,7 @@ use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
+use compact::horizon_step::system_cell_closed;
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
@@ -858,7 +859,7 @@ impl SegmentCompactor {
                 }
             }
             for (segment, events) in pages {
-                if job.recency_mode == RecencyMode::Partition {
+                if job.recency_mode == RecencyMode::Partition || job.horizon.is_some() {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
                             entry.insert((self.memory.reserve(512)?, 0usize));
@@ -878,7 +879,7 @@ impl SegmentCompactor {
             let mut previous = None;
             while let Some((stream, row)) = heap.next() {
                 let event = &rows[stream].events[row];
-                let mut recency = if positioned_history {
+                let (mut recency, superseded_at_horizon) = if positioned_history {
                     if event.op == EventOp::Erase {
                         return Err(crate::invalid("Owned erasure requires its ordered custody successor"));
                     }
@@ -887,25 +888,26 @@ impl SegmentCompactor {
                     // this coordinate before it can select the replacement.
                     if coordinate.is_some() && previous == coordinate { continue; }
                     previous = coordinate;
-                    Timestamp::MAX
+                    (Timestamp::MAX, false)
                 } else {
                     let calculator = states.get(event, &self.memory, || AdmittedPolygonCalculator::new(None, Arc::clone(&self.memory)))?;
-                    let Some(recency) = calculator.visit(&event.header(), |polygon| Ok(polygon.recency()))? else { continue; };
-                    recency
+                    let Some(bounds) = calculator.visit(&event.header(), |polygon| {
+                        let superseded = job.horizon.is_some_and(|horizon| {
+                            polygon.ranges().all(|(lower, upper, system_to)| {
+                                system_cell_closed(lower.0, upper.0, system_to.0, horizon.0)
+                            })
+                        });
+                        Ok((polygon.recency(), superseded))
+                    })? else { continue; };
+                    bounds
                 };
                 // Splitting an erase from same-time events lets trie precedence override operation order.
                 let marker = event.op == EventOp::Erase || erase_times.contains_key(&same_time_key(event));
+                if superseded_at_horizon && !marker { continue; }
                 if marker {
                     recency = Timestamp::MAX;
                 } else if event.position.is_some() || event.commit_position != 0 || event.op == EventOp::Redacted {
                     recency = recency.max(event.system_from);
-                }
-                if let Some(horizon) = job.horizon && !marker {
-                    // A lone historical input sees none of the successors its stored recency was computed from.
-                    let stored = inputs[task.pages[stream].segment].key.recency().and(event.recency);
-                    if stored.map_or(recency, |stored| stored.min(recency)) <= horizon {
-                        continue;
-                    }
                 }
                 let date = if job.recency_mode == RecencyMode::Partition {
                     historical_partition(recency, self.config.recency_partition)?
@@ -965,7 +967,7 @@ fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 
     })
 }
 
-pub(crate) fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
+fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
     if date.year() < 0 {
         return None;
     }
@@ -1244,6 +1246,26 @@ mod tests {
         }
         assert_eq!(merged_capped(&rows, None, Some(Timestamp(5))).await?, merged_under(&rows[1..2], None).await?,
             "a cap below every assertion leaves only the erase");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_horizon_keeps_a_finite_valid_version_still_current_in_system_time() -> Result<()> {
+        let mut rows = versions(&[(10, StoredOperation::Delete)]);
+        rows[0].valid_time = Interval::from_micros(1, 5)?;
+        assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_horizon_requires_supersession_of_every_valid_slice() -> Result<()> {
+        let mut rows = versions(&[(20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+        rows[0].valid_time = Interval::from_micros(2, 5)?;
+        rows[1].valid_time = Interval::from_micros(1, 5)?;
+        assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows);
+
+        rows[0].valid_time = rows[1].valid_time;
+        assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..1]);
         Ok(())
     }
 

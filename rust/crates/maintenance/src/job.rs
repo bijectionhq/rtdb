@@ -88,12 +88,15 @@ pub struct CompactionJob {
     pub erasure: Option<EraseMask>,
     /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
     /// or before it, and the publication records it.
-    pub horizon: Option<Timestamp>,
+    pub(crate) horizon: Option<Timestamp>,
 }
 
 impl CompactionJob {
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
-    /// Whether this job only removes one historical file the horizon expired: the lowest priority of all.
+
+    pub fn horizon(&self) -> Option<Timestamp> { self.horizon }
+
+    /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
         self.horizon.is_some() && self.erasure.is_none() && self.inputs.len() == 1
             && self.inputs[0].meta.class == FileClass::Historical
@@ -164,12 +167,13 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
     available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>), None).await
 }
 
-/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, in [`JobRank`] order, and
-/// every job dropping what `horizon` makes unreachable.
+/// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, in [`JobRank`] order.
+/// A job can prune system history only with the complete flushed catalog and every live file of its table.
 pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>, horizon: Option<Timestamp>)
     -> Result<Vec<CompactionJob>>
 {
     let base = catalog.at();
+    let horizon = horizon.filter(|_| catalog.image_complete(base));
     let meta = catalog.fold_meta()?;
     let revoked: BTreeSet<[u8; 16]> = meta.as_ref().map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
     let revocations: BTreeSet<Pos> = meta.as_ref().map(|meta| meta.inherited_revocations().map(|(_, at)| at).collect()).unwrap_or_default();
@@ -210,9 +214,6 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
 /// takes one applies the mask and witnesses the erase, and a tainted file above level 0 that no other job takes is
 /// rewritten alone at its own level and partition under the next epoch of its trie key, at most
 /// [`ERASURE_REWRITES_PER_PLAN`] of them.
-/// Under a `horizon`, every job drops what it makes unreachable, and an untainted historical file whose whole recency
-/// partition ends at or before it, which no other job takes, is rewritten alone to nothing, at most
-/// [`HORIZON_REWRITES_PER_PLAN`] of them.
 /// A file `fold` caps as a fork ancestor's is read under its cap by whichever job takes it, and one above level 0 that
 /// no other job takes is rewritten alone the same way, at most [`FORK_CAP_REWRITES_PER_PLAN`] of them, so that the
 /// fork's capped image materializes.
@@ -223,30 +224,10 @@ pub fn table_jobs(
     let horizon = horizon.filter(|_| horizon_applies(tries.table()));
     let mut jobs = masked_jobs(tries, base, revoked, mask, fold)?;
     for job in &mut jobs {
-        job.horizon = horizon;
-    }
-    let Some(horizon) = horizon else { return Ok(jobs) };
-    let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
-    let expired = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted()).zip(tries.tainted())
-        .filter(|(((meta, _), _), tainted)| !*tainted && meta.class == FileClass::Historical && !taken.contains(&meta.object.name));
-    let mut rewrites = 0;
-    for (((meta, descriptor), admitted), _) in expired {
-        if rewrites == HORIZON_REWRITES_PER_PLAN { break; }
-        let input = CompactionInput::from_descriptor(meta, descriptor, *admitted, fold)?;
-        let ceiling = input.trie.key.recency().and_then(crate::merge::partition_ceiling);
-        if ceiling.is_none_or(|ceiling| ceiling > horizon) { continue; }
-        let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
-        jobs.push(CompactionJob {
-            table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: Some(horizon),
-        });
-        rewrites += 1;
+        job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
     }
     Ok(jobs)
 }
-
-/// The most expired historical files of one table that horizon rewrites take alone per plan.
-pub const HORIZON_REWRITES_PER_PLAN: usize = 16;
 
 /// Positioned history, owned event data and world topology keep every version: their reads do not resolve by system
 /// time alone.

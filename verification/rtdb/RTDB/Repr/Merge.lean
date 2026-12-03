@@ -137,6 +137,18 @@ structure VisibilityCell where
   systemTo : Int
   deriving DecidableEq, Repr
 
+def closedByHorizon (horizon : Int) (cell : VisibilityCell) : Prop :=
+  cell.valid.upper ≤ cell.valid.lower ∨
+    (cell.systemTo < Span.all.upper ∧ cell.systemTo ≤ horizon)
+
+theorem closed_cell_cannot_win_at_horizon (cell : VisibilityCell) {horizon system valid : Int}
+    (closed : closedByHorizon horizon cell) (atHorizon : horizon ≤ system)
+    (validPoint : cell.valid.contains valid) : cell.systemTo ≤ system := by
+  rcases closed with empty | ⟨_, superseded⟩
+  · unfold Span.contains at validPoint
+    omega
+  · exact Int.le_trans superseded atHorizon
+
 def canReadCell (floor : Option Int) (cell : VisibilityCell) : Prop :=
   cell.valid.lower < cell.valid.upper ∧
     match floor with
@@ -205,6 +217,7 @@ theorem below_floor_marker_elides (route : Route) (floor : PruneBound)
 #print axioms clipping_shadowed_write_preserves_context
 #print axioms partition_preserves_occurrences
 #print axioms cut_floor_keeps_readable_cell
+#print axioms closed_cell_cannot_win_at_horizon
 #print axioms admitted_marker_routes_current
 #print axioms below_floor_marker_elides
 

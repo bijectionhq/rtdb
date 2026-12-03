@@ -201,14 +201,14 @@ entity CompactionJob {
 --
 -- == Compaction horizon ==
 --
--- A job planned under a horizon drops every version whose recency is at or before it: its successors cover every valid-time slice it held from a system time at or before the horizon, so no read at or after the horizon resolves to it.
--- The version in force at the horizon has a recency after it and is kept.
--- A version's recency is the bound the merge computes over the job's inputs, which can only be later than its true one; a historical input's stored bound is taken where it is earlier, since a lone historical input holds none of the successors that bound was computed from.
+-- A job plans history pruning against a complete flushed catalog and includes every live file of its table.
+-- It drops a version when the merge finds a successor at or before the horizon for every non-empty valid-time slice of that version.
+-- A version with any valid-time slice still visible at the horizon is kept.
+-- The recency bound guides layout and scan selection and may depend on the end of valid time.
 -- Erase markers, and the events that share an erase marker's entity key and system time, are never dropped: the read-time mask needs a marker until every file holding an earlier event of its entity has been rewritten, which the marker floor already decides.
--- A delete or tombstone is dropped only on the same recency test as any version, never because nothing below it survives.
+-- A delete or tombstone is subject to the same full supersession test as any version.
 -- Positioned history, owned event data and world topology are planned with no horizon.
 -- An output the horizon empties is not published.
--- An untainted historical file whose whole partition ceiling is at or before the horizon, and which no other job takes, is rewritten alone to nothing, at most sixteen per table per plan, after every other job but the cap rewrites of tables that declare no such index.
 --
 -- The planner offers erasure rewrites first; then cap rewrites, one capped file each, of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions; then horizon rewrites; then the other tables' cap rewrites.
 -- A capped file's partition reads without its accelerators until the file is rewritten (db.allium: ForkReincarnatesCatalog), which is why an indexed table's cap rewrites go ahead of ordinary compaction.

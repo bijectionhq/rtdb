@@ -215,6 +215,9 @@
     }
   },
   "compaction_step": {
+    "rust/crates/maintenance/src/compact/horizon_step.rs": {
+      "cell_closed_by_horizon": "RTDB.Repr.Merge.closedByHorizon"
+    },
     "rust/crates/maintenance/src/compact/decision_step.rs": {
       "below_erase_position": "RTDB.Repr.Exec.MergeStream.belowErasePosition",
       "earlier": "RTDB.Repr.Prec.before",

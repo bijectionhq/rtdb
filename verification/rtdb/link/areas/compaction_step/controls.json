@@ -1,5 +1,12 @@
 [
   {
+    "name": "expires_unbounded_system_time",
+    "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "find": "system_to < 9_223_372_036_854_775_807",
+    "replace": "system_to <= 9_223_372_036_854_775_807",
+    "theorem": "link_cell_closed_by_horizon"
+  },
+  {
     "name": "erases_at_exclusive_bound",
     "file": "rust/crates/maintenance/src/compact/decision_step.rs",
     "find": "        position < bound",

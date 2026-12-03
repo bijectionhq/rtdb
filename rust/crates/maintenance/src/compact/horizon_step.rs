@@ -1,0 +1,18 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn cell_closed_by_horizon(lower: int, upper: int, system_to: int, horizon: int) -> bool {
+        lower >= upper || (system_to < 9_223_372_036_854_775_807 && system_to <= horizon)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == cell_closed_by_horizon(lower as int, upper as int, system_to as int, horizon as int),
+))]
+pub fn system_cell_closed(lower: i64, upper: i64, system_to: i64, horizon: i64) -> bool {
+    lower >= upper || (system_to < i64::MAX && system_to <= horizon)
+}

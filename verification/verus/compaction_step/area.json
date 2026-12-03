@@ -1,16 +1,30 @@
 {
   "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file.",
-  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "laws", "--rlimit", "40"],
+  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "horizon_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
     "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
     "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
+    "drop_on_valid_time_end": {
+      "defect": "A finite valid-time end is treated as system supersession.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+        "find": "    lower >= upper || (system_to < i64::MAX && system_to <= horizon)",
+        "replace": "    lower >= upper || (system_to.min(upper) <= horizon)"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/horizon_step.rs",
+        "function": "system_cell_closed",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "ignore_ordinal": {
       "defect": "Distinct same-time events ignore their ordinal when determining order.",
       "mutate": [{
