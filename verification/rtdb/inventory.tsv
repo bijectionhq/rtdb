@@ -167,7 +167,7 @@ rust/crates/index/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compactio
 rust/crates/index/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/index/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	keep	r-w3-storage	RTDB.Reclaim	design	active
 rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
 rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
@@ -242,7 +242,7 @@ rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-tempo
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/resolver/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	RTDB.Reclaim	design	active
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -894,12 +894,12 @@ verification/verus/catalog_cut/laws.rs	-	verus	merge	r-w2-fold	fold	design	retir
 verification/verus/catalog_cut/laws.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/proof.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/catalog_reclamation/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/catalog_reclamation/area.json	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/catalog_reclamation/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/catalog_reclamation/laws.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/catalog_reclamation/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/catalog_reclamation/proof.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/catalog_reclamation/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/catalog_reclamation/area.json	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/catalog_reclamation/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/catalog_reclamation/laws.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/catalog_reclamation/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/catalog_reclamation/proof.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/ceiling/area.json	-	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/ceiling/area.json	ceiling	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/ceiling/laws.rs	-	verus	merge	r-w4-temporal	temporal	design	active
@@ -964,12 +964,12 @@ verification/verus/fold/transaction_completion.rs	-	verus	keep	r-w2-fold	fold	de
 verification/verus/fold/transaction_completion.rs	fold	verus	keep	r-w2-fold	fold	design	active
 verification/verus/fold/writer_recovery.rs	-	verus	keep	r-w2-fold	fold	design	active
 verification/verus/fold/writer_recovery.rs	fold	verus	keep	r-w2-fold	fold	design	active
-verification/verus/footprint_grant_order/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/footprint_grant_order/area.json	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/footprint_grant_order/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/footprint_grant_order/laws.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/footprint_grant_order/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/footprint_grant_order/proof.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/footprint_grant_order/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/footprint_grant_order/area.json	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/footprint_grant_order/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/footprint_grant_order/laws.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/footprint_grant_order/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/verus/footprint_grant_order/proof.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/foreign_contracts/leaves.json	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost.md	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost_replay.rs	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active

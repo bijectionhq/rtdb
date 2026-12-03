@@ -1145,7 +1145,6 @@ verification/verus/activation/**	r-w6-tenure
 verification/verus/apply_before_observe/**	r-w4-temporal
 verification/verus/catalog_cut/**	r-w2-fold
 verification/verus/catalog_publish/**	r-w5-compaction
-verification/verus/catalog_reclamation/**	r-w3-reclaim
 verification/verus/ceiling/**	r-w4-temporal
 verification/verus/certified_checkpoint/**	r-w2-fold
 verification/verus/checkpoint_discovery/**	r-w9-retire-docs
@@ -1156,7 +1155,6 @@ verification/verus/direct_archive_plan/**	r-w9-retire-docs
 verification/verus/envelope/**	r-w7-erase
 verification/verus/erase_kernel/**	r-w7-erase
 verification/verus/fold/**	r-w2-fold
-verification/verus/footprint_grant_order/**	r-w3-reclaim
 verification/verus/foreign_contracts/**	r-w0-infra
 verification/verus/framing_decoders/**	r-w2-fold
 verification/verus/guarded_append_sample/**	r-w6-tenure

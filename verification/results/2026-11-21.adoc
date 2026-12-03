@@ -316,7 +316,7 @@ BIJECTION_LOCAL_EXECUTION=owner-authorized cargo test --locked -p rtdb-conforman
 
 == Catalog reclamation decisions
 
-Verus checked four functions in link:../verus/catalog_reclamation/proof.rs[the production reclamation area].
+Verus checked four functions in link:https://github.com/bijectionhq/rtdb/blob/6d4fbea6805cedae78c3ad1aee99b9c9629e02bd/verification/verus/catalog_reclamation/proof.rs[the production reclamation area].
 The block decision is equivalent to requiring a strictly earlier block and a position at least the configured distance behind the latest block.
 The calculation uses widened arithmetic and covers zero retention and all representable arguments.
 The group decision permits reclamation only when every catalog-held member of the candidate group is in the selected batch.
