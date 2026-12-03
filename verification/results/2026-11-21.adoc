@@ -539,7 +539,7 @@ The Rust loader now rebuilds the index from the final decoded nascent L1H entrie
 The regression round-trips the binary table block and checks the live trie set after each of two L1C notices.
 The fixed catalog suite passed all seventeen tests.
 
-Lean checked four theorems in link:../lean/CatalogRecovery.lean[the catalog recovery model].
+Lean checked four theorems in the catalog recovery model. link:https://github.com/bijectionhq/rtdb/blob/d9725442dd51360b52760375369b267734de9869/verification/lean/CatalogRecovery.lean[Historical catalog recovery laws]
 For any list of root-level historical entries, the rebuilt index names exactly the nascent block and recency pairs.
 Using that index gives the same promotion as scanning the catalog, for any sequence of current block notices.
 The controls check loss of the pending index and lookup at the next block.
@@ -2324,7 +2324,7 @@ The two mutations admit unregistered tables or accept any block at the expected 
 TLC explored all 17 states for two tables, each with a write, confirmation and possible wrong-byte observation.
 It rejected premature root publication and accepting valid metadata under the wrong registered path, and reached an open complete checkpoint.
 Apalache checked eight transitions and independently rejected the path-only acceptance rule.
-The model and Lean records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-table-manifest-models-mlaewjgq/`. link:../tla/CheckpointTableManifest.tla[Publication and recovery model]
+The model and Lean records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-table-manifest-models-mlaewjgq/`. link:https://github.com/bijectionhq/rtdb/blob/385264ff64c9c5f4bb5499f366c1cba296a2527d/verification/tla/CheckpointTableManifest.tla[Historical publication and recovery model]
 
 The Rust format and replication selections passed 85 cases on parent `81585e972` with this change.
 The two exact native replays passed, and three mutations failed at their named assertions for OID coverage, writer binding and reader verification.
@@ -2392,7 +2392,7 @@ Apalache checked coherence through six transitions and independently found the m
 The model records are under `/private/tmp/rtdb-formal.QMjPSJsX/pack-publication-models-2xow2f23/`. link:../tla/PackPublicationObservation.tla[Model and controls]
 Lean 4.36.0 proved one-step preservation and preservation over arbitrary finite schedules in the abstract versioned read, over an arbitrary provider identity type.
 Three controls fail at the preservation law when the trailer, index or member check is dropped.
-The Lean records are under `/private/tmp/rtdb-formal.QMjPSJsX/pack-publication-lean-n1ba_r4j/`. link:../lean/PackPublicationObservation.lean[Schedule laws]
+The Lean records are under `/private/tmp/rtdb-formal.QMjPSJsX/pack-publication-lean-n1ba_r4j/`. link:https://github.com/bijectionhq/rtdb/blob/d9eb3a115eab6b1817866bbaec4adcba59fccc93/verification/lean/PackPublicationObservation.lean[Historical schedule laws]
 The combined Verus run passed all 36 area baselines and matched all 181 controls on the rebased tree, including the production pack extent predicate.
 The records are under `/private/tmp/rtdb-formal.QMjPSJsX/pack-publication-verus-n2_qzwf9/`.
 

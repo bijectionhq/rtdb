@@ -228,7 +228,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The ceiling laws prove that updates preserve points outside the updated span, and the point-answer laws prove uniqueness at an admitted time and coordinate. link:rtdb/RTDB/Core/Temporal/Ceiling.lean[Ceiling laws] · link:rtdb/RTDB/Core/Temporal/PointAnswers.lean[Point-answer laws]
   The search-window laws check coverage of conjunctive matches, the extrema of each summary, and assignment to half-open window ranges. link:rtdb/RTDB/Query/SearchWindows.lean[Search-window laws]
   The partitioned top-k laws prove that conservative pruning preserves the ordered global prefix and the SQL page for any offset and fetch. link:rtdb/RTDB/Query/PartitionedTopK.lean[Ordered page laws] · link:rtdb/evidence/W4-query-post-landing-lean.md[Query package audit]
-  `lean/CatalogRecovery.lean` checks that rebuilding the pending historical-trie index gives the same promotion as scanning the durable catalog.
+  The catalog recovery laws check that checkpoint restoration preserves lifetime records and that replay applies the complete ordered suffix. link:rtdb/RTDB/Repr/Catalog.lean[Catalog recovery laws]
   `lean/CheckpointDiscovery.lean` proves that any chain of metadata retries advances strictly and fits within the remaining index range.
   The link:rtdb/RTDB/Repr/Layout/Planner.lean[planner laws] compare simultaneous traversal with independently routing each input segment and filtering its flat rows.
   For a finite admitted overlay and correctly placed input rows, the traversal preserves qualifying row occurrences when one input's leaf crosses another input's branch or a job selects a strict prefix.
@@ -310,7 +310,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `verus/pack_extent` verifies the packing adapter's byte-range guard over all representable offsets and lengths.
   The native replays cover pack observations, encrypted retries, index admission and recovered-checkpoint confirmation.
 * `tla/PackPublicationObservation.tla` checks the identity shared by pack metadata, the trailer, the index and member reads, including a fork copy.
-  `lean/PackPublicationObservation.lean` proves preservation through arbitrary finite schedules in the versioned read model.
+  The catalog representation laws prove preservation through arbitrary finite schedules in the versioned read model. link:rtdb/RTDB/Repr/Catalog/PublicationObservation.lean[Pack identity laws]
   The Rust replays use a versioned memory store for pack inspection and a loopback S3 provider for version evidence from a ranged response.
 * `tla/ReceiptedCheckpointStartup.tla` checks exact root selection, joint metadata and replay retention, and their handoff to a cursor.
   `lean/ReceiptedCheckpointStartup.lean` proves preservation under arbitrary finite effect schedules and replay offsets in the abstract model.
