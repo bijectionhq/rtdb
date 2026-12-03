@@ -33,7 +33,8 @@ Every recent real defect was compositional: cross-node reader stranding with eve
 
 The kernel [reclamation composition profile](../tla/RTDBReclaim-composition.cfg) checks live reader and fork reachability, the recovery trim floor and eventual grant settlement over one ledger.
 The [reclamation gate](../rtdb/evidence/W3-S14-snapshot.md) records its baseline and weakened transitions.
-The earlier study below also covers whole-residence disposal and its receipt.
+The consolidated residence profile checks drain before disposal, verified source retargeting to the fork's copied dependencies and exact absence before settlement.
+Its reachability witness settles a residence after trimming at the successor checkpoint and copying the selected fork. [Residence configuration](../tla/RTDBReclaim-residence.cfg) · [Consolidated reclamation checks](../rtdb/evidence/W3-residence-profiles-landed.md)
 
 [ResidenceComposition](../tla/ResidenceComposition.tla) uses one state for the serving catalog, installed checkpoint, admitted query, provider read, recovery cursor, shared fork and directory phase.
 A provider read retains its own dependency after the query closes.
