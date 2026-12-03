@@ -431,6 +431,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stored_append_size_refusal_preserves_the_precharged_payload() {
+        let memory = rtdb_types::MemoryBudget::new(1024);
+        let charge = memory.reserve(64).unwrap();
+        let mut frame = AppendBuffer::new(bytes::BytesMut::from(&b"prefixframe"[..]), 6, charge);
+        let short = MemoryLog::new(4);
+        assert!(matches!(frame.append_stored(&short, Timestamp(3)).await,
+            Err(Error::MessageTooLarge { size: 5, maximum: 4 })));
+        assert_eq!(frame.payload(), b"frame");
+        assert_eq!(short.latest().unwrap(), LogOffset(-1));
+
+        let log = MemoryLog::new(5);
+        let accepted = frame.append_stored(&log, Timestamp(4)).await.unwrap();
+        let written = accepted.durable().await.unwrap();
+        assert_eq!(written.metadata.offset, LogOffset(0));
+        assert_eq!(written.digest, super::super::stored_frame_digest(b"frame"));
+    }
+
+    #[tokio::test]
     async fn a_log_started_at_an_offset_continues_from_it() {
         let log = MemoryLog::starting_at(1024, LogOffset(42));
         assert_eq!(log.latest().unwrap(), LogOffset(41));

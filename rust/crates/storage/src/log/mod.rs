@@ -375,8 +375,18 @@ impl AppendBuffer {
     }
 
     pub async fn append(&mut self, log: &dyn SharedLog, timestamp: Timestamp) -> Result<AppendReceipt> {
+        self.append_with(|payload| log.append(payload, timestamp)).await
+    }
+
+    pub async fn append_stored(&mut self, log: &dyn SharedLog, timestamp: Timestamp) -> Result<StoredAppendReceipt> {
+        self.append_with(|payload| log.enqueue_stored(payload, timestamp)).await
+    }
+
+    async fn append_with<T, F: Future<Output = Result<T>>>(
+        &mut self, append: impl FnOnce(Bytes) -> F,
+    ) -> Result<T> {
         let bytes = std::mem::take(&mut self.bytes).freeze();
-        let result = log.append(self.retain(bytes.slice(self.prefix..)), timestamp).await;
+        let result = append(self.retain(bytes.slice(self.prefix..))).await;
         if matches!(result, Err(Error::MessageTooLarge { .. })) {
             self.bytes = bytes.try_into_mut().unwrap_or_else(|bytes| BytesMut::from(bytes.as_ref()));
         }
