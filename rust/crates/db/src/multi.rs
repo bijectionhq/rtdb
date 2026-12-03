@@ -46,7 +46,7 @@ pub mod parent_roots;
 mod park;
 pub use park::ColdParked;
 mod fresh;
-pub use fresh::{FreshCut, FreshProbe};
+pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 #[cfg(any(test, feature = "test-util"))]
 mod log_cell;
 #[cfg(any(test, feature = "test-util"))]

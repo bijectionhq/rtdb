@@ -1,21 +1,23 @@
-//! Fresh reads at any node (IDEAL draft 4 §4.1, SPEC r4 §4): no lease, no read fence, no signed time.
+//! Fresh reads at any node (IDEAL §0.3, §2.3): no lease, no read fence, no signed time.
 //!
-//! A node that is not the writer answers a fresh read by asking the keepers: `Log::query(segment)` gives the segment's
-//! highest accepted position (`target`) and its commit. Once the node's own state covers `target` and `commit ≥
-//! target`, the read answers there. A fenced segment means the head moved: re-read the head, never trust a cached
-//! `Cold`. A non-fresh read answers at the node's local position and reports it (§9 Q5). Read-your-writes passes the
-//! position a write returned as a token: wait until local ≥ token, or go fresh.
+//! There is one reader rule, and [`FreshProbe::cut`] is it: a read answers only from a `Log::fresh` round sent after
+//! it was invoked, from a quorum that is all unfenced and shows `commit ≥ target`. Concurrent reads of one database on
+//! this node share rounds through the node's [`FreshProbes`], the writer's own residence included. A non-fresh read
+//! answers at the node's local position and reports it. Read-your-writes passes the position a write returned as a
+//! token: wait until local ≥ token, or go fresh.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_journal_logkeeper::log::{Head, Log, Lsn};
+use parking_lot::Mutex;
+use rtdb_db::{FreshProbe, WeakFreshProbe};
+use rtdb_directory::Db;
+use rtdb_journal_logkeeper::log::{Log, Lsn};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use rtdb_directory::Db;
-use super::lifecycle::{checked, log_error};
-use super::seam::Fut;
 use super::db_id;
+use super::seam::Fut;
 
 /// A node's local state of one database: how far it has applied, and a wait for more.
 pub trait Local: Send + Sync {
@@ -25,7 +27,7 @@ pub trait Local: Send + Sync {
     fn reach(&self, at: Lsn, within: Duration) -> Fut<'_, bool>;
 }
 
-/// The position a read answered at, and whether it is fresh. A non-fresh answer carries its cut (§9 Q5).
+/// The position a read answered at, and whether it is fresh. A non-fresh answer carries its cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answered {
     pub at: Lsn,
@@ -43,8 +45,31 @@ pub enum Freshness {
     Fresh,
 }
 
-/// Decides the position a read at a non-writer answers at.
-pub async fn position(log: &Arc<dyn Log>, db: Db, local: &dyn Local, freshness: Freshness, within: Duration) -> Result<Answered> {
+/// Passive: the node's one probe per database, so that every fresh read of it on this node shares rounds. An entry
+/// lives as long as a reader or residence holds its probe.
+pub struct FreshProbes {
+    log: Arc<dyn Log>,
+    probes: Mutex<HashMap<Db, WeakFreshProbe>>,
+}
+
+impl FreshProbes {
+    pub fn new(log: Arc<dyn Log>) -> Self { Self { log, probes: Mutex::default() } }
+
+    /// `db`'s probe on this node.
+    pub fn of(&self, db: Db) -> FreshProbe {
+        let mut probes = self.probes.lock();
+        if let Some(probe) = probes.get(&db).and_then(WeakFreshProbe::upgrade) {
+            return probe;
+        }
+        probes.retain(|_, weak| weak.upgrade().is_some());
+        let probe = FreshProbe::new(Arc::clone(&self.log), db_id(db));
+        probes.insert(db, probe.downgrade());
+        probe
+    }
+}
+
+/// Decides the position a read at this node answers at.
+pub async fn position(probe: &FreshProbe, local: &dyn Local, freshness: Freshness, within: Duration) -> Result<Answered> {
     match freshness {
         Freshness::Local => return Ok(Answered { at: local.applied(), fresh: false }),
         Freshness::AtLeast(token) => {
@@ -54,45 +79,15 @@ pub async fn position(log: &Arc<dyn Log>, db: Db, local: &dyn Local, freshness: 
         }
         Freshness::Fresh => {}
     }
-    fresh(log, db, local, within).await
+    fresh(probe, local, within).await
 }
 
-/// The fresh-read loop: query the head's segment, wait for local and commit to cover the target, re-read the head
-/// when the segment is fenced.
-pub async fn fresh(log: &Arc<dyn Log>, db: Db, local: &dyn Local, within: Duration) -> Result<Answered> {
-    for _ in 0..4 {
-        let head = log.head(db_id(db)).await.map_err(log_error)?;
-        // A `Cold`'s `through` decides what a fresh read must cover: check the certificate that admits it first.
-        checked(log.as_ref(), &head.head)?;
-        let segment = match head.head {
-            Head::Hot { genesis, .. } => rtdb_journal_logkeeper::log::SegmentRef::new(genesis),
-            // Parked: the head's root is everything committed. Local state must cover it.
-            Head::Cold { through, .. } => {
-                if local.applied() >= through || local.reach(through, within).await? {
-                    return Ok(Answered { at: local.applied(), fresh: true });
-                }
-                return Err(behind(db));
-            }
-            Head::End { .. } => return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/ended", format!("{db} has ended"))),
-        };
-        let query = log.query(&segment).await.map_err(log_error)?;
-        if query.fenced { continue; }
-        if query.answers_at(local.applied()) {
-            return Ok(Answered { at: local.applied(), fresh: true });
-        }
-        if query.commit < query.target {
-            // An accepted record is not committed yet: query again once local covers it, which needs its commit.
-            local.reach(query.target, within).await?;
-            continue;
-        }
-        if local.reach(query.target, within).await? && query.answers_at(local.applied()) {
-            return Ok(Answered { at: local.applied(), fresh: true });
-        }
-        return Err(behind(db));
+/// A fresh read: the cut of a round sent after this call, once local state covers it.
+pub async fn fresh(probe: &FreshProbe, local: &dyn Local, within: Duration) -> Result<Answered> {
+    let at = probe.cut().await?.position();
+    if local.applied() >= at || local.reach(at, within).await? {
+        return Ok(Answered { at: local.applied(), fresh: true });
     }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/head-moving", format!("{db}'s head kept moving during a fresh read")))
-}
-
-fn behind(db: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-behind", format!("{db}: this node is behind the committed log; retry at the writer"))
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-behind",
+        format!("{}: this node is behind the committed log; retry at the writer", Db(probe.db().0))))
 }

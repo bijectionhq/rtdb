@@ -66,7 +66,7 @@ enum Command {
     Workload(workload::Request, Reply<workload::Reply>),
     PrepareState(Reply<()>),
     Status(Vec<u8>, Reply<Receipt>),
-    ConfirmRead(Reply<()>),
+    ConfirmRead(super::FreshCut, Reply<()>),
     Shutdown { reply: Reply<()> },
     PublishStorePurgeFloor {
         since: Basis,
@@ -118,7 +118,7 @@ impl Command {
             Self::Status(_, reply) => { reject!(reply); }
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
-            Self::PrepareState(reply) | Self::ConfirmRead(reply)
+            Self::PrepareState(reply) | Self::ConfirmRead(_, reply)
             | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
             Self::Shutdown { reply, .. } => { reject!(reply); }
             Self::StoreVersionHold { reply, .. } => { reject!(reply); }
@@ -180,6 +180,8 @@ pub struct WritePipeline {
     database: Arc<Mutex<MultiDatabase>>,
     append_settlement: Arc<Mutex<()>>,
     tokens: OnceCell<TokenAuthority>,
+    /// The writer's fresh probe, read once from the database so a read's round runs outside its lock and command queue.
+    fresh: OnceCell<super::FreshProbe>,
 }
 
 impl WritePipeline {
@@ -258,7 +260,7 @@ impl WritePipeline {
         let (control, controls) = mpsc::channel(1);
         let append_settlement = Arc::new(Mutex::new(()));
         let task = tokio::spawn(run(Arc::clone(&database), Arc::clone(&append_settlement), receive, controls));
-        Self { input, control, task, database, append_settlement, tokens: OnceCell::new() }
+        Self { input, control, task, database, append_settlement, tokens: OnceCell::new(), fresh: OnceCell::new() }
     }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
@@ -334,21 +336,31 @@ impl WritePipeline {
         self.request(Command::PrepareState).await
     }
 
-    /// Admits a linearizable read under the seal: it runs between commit
-    /// groups, and returns only once the residence covers every commit
-    /// (`MultiDatabase::confirm_fresh_read`).
+    /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
+    /// outside the command queue; the cut it returns is then confirmed between commit groups, and the read returns
+    /// only once the residence covers every commit (`MultiDatabase::confirm_cut`).
     pub async fn confirm_read(&self) -> Result<()> {
-        self.request(Command::ConfirmRead).await
+        let cut = self.fresh_cut().await?;
+        self.request(|reply| Command::ConfirmRead(cut, reply)).await
+    }
+
+    /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
+    async fn fresh_cut(&self) -> Result<super::FreshCut> {
+        let probe = self.fresh.get_or_try_init(|| async {
+            self.database.lock().await.fresh_probe().ok_or_else(super::fresh::unprobed)
+        }).await?;
+        probe.cut().await
     }
 
     /// The applied head, under the same settled append boundary that the journal confirms.
     pub async fn confirmed_head(&self) -> Result<HeadState> {
+        let cut = self.fresh_cut().await?;
         let _settlement = self.append_settlement.lock().await;
         let mut database = self.database.lock().await;
         if !matches!(database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        database.confirm_fresh_read().await?;
+        database.confirm_cut(cut).await?;
         Ok(database.head())
     }
 
@@ -655,8 +667,8 @@ async fn run(
             Command::PrepareState(reply) => {
                 let _ = reply.send(Ok(()));
             }
-            Command::ConfirmRead(reply) => {
-                let result = Box::pin(async { database.lock().await.confirm_fresh_read().await.map(|_| ()) }).await;
+            Command::ConfirmRead(cut, reply) => {
+                let result = Box::pin(async { database.lock().await.confirm_cut(cut).await.map(|_| ()) }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown { reply } => {

@@ -5,7 +5,7 @@
 //! ([`crate::cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
 //! `MultiDatabase::open_writer(Won)`). There is no claim, no release, no lease, no read fence and no serving watchdog:
 //! a writer that goes silent is fenced by the keepers and sealed over by another node after `q` (S1), and a fresh read
-//! anywhere asks the keepers for the head's segment (`cell::fresh`).
+//! anywhere answers by the one reader rule, through the node's shared rounds (`cell::fresh`).
 //!
 //! This module is the node's adapter for the cell lifecycle's storage seam (`cell::seam`): [`NodeStorage`] opens a
 //! writer over the storage domain and attaches it to the serving node, and [`NodeWriter`] parks, restores and forks
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, ParentRoot, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, ParentRoot, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
@@ -37,6 +37,7 @@ use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Tim
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
+use crate::cell::fresh::FreshProbes;
 use crate::cell::{Logs, rank};
 use crate::peer::{Answer, Dialer, Inc, NodeRef, Request, Verdict, catalog_name};
 
@@ -184,6 +185,8 @@ pub struct Agent {
     node: Node,
     /// This node's own pool's head registers.
     log: Arc<dyn Log>,
+    /// One fresh probe per database, so the node's fresh reads of it share rounds.
+    fresh: FreshProbes,
     cell: Arc<CellLifecycle>,
     /// The key a `Hot` head names this node by.
     writer_key: WriterKey,
@@ -231,7 +234,8 @@ impl Agent {
         let log = Arc::clone(cell.log());
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), identity, node_id, pool, member, registers, dialer, residences, jobs, node, log, cell,
+            me: me.clone(), identity, node_id, pool, member, registers, dialer, residences, jobs, node,
+            fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission: Default::default(),
             draining: AtomicBool::new(false), exit: CancellationToken::new(),
         });
@@ -245,6 +249,10 @@ impl Agent {
     pub fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
     pub fn residences(&self) -> &Arc<dyn Residences> { &self.residences }
     pub fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
+
+    /// `db`'s fresh probe on this node: every fresh read of `db` here, its writer's included, shares its rounds
+    /// (`cell::fresh::position`).
+    pub fn fresh_probe(&self, db: Db) -> FreshProbe { self.fresh.of(db) }
 
     /// The commit-time timer sink storage's writers arm through before they acknowledge (`cell::timers`).
     pub fn timer_sink(registers: Registers, pool: Pool, node: &str) -> Arc<TimerSink> { TimerSink::new(registers, pool, node) }
@@ -480,6 +488,7 @@ impl Agent {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc).await?;
+        database.read_fresh(self.fresh.of(db));
         database.open_writer(won).await?;
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));

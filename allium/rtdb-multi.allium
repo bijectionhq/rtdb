@@ -993,6 +993,18 @@ rule UnsetCellLimitsFailClosed {
     ensures: Refused(write, unavailable, "rtdb/cell-limits-unset")
 }
 
+rule FreshReadAnswersByOneRule {
+    -- A fresh read answers only from a fresh round sent after the read was invoked, from a quorum that is all unfenced and shows commit at or above target.
+    -- A writer answers by the same rule: a round on its own segment that its applied state covers, and any other round withdraws it.
+    -- A writer's self-seal is hygiene and never a second reader rule.
+    -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.
+    -- A round runs outside the writer's command queue and its database lock, so reads waiting on one round never queue behind each other.
+    -- See: db/src/multi/fresh.rs (FreshProbe), db/src/multi/pipeline.rs (confirm_read), multi/src/cell/fresh.rs (FreshProbes)
+    when: FreshReadInvoked(read, database)
+
+    ensures: AnsweredFromRoundSentAfter(read, database)
+}
+
 rule WakeOnHead {
     when: WakeRequested(database)
 
