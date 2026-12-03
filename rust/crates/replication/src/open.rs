@@ -5,7 +5,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{
     database::proto::DatabaseConfig,
     envelope::{
-        ReplicaFrame, ReplicaPeek,
+        ReplicaBody, ReplicaFrame, ReplicaPeek, ReplicaPeekBody,
         barrier::Barrier,
         chained::{self, ChainedBody, ChainedReplicaFrame},
     },
@@ -31,6 +31,20 @@ use tokio_util::sync::CancellationToken;
 
 use crate::logs::{PartitionReplay, replica_decode_bound};
 use crate::{AppliedProgress, PartitionLogs, TermFence, Verdict};
+
+/// The first bounded catalog image codec.
+pub(crate) const CATALOG_CODEC: u64 = 1;
+const CATALOG_CODEC_UNSUPPORTED: &str = "rtdb/codec-unsupported";
+
+pub(crate) fn require_catalog_codec(codec: u64) -> Result<()> {
+    if codec == CATALOG_CODEC {
+        return Ok(());
+    }
+    Err(Anomaly::unsupported(
+        CATALOG_CODEC_UNSUPPORTED,
+        format!("This reader cannot open catalog image codec {codec}"),
+    ))
+}
 
 /// The newest `Announce` at or below the head when the database was opened, and where it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,6 +179,7 @@ pub async fn open_from_root(
         let refuse = |error| match announced_at { Some(at) => crate::quarantine::install_refused(at.0, error), None => error };
         let catalog = Arc::new(match &announced {
             Some(announced) => {
+                require_catalog_codec(announced.announce.codec)?;
                 let root = root_of(kernel, &announced.announce);
                 let catalog = BoundedCatalog::install(root, logs.store(), iid_key.object_names().clone(), cache).await.map_err(refuse)?;
                 validate_open_image(
@@ -191,7 +206,7 @@ pub async fn open_from_root(
         } else {
             FoldMeta::new(incarnation)
         }.with_limits(limits));
-        // A database with no root has written nothing yet: its writer raises the floor before its first write.
+        // A rootless scan checks the format floor before accepting a state-changing record.
         if announced.is_some() { rtdb_format::require_format(meta.format_floor())?; }
         let flushed = announced
             .as_ref()
@@ -293,8 +308,14 @@ fn validate_open_image(
     announced_at: Pos,
     announcement: &Announce,
 ) -> Result<()> {
-    if root.name != root_name(catalog.incarnation(), announcement.through) || catalog.at() >= announced_at {
+    if announcement.through >= announced_at
+        || root.name != root_name(catalog.incarnation(), announcement.through)
+        || catalog.at() >= announced_at
+    {
         return Err(invalid("The catalog top page has a different position"));
+    }
+    if catalog.top_digest() != announcement.root {
+        return Err(invalid("The decoded catalog top page differs from the announced root"));
     }
     if catalog.fold_digest() != announcement.fold {
         return Err(invalid(
@@ -303,6 +324,11 @@ fn validate_open_image(
     }
     if catalog.fold().t_through != announcement.t_through.0 {
         return Err(invalid("The catalog time differs from the announced time"));
+    }
+    if catalog.fold().sealed_keys().chain(catalog.fold().page_keys())
+        .any(|key| announcement.keys.binary_search(&key).is_err())
+    {
+        return Err(invalid("The announcement omits a generation the catalog still reaches"));
     }
     if !catalog.image_complete(announcement.through) {
         return Err(invalid("The catalog does not cover the announced cut"));
@@ -315,11 +341,11 @@ pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRe
     ObjectRef { name: root_name(incarnation, announce.through), digest: announce.root }
 }
 
-/// The image's transaction cut: the announced `through`, at or above the last transaction its metadata folded.
+/// The transaction cut named by both the image and the announcement.
 fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Result<TransactionKey> {
     let cut = meta.head();
     if cut.basis.incarnation() != incarnation
-        || cut.basis.position() > announce.through.0
+        || cut.basis.position() != announce.through.0
         || cut.system_time != announce.t_through
     {
         return Err(invalid("The Fold metadata has a different cut"));
@@ -345,6 +371,7 @@ async fn newest_announce(
     let mut fence = TermFence::from_boundary(Term(0), None)?;
     let mut scan_fence = fence.clone();
     let mut previous_header = start;
+    let mut awaiting_format = start.is_some() && rtdb_format::require_format(0).is_err();
     while read < head {
         let needs_anchor = start.is_none() && read == after;
         let previous = read;
@@ -391,18 +418,21 @@ async fn newest_announce(
                 }
                 continue;
             }
-            let (term, sequence) = match ReplicaPeek::read(&record.payload) {
-                Some(frame) => (frame.term, frame.term_sequence),
+            let (term, sequence, empty) = match ReplicaPeek::read(&record.payload) {
+                Some(frame) => (frame.term, frame.term_sequence, matches!(frame.body, ReplicaPeekBody::NoOp(None))),
                 None => {
                     let _decode = memory.reserve(replica_decode_bound(record.payload.len())?)?;
                     let frame = ReplicaFrame::decode_bytes(record.payload)?;
-                    (frame.term, frame.term_sequence)
+                    let empty = matches!(frame.message, Some(ReplicaBody::NoOp(noop)) if noop == Default::default());
+                    (frame.term, frame.term_sequence, empty)
                 }
             };
             if selector.is_some_and(|selector| !selector.matches_replica(term, sequence)) {
                 return Err(invalid("The replica record disagrees with the authenticated selector"));
             }
-            scan_fence.admit(term, sequence)?;
+            if scan_fence.admit(term, sequence)?.verdict == Verdict::Apply && awaiting_format && !empty {
+                rtdb_format::require_format(0)?;
+            }
             continue;
         }
         let _decode = memory.reserve(replica_decode_bound(record.payload.len())?)?;
@@ -426,8 +456,14 @@ async fn newest_announce(
         }
         previous_header = Some(link_header(previous_header, &frame, kernel_position(read, logs)?, stored.digest)?);
         match frame.body {
+            ChainedBody::FormatFloor { version } => {
+                rtdb_format::require_format(version)?;
+                awaiting_format = false;
+            }
+            ChainedBody::Claim(_) => {}
+            ChainedBody::Replica(ReplicaBody::NoOp(noop)) if noop == Default::default() => {}
+            _ if awaiting_format => rtdb_format::require_format(0)?,
             ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
-            ChainedBody::FormatFloor { version } => rtdb_format::require_format(version)?,
             _ => {}
         }
     }
@@ -435,18 +471,21 @@ async fn newest_announce(
 }
 
 pub(crate) fn link_header(previous: Option<Header>, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<Header> {
-    if previous.is_some_and(|header| header != frame.header) {
+    let announcement = matches!(&frame.body, ChainedBody::Announce(_)).then_some(at);
+    link_stored_frame(previous, frame.header, announcement, stored)
+}
+
+pub(crate) fn link_stored_frame(previous: Option<Header>, header: Header, announcement: Option<Pos>, stored: Digest) -> Result<Header> {
+    if previous.is_some_and(|expected| expected != header) {
         return Err(Anomaly::fault(
             "rtdb/journal-regressed",
             "The kernel frame disagrees with the stored predecessor or replay pointer",
         ));
     }
-    let replay_from = if matches!(&frame.body, ChainedBody::Announce(_)) {
-        Some(at)
-    } else {
-        frame.header.replay_from
-    };
-    Ok(Header { prev: rtdb_fold::digest::chain_link(frame.header.prev, stored), replay_from })
+    Ok(Header {
+        prev: rtdb_fold::digest::chain_link(header.prev, stored),
+        replay_from: announcement.or(header.replay_from),
+    })
 }
 
 fn missing_retained_announcement() -> Anomaly {
@@ -483,7 +522,7 @@ pub(crate) fn kernel_prefix(position: ReplicaPosition, logs: &PartitionLogs) -> 
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.replication/invalid-root", message.to_string())
+    Anomaly::fault("rtdb.replication/invalid-root", message)
 }
 
 #[cfg(test)]
@@ -722,9 +761,9 @@ mod tests {
             Arc::new(MemoryLog::new(1 << 20)), replica.clone(), epoch, epoch,
             rtdb_format::keys::CURRENT_STORAGE_VERSION, epoch, Arc::clone(&store), cache, Arc::clone(&memory),
         ).unwrap();
-        let through = Pos(2);
+        let through = Pos(3);
         let recorded_time = Timestamp(i64::MAX - 1);
-        let meta = FoldMeta::new(incarnation).advance(rtdb_index::Cut {
+        let meta = FoldMeta::new(incarnation).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(rtdb_index::Cut {
             basis: Basis::new(incarnation, through.0), system_time: recorded_time,
         }).unwrap();
         let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&pages));
@@ -732,40 +771,97 @@ mod tests {
             .with_fold_meta(&meta).unwrap();
         let root = crate::flush::write_root(&candidate, &empty, through, &store).await.unwrap();
         let claim = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(0)), message: ReplicaBody::NoOp(Default::default()) };
+        replica.enqueue(claim.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
+        let seed = rtdb_fold::digest::chain_seed(kernel);
+        let floor = ChainedReplicaFrame {
+            header: Header { prev: seed, replay_from: None },
+            term: Term(1), sequence: TermSequence(1),
+            body: ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION },
+        }.encode().unwrap();
+        let chain = rtdb_fold::digest::chain_link(seed, rtdb_fold::digest::stored_frame_digest(&floor));
+        replica.enqueue(floor.into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let transaction = ReplicaEnvelope {
-            term: Term(1), term_sequence: Some(TermSequence(1)),
+            term: Term(1), term_sequence: Some(TermSequence(2)),
             message: ReplicaBody::ResolvedTx(proto::ResolvedTx {
-                tx_id: Some(2), src_msg_id: Some(0), committed: Some(true),
+                tx_id: Some(3), src_msg_id: Some(0), committed: Some(true),
                 system_time_micros: Some(recorded_time.0), ..Default::default()
             }),
         };
-        for record in [claim, transaction] {
-            replica.enqueue(record.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
-        }
+        replica.enqueue(transaction.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let cancel = CancellationToken::new();
         let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), IidKey::for_tests(), Replay::All, &cancel);
         let before_announce = reopen(Arc::clone(&pages)).await.unwrap();
         assert!(before_announce.announced.is_none());
         assert!(before_announce.progress.tx_key.is_none());
 
-        let seed = rtdb_fold::digest::chain_seed(kernel);
         let frame = ChainedReplicaFrame {
-            header: Header { prev: seed, replay_from: None },
-            term: Term(1), sequence: TermSequence(2),
+            header: Header { prev: chain, replay_from: None },
+            term: Term(1), sequence: TermSequence(3),
             body: ChainedBody::Announce(Announce {
-                through, root: root.digest, codec: 1, keys: vec![], chain: seed,
+                through, root: root.digest, codec: 1, keys: vec![], chain,
                 fold: candidate.fold_digest(), t_through: recorded_time,
             }),
         };
-        replica.enqueue(frame.encode().unwrap().into(), Timestamp(8)).await.unwrap().durable().await.unwrap();
+        let frame = frame.encode().unwrap();
+        let stored = rtdb_fold::digest::stored_frame_digest(&frame);
+        replica.enqueue(frame.into(), Timestamp(8)).await.unwrap().durable().await.unwrap();
         let first = reopen(pages).await.unwrap();
         let clean_cache = PageCache::new(MemoryBudget::new(1 << 20));
         let second = reopen(clean_cache).await.unwrap();
-        let key = TransactionKey { tx_id: TxId(2), system_time: recorded_time };
+        let key = TransactionKey { tx_id: TxId(3), system_time: recorded_time };
         assert_eq!(first.progress.tx_key, Some(key));
         assert_eq!(second.progress.tx_key, Some(key));
         assert_eq!(first.announced, second.announced);
         assert_eq!(first.catalog.top_digest(), root.digest);
+
+        let announced = second.announced.unwrap();
+        let unsupported = ChainedReplicaFrame {
+            header: Header {
+                prev: rtdb_fold::digest::chain_link(chain, stored),
+                replay_from: Some(Pos(4)),
+            },
+            term: Term(1),
+            sequence: TermSequence(4),
+            body: ChainedBody::Announce(Announce { codec: CATALOG_CODEC + 1, ..announced.announce }),
+        };
+        replica.enqueue(unsupported.encode().unwrap().into(), Timestamp(9)).await.unwrap().durable().await.unwrap();
+        let error = reopen(PageCache::new(MemoryBudget::new(1 << 20))).await.err().unwrap();
+        assert_eq!(error.code, CATALOG_CODEC_UNSUPPORTED);
+    }
+
+    #[tokio::test]
+    async fn recovery_open_refuses_a_state_changing_record_before_the_format_floor() {
+        use rtdb_format::envelope::ReplicaEnvelope;
+        use rtdb_storage::{cache::BufferPool, log::{Log, MemoryLog}};
+        use rtdb_types::{StorageEpoch, Timestamp};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 20);
+        let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
+        let replica = Arc::new(MemoryLog::new(1 << 20));
+        let epoch = StorageEpoch(0);
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)), replica.clone(), epoch, epoch,
+            rtdb_format::keys::CURRENT_STORAGE_VERSION, epoch, store, cache, Arc::clone(&memory),
+        ).unwrap();
+        let cancel = CancellationToken::new();
+        let reopen = || open_from_root(
+            &logs, [3; 16], PageCache::new(Arc::clone(&memory)), TrieConfig::default(),
+            FoldMetaLimits::default(), IidKey::for_tests(), Replay::All, &cancel,
+        );
+        let claim = ReplicaEnvelope {
+            term: Term(1), term_sequence: Some(TermSequence(0)),
+            message: ReplicaBody::NoOp(Default::default()),
+        };
+        replica.enqueue(claim.encode().into(), Timestamp(5)).await.unwrap().durable().await.unwrap();
+        assert!(reopen().await.unwrap().announced.is_none());
+
+        let intake = ReplicaEnvelope {
+            term: Term(1), term_sequence: Some(TermSequence(1)),
+            message: ReplicaBody::NoOp(rtdb_format::log::proto::NoOp { src_msg_id: Some(0), ..Default::default() }),
+        };
+        replica.enqueue(intake.encode().into(), Timestamp(6)).await.unwrap().durable().await.unwrap();
+        assert_eq!(reopen().await.err().unwrap().code, rtdb_format::FORMAT_BELOW_FLOOR);
     }
 
     #[tokio::test]
@@ -779,6 +875,7 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let at = Pos(1);
+        let inherited_key = rtdb_types::kernel::KeyName { domain: Incarnation([7; 32]), generation: 1 };
         let mut announcement = Announce {
             through: at,
             root: [0; 32],
@@ -800,6 +897,7 @@ mod tests {
             .unwrap()
             .with_fold(FoldImage {
                 t_through: 42,
+                pages: [(inherited_key.domain.0, inherited_key.generation)].into(),
                 ..FoldImage::default()
             })
             .with_fold_meta(&meta)
@@ -813,7 +911,17 @@ mod tests {
             .await
             .unwrap();
         announcement.fold = installed.fold_digest();
+        let error = validate_open_image(&installed, root, Pos(2), &announcement).unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("The announcement omits a generation the catalog still reaches"));
+        announcement.keys.push(inherited_key);
         validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
+        let future_cut = Announce { through: Pos(2), ..announcement.clone() };
+        let future_root = root_of(installed.incarnation(), &future_cut);
+        assert!(validate_open_image(&installed, future_root, Pos(2), &future_cut).is_err());
+        let substituted = Announce { root: [0x25; 32], ..announcement.clone() };
+        let substituted_root = root_of(installed.incarnation(), &substituted);
+        let error = validate_open_image(&installed, substituted_root, Pos(2), &substituted).unwrap_err();
+        assert_eq!(error.message.as_deref(), Some("The decoded catalog top page differs from the announced root"));
         let recovered = installed.fold_meta().unwrap().unwrap();
         assert_eq!(
             root_cut(&recovered, incarnation, &announcement).unwrap(),
@@ -823,6 +931,7 @@ mod tests {
             },
         );
         assert!(root_cut(&recovered, [9; 16], &announcement).is_err());
+        assert!(root_cut(&recovered, incarnation, &future_cut).is_err());
 
         let fold = announcement.fold;
         announcement.fold = announcement.root;

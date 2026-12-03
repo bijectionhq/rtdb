@@ -253,7 +253,7 @@ impl ReplicationDriver {
                 .memory
                 .reserve(source_decode_bound(record.payload.len())?)?,
         };
-        let message = SourceMessage::decode_bytes(record.payload.clone())?;
+        let message = SourceMessage::decode_wire_bytes(record.payload.clone())?;
         if self
             .serving
             .as_ref()

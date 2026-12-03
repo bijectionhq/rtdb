@@ -38,19 +38,29 @@
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- Bounded replica read-back advances the chain using the provider's exact stored-frame digest and checks the authenticated selector.
 -- When the provider attests an ordinary replica frame's selector, replay checks its term and sequence before applying the frame or completing a pending write.
+-- An admitted chained transaction contributes its stored-frame digest to the next record's predecessor.
+-- The writer waits for the durable stored digest of each chained append before encoding its successor.
+-- An offloaded chained write stores its ordinary outcome separately and links the stored reference frame.
 -- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.
 -- Kafka opens a generation-sealed journal against its registered topic identity and reports the authenticated selector on read-back.
 -- The seal checks whether the generation was destroyed before releasing opened payload bytes.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Its stored outcome names a positive replica position independently of the external source coordinate.
+-- External outcome replay uses the admitted replica position and the stored outcome time.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.
 -- A skipped intake records no new acknowledgement at its replica position.
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.
 -- A published data, metadata or derived object with a seal names an exact incarnation and key generation before admission or catalog restore.
+-- A freshly flushed file's publication covers every page's IID, temporal and event position ranges.
+-- In bounded Rust mode, a source flush request without an expected block index schedules a cut at the applied head.
+-- When a page lacks an authenticated event position, the file's event position range is unknown.
 -- Certified replay accepts a projected catalog publication or removal only when its effect equals the one carried in the stored frame.
 -- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
+-- The Rust replica driver refuses classic trie-deletion records that carry no committed reclamation grant.
+-- An admitted table-drop batch retires every named table in one catalog step at its replica position and recorded effective time.
+-- The writer acknowledges a table-drop request after reading back the exact batch in its term and installing that retirement.
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
 -- A format floor frame carries an explicit version.
 -- A writer appends a format floor above its log's only once the pool's format gate admits it: every unexpired member of the pool advertises that it reads up to that format (IDEAL L8, T10).
@@ -61,6 +71,11 @@
 -- The first retained record can carry the announcement for the preceding cut.
 -- Opening a trimmed replica starts with the recovery announcement at the provider's retained floor and uses its term and sequence to seed admission.
 -- The recovery scan selects announcements and format floor records from the admitted writer sequence.
+-- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's announcement.
+-- Recovery from an untrimmed journal requires a supported format floor before its first applied record that changes database state or source progress.
+-- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
+-- Opening an announcement with an unsupported catalog image codec returns a typed refusal before opening its pages.
+-- The installed catalog's canonical top page matches the announced root, and the certified cut precedes the announcement's replica position.
 -- The scan verifies each admitted chained frame against the preceding admitted chained frame's stored digest and replay pointer.
 -- Opening through an exact replica position reports journal regression when the observed head is behind that position.
 -- The recovery scan must reach that exact retained record, and restores the root's recorded time without a clock sample.
@@ -73,6 +88,7 @@
 -- Local replica positions count complete frames, and the provider translates them to byte offsets for reads and append receipts.
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.
+-- Database control replay requires the stored transaction position to equal the admitted replica position.
 -- Certified replay binds the attached incarnation or detached name, the assigned time and the source watermark to the stored control outcome.
 -- The stored attachment includes a database configuration as well as its incarnation and log identity.
 -- A chained table-drop batch binds its ordered table identities and effective time and contributes exactly those DropTable operations.
@@ -82,10 +98,16 @@
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
 -- The announcement also authenticates the Fold digest of the image with its intake watermarks, history floor and armed keys.
 -- The catalog image contains the frozen cut's Fold metadata, and open restores it before replay.
+-- Recovery requires the Fold metadata's transaction position to match the announced cut exactly.
+-- A default checkpoint carries the table registry captured at its frozen cut.
+-- Applying a flush publication preserves table identities already registered by later live transactions.
 -- A default checkpoint announcement records the full domain and generation of its key.
+-- It also records the generations the catalog still reaches through live files or pages, including shared pages inherited by a fork.
 -- Opening an empty database begins at its source log floor.
 -- Every frozen batch publishes a batch-time row with its log position, assigned time and write labels.
+-- The writer orders a cut's batch-time file publication before its user row-file publications.
 -- The writer announces a flush cut after its exact queued publications have applied and the catalog covers the cut.
+-- The announcement carries the chain at the frozen transaction position.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.

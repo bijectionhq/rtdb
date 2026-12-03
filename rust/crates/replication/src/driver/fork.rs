@@ -276,6 +276,7 @@ mod tests {
             keys: vec![],
             chain: snapshot.cursor().chain(),
             fold: [7; 32],
+            t_through: Timestamp(6),
         };
         let parent_chain = chain_link(announced.chain, [8; 32]);
         let verified_parent = || {
@@ -315,6 +316,7 @@ mod tests {
                     keys: vec![],
                     root: announced.root,
                     fold: announced.fold,
+                    tables: vec![],
                 },
             )
             .unwrap()

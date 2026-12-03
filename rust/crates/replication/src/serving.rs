@@ -441,7 +441,7 @@ impl NativeServing {
         let limit = self.funded_record_limit;
         let pipeline = self.pipeline.as_mut().expect("initialized serving pipeline");
         let scope = request.scope.as_ref().map(NativeServingScope::authority);
-        let decision = async {
+        let decision: Result<Decision> = async {
             let head = pipeline.read_head(&request.transaction)?;
             let keys = pipeline.read_keys(&request.transaction, scope);
             let mut reads = prefetch(&head, storage, &keys, head.cut(), admission).await?;
@@ -770,7 +770,7 @@ pub(crate) fn funded_guard(message: &proto::NoOp) -> Result<Option<(Timestamp, T
 }
 
 pub(crate) fn unavailable() -> Anomaly {
-    Anomaly::unavailable("rtdb/default-serving-unavailable", "Native serving is not attached to this database")
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/default-serving-unavailable", "Native serving is not attached to this database")
 }
 pub(crate) fn interrupted() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb/interrupted", "The serving request was interrupted")

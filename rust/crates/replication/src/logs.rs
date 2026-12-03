@@ -2,10 +2,10 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use bytes::{Bytes, BytesMut};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{envelope::{chained::{self, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, log::proto};
-use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}};
+use rtdb_format::{envelope::{chained::{self, ChainedBody, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, log::proto};
+use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail, StoredAppendReceipt}};
 use rtdb_storage::object_store::ReadReservation;
-use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
 
 use crate::maintenance_class::is_maintenance;
 use crate::readback_identity::{ReplicaFingerprint, fingerprint};
@@ -24,6 +24,7 @@ pub struct ReplicaRecord {
     pub envelope: Arc<ReplicaEnvelope>,
     reservation: Arc<MemoryReservation>,
     pub(crate) fingerprint: Option<ReplicaFingerprint>,
+    pub(crate) link: Option<(Header, Digest)>,
     oversized_delivery: Option<LogRecord>,
 }
 impl ReplicaRecord { pub fn retained_bytes(&self) -> usize { self.reservation.bytes() } }
@@ -63,22 +64,39 @@ impl AsRef<[u8]> for ChargedPayload {
     fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
-pub struct ReplicaReceipt { receipt: AppendReceipt, epoch: StorageEpoch, log: Arc<dyn Log> }
+enum ReplicaCompletion {
+    Legacy(AppendReceipt),
+    Stored(StoredAppendReceipt),
+}
+
+impl ReplicaCompletion {
+    async fn durable(self) -> Result<(LogMetadata, Option<Digest>)> {
+        match self {
+            Self::Legacy(receipt) => Ok((receipt.durable().await?, None)),
+            Self::Stored(receipt) => {
+                let written = receipt.durable().await?;
+                Ok((written.metadata, Some(written.digest)))
+            }
+        }
+    }
+}
+
+pub struct ReplicaReceipt { receipt: ReplicaCompletion, epoch: StorageEpoch, log: Arc<dyn Log> }
 impl ReplicaReceipt {
     pub async fn durable(self) -> Result<ReplicaMetadata> {
-        let metadata = self.receipt.durable().await?;
+        let (metadata, _) = self.receipt.durable().await?;
         Ok(ReplicaMetadata { position: ReplicaPosition::from_epoch_offset(self.epoch, metadata.offset.0)?, timestamp: metadata.timestamp })
     }
 
-    /// The durable metadata of a record appended at a reserved position, refusing one that landed elsewhere.
-    pub(crate) async fn durable_at(self, reserved: Pos) -> Result<ReplicaMetadata> {
+    /// The durable metadata and any stored digest of a record at the reserved position.
+    pub(crate) async fn durable_at(self, reserved: Pos) -> Result<(ReplicaMetadata, Option<Digest>)> {
         let Self { receipt, epoch, log } = self;
-        let metadata = receipt.durable().await?;
+        let (metadata, stored) = receipt.durable().await?;
         if log.position_at_offset(metadata.offset)? != reserved {
             return Err(Anomaly::fault("rtdb.replication/position-moved", "A replica record landed away from its reserved position"));
         }
         let position = ReplicaPosition::from_epoch_offset(epoch, metadata.offset.0)?;
-        Ok(ReplicaMetadata { position, timestamp: metadata.timestamp })
+        Ok((ReplicaMetadata { position, timestamp: metadata.timestamp }, stored))
     }
 }
 
@@ -101,6 +119,10 @@ async fn open_replay(log: &dyn Log, after: LogOffset) -> rtdb_storage::Result<Pa
         Some(shared) => shared.read_after(after).await,
         None => Ok(log.tail(after).await?),
     }
+}
+
+fn replica_body_bytes(frame: &[u8], chained: bool) -> Result<&[u8]> {
+    if chained { Ok(chained::decode_header(frame)?.1) } else { Ok(frame) }
 }
 
 fn latest(log: &dyn Log) -> rtdb_storage::Result<LogOffset> {
@@ -257,7 +279,13 @@ impl PartitionLogs {
             "rtdb.storage/stored-append-unsupported",
             "The replica log provider does not attest appended frame bytes",
         ))?;
-        let payload = EncodedPayload::encode(4096, memory, || frame.encode())?;
+        let size = match &frame.body {
+            ChainedBody::DropTables(batch) => batch.encoded_len_bound()
+                .and_then(|length| length.checked_add(128))
+                .ok_or_else(size_overflow)?,
+            _ => 4096,
+        };
+        let payload = EncodedPayload::encode(size, memory, || frame.encode())?;
         let stored = shared.append_stored(payload, now).await?;
         let position = ReplicaPosition::from_epoch_offset(self.replica_epoch, stored.metadata.offset.0)?;
         Ok((ReplicaMetadata { position, timestamp: stored.metadata.timestamp }, stored.digest))
@@ -378,21 +406,43 @@ impl PartitionLogs {
         self.replica.maximum_timed_original_append_bytes()
     }
 
-    fn encode_replica(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, memory: &Arc<MemoryBudget>) -> Result<AppendBuffer> {
-        let length = ReplicaEnvelope::encoded_body_len(term, sequence, body);
+    pub(crate) fn chains_replica(&self, body: &ReplicaBody) -> bool {
+        self.replica.shared().is_some() && match body {
+            ReplicaBody::ResolvedTx(tx) => tx.db_op.is_none() && tx.external_source_token.is_none() && tx.acceptance_stage.is_none(),
+            ReplicaBody::NoOp(noop) => !crate::serving::is_funded_original(noop),
+            _ => true,
+        }
+    }
+
+    fn encode_replica(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, header: Option<Header>, memory: &Arc<MemoryBudget>) -> Result<AppendBuffer> {
+        let chained = header.map(|header| -> Result<_> {
+            let sequence = sequence.ok_or_else(|| Anomaly::fault("rtdb/journal-regressed", "The chained append has no sequence"))?;
+            Ok((header, sequence))
+        }).transpose()?;
+        let length = match chained {
+            Some((_, sequence)) => ChainedReplicaFrame::ordinary_encoded_len(term, sequence, body)?,
+            None => ReplicaEnvelope::encoded_body_len(term, sequence, body),
+        };
         let (prefix, suffix) = self.replica.append_headroom();
         let capacity = length.checked_add(prefix).and_then(|bytes| bytes.checked_add(suffix)).ok_or_else(size_overflow)?;
         let mut charge = memory.reserve(encoded_allocation(length)?)?;
         let mut output = BytesMut::with_capacity(capacity);
         output.resize(prefix, 0);
-        ReplicaEnvelope::encode_body(term, sequence, body, &mut output);
+        match chained {
+            Some((header, sequence)) => ChainedReplicaFrame::encode_ordinary(header, term, sequence, body, &mut output)?,
+            None => ReplicaEnvelope::encode_body(term, sequence, body, &mut output),
+        }
         let retained = output.capacity().max(length.checked_add(256).ok_or_else(size_overflow)?);
         Arc::get_mut(&mut charge).expect("payload encoding owns its reservation").shrink_to(retained)?;
         Ok(AppendBuffer::new(output, prefix, charge))
     }
 
     pub(crate) fn prepay_interactive_replica(&self, body: &ReplicaBody, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryBudget>> {
-        let size = ReplicaEnvelope::maximum_encoded_len(body);
+        let size = if self.chains_replica(body) {
+            ChainedReplicaFrame::ordinary_encoded_len(Term(-1), TermSequence(-1), body)?
+        } else {
+            ReplicaEnvelope::maximum_encoded_len(body)
+        };
         let maximum = self.replica.maximum_append_bytes().ok_or_else(|| Anomaly::unsupported(
             "rtdb/interactive-inline", "The standalone journal must declare its inline capacity",
         ))?;
@@ -410,10 +460,10 @@ impl PartitionLogs {
 
     pub(crate) async fn enqueue_replica_with(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, clock: impl Fn() -> Timestamp + Send + Sync,
         allow_offload: bool, before_enqueue: impl FnOnce(&[u8]) -> Result<()>) -> Result<ReplicaReceipt> {
-        self.enqueue_replica_in(term, sequence, body, clock, allow_offload, before_enqueue, &self.memory).await
+        self.enqueue_replica_in(term, sequence, body, None, clock, allow_offload, before_enqueue, &self.memory).await
     }
 
-    pub(crate) async fn enqueue_replica_in(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, clock: impl Fn() -> Timestamp + Send + Sync,
+    pub(crate) async fn enqueue_replica_in(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, header: Option<Header>, clock: impl Fn() -> Timestamp + Send + Sync,
         allow_offload: bool, before_enqueue: impl FnOnce(&[u8]) -> Result<()>, memory: &Arc<MemoryBudget>) -> Result<ReplicaReceipt> {
         let stage = match body {
             ReplicaBody::ResolvedTx(tx) => tx.checked_acceptance_stage()?
@@ -422,8 +472,8 @@ impl PartitionLogs {
                 .map(|(upper, cutoff, journal)| (upper, cutoff, Some(journal))),
             _ => None,
         };
-        let mut payload = self.encode_replica(term, sequence, body, memory)?;
-        before_enqueue(payload.payload())?;
+        let mut payload = self.encode_replica(term, sequence, body, header, memory)?;
+        before_enqueue(replica_body_bytes(payload.payload(), header.is_some())?)?;
         if let Some((upper, cutoff, journal)) = stage {
             let guard = GuardedAppend::new(&clock, upper, cutoff, journal);
             let receipt = self.replica.enqueue_buffer(&mut payload, AppendMode::Guarded(guard)).await.map_err(|error| match error {
@@ -431,7 +481,7 @@ impl PartitionLogs {
                 error @ StorageError::GuardedAppendUnavailable => Anomaly::new(AnomalyCategory::Unavailable, STRICT_DISPATCH_UNAVAILABLE, error.to_string()),
                 error => error.into(),
             })?;
-            return Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch, log: Arc::clone(&self.replica) });
+            return Ok(ReplicaReceipt { receipt: ReplicaCompletion::Legacy(receipt), epoch: self.replica_epoch, log: Arc::clone(&self.replica) });
         }
         let now = clock();
         // An offload reference is charged for the body it replaces.
@@ -443,39 +493,56 @@ impl PartitionLogs {
         let maintenance = is_maintenance(
             body, sequence.map(|sequence| sequence.0), false, fenced_terminal,
         );
-        let receipt = match self.append_replica_buffer(&mut payload, now, maintenance).await {
+        let receipt = match self.append_replica_buffer(&mut payload, now, maintenance, header.is_some()).await {
             Ok(receipt) => receipt,
             Err(StorageError::MessageTooLarge { .. }) if allow_offload => {
                 let payload_id = uuid::Uuid::new_v4().to_string();
-                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, payload_id, payload.payload());
+                let encoded = payload.into_bytes();
+                let body = replica_body_bytes(&encoded, header.is_some())?;
+                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, payload_id, body);
+                let payload = encoded.slice_ref(body);
                 let key = proxy.oversized_payload(self.storage_version, self.storage_epoch)?
                     .ok_or_else(|| Anomaly::fault("rtdb.replication/offload", "An offloaded body names no payload"))?;
                 let key = ObjectKey::new(key)?;
-                if let Some(version) = self.replica.publish_replica_payload(self.store.as_ref(), &key, payload.into_bytes()).await? {
+                if let Some(version) = self.replica.publish_replica_payload(self.store.as_ref(), &key, payload).await? {
                     proxy.bind_offload_publication(version)?;
                 }
-                let mut payload = self.encode_replica(proxy.term, proxy.term_sequence, &proxy.message, memory)?;
-                self.append_replica_buffer(&mut payload, now, maintenance).await?
+                let mut payload = self.encode_replica(proxy.term, proxy.term_sequence, &proxy.message, header, memory)?;
+                self.append_replica_buffer(&mut payload, now, maintenance, header.is_some()).await?
             }
             Err(error) => return Err(error.into()),
         };
         Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch, log: Arc::clone(&self.replica) })
     }
-    async fn append_replica_buffer(&self, payload: &mut AppendBuffer, now: Timestamp, maintenance: bool) -> rtdb_storage::Result<AppendReceipt> {
-        if let Some(shared) = self.replica.shared() {
-            return payload.append(shared, now).await;
+    async fn append_replica_buffer(&self, payload: &mut AppendBuffer, now: Timestamp, maintenance: bool, chained: bool) -> rtdb_storage::Result<ReplicaCompletion> {
+        match self.replica.shared() {
+            Some(shared) if chained => payload.append_stored(shared, now).await.map(ReplicaCompletion::Stored),
+            Some(shared) => payload.append(shared, now).await.map(ReplicaCompletion::Legacy),
+            None if chained => Err(StorageError::Task("The replica log cannot attest a chained append".into())),
+            None => {
+                let mode = if maintenance { AppendMode::Maintenance(now) } else { AppendMode::Ordinary(now) };
+                self.replica.enqueue_buffer(payload, mode).await.map(ReplicaCompletion::Legacy)
+            }
         }
-        let mode = if maintenance { AppendMode::Maintenance(now) } else { AppendMode::Ordinary(now) };
-        self.replica.enqueue_buffer(payload, mode).await
     }
     pub fn decode_replica(&self, record: LogRecord) -> Result<Option<ReplicaRecord>> {
-        if chained::decode_header(&record.payload).is_ok() {
+        self.decode_inspection(record, None)
+    }
+
+    fn decode_inspection(&self, mut record: LogRecord, reservation: Option<Arc<MemoryReservation>>) -> Result<Option<ReplicaRecord>> {
+        if let Ok((_, body)) = chained::decode_header(&record.payload) {
             ReplicaPosition::from_epoch_offset(self.replica_epoch, record.metadata.offset.0)?;
-            let _reservation = self.memory.reserve(replica_decode_bound(record.payload.len())?)?;
-            ChainedReplicaFrame::decode(record.payload)?;
-            return Ok(None);
+            let budget = match &reservation {
+                Some(reservation) => Arc::clone(reservation),
+                None => self.memory.reserve(replica_decode_bound(record.payload.len())?)?,
+            };
+            if !matches!(ChainedReplicaFrame::decode(record.payload.clone())?.body, ChainedBody::Replica(_)) {
+                return Ok(None);
+            }
+            record.payload = record.payload.slice_ref(body);
+            return Ok(self.decode_readback(record, None, Some(budget), None, None)?.known());
         }
-        Ok(self.decode_readback(record, None, None, None, None)?.known())
+        Ok(self.decode_readback(record, None, reservation, None, None)?.known())
     }
     pub(crate) fn decode_detached_replica(&self, record: LogRecord) -> Result<Option<ReplicaRecord>> {
         let reservation = self.memory.reserve(replica_decode_bound(record.payload.len())?)?;
@@ -485,7 +552,7 @@ impl PartitionLogs {
         }))
     }
     pub(crate) fn decode_reserved_replica(&self, record: LogRecord, reservation: Arc<MemoryReservation>) -> Result<Option<ReplicaRecord>> {
-        Ok(self.decode_readback(record, None, Some(reservation), None, None)?.known())
+        self.decode_inspection(record, Some(reservation))
     }
     pub(crate) fn decode_readback(&self, record: LogRecord, attestation: Option<ReplicaFrameAttestation>, reservation: Option<Arc<MemoryReservation>>, own_term: Option<Term>,
         pending_fingerprint: Option<&dyn Fn(Option<TermSequence>) -> Option<ReplicaFingerprint>>) -> Result<DecodedReplica> {
@@ -520,25 +587,31 @@ impl PartitionLogs {
                         tx_id, search_delta: search_delta.map(|delta| record.payload.slice_ref(delta)), ..Default::default()
                     }) };
                 return Ok(DecodedReplica::Known(ReplicaRecord {
-                    metadata, envelope: Arc::new(envelope), reservation, fingerprint: Some(digest), oversized_delivery: None,
+                    metadata, envelope: Arc::new(envelope), reservation, fingerprint: Some(digest), link: None, oversized_delivery: None,
                 }));
             }
             observed = Some(digest);
         }
-        if chained::decode_header(&record.payload).is_ok() {
+        let (frame, link) = if chained::decode_header(&record.payload).is_ok() {
             let attestation = attestation.ok_or_else(|| Anomaly::unsupported(
                 "rtdb.storage/stored-replay-unsupported",
                 "The replica delivery has no stored-frame attestation",
             ))?;
             let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
             check_selector(frame.term, Some(frame.sequence))?;
-            return Ok(DecodedReplica::Kernel(KernelRecord {
-                metadata, frame, stored: attestation.digest, _reservation: reservation,
-            }));
-        }
-        // A prepared replay delivery releases its separate read charge after decoding.
-        let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }
-            else { ReplicaFrame::decode_bytes(record.payload.clone())? };
+            let ChainedBody::Replica(body) = frame.body else {
+                return Ok(DecodedReplica::Kernel(KernelRecord {
+                    metadata, frame, stored: attestation.digest, _reservation: reservation,
+                }));
+            };
+            let ordinary = ReplicaFrame { term: frame.term, term_sequence: Some(frame.sequence), message: Some(body) };
+            (ordinary, Some((frame.header, attestation.digest)))
+        } else {
+            // A prepared replay delivery releases its separate read charge after decoding.
+            let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }
+                else { ReplicaFrame::decode_bytes(record.payload.clone())? };
+            (frame, None)
+        };
         let (term, sequence) = (frame.term, frame.term_sequence);
         check_selector(term, sequence)?;
         let Some(envelope) = frame.into_envelope() else { return Ok(DecodedReplica::Unrecognized { term, sequence }); };
@@ -549,15 +622,17 @@ impl PartitionLogs {
             return Err(Anomaly::fault("rtdb/timed-original-proof",
                 "The replica delivery does not attest the funded record's original journal cutoff"));
         }
-        let fingerprint = (Some(term) == own_term && matches!(&envelope.message, ReplicaBody::ResolvedTx(_) | ReplicaBody::OversizedMessage(_)))
-            .then(|| observed.unwrap_or_else(|| fingerprint(&record.payload)));
+        let fingerprint = if Some(term) == own_term && matches!(&envelope.message, ReplicaBody::ResolvedTx(_) | ReplicaBody::OversizedMessage(_)) {
+            let bytes = replica_body_bytes(&record.payload, link.is_some())?;
+            Some(observed.unwrap_or_else(|| fingerprint(bytes)))
+        } else { None };
         let oversized = matches!(&envelope.message, ReplicaBody::OversizedMessage(_));
         if oversized && self.replica.requires_replica_payload_permit() && record.replica_objects.is_none() {
             return Err(Anomaly::fault("rtdb.replication/oversized-delivery",
                 "The hosted replica returned a pointer without its payload permit"));
         }
         let oversized_delivery = oversized.then_some(record);
-        Ok(DecodedReplica::Known(ReplicaRecord { metadata, envelope: Arc::new(envelope), reservation, fingerprint, oversized_delivery }))
+        Ok(DecodedReplica::Known(ReplicaRecord { metadata, envelope: Arc::new(envelope), reservation, fingerprint, link, oversized_delivery }))
     }
     /// Admission runs on the outer envelope before this fetch; a held block receives the resolved body.
     pub async fn resolve_oversized(&self, record: ReplicaRecord) -> Result<ReplicaRecord> {
@@ -641,7 +716,7 @@ impl PartitionLogs {
             return Err(Anomaly::fault("rtdb/timed-original-proof", "A funded original must be an inline replica record"));
         }
         let fingerprint = record.fingerprint.and(digest);
-        Ok(ReplicaRecord { metadata: record.metadata, envelope: Arc::new(envelope), reservation, fingerprint, oversized_delivery: None })
+        Ok(ReplicaRecord { metadata: record.metadata, envelope: Arc::new(envelope), reservation, fingerprint, link: record.link, oversized_delivery: None })
     }
 }
 

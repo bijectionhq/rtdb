@@ -5,7 +5,7 @@ use std::{fs::{self, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}, syn
 use prost::Message;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{BucketKeyService, KeyService, StorageDomain};
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, keys::{TableSlug, TrieKey}};
+use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, chained::{self, ChainedBody, ChainedReplicaFrame}}, keys::{TableSlug, TrieKey}};
 use rtdb_node::{DatabaseResources, LogAccess, ResourceFactory};
 use rtdb_server::config::{ParsedConfiguration, ProcessEnvironment};
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, log::{Log, LogOffset}};
@@ -111,7 +111,18 @@ async fn capture_log(log: &dyn Log, replica: bool, kind: TokenKind, output: &Pat
         file.sync_all()?;
         let decoded = if replica {
             let _scratch = memory.reserve(record.payload.len().checked_mul(64).ok_or("replica decode bound overflow")?.checked_add(65536).ok_or("replica decode bound overflow")?)?;
-            ReplicaEnvelope::decode(&record.payload)?.map(|envelope| -> Result<Value> {
+            let envelope = if chained::decode_header(&record.payload).is_ok() {
+                let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
+                match frame.body {
+                    ChainedBody::Replica(message) => Some(ReplicaEnvelope {
+                        term: frame.term, term_sequence: Some(frame.sequence), message,
+                    }),
+                    _ => None,
+                }
+            } else {
+                ReplicaEnvelope::decode(&record.payload)?
+            };
+            envelope.map(|envelope| -> Result<Value> {
                 let body = match envelope.message {
                     ReplicaBody::ResolvedTx(tx) => json!({"kind":"resolved_tx", "tx_id":tx.tx_id, "system_time_micros":tx.system_time_micros,
                         "source_position":tx.src_msg_id, "external_token":token(tx.external_source_token.as_deref(), kind)?}),

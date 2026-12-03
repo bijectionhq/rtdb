@@ -27,7 +27,7 @@ fn attached(meta: &rtdb_index::fold_meta::FoldMeta) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn with_native_serving_an_attached_database_and_the_format_floor_survive_a_flush_and_reopen() {
+async fn recovery_after_a_flush_without_a_block_index_restores_attachment_and_format_floor() {
     let harness = Harness::new();
     let running = harness.start_with(true).await;
     running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'kept')").await.unwrap();
@@ -38,19 +38,25 @@ async fn with_native_serving_an_attached_database_and_the_format_floor_survive_a
     running.flush(&harness, last).await;
     let flushed = running.head();
     assert_eq!(attached(&flushed.meta), ["secondary"]);
+    let oid = flushed.snapshot.table_entry(&docs()).unwrap().oid;
     let rows = documents(&flushed, &running.storage, &harness.memory, &docs()).await;
+    assert_eq!(rows.len(), 1);
     running.stop().await;
 
     let reopened = harness.open().await.unwrap();
-    assert!(reopened.announced.as_ref().is_some_and(|announced| announced.announce.through.0 >= u64::try_from(last.tx_id.0).unwrap()));
+    let announced = reopened.announced.as_ref().unwrap();
+    assert!(announced.announce.through.0 >= u64::try_from(last.tx_id.0).unwrap());
+    let announcement_at = announced.at;
     let head = reopened.partition.value().head().unwrap();
     assert_eq!(attached(&head.meta), ["secondary"], "the root carries the fold's metadata");
     assert_eq!(head.meta.format_floor(), flushed.meta.format_floor());
     assert!(head.meta.format_floor() <= rtdb_format::FORMAT_VERSION);
+    assert_eq!(head.snapshot.table_entry(&docs()).unwrap().oid, oid);
     assert_eq!(documents(&head, &harness.storage(), &harness.memory, &docs()).await, rows);
     drop(reopened);
 
     let serving = harness.start_with(true).await;
+    assert!(serving.handle.status().installed.is_some_and(|prefix| prefix.replica >= announcement_at));
     assert_eq!(attached(&serving.head().meta), ["secondary"], "serving rebases onto the reopened metadata");
     serving.stop().await;
 }

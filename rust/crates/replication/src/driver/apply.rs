@@ -7,6 +7,7 @@ impl ReplicationDriver {
         search_delta: Option<SearchDelta>,
         replica: ReplicaPosition,
         source: SourcePosition,
+        chain: rtdb_types::kernel::Digest,
     ) -> Result<()> {
         let _apply = rtdb_plan::ExecutionSample::new(
             self.resolve.execution_observer.clone(),
@@ -15,7 +16,7 @@ impl ReplicationDriver {
         self.install_classic_transaction(write, search_delta)
             .await?;
         self.rebase_serving()?;
-        self.observe_transaction(replica, write.tx_key(), source)
+        self.observe_transaction(replica, write.tx_key(), source, chain)
     }
 
     async fn install_classic_transaction(
@@ -114,6 +115,7 @@ impl ReplicationDriver {
             let _timer = self.replica_process_timer(&record.envelope.message);
             match &record.envelope.message {
                 ReplicaBody::ResolvedTx(message) => {
+                    let chain = record.admitted_chain();
                     let placed = self.check_placed_terminal(record.envelope.term, message)?;
                     let leading = self.leader.is_some();
                     let own = own_readback_term(
@@ -137,11 +139,11 @@ impl ReplicationDriver {
                                 let revision = prepared.revision.lock().take().ok_or_else(|| invalid("Interactive publication lost its prepared revision"))?;
                                 self.partition.install_write(revision, None)?;
                                 self.rebase_serving()?;
-                                self.observe_transaction(record.metadata.position, head.writes().tx_key(), head.source_position())?;
+                                self.observe_transaction(record.metadata.position, head.writes().tx_key(), head.source_position(), chain)?;
                                 if let Some(rejection) = &prepared.rejected { rejection.settle_prepaid(); }
                             } else {
                                 let delta = confirmed_search_delta(pending.body.search_delta(), message.search_delta.as_ref());
-                                self.apply_transaction(head.writes(), delta, record.metadata.position, head.source_position()).await?;
+                                self.apply_transaction(head.writes(), delta, record.metadata.position, head.source_position(), chain).await?;
                             }
                             if head.result().committed() {
                                 self.observe_erasure(record.metadata.position, head.writes())?;
@@ -191,6 +193,7 @@ impl ReplicationDriver {
                             message.search_delta.clone().map(SearchDelta::Replayed),
                             record.metadata.position,
                             source_position,
+                            chain,
                         )
                         .await?;
                         if result.committed() {
@@ -376,6 +379,12 @@ impl ReplicationDriver {
                 ReplicaBody::TablesRetired(message) => {
                     self.apply_tables_retired(&record, message)?
                 }
+                ReplicaBody::TriesDeleted(_) => {
+                    return Err(Anomaly::fault(
+                        "rtdb.replication/legacy-trie-deletion",
+                        "A classic trie deletion has no committed reclamation grant",
+                    ));
+                }
                 ReplicaBody::OversizedMessage(_) => {
                     return Err(invalid("Unresolved oversized body reached apply"));
                 }
@@ -453,6 +462,7 @@ pub(crate) fn stale_replica_body(
                     .is_some_and(|position| position <= source)
         }
         ReplicaBody::TablesRetired(_)
+        | ReplicaBody::TriesDeleted(_)
         | ReplicaBody::OversizedMessage(_) => false,
     }
 }

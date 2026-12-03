@@ -9,7 +9,7 @@ use rtdb_format::{
     PublishRecord,
     ipc::ArrowFileWriter,
     keys::{PhysicalObjectName, TrieKey, published_object_key},
-    log::proto::publication,
+    log::proto::{TemporalMetadata, publication},
     metadata::MetadataBuilder,
     page_directory::PageDirectory,
 };
@@ -21,7 +21,7 @@ use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, reclaim::names::legacy_in
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
-use rtdb_trie::{TrieConfig, TrieNode};
+use rtdb_trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use rtdb_types::{
     Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
@@ -70,7 +70,7 @@ pub async fn flush_cut(
         ));
     }
     let batch_table = batches_table();
-    let mut tables = frozen
+    let tables = frozen
         .tables()
         .filter(|(_, table)| table.row_count() != 0)
         .map(|(name, table)| (name, table.as_ref()))
@@ -86,11 +86,11 @@ pub async fn flush_cut(
         } else {
             Some(batch_time_rows(frozen, memory)?)
         };
-    if let Some(batch_rows) = &batch_rows {
-        tables.insert(&batch_table, batch_rows);
-    }
-
-    if tables.keys().any(|table| {
+    let tables = batch_rows
+        .iter()
+        .map(|rows| (&batch_table, rows))
+        .chain(tables.iter().map(|(&table, &rows)| (table, rows)));
+    if tables.clone().any(|(table, _)| {
         catalog
             .flushed(table)
             .is_some_and(|flushed| flushed > through)
@@ -114,7 +114,8 @@ pub async fn flush_cut(
             tail: Some((flushed, through)),
             outputs: vec![ObjectRef::try_from(&file)?],
             drop_markers_below: None,
-            absorbs_erase: None, horizon: None,
+            absorbs_erase: None,
+            horizon: None,
         };
         publications.push(PublishRecord::new(&publication, vec![file])?);
     }
@@ -206,7 +207,7 @@ async fn write_l0(
     let pages = live.block_pages(memory)?;
     let mut write =
         |page: &arrow_array::RecordBatch| write_file_page(&mut writer, &handle, memory, page);
-    write_node(
+    let (_, covered) = write_node(
         live.trie().root(),
         &pages,
         memory,
@@ -216,6 +217,7 @@ async fn write_l0(
         &cancellation,
     )
     .await?;
+    let covered = covered.ok_or_else(|| invalid("A nonempty live table produced no summary"))?;
     let mut file = writer
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
         .finish()?;
@@ -229,7 +231,7 @@ async fn write_l0(
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
-    let (metadata_file, summary) = metadata.finish()?;
+    let (metadata_file, mut summary) = metadata.finish()?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
     let metadata_name = names.next();
     let metadata = store
@@ -239,6 +241,17 @@ async fn write_l0(
         )
         .await?;
 
+    let (first_valid_from, last_valid_from) = covered.valid_from_range();
+    let (first_valid_to, last_valid_to) = covered.valid_to_range();
+    let (first_system_from, last_system_from) = covered.system_from_range();
+    summary.temporal_metadata = Some(TemporalMetadata {
+        min_valid_from: Some(first_valid_from.0),
+        max_valid_from: Some(last_valid_from.0),
+        min_valid_to: Some(first_valid_to.0),
+        max_valid_to: Some(last_valid_to.0),
+        min_system_from: Some(first_system_from.0),
+        max_system_from: Some(last_system_from.0),
+    });
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
@@ -246,6 +259,14 @@ async fn write_l0(
         summary: Some(
             publication::Summary {
                 metadata: Some(summary),
+                recency_upper: covered.recency_range().map(|(_, upper)| upper.0),
+                may_hold_erase: Some(covered.may_hold_erase()),
+                positions: covered.position_range().map(|(first, last)| {
+                    publication::PositionRange {
+                        first: Some(first.0),
+                        last: Some(last.0),
+                    }
+                }),
                 ..Default::default()
             }
             .with_iid_prefixes(iids),
@@ -308,38 +329,40 @@ fn write_node<'a>(
     metadata: &'a mut MetadataBuilder,
     retained: &'a mut Vec<Arc<MemoryReservation>>,
     cancellation: &'a CancellationToken,
-) -> BoxFuture<'a, Result<usize>> {
+) -> BoxFuture<'a, Result<(usize, Option<Summary>)>> {
     Box::pin(async move {
         check_cancelled(cancellation)?;
         match node {
             TrieNode::Branch { children, .. } => {
                 let mut offsets = [None; 4];
+                let mut covered = None;
                 for (offset, child) in offsets.iter_mut().zip(children) {
                     if let Some(child) = child {
-                        *offset = Some(
-                            write_node(
-                                child,
-                                pages,
-                                memory,
-                                write,
-                                metadata,
-                                retained,
-                                cancellation,
-                            )
-                            .await?,
-                        );
+                        let (index, summary) = write_node(
+                            child,
+                            pages,
+                            memory,
+                            write,
+                            metadata,
+                            retained,
+                            cancellation,
+                        )
+                        .await?;
+                        *offset = Some(index);
+                        covered = summarize_derived(covered.into_iter().chain(summary));
                     }
                 }
-                metadata.write_iid_branch(offsets)
+                Ok((metadata.write_iid_branch(offsets)?, covered))
             }
             TrieNode::Leaf(leaf) => {
                 let rows = leaf.sorted_rows(pages.live_table())?;
                 let batch = pages.copy(&rows)?;
                 write(batch.batch())?;
-                let (index, charge) = metadata.write_leaf_reserved(batch.batch(), memory)?;
+                let (index, charge, summary) =
+                    metadata.write_leaf_with_summary_reserved(batch.batch(), memory)?;
                 retained.push(charge);
                 tokio::task::yield_now().await;
-                Ok(index)
+                Ok((index, summary))
             }
         }
     })
@@ -373,7 +396,7 @@ pub(crate) fn metadata_serialization_bound(
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.replication/invalid-flush", message.to_string())
+    Anomaly::fault("rtdb.replication/invalid-flush", message)
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.replication/flush-io", error.to_string())
@@ -481,6 +504,22 @@ mod tests {
                 .row_count,
             Some(2),
         );
+        let summary = record.wire().outputs[0].summary.as_ref().unwrap();
+        assert_eq!(
+            summary.positions,
+            Some(publication::PositionRange {
+                first: Some(1),
+                last: Some(3),
+            })
+        );
+        assert_eq!(
+            summary.iid_prefixes().unwrap(),
+            Some(rtdb_format::IidPrefixRange::covering(
+                batch_iid(1),
+                batch_iid(3)
+            ))
+        );
+        assert_eq!(summary.may_hold_erase, Some(false));
         let applied = catalog
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
@@ -489,6 +528,63 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn recovery_flush_orders_batch_times_before_user_files() {
+        use rtdb_index::{HeadState, TransactionBuffer, catalog::PageCache, fold_meta::FoldMeta};
+        use rtdb_storage::MemoryStore;
+        use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::Incarnation};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 24);
+        let head = HeadState::empty(
+            Incarnation([3; 32]),
+            FoldMeta::new([2; 16]),
+            &store,
+            PageCache::new(Arc::clone(&memory)),
+            TrieConfig::default(),
+            rtdb_types::IidKey::for_tests(),
+        );
+        let key = TransactionKey {
+            tx_id: TxId(1),
+            system_time: Timestamp(10),
+        };
+        let table = TableRef::new("a", "documents");
+        assert!(table < batches_table());
+        let mut tx =
+            TransactionBuffer::new(head.snapshot.clone(), key, Arc::clone(&memory)).unwrap();
+        tx.put(
+            table.clone(),
+            StructFields::from([("_id".into(), Value::I64(1))]),
+            Interval::ALL,
+        )
+        .unwrap();
+        let live = head.live().apply(&tx.stage().unwrap()).unwrap();
+        let frozen = live.freeze(key).unwrap();
+        let records = flush_cut(
+            &frozen,
+            Pos(1),
+            &head.catalog,
+            &store,
+            &memory,
+            head.snapshot.stats_seed(),
+        )
+        .await
+        .unwrap();
+        let names = records
+            .iter()
+            .map(|record| record.publication().table.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(names, [batches_table(), table]);
+        let summary = records[1].wire().outputs[0].summary.as_ref().unwrap();
+        assert_eq!(
+            summary.positions,
+            Some(publication::PositionRange {
+                first: Some(1),
+                last: Some(1),
+            })
         );
     }
 

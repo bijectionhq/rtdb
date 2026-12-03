@@ -7,6 +7,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{catalog::legacy_table_ref, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
+use rtdb_format::envelope::chained::{ChainedBody, DropTableBatch};
 use rtdb_index::catalog::{Admission, Limits};
 use rtdb_types::kernel::Removed;
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite};
@@ -196,7 +197,9 @@ impl ReplicationHandle {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/interactive-receipt", "The writer is preparing its interactive receipt clock"));
         }
         self.logs.require_data_intake()?;
-        let _admission = self.admit(request.encoded_len())?;
+        let bytes = request.local_interactive_retained_bytes()
+            .ok_or_else(|| Anomaly::fault("rtdb.replication/interactive-intake", "Local intake requires staged interactive effects"))?;
+        let _admission = self.admit(bytes)?;
         self.logs.append_source_interactive(request, timestamp).await
     }
     pub async fn await_tx(&self, id: TxId, cancellation: &CancellationToken) -> Result<Option<Arc<TransactionResult>>> { self.progress.await_tx(id, cancellation).await }
@@ -285,9 +288,15 @@ impl TermHandle {
         }
     }
     /// Returns once this term's installed prefix applies the retirement (trie-cat.allium: RetireTable).
-    pub async fn publish_retirements(&self, tables: Vec<TableRef>, as_of: Timestamp) -> Result<()> {
+    pub async fn publish_retirements(&self, mut tables: Vec<TableRef>, as_of: Timestamp) -> Result<()> {
+        if tables.is_empty() {
+            return Err(Anomaly::incorrect("rtdb.replication/invalid-table-retirement", "A table retirement names at least one table"));
+        }
+        tables.sort_unstable();
+        tables.dedup();
+        let batch = DropTableBatch::new(tables, as_of)?;
         let (sender, receiver) = oneshot::channel();
-        self.handle.commands.send(Command::Retire { term: self.term, tables, as_of, completion: sender }).await.map_err(|_| term_ended())?;
+        self.handle.commands.send(Command::Retire { term: self.term, batch, completion: sender }).await.map_err(|_| term_ended())?;
         match receiver.await.map_err(|_| term_ended())?? {
             Applied::Control => Ok(()),
             Applied::Transaction(_) | Applied::Publication(_) => Err(invalid("Table retirement received a different result")),
@@ -319,7 +328,7 @@ enum Command {
     ServingStatus { key: Vec<u8>, lookup: serving::ReceiptLookup, completion: serving::Completion },
     Publish { term: Term, publication: rtdb_format::PublishRecord, completion: oneshot::Sender<Result<Applied>> },
     Remove { term: Term, removed: Removed, completion: oneshot::Sender<Result<Applied>> },
-    Retire { term: Term, tables: Vec<TableRef>, as_of: Timestamp, completion: oneshot::Sender<Result<Applied>> },
+    Retire { term: Term, batch: DropTableBatch, completion: oneshot::Sender<Result<Applied>> },
     External { term: Term, writer: Box<dyn TransactionWriter>, system_time: Option<Timestamp>, token: Option<Vec<u8>>, completion: oneshot::Sender<Result<Applied>> },
 }
 impl Command {
@@ -512,6 +521,12 @@ impl LeaderState {
         self.pending.iter().find_map(|write| {
             let WriteBody::Message(ReplicaBody::NoOp(message)) = &write.body else { return None; };
             (message.serving_record.is_some() && write.sequence() == Some(sequence)).then_some(message)
+        })
+    }
+    fn pending_retirement_at(&self, sequence: TermSequence) -> Option<&DropTableBatch> {
+        self.pending.iter().find_map(|write| {
+            let WriteBody::Kernel(ChainedBody::DropTables(batch)) = &write.body else { return None; };
+            (write.sequence() == Some(sequence)).then_some(batch)
         })
     }
     fn pending_tx_at(&self, sequence: Option<TermSequence>) -> Option<(&Arc<PendingWrite>, &Arc<ResolvedTx>)> {
@@ -835,7 +850,7 @@ impl ReplicationDriver {
 
     /// The upper bound of a signed stamp drawn now, after a funded original was read back: its terminal settles only
     /// if this precedes the journal cutoff. Without a stamp the original's durability is unproven, so it refuses.
-    async fn funded_durable_by(&self) -> Result<Timestamp> {
+    async fn funded_durable_by(&mut self) -> Result<Timestamp> {
         let Some(clock) = self.resolve.decision_clock.clone() else { return Ok(Timestamp::MAX); };
         let stamp = self.cancellation.run_until_cancelled(clock.durable_by()).await.ok_or_else(stopped)?;
         Ok(stamp.unwrap_or(Timestamp::MAX))
@@ -995,7 +1010,7 @@ impl ReplicationDriver {
                     }
                 }
                 let term = record.envelope.term;
-                let (admission, record) = self.fence.admit_record(record)?;
+                let (admission, record) = self.fence.admit_record(record, self.fold.header().prev)?;
                 (term, admission, record, false)
             }
             DecodedReplica::Kernel(_) => unreachable!("kernel frames are applied above"),
@@ -1040,6 +1055,12 @@ impl ReplicationDriver {
             for held in held { self.apply_admitted(held).await?; }
         }
         if let Some(record) = record {
+            if !matches!(&record.envelope.message, ReplicaBody::NoOp(noop) if noop == &proto::NoOp::default()) {
+                rtdb_format::require_format(self.fold.meta().format_floor())?;
+            }
+            if let Some((header, stored)) = record.link {
+                self.fold.link_ordinary(header, stored)?;
+            }
             let sequence = record.envelope.term_sequence;
             let expected = if immediate && Some(observed_term) == own_term {
                 self.own_pending_tx_at(observed_term, sequence).and_then(|pending| pending.append_stamp()?.fingerprint)
@@ -1113,14 +1134,8 @@ impl ReplicationDriver {
             }
             Command::Publish { publication, completion, .. } => self.enqueue_publication(publication, completion),
             Command::Remove { removed, completion, .. } => self.enqueue_removed(removed, completion),
-            Command::Retire { tables, as_of, completion, .. } => {
-                if tables.is_empty() {
-                    let _ = completion.send(Err(Anomaly::incorrect("rtdb.replication/invalid-table-retirement", "A table retirement names at least one table")));
-                    return Ok(());
-                }
-                let message = proto::TablesRetired { table_names: tables.iter().map(TableRef::schema_and_table).collect(), as_of_micros: Some(as_of.0) };
-                leader.enqueue(WriteBody::Message(ReplicaBody::TablesRetired(message)), Some(completion), &self.resolve.memory)
-            }
+            Command::Retire { batch, completion, .. } =>
+                leader.enqueue_kernel(ChainedBody::DropTables(batch), Some(completion), &self.resolve.memory).map(|_| ()),
             Command::External { mut writer, system_time, token, completion, .. } => {
                 if !self.config.external_source {
                     let _ = completion.send(Err(Anomaly::incorrect("xtdb/not-external-source", "External writes require an external-source database")));

@@ -152,11 +152,15 @@ impl rtdb_storage::log::SharedLog for ActorLog {
         self.enqueue(bytes, timestamp).await
     }
 
-    async fn append_stored(&self, bytes: Bytes, timestamp: Timestamp) -> rtdb_types::Result<rtdb_storage::log::StoredAppend> {
+    async fn enqueue_stored(&self, bytes: Bytes, timestamp: Timestamp) -> Result<rtdb_storage::log::StoredAppendReceipt> {
         if self.actor != 0 || !self.boot.state.borrow().attempted[self.actor] {
-            return Err(invalid("only the installed actor can append a stored frame").into());
+            return Err(invalid("only the installed actor can append a stored frame"));
         }
-        rtdb_storage::log::SharedLog::append_stored(self.boot.replica.as_ref(), bytes, timestamp).await
+        rtdb_storage::log::SharedLog::enqueue_stored(self.boot.replica.as_ref(), bytes, timestamp).await
+    }
+
+    async fn append_stored(&self, bytes: Bytes, timestamp: Timestamp) -> rtdb_types::Result<rtdb_storage::log::StoredAppend> {
+        Ok(self.enqueue_stored(bytes, timestamp).await?.durable().await?)
     }
 
     fn latest(&self) -> Result<LogOffset> { Log::latest(self) }

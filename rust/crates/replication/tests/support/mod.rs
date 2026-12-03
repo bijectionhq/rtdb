@@ -12,9 +12,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_format::{
     data::{StoredEvent, StoredOperation},
-    envelope::{SourceBody, SourceMessage},
+    envelope::SourceMessage,
     keys::CURRENT_STORAGE_VERSION,
-    log::proto::{self, resolved_tx::DbOp},
+    log::proto::resolved_tx::DbOp,
 };
 use rtdb_index::{head::HeadState, catalog::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{
@@ -26,7 +26,7 @@ use rtdb_storage::{
     log::{AppendBuffer, AppendMode, AppendReceipt, GuardedAppend, IntakeLog, Log, LogOffset, LogRange, LogRecord, LogTail, MemoryLog, SharedLog},
 };
 use rtdb_trie::TrieConfig;
-use rtdb_tx::{ChallengeStamps, DecisionClock, ResolveContext, SourceTransaction, StampDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
+use rtdb_tx::{ChallengeStamps, DecisionClock, InteractiveTransaction, ResolveContext, SourceTransaction, StampDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
 use rtdb_types::{Iid, MemoryBudget, ReplicaPosition, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
@@ -69,6 +69,7 @@ pub struct Running {
     pub serving: Option<NativeServingHandle>,
     pub partition: Arc<rtdb_index::PartitionState>,
     pub storage: Arc<BufferPool>,
+    resolve: Arc<ResolveContext>,
     task: tokio::task::JoinHandle<Result<()>>,
 }
 
@@ -111,7 +112,7 @@ impl Harness {
 
     /// Takes interactive sources, which only a volatile intake log admits.
     pub fn interactive(mut self) -> Self {
-        self.source = Arc::new(IntakeLog::new(1 << 26, LogOffset(0)));
+        self.source = Arc::new(IntakeLog::for_local_replica(1 << 26, LogOffset(0)));
         self
     }
 
@@ -144,9 +145,15 @@ impl Harness {
     pub async fn start_with(&self, serving: bool) -> Running {
         let running = self.run(Replay::All, self.config.clone(), serving).await;
         let mut status = running.handle.watch_status();
-        tokio::time::timeout(WAIT, async {
-            while !matches!(status.borrow_and_update().role, Role::Leading(_)) { status.changed().await.unwrap(); }
-        }).await.expect("the driver leads");
+        let reached = tokio::time::timeout(WAIT, status.wait_for(|status| {
+            matches!(status.role, Role::Leading(_) | Role::Stopped)
+        })).await.expect("the driver leads");
+        assert!(
+            reached.is_ok_and(|status| matches!(status.role, Role::Leading(_))),
+            "the driver stopped before leading at {:?}: {:?}",
+            running.handle.status().replica_position,
+            running.handle.progress().fault(),
+        );
         running
     }
 
@@ -181,14 +188,14 @@ impl Harness {
             default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer: None, tracer: None,
         });
         let clock = Arc::clone(&self.clock);
-        let (handle, mut driver) = ReplicationDriver::new_with_clock(config, logs, recovered, progress, resolve,
+        let (handle, mut driver) = ReplicationDriver::new_with_clock(config, logs, recovered, progress, Arc::clone(&resolve),
             Arc::new(NoEffects), CancellationToken::new(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap();
         let serving = if serving {
             let authority = NativeServingAuthority { incarnation: INCARNATION, checkpoints: None };
             Some(driver.attach_native_serving(handle.clone(), authority).await.unwrap())
         } else { None };
         let task = tokio::spawn(driver.run());
-        Running { handle, serving, partition, storage, task }
+        Running { handle, serving, partition, storage, resolve, task }
     }
 
     /// Waits until the replica log takes no record for several assertion intervals, so that a test comparing its
@@ -196,10 +203,10 @@ impl Harness {
     pub async fn quiesce(&self) {
         let interval = self.config.assertion_interval * 5;
         tokio::time::timeout(WAIT, async {
-            let mut last = self.replica.latest().unwrap();
+            let mut last = Log::latest(self.replica.as_ref()).unwrap();
             loop {
                 tokio::time::sleep(interval).await;
-                let now = self.replica.latest().unwrap();
+                let now = Log::latest(self.replica.as_ref()).unwrap();
                 if now == last { break; }
                 last = now;
             }
@@ -215,7 +222,7 @@ impl Harness {
 
     /// The replica log's records, oldest first.
     pub async fn replica_records(&self) -> Vec<LogRecord> {
-        let latest = self.replica.latest().unwrap().0;
+        let latest = Log::latest(self.replica.as_ref()).unwrap().0;
         if latest < 0 { return Vec::new(); }
         self.replica.read_range(LogOffset(0), LogOffset(latest + 1)).await.unwrap()
     }
@@ -241,15 +248,20 @@ impl Running {
         self.applied(position).await
     }
 
-    /// Submits `transaction` through the interactive intake once the writer's receipt clock is ready, and waits
-    /// until it is read back.
+    /// Stages SQL against the installed snapshot and submits it once the writer's receipt clock is ready.
     pub async fn write_interactive(&self, harness: &Harness, sql: &str) -> Result<TransactionKey> {
         let mut status = self.handle.watch_status();
         tokio::time::timeout(WAIT, async {
             while !status.borrow_and_update().interactive_ready { status.changed().await.unwrap(); }
         }).await.expect("the writer takes interactive sources");
-        let transaction = SourceTransaction::new(vec![TxOp::Sql { sql: sql.into(), args: None }], SubmitOptions::default(), &harness.memory)?;
-        let position = self.handle.submit_source_interactive(transaction, harness.tick()).await?;
+        let mut transaction = InteractiveTransaction::open(
+            self.partition.snapshot(),
+            harness.tick(),
+            SubmitOptions::default(),
+            Arc::clone(&self.resolve),
+        )?;
+        transaction.apply(TxOp::Sql { sql: sql.into(), args: None }.into()).await?;
+        let position = self.handle.submit_source_interactive(transaction.into_source()?, harness.tick()).await?;
         self.applied(position).await
     }
 
@@ -266,15 +278,23 @@ impl Running {
 
     /// Cuts every live transaction into files and waits until a root announced through `through` is read back.
     pub async fn flush(&self, harness: &Harness, through: TransactionKey) {
-        let flush = SourceMessage::Protobuf(SourceBody::FlushBlock(proto::FlushBlock::default()));
-        self.handle.submit_source(&flush, harness.tick()).await.unwrap();
+        harness.tick();
+        let requested = self.handle.flush().await.unwrap();
         let mut status = self.handle.watch_status();
         let through = u64::try_from(through.tx_id.0).unwrap();
-        tokio::time::timeout(WAIT, async {
-            while !status.borrow_and_update().announced.as_ref().is_some_and(|announced| announced.announce.through.0 >= through) {
-                status.changed().await.unwrap();
-            }
-        }).await.expect("the cut is announced and read back");
+        let announced = |status: &rtdb_replication::DriverStatus| {
+            status.announced.as_ref().is_some_and(|announced| announced.announce.through.0 >= through)
+        };
+        let reached = tokio::time::timeout(WAIT, status.wait_for(|status| {
+            status.role == Role::Stopped || announced(status)
+        })).await.unwrap_or_else(|_| {
+            panic!(
+                "cut {through} remained unannounced after flush request {requested:?}; applied source {:?}, driver {:?}",
+                self.handle.progress().current().source_position,
+                self.handle.status(),
+            )
+        }).unwrap();
+        assert!(announced(&reached), "the driver stopped before announcing the cut: {:?}", self.handle.progress().fault());
     }
 
     /// The partition's head as the driver last installed it, live rows included.
@@ -292,6 +312,7 @@ impl Running {
 pub async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef)
     -> BTreeMap<Iid, StructFields<Value>>
 {
+    let head = head.make_resident(std::slice::from_ref(table)).await.unwrap();
     let mut latest = BTreeMap::<Iid, StoredEvent>::new();
     // Visited oldest first, so an event that ties the current one on both keys replaces it.
     let mut offer = |event: StoredEvent| {
@@ -335,7 +356,7 @@ impl Log for TimedOriginals {
     async fn enqueue_buffer(&self, buffer: &mut AppendBuffer, mode: AppendMode<'_>) -> rtdb_storage::Result<AppendReceipt> {
         self.0.enqueue_buffer(buffer, mode).await
     }
-    fn latest(&self) -> rtdb_storage::Result<LogOffset> { self.0.latest() }
+    fn latest(&self) -> rtdb_storage::Result<LogOffset> { Log::latest(self.0.as_ref()) }
     async fn retained_floor(&self) -> rtdb_storage::Result<Option<LogOffset>> { self.0.retained_floor().await }
     async fn trim_before(&self, boundary: LogOffset) -> rtdb_storage::Result<()> { self.0.trim_before(boundary).await }
     async fn recovery_tail(&self, after: LogOffset) -> rtdb_storage::Result<Option<Box<dyn LogTail>>> { self.0.recovery_tail(after).await }

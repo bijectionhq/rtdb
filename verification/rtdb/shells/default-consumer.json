@@ -5,7 +5,7 @@
         "rust/crates/replication/src/driver/ack.rs"
       ],
       "require": {
-        "the installed prefix is published from Fold readiness at the read position": "(?s)fn update_installed_prefix\\b.*?self\\.applied_prefix\\.through\\(\\).*?kernel_prefix\\(self\\.read_position, &self\\.logs\\).*?readiness\\(cut, target, false, None, target, false\\).*?Readiness::AtCut\\(at\\) if at == target.*?self\\.installed = Some"
+        "the installed prefix uses Fold readiness through the reader and its selected announcement": "(?s)fn update_installed_prefix\\b.*?self\\.applied_prefix\\.through\\(\\).*?kernel_prefix\\(self\\.read_position, &self\\.logs\\).*?root\\.at\\.max\\(self\\.read_position\\).*?readiness\\(cut, head, false, None, target, false\\).*?Readiness::AtCut\\(at\\) if at == target.*?self\\.installed = Some"
       }
     },
     {

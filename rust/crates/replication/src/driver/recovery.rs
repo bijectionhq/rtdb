@@ -328,6 +328,7 @@ mod tests {
             keys: vec![],
             chain: [2; 32],
             fold: [3; 32],
+            t_through: Timestamp(10),
         }
     }
 

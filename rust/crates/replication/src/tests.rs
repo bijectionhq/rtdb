@@ -31,7 +31,27 @@ impl TransactionAuthorization for AllowRoles { fn check_role_membership(&self, _
 struct Fixture {
     driver: ReplicationDriver, handle: ReplicationHandle, logs: Arc<PartitionLogs>, store: Arc<MemoryStore>, memory: Arc<MemoryBudget>, source: Arc<MemoryLog>, replica: Arc<MemoryLog>,
 }
+
+impl Fixture {
+    fn install_current_format(&mut self) {
+        let installed = self.driver.fold.meta().raise_format_floor(rtdb_format::FORMAT_VERSION);
+        self.driver.fold.install_meta(Arc::new(installed));
+    }
+
+    async fn promote_with_installed_format(&mut self) {
+        self.install_current_format();
+        self.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
+        self.driver.promote().await.unwrap();
+    }
+}
+
 async fn fixture(config: ReplicationConfig, replica_message_limit: usize) -> Fixture {
+    let mut fixture = open_fixture(config, replica_message_limit).await;
+    fixture.install_current_format();
+    fixture
+}
+
+async fn open_fixture(config: ReplicationConfig, replica_message_limit: usize) -> Fixture {
     fixture_with_clock(config, replica_message_limit, None).await
 }
 
@@ -86,6 +106,22 @@ fn unrecognized_replica_frame(term: u8, sequence: u8, unknown_field: bool) -> By
     frame
 }
 fn resolved(id: i64, source: i64) -> ReplicaBody { ReplicaBody::ResolvedTx(proto::ResolvedTx { tx_id: Some(id), system_time_micros: Some(id * 100 + 100), committed: Some(true), src_msg_id: Some(source), ..Default::default() }) }
+
+#[tokio::test]
+async fn admission_refuses_classic_trie_removal() {
+    let mut fixture = fixture(
+        ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() },
+        1 << 27,
+    )
+    .await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    let deletion = ReplicaBody::TriesDeleted(proto::TriesDeleted {
+        table_name: Some("public/inventory".into()),
+        trie_keys: vec!["l01-rc-b00".into()],
+    });
+    let error = fixture.driver.consume(raw(1, 1, 1, deletion)).await.unwrap_err();
+    assert_eq!(error.code, "rtdb.replication/legacy-trie-deletion");
+}
 
 
 
@@ -228,6 +264,45 @@ async fn admission_consumes_a_chained_claim_before_the_following_record() {
 }
 
 #[tokio::test]
+async fn admission_links_an_ordinary_transaction_before_the_following_kernel_frame() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_types::kernel::Header;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    let initial = fixture.driver.fold.header();
+    let make = |offset, header, body| {
+        let payload = ChainedReplicaFrame {
+            header, term: Term(2), sequence: TermSequence(offset), body,
+        }.encode().unwrap();
+        LogRecord::new(LogMetadata { offset: LogOffset(offset), timestamp: Timestamp(10) }, payload.into())
+    };
+    let attest = |digest| Some(ReplicaFrameAttestation { digest, authenticated: None });
+    let claim = make(0, initial, ChainedBody::Claim([0x21; 16]));
+    let stored_claim = [0x30; 32];
+    fixture.driver.consume_record(claim, attest(stored_claim), None).await.unwrap();
+
+    let before_transaction = Header {
+        prev: rtdb_fold::digest::chain_link(initial.prev, stored_claim),
+        replay_from: None,
+    };
+    let transaction = make(1, before_transaction, ChainedBody::Replica(resolved(2, 0)));
+    let stored_transaction = [0x31; 32];
+    assert_ne!(stored_transaction, rtdb_fold::digest::stored_frame_digest(&transaction.payload));
+    fixture.driver.consume_record(transaction, attest(stored_transaction), None).await.unwrap();
+    assert_eq!(fixture.driver.partition.value().live().latest_completed_tx().unwrap().tx_id.0, 2);
+
+    let floor = make(
+        2,
+        before_transaction,
+        ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION },
+    );
+    let refused = fixture.driver.consume_record(floor, attest([0x32; 32]), None).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/journal-regressed");
+    assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(1));
+}
+
+#[tokio::test]
 async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
     use crate::logs::ReplicaFrameAttestation;
     use rtdb_format::envelope::{
@@ -260,6 +335,116 @@ async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
     let refused = fixture.driver.consume_record(record(1), attest([0x74; 16]), None).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/journal-regressed");
     assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(0));
+}
+
+#[tokio::test]
+async fn fold_offload_links_the_reference_and_preserves_the_original_replica_body() {
+    use crate::logs::ReplicaFrameAttestation;
+    use crate::readback_identity::fingerprint;
+    use rtdb_format::envelope::chained::ChainedReplicaFrame;
+    use rtdb_types::kernel::{Header, Pos};
+
+    let fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 512).await;
+    let body = ReplicaBody::ResolvedTx(proto::ResolvedTx {
+        tx_id: Some(1),
+        src_msg_id: Some(0),
+        system_time_micros: Some(40),
+        committed: Some(true),
+        table_data: [("xt/test".into(), Bytes::from(vec![7; 8192]))].into(),
+        ..Default::default()
+    });
+    let header = Header { prev: [3; 32], replay_from: None };
+    let mut stamp = None;
+    let queued = fixture.logs.enqueue_replica_in(
+        Term(1), Some(TermSequence(1)), &body, Some(header), || Timestamp(41), true,
+        |bytes| { stamp = Some(fingerprint(bytes)); Ok(()) }, &fixture.memory,
+    ).await.unwrap();
+    let (_, stored) = queued.durable_at(Pos(1)).await.unwrap();
+    let persisted = fixture.replica.read_range(LogOffset(0), LogOffset(1)).await.unwrap().pop().unwrap();
+    let stored = stored.unwrap();
+    assert_eq!(stored, rtdb_storage::log::stored_frame_digest(&persisted.payload));
+    let frame = ChainedReplicaFrame::decode(persisted.payload.clone()).unwrap();
+    assert_eq!(frame.header, header);
+    let decoded = fixture.logs.decode_readback(
+        persisted, Some(ReplicaFrameAttestation { digest: stored, authenticated: None }), None, Some(Term(1)), None,
+    ).unwrap();
+    let crate::logs::DecodedReplica::Known(decoded) = decoded else { panic!("expected a replica reference"); };
+    assert!(matches!(decoded.envelope.message, ReplicaBody::OversizedMessage(_)));
+    let opened = fixture.logs.resolve_oversized(decoded).await.unwrap();
+    assert_eq!(opened.envelope.message, body);
+    assert_eq!(opened.fingerprint, stamp);
+    assert_eq!(opened.link, Some((header, stored)));
+}
+
+#[tokio::test]
+async fn db_op_applies_a_typed_retirement_batch_at_the_admitted_position() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame, DropTableBatch};
+    use rtdb_index::catalog::TableRetirement;
+    use rtdb_types::kernel::Pos;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+
+    let tables = [TableRef::new("public", "first"), TableRef::new("public", "second")];
+    let as_of = Timestamp(42);
+    let batch = DropTableBatch::new(tables.to_vec(), as_of).unwrap();
+    let frame = ChainedReplicaFrame {
+        header: fixture.driver.fold.header(),
+        term: Term(1),
+        sequence: TermSequence(1),
+        body: ChainedBody::DropTables(batch),
+    }.encode().unwrap();
+    let attestation = ReplicaFrameAttestation {
+        digest: rtdb_fold::digest::stored_frame_digest(&frame),
+        authenticated: None,
+    };
+    let record = LogRecord::new(LogMetadata { offset: LogOffset(1), timestamp: Timestamp(100) }, frame.into());
+    fixture.driver.consume_record(record, Some(attestation), None).await.unwrap();
+
+    let head = fixture.driver.partition.value().head().unwrap();
+    for table in &tables {
+        assert_eq!(head.catalog.retirement(table), Some(TableRetirement { at: Pos(2), as_of }));
+        assert_eq!(head.snapshot.trie_catalog().retired_as_of(table), Some(as_of));
+    }
+    assert_eq!(fixture.handle.status().installed.unwrap().replica, ReplicaPosition(1));
+}
+
+#[tokio::test]
+async fn db_op_writer_acknowledges_the_exact_typed_table_retirement() {
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_index::catalog::TableRetirement;
+    use rtdb_types::kernel::Pos;
+
+    let fixture = fixture(ReplicationConfig { idle_heartbeat: false, ..Default::default() }, 1 << 20).await;
+    let partition = Arc::clone(&fixture.driver.partition);
+    let mut status = fixture.handle.watch_status();
+    let driver = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(fixture.driver.run()));
+    let timeout = Duration::from_secs(5);
+    tokio::time::timeout(timeout, status.wait_for(|status| matches!(status.role, Role::Leading(_))))
+        .await.unwrap().unwrap();
+
+    let tables: Vec<_> = (0..400).map(|id| TableRef::new("public", format!("retired_table_{id:03}"))).collect();
+    let requested = tables.iter().rev().chain(tables.first()).cloned().collect();
+    let as_of = Timestamp(42);
+    let term = fixture.handle.term().unwrap();
+    tokio::time::timeout(timeout, term.publish_retirements(requested, as_of)).await.unwrap().unwrap();
+
+    let records = fixture.replica.read_range(LogOffset(0), LogOffset(10)).await.unwrap();
+    let (at, retired) = records.into_iter().find_map(|record| {
+        let frame = ChainedReplicaFrame::decode(record.payload).ok()?;
+        let ChainedBody::DropTables(retired) = frame.body else { return None; };
+        Some((Pos::from_zero_based_offset(record.metadata.offset.0).unwrap(), retired))
+    }).unwrap();
+    assert_eq!(retired.tables(), tables.as_slice());
+    assert_eq!(retired.as_of(), as_of);
+    let head = partition.value().head().unwrap();
+    for table in &tables {
+        assert_eq!(head.catalog.retirement(table), Some(TableRetirement { at, as_of }));
+    }
+
+    fixture.handle.shutdown();
+    driver.await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -436,9 +621,12 @@ async fn skipped_malformed_arrow_keeps_diagnostics_and_orders_the_original_attem
     assert_eq!(fixture.store.get(&rtdb_storage::ObjectKey::new("skipped-txs/00").unwrap()).await.unwrap().as_ref(), expected.as_slice());
     let latest = fixture.replica.latest().unwrap().0;
     let installed = fixture.replica.read_range(LogOffset(0), LogOffset(latest + 1)).await.unwrap().into_iter()
-        .find_map(|raw| match ReplicaEnvelope::decode(&raw.payload).unwrap().unwrap().message {
-            ReplicaBody::ResolvedTx(resolved) => Some(resolved),
-            _ => None,
+        .find_map(|raw| {
+            let record = fixture.logs.decode_replica(raw).unwrap()?;
+            match &record.envelope.message {
+                ReplicaBody::ResolvedTx(resolved) => Some(resolved.clone()),
+                _ => None,
+            }
         }).unwrap();
     let attempt = rtdb_format::envelope::decode_replica_outcome_attempt(installed.placed_attempt.as_deref().unwrap()).unwrap();
     assert_eq!(attempt, seed.identify(position, Some("alice")).unwrap());
@@ -641,7 +829,9 @@ async fn demotion_fails_queued_gc_publication_without_failing_the_progress_monit
     fixture.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
     fixture.driver.promote().await.unwrap();
     let (completion, result) = tokio::sync::oneshot::channel();
-    fixture.driver.command(super::Command::Delete { term: Term(1), table: TableRef::new("public", "docs"), keys: vec!["l01-rc-b00".parse().unwrap()], completion }).await.unwrap();
+    fixture.driver.command(super::Command::Remove {
+        term: Term(1), removed: rtdb_types::kernel::Removed { names: vec![] }, completion,
+    }).await.unwrap();
     fixture.driver.consume(raw(0, 2, 0, ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }))).await.unwrap();
     assert_eq!(result.await.unwrap().unwrap_err().code, "xtdb/leader-term-ended");
     assert!(fixture.handle.progress().fault().is_none());
@@ -730,8 +920,7 @@ impl DatabaseEffects for HeldDatabaseEffect {
 }
 
 async fn queued_attach_readback(fixture: &mut Fixture, operation: &DbOp, position: SourcePosition) -> (TransactionKey, oneshot::Receiver<Result<Applied>>, LogRecord) {
-    fixture.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
-    fixture.driver.promote().await.unwrap();
+    fixture.promote_with_installed_format().await;
 
     let snapshot = fixture.driver.partition.value().snapshot();
     let resolve = Arc::clone(&fixture.driver.resolve);
@@ -814,34 +1003,66 @@ async fn own_transaction_can_apply_before_the_provider_returns_its_append_receip
 
 #[tokio::test]
 async fn a_format_floor_above_this_build_stops_the_reader_and_a_supported_one_is_folded() {
-    use crate::logs::{DecodedReplica, KernelRecord, ReplicaFrameAttestation};
+    use crate::logs::ReplicaFrameAttestation;
     use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
 
-    let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
-    let floor = |driver: &super::ReplicationDriver, offset: u64, version: u32| -> KernelRecord {
+    let mut fixture = open_fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    let floor = |driver: &super::ReplicationDriver, offset: i64, version: u32| {
         let frame = ChainedReplicaFrame { header: driver.fold.header(), term: Term(1), sequence: TermSequence(offset), body: ChainedBody::FormatFloor { version } };
         let record = LogRecord::new(LogMetadata { offset: LogOffset(offset), timestamp: Timestamp(1) }, frame.encode().unwrap().into());
         let attestation = ReplicaFrameAttestation { digest: [offset as u8; 32], authenticated: None };
-        let DecodedReplica::Kernel(record) = driver.logs.decode_readback(record, Some(attestation), None, None, None).unwrap() else {
-            panic!("expected a kernel frame");
-        };
-        record
+        (record, Some(attestation))
     };
 
-    let supported = floor(&fixture.driver, 1, rtdb_format::FORMAT_VERSION);
-    fixture.driver.apply_kernel(supported).await.unwrap();
+    let (supported, attestation) = floor(&fixture.driver, 1, rtdb_format::FORMAT_VERSION);
+    fixture.driver.consume_record(supported, attestation, None).await.unwrap();
     assert_eq!(fixture.driver.fold.meta().format_floor(), rtdb_format::FORMAT_VERSION);
 
-    let newer = floor(&fixture.driver, 2, rtdb_format::FORMAT_VERSION + 1);
-    assert_eq!(fixture.driver.apply_kernel(newer).await.unwrap_err().code, rtdb_format::FORMAT_UNSUPPORTED);
+    let (newer, attestation) = floor(&fixture.driver, 2, rtdb_format::FORMAT_VERSION + 1);
+    assert_eq!(fixture.driver.consume_record(newer, attestation, None).await.unwrap_err().code, rtdb_format::FORMAT_UNSUPPORTED);
     assert_eq!(fixture.driver.fold.meta().format_floor(), rtdb_format::FORMAT_VERSION, "a refused floor is not folded");
 }
 
 #[tokio::test]
-async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databases_and_format_floor() {
-    use crate::logs::{DecodedReplica, ReplicaFrameAttestation};
-    use crate::serving::NativeServingAuthority;
+async fn recovery_read_back_refuses_source_progress_before_a_supported_format_floor() {
+    let config = ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() };
+    let mut fixture = open_fixture(config, 1 << 20).await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    let advancing = raw(1, 1, 1, ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(0), ..Default::default() }));
+    let refused = fixture.driver.consume(advancing).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_format::FORMAT_BELOW_FLOOR);
+    assert_eq!(fixture.driver.read_position, ReplicaPosition(0));
+    assert_eq!(fixture.handle.progress().current().source_position, SourcePosition(-1));
+}
+
+#[tokio::test]
+async fn recovery_read_back_refuses_catalog_effects_before_a_supported_format_floor() {
+    use crate::logs::ReplicaFrameAttestation;
     use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+    use rtdb_types::kernel::Removed;
+
+    let config = ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() };
+    let mut fixture = open_fixture(config, 1 << 20).await;
+    fixture.driver.consume(raw(0, 1, 0, ReplicaBody::NoOp(Default::default()))).await.unwrap();
+    let header = fixture.driver.fold.header();
+    let frame = ChainedReplicaFrame {
+        header, term: Term(1), sequence: TermSequence(1),
+        body: ChainedBody::Removed(Removed { names: vec![] }),
+    }.encode().unwrap();
+    let attestation = ReplicaFrameAttestation {
+        digest: rtdb_fold::digest::stored_frame_digest(&frame), authenticated: None,
+    };
+    let record = LogRecord::new(LogMetadata { offset: LogOffset(1), timestamp: Timestamp(1) }, frame.into());
+    let refused = fixture.driver.consume_record(record, Some(attestation), None).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_format::FORMAT_BELOW_FLOOR);
+    assert_eq!(fixture.driver.read_position, ReplicaPosition(0));
+    assert_eq!(fixture.driver.fold.header(), header);
+}
+
+#[tokio::test]
+async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databases_and_format_floor() {
+    use crate::serving::NativeServingAuthority;
 
     let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
@@ -850,17 +1071,6 @@ async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databas
         .await.unwrap();
     finish.send(Ok(())).unwrap();
     tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();
-
-    let floor = ChainedReplicaFrame {
-        header: fixture.driver.fold.header(), term: Term(9), sequence: TermSequence(1),
-        body: ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION },
-    };
-    let floor = LogRecord::new(LogMetadata { offset: LogOffset(1), timestamp: Timestamp(1) }, floor.encode().unwrap().into());
-    let attestation = ReplicaFrameAttestation { digest: [1; 32], authenticated: None };
-    let DecodedReplica::Kernel(floor) = fixture.driver.logs.decode_readback(floor, Some(attestation), None, None, None).unwrap() else {
-        panic!("expected a kernel frame");
-    };
-    fixture.driver.apply_kernel(floor).await.unwrap();
 
     fixture.driver.rebase_serving().unwrap();
     let viewed = serving.view.borrow().head.meta.clone();
@@ -1189,8 +1399,7 @@ async fn queue_external_write(fixture: &mut Fixture, token: &[u8]) -> (ExternalR
 
 async fn queued_external_readback() -> (Fixture, [ExternalReceipt; 2], LogRecord, TransactionKey) {
     let mut fixture = fixture(ReplicationConfig { may_lead: false, external_source: true, ..Default::default() }, 1 << 27).await;
-    fixture.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
-    fixture.driver.promote().await.unwrap();
+    fixture.promote_with_installed_format().await;
     let (mut first, key) = queue_external_write(&mut fixture, b"first").await;
     let (mut sibling, sibling_key) = queue_external_write(&mut fixture, b"sibling").await;
     let mut tail = fixture.logs.replica_tail(fixture.driver.read_position).await.unwrap();

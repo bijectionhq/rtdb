@@ -665,12 +665,12 @@ mod tests {
             t: Timestamp(i64::MIN + 50),
             ord: u64::MAX,
         };
-        let original = record(&fold, 1, 1, external(coordinate, vec![1, 2, 3]));
+        let original = record(&fold, 1, 1, external(Pos(2), coordinate, vec![1, 2, 3]));
         let (fold, applied) = fold.apply(&original, project).ok().unwrap();
         assert_eq!(applied.unwrap().stamp, Some(Timestamp(42)));
         assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
 
-        let retry = record(&fold, 2, 2, external(coordinate, vec![4]));
+        let retry = record(&fold, 2, 2, external(Pos(3), coordinate, vec![4]));
         let retry_write = DurableWrite {
             raw: Pos(3),
             stamp: WriteStamp::Sequenced {
@@ -689,7 +689,35 @@ mod tests {
         assert_eq!(fold.external_resume("pg-slot").unwrap().token(), &[1, 2, 3]);
     }
 
-    fn external(coordinate: rtdb_types::kernel::Coord, token: Vec<u8>) -> ChainedBody {
+    #[test]
+    fn intake_external_outcome_requires_the_admitted_position_and_stored_time() {
+        let coordinate = rtdb_types::kernel::Coord {
+            t: Timestamp(10),
+            ord: 8,
+        };
+        let base = start();
+        let wrong_position = record(&base, 1, 1, external(Pos(3), coordinate, vec![1]));
+        assert!(
+            base.apply(&wrong_position, |_| panic!(
+                "a wrong position precedes projection"
+            ))
+            .is_err()
+        );
+
+        let base = start();
+        let correct = record(&base, 1, 1, external(Pos(2), coordinate, vec![1]));
+        let changed_time = |_| {
+            Ok(Entry::Batch(Batch {
+                t: Timestamp(43),
+                ops: vec![],
+                key: None,
+                intake: None,
+            }))
+        };
+        assert!(base.apply(&correct, changed_time).is_err());
+    }
+
+    fn external(at: Pos, coordinate: rtdb_types::kernel::Coord, token: Vec<u8>) -> ChainedBody {
         use rtdb_format::{envelope::intake::ExternalBatch, log::proto};
 
         ChainedBody::External(
@@ -697,7 +725,7 @@ mod tests {
                 "pg-slot".into(),
                 coordinate,
                 proto::ResolvedTx {
-                    tx_id: Some(12),
+                    tx_id: Some(i64::try_from(at.0).unwrap()),
                     system_time_micros: Some(42),
                     committed: Some(true),
                     src_msg_id: Some(-1),
@@ -739,6 +767,7 @@ mod tests {
             keys: announcement.keys.clone(),
             root: BASE_IMAGE_ROOT,
             fold: announcement.fold,
+            tables: vec![],
         };
         let announce_at = Pos(announcement.through.0.checked_add(1).unwrap());
         let evidence = Evidence {
@@ -781,6 +810,7 @@ mod tests {
             codec: 1,
             keys: vec![],
             fold: [5; 32],
+            t_through: Timestamp(0),
         }
     }
 
@@ -1002,7 +1032,7 @@ mod tests {
             t: Timestamp(11),
             ord: 0,
         };
-        let applied = record(&fresh, 1, 1, external(first, vec![1]));
+        let applied = record(&fresh, 1, 1, external(Pos(2), first, vec![1]));
         let (base, _) = fresh.apply(&applied, project).ok().unwrap();
         let bytes = base.external_checkpoint().unwrap();
         let announced = announcement(&base);
@@ -1030,10 +1060,10 @@ mod tests {
         let announce = record(&base, 2, 2, ChainedBody::Announce(announced));
         restart.push(&announce, &memory, project).ok().unwrap();
         let (live, _) = base.apply(&announce, project).ok().unwrap();
-        let apply = record(&live, 3, 3, external(next, vec![2]));
+        let apply = record(&live, 3, 3, external(Pos(4), next, vec![2]));
         restart.push(&apply, &memory, project).ok().unwrap();
         let (live, _) = live.apply(&apply, project).ok().unwrap();
-        let retry = record(&live, 4, 4, external(next, vec![3]));
+        let retry = record(&live, 4, 4, external(Pos(5), next, vec![3]));
         restart.push(&retry, &memory, project).ok().unwrap();
         let (live, _) = live.apply(&retry, project).ok().unwrap();
 

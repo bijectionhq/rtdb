@@ -4,10 +4,10 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
+use rtdb_format::{envelope::{ReplicaBody, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
-use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::{Header, Pos}};
+use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -31,6 +31,7 @@ pub(crate) enum Applied { Transaction(Arc<TransactionResult>), Control, Publicat
 pub(crate) struct AppendStamp {
     pub sequence: TermSequence,
     pub fingerprint: Option<ReplicaFingerprint>,
+    pub chained: bool,
 }
 
 enum PlacedPublication {
@@ -58,6 +59,10 @@ impl PendingWrite {
         let bytes = match &body {
             WriteBody::Resolved(..) => Ok(1024),
             WriteBody::Message(body) => Self::message_bound(body),
+            WriteBody::Kernel(ChainedBody::DropTables(batch)) => batch.encoded_len_bound()
+                .and_then(|length| length.checked_mul(4))
+                .and_then(|length| length.checked_add(8192))
+                .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending table retirement allocation size overflow")),
             WriteBody::Kernel(_) => Ok(8192),
         };
         match bytes.and_then(|bytes| memory.reserve(bytes)) {
@@ -92,9 +97,9 @@ impl PendingWrite {
     }
     pub fn append_stamp(&self) -> Option<&AppendStamp> { self.append.get() }
     pub fn sequence(&self) -> Option<TermSequence> { self.append_stamp().map(|stamp| stamp.sequence) }
-    fn stamp_append(&self, sequence: TermSequence, frame: &[u8]) -> Result<()> {
+    fn stamp_append(&self, sequence: TermSequence, frame: &[u8], chained: bool) -> Result<()> {
         let fingerprint = matches!(&self.body, WriteBody::Resolved(..)).then(|| fingerprint(frame));
-        self.append.set(AppendStamp { sequence, fingerprint })
+        self.append.set(AppendStamp { sequence, fingerprint, chained })
             .map_err(|_| Anomaly::fault("rtdb.replication/invalid-transition", "Pending replica write was submitted twice"))
     }
     pub fn finish(&self, result: Result<Applied>) { if let Some(completion) = self.completion.lock().take() { let _ = completion.send(result); } }
@@ -271,11 +276,14 @@ impl ReplicaAppender {
             }
         };
         let Some(write) = request.write.clone() else {
-            let envelope = ReplicaEnvelope { term: self.term, term_sequence: Some(sequence), message: ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }) };
-            return match observe_enqueue(self.logs.enqueue_replica(&envelope, (self.clock)()), &self.cancellation, receipts).await {
+            let heartbeat = ReplicaBody::NoOp(proto::NoOp::default());
+            let header = self.logs.chains_replica(&heartbeat).then_some(self.header);
+            let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), &heartbeat, header,
+                || (self.clock)(), false, |_| Ok(()), &self.memory);
+            return match observe_enqueue(enqueue, &self.cancellation, receipts).await {
                 EnqueueOutcome::Current(Ok(receipt)) => {
-                    receipts.push(track_receipt(receipt, pos, None, request.durable, None, None));
-                    None
+                    let receipt = track_receipt(receipt, pos, None, request.durable, None, None);
+                    self.settle_receipt(receipt, header.is_some(), false, receipts).await
                 }
                 EnqueueOutcome::Current(Err(error)) | EnqueueOutcome::EarlierFailed(error) => Some(Err(error)),
                 EnqueueOutcome::Cancelled => Some(Ok(())),
@@ -284,7 +292,7 @@ impl ReplicaAppender {
         if let WriteBody::Kernel(body) = &write.body {
             // Appended durably and in turn: the next kernel frame's `prev` is this one's stored chain.
             let frame = ChainedReplicaFrame { header: self.header, term: self.term, sequence, body: body.clone() };
-            let _ = write.append.set(AppendStamp { sequence, fingerprint: None });
+            let _ = write.append.set(AppendStamp { sequence, fingerprint: None, chained: true });
             let appended = tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => { request.fail(term_ended()); return Some(Ok(())); }
@@ -359,8 +367,9 @@ impl ReplicaAppender {
         };
         let observation = self.durable_commit_observation(&write.body);
         let memory = interactive.map_or(&self.memory, |publication| &publication.io);
-        let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), body, || (self.clock)(), allow_offload,
-            |frame| write.stamp_append(sequence, frame), memory);
+        let header = self.logs.chains_replica(body).then_some(self.header);
+        let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), body, header, || (self.clock)(), allow_offload,
+            |body| write.stamp_append(sequence, body, header.is_some()), memory);
         let enqueued = observe_enqueue(enqueue, &self.cancellation, receipts).await;
         drop(_copy_reservation);
         match enqueued {
@@ -371,23 +380,47 @@ impl ReplicaAppender {
                     write.finish(outcome.map(|result| Applied::Transaction(Arc::new(result.clone()))));
                 }
                 let receipt = track_receipt(receipt, pos, Some(Arc::clone(&write)), request.durable, observation, append_sample);
-                if guarded {
-                    // A guarded provider owns the tail until its exact quorum settles.
-                    // Keep heartbeats and later requests out of that flight.
-                    let result = tokio::select! {
-                        biased;
-                        _ = self.cancellation.cancelled() => return Some(Ok(())),
-                        result = receipt => result,
-                    };
-                    if let Err(error) = result { return Some(Err(error)); }
-                } else {
-                    receipts.push(receipt);
-                }
-                None
+                self.settle_receipt(receipt, header.is_some(), guarded, receipts).await
             }
             EnqueueOutcome::Current(Err(error)) => { request.fail(error.clone()); Some(Err(error)) }
             EnqueueOutcome::EarlierFailed(error) => { request.fail(term_ended()); Some(Err(error)) }
             EnqueueOutcome::Cancelled => { request.fail(term_ended()); Some(Ok(())) }
+        }
+    }
+
+    async fn settle_receipt(
+        &mut self,
+        receipt: futures::future::BoxFuture<'static, Result<Option<Digest>>>,
+        chained: bool,
+        guarded: bool,
+        receipts: &mut Receipts,
+    ) -> Option<Result<()>> {
+        if !chained && !guarded {
+            receipts.push(Box::pin(async move { receipt.await.map(|_| ()) }));
+            return None;
+        }
+        use futures::StreamExt;
+        tokio::pin!(receipt);
+        let settled = loop {
+            tokio::select! {
+                biased;
+                _ = self.cancellation.cancelled() => return Some(Ok(())),
+                earlier = receipts.next(), if !receipts.is_empty() => {
+                    if let Some(Err(error)) = earlier { return Some(Err(error)); }
+                }
+                result = &mut receipt => break result,
+            }
+        };
+        match settled {
+            Ok(Some(stored)) => {
+                self.header.prev = rtdb_fold::digest::chain_link(self.header.prev, stored);
+                None
+            }
+            Ok(None) if chained => Some(Err(Anomaly::fault(
+                "rtdb/journal-regressed", "A chained append has no durable stored digest",
+            ))),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
         }
     }
 }
@@ -428,14 +461,14 @@ async fn observe_enqueue(
     }
 }
 
-fn track_receipt(receipt: crate::ReplicaReceipt, reserved: Pos, write: Option<Arc<PendingWrite>>, durable: Option<oneshot::Sender<Result<ReplicaMetadata>>>, observation: Option<DurableCommitObservation>, sample: Option<rtdb_plan::ExecutionSample>) -> futures::future::BoxFuture<'static, Result<()>> {
+fn track_receipt(receipt: crate::ReplicaReceipt, reserved: Pos, write: Option<Arc<PendingWrite>>, durable: Option<oneshot::Sender<Result<ReplicaMetadata>>>, observation: Option<DurableCommitObservation>, sample: Option<rtdb_plan::ExecutionSample>) -> futures::future::BoxFuture<'static, Result<Option<Digest>>> {
     Box::pin(async move {
         let outcome = receipt.durable_at(reserved).await;
         drop(sample);
         if outcome.is_ok() && let Some(observation) = observation { observation.record(); }
-        if let Some(sender) = durable { let _ = sender.send(outcome.clone()); }
+        if let Some(sender) = durable { let _ = sender.send(outcome.clone().map(|(metadata, _)| metadata)); }
         if let Err(error) = &outcome { if let Some(write) = write { write.finish(Err(error.clone())); } }
-        outcome.map(|_| ())
+        outcome.map(|(_, stored)| stored)
     })
 }
 
@@ -456,6 +489,7 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use rtdb_storage::{MemoryStore, cache::BufferPool, log::{AppendReceipt, Log, LogOffset, LogRecord, LogTail, MemoryLog}};
+    use rtdb_format::envelope::ReplicaEnvelope;
     use rtdb_types::StorageEpoch;
     use tokio::sync::Notify;
 
@@ -746,7 +780,8 @@ mod tests {
         let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 20)), replica.clone(), StorageEpoch(0), StorageEpoch(0), rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store, cache, Arc::clone(&memory)).unwrap();
         let cancellation = CancellationToken::new();
         let (handle, appender) = ReplicaAppender::new(Arc::clone(&logs), Arc::clone(&memory), Term(1), Pos(1), Duration::from_secs(60), cancellation.clone(), Arc::new(now));
-        let pump = tokio::spawn(appender.run());
+        let initial = rtdb_fold::digest::chain_seed(rtdb_types::kernel::Incarnation([0; 32]));
+        let pump = tokio::spawn(appender.chained_from(Header { prev: initial, replay_from: None }).run());
         let noop = |source| PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(source), ..Default::default() })), None, &memory).unwrap();
         let first = handle.reserve().unwrap();
         let abandoned = handle.reserve().unwrap();
@@ -758,12 +793,18 @@ mod tests {
         first.fill(noop(1), None).unwrap();
         let fourth = handle.append_durable(handle.reserve().unwrap(), noop(4)).await.unwrap();
         assert_eq!(crate::open::kernel_position(fourth.position, &logs).unwrap(), Pos(4));
-        let sources = replica.read_range(LogOffset(0), LogOffset(4)).await.unwrap().iter()
-            .map(|record| match ReplicaEnvelope::decode(&record.payload).unwrap().unwrap().message {
-                ReplicaBody::NoOp(message) => message.src_msg_id,
-                _ => panic!("only NoOps were appended"),
-            })
-            .collect::<Vec<_>>();
+        let records = replica.read_range(LogOffset(0), LogOffset(4)).await.unwrap();
+        let mut previous = initial;
+        let sources = records.iter().map(|record| {
+            let frame = ChainedReplicaFrame::decode(record.payload.clone()).unwrap();
+            assert_eq!(frame.header.prev, previous);
+            let stored = rtdb_storage::log::stored_frame_digest(&record.payload);
+            previous = rtdb_fold::digest::chain_link(previous, stored);
+            let ChainedBody::Replica(ReplicaBody::NoOp(message)) = frame.body else {
+                panic!("only chained NoOps were appended");
+            };
+            message.src_msg_id
+        }).collect::<Vec<_>>();
         assert_eq!(sources, [Some(1), None, Some(3), Some(4)]);
         cancellation.cancel();
         pump.await.unwrap().unwrap();

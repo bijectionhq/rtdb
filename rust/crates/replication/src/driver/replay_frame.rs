@@ -143,6 +143,14 @@ impl KafkaReplayFrame {
             (Verdict::Apply, Some(frame), Some(identity))
                 if cursor.decide(identity) == Decision::Apply =>
             {
+                let outcome_position = match &frame.body {
+                    ChainedBody::External(batch) => batch.outcome_position(),
+                    ChainedBody::Control(batch) => batch.outcome_position(),
+                    _ => self.at,
+                };
+                if outcome_position != self.at {
+                    return Err(regressed());
+                }
                 let header = frame.header;
                 let (entry, resume) = project_entry(frame, project)?;
                 (
@@ -272,13 +280,15 @@ fn project_entry<V>(
         ChainedBody::External(ref batch) => {
             let intake = batch.intake();
             let resume = batch.resume();
+            let system_time = batch.system_time();
             let Entry::Batch(mut projected) = project(frame)? else {
                 return Err(regressed());
             };
-            if projected
-                .intake
-                .as_ref()
-                .is_some_and(|offered| offered != &intake)
+            if projected.t != system_time
+                || projected
+                    .intake
+                    .as_ref()
+                    .is_some_and(|offered| offered != &intake)
                 || projected.ops.iter().any(is_database_control)
             {
                 return Err(regressed());
@@ -617,6 +627,64 @@ mod tests {
             ..frame
         };
         assert!(project_entry(ordinary, |_| Ok(projected(Timestamp(42), original))).is_err());
+    }
+
+    #[test]
+    fn db_op_admission_requires_the_admitted_replica_position() {
+        use rtdb_format::{
+            envelope::chained::{ControlBatch, ControlOp},
+            log::proto,
+        };
+
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let claim = entry_record(1, header(state.cursor()), 1, 0);
+        let (state, fence) = install(state, &TermFence::default(), claim);
+        let database = "inventory".to_owned();
+        let replay = |outcome_position| {
+            let control = ControlBatch::new(
+                proto::ResolvedTx {
+                    committed: Some(true),
+                    tx_id: Some(outcome_position),
+                    src_msg_id: Some(5),
+                    system_time_micros: Some(42),
+                    ..Default::default()
+                },
+                ControlOp::Detach(proto::DetachDatabase {
+                    db_name: Some(database.clone()),
+                }),
+            )
+            .unwrap();
+            let frame = ChainedReplicaFrame {
+                header: header(state.cursor()),
+                term: Term(1),
+                sequence: TermSequence(1),
+                body: ChainedBody::Control(control),
+            };
+            let stored = record(1, Bytes::from(frame.encode().unwrap()));
+            KafkaReplayFrame::decode(&stored).unwrap()
+        };
+        assert_eq!(
+            replay(3)
+                .stage::<()>(state.cursor(), &fence, |_| panic!(
+                    "moved outcome was projected"
+                ))
+                .err()
+                .unwrap()
+                .code,
+            "rtdb/journal-regressed",
+        );
+        assert!(matches!(
+            replay(2).stage(state.cursor(), &fence, |_| Ok(Entry::Batch(Batch {
+                t: Timestamp(42),
+                ops: vec![Op::<()>::Detach { name: database }],
+                key: None,
+                intake: None,
+            }))),
+            Ok(KafkaReplay::Advance {
+                delivery: Delivery::Admitted(_),
+                ..
+            }),
+        ));
     }
 
     #[test]

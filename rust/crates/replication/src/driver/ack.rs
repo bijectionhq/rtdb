@@ -13,8 +13,11 @@ impl ReplicationDriver {
         }
         let through = ReplicaPosition(self.applied_prefix.through());
         let cut = crate::open::kernel_prefix(through, &self.logs)?.0;
-        let target = crate::open::kernel_prefix(self.read_position, &self.logs)?.0;
-        if !matches!(readiness(cut, target, false, None, target, false), Readiness::AtCut(at) if at == target)
+        let announced = self.fold.announced();
+        let head = crate::open::kernel_prefix(self.read_position, &self.logs)?.0;
+        let required = announced.map_or(self.read_position, |root| root.at.max(self.read_position));
+        let target = crate::open::kernel_prefix(required, &self.logs)?.0;
+        if !matches!(readiness(cut, head, false, None, target, false), Readiness::AtCut(at) if at == target)
         {
             return Ok(());
         }
@@ -26,7 +29,7 @@ impl ReplicationDriver {
                 replica_epoch: self.logs.replica_epoch,
                 through,
             };
-            let checkpoint = match self.fold.announced() {
+            let checkpoint = match announced {
                 Some(announced) => CatalogCheckpoint {
                     boundary: self.logs.replica_position(announced.announce.through)?,
                     root: announced.announce.root,
@@ -65,6 +68,9 @@ impl ReplicationDriver {
         else {
             return Ok(());
         };
+        if record.envelope.term_sequence.and_then(|sequence| leader.pending_retirement_at(sequence)).is_some() {
+            return Err(invalid("Read-back changed the writer's table retirement"));
+        }
         let expected_serving = leader.pending_serving_at(record.envelope.term_sequence);
         let observed_serving = match &record.envelope.message {
             ReplicaBody::NoOp(message) if message.serving_record.is_some() => Some(message),
@@ -83,6 +89,7 @@ impl ReplicationDriver {
         };
         let appended = pending
             .append_stamp()
+            .filter(|stamp| stamp.chained == record.link.is_some())
             .and_then(|stamp| stamp.fingerprint.as_ref());
         if readback_matches_transaction(resolved, appended, record.fingerprint.as_ref()) {
             return Ok(());
