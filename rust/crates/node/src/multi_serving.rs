@@ -434,6 +434,9 @@ impl MultiServing {
         (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
+    /// The holder this serves; the control plane drives its tenure through it.
+    pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { &self.database }
+
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>, buffers: Arc<BufferPool>) -> Self {
         let incarnation = database.incarnation();
         let access = match database.serving_authority() {
@@ -679,17 +682,6 @@ impl MultiServing {
         self.current_head().await.map(drop)
     }
 
-    pub async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
-        let database = uuid::Uuid::from_bytes(self.incarnation);
-        self.serve_owned(self.writes.tick(rtdb_db::Assigned::resolve(assignment, database))).await
-    }
-
-    pub async fn tick_starting_writer(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
-        let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
-        let database = uuid::Uuid::from_bytes(self.incarnation);
-        self.writes.tick(rtdb_db::Assigned::resolve(assignment, database)).await
-    }
-
     pub async fn shutdown_writer(&self) -> Result<()> {
         self.writes.shutdown().await
     }
@@ -725,10 +717,6 @@ impl MultiServing {
 
     pub async fn watch_applied(&self) -> rtdb_db::AppliedWatch {
         self.database.lock().await.watch_applied()
-    }
-
-    pub async fn next_deadline(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Option<Duration> {
-        self.database.lock().await.next_deadline(assignment)
     }
 
     pub async fn is_writer(&self) -> bool {
