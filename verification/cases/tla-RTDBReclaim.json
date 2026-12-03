@@ -1097,6 +1097,65 @@
       "name": "tlc-rtdb-reclaim-residence-logical-floor-held-witness",
       "config": "verification/tla/RTDBReclaim-residence-logical-floor-held-witness.cfg",
       "violation": "action:NeverAdvancesFloorWithHeldReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-retirement",
+      "config": "verification/tla/RTDBReclaim-residence-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-early-reply",
+      "config": "verification/tla/RTDBReclaim-retirement-early-reply.cfg",
+      "violation": "ReceiptCoversInstalled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-early-shared-removal",
+      "config": "verification/tla/RTDBReclaim-retirement-early-shared-removal.cfg",
+      "violation": "HeadReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-erase-by-key",
+      "config": "verification/tla/RTDBReclaim-retirement-erase-by-key.cfg",
+      "violation": "HeadReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-checkpoint",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-checkpoint.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-fork",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-fork.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-installed-intent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-installed-intent.cfg",
+      "violation": "CoveredIntent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-intent",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-intent.cfg",
+      "violation": "CoveredIntent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-io",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-io.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-forget-recovery",
+      "config": "verification/tla/RTDBReclaim-retirement-forget-recovery.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-ignore-admission-floor",
+      "config": "verification/tla/RTDBReclaim-retirement-ignore-admission-floor.cfg",
+      "violation": "RetainedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-retirement-witness",
+      "config": "verification/tla/RTDBReclaim-retirement-witness.cfg",
+      "violation": "RetirementWitness"
     }
   ]
 }

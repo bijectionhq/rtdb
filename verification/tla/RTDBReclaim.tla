@@ -47,6 +47,28 @@ ReplicaReaders == {1, 2}
 ReplicaOffsets == 0..2
 NoPin == 3
 replica == state.replica
+retirement == state.retirement
+RetirementProfile == Profile = "residence-retirement"
+NoGeneration == 3
+RetirementObjects == {"old", "shared", "new", "retirement-replacement"}
+RetirementNeeds(cut) == CASE cut = 0 -> {"old", "shared"}
+                             [] cut = 1 -> {"shared", "new"}
+                             [] cut = 2 -> {"new", "retirement-replacement"}
+                             [] OTHER -> {}
+RetiredAt(name) == CASE name = "old" -> 1
+                        [] name = "shared" -> IF Mutation = "retire-shared-early" THEN 1 ELSE 2
+                        [] OTHER -> NoGeneration
+RetirementReaderCuts == {retirement.reader, retirement.io, retirement.recovery,
+                         retirement.checkpoint, retirement.fork} \ {NoGeneration}
+AccountedRetirementCuts ==
+    ({retirement.reader}
+    \cup (IF Mutation = "retirement-forgets-io" THEN {} ELSE {retirement.io})
+    \cup (IF Mutation = "retirement-forgets-recovery" THEN {} ELSE {retirement.recovery})
+    \cup (IF Mutation = "retirement-forgets-checkpoint" THEN {} ELSE {retirement.checkpoint})
+    \cup (IF Mutation = "retirement-forgets-fork" THEN {} ELSE {retirement.fork})) \ {NoGeneration}
+RetirementClaimedNeeds(cut) == RetirementNeeds(cut) \
+    (IF Mutation = "retire-shared-early" /\ RetiredAt("shared") <= cut THEN {"shared"} ELSE {})
+RetirementRoots == UNION {RetirementNeeds(cut) : cut \in RetirementReaderCuts \cup {retirement.head}}
 reference == state.reference
 offloaded == state.offloaded
 OffloadedProfile == Profile = "offloaded-replica"
@@ -180,6 +202,7 @@ Names == IF ReaderSweepProfile THEN ReaderSweepNames
         \cup (IF ReleaseReceiptProfile THEN {"retained-marker"} ELSE {})
         \cup (IF HandoffProfile THEN {"inherited-pack", "relocated-pack"} ELSE {})
         \cup (IF RecoveryProfile THEN {"new-root"} ELSE {})
+        \cup (IF RetirementProfile THEN {"retirement-replacement"} ELSE {})
 MetadataCuts == {metadata.held[r] : r \in
     {readerId \in MetadataReaders : metadata.held[readerId] \in 1..3}}
 
@@ -221,6 +244,8 @@ ReachWithoutFork == CASE ReaderSweepProfile -> CapturedReaderSweepRoots
     [] ReleaseReceiptProfile -> (Names \ {"old", "new", "retained-marker"})
         \cup (IF release.marker THEN {"retained-marker"} ELSE {})
         \cup (IF ReleaseAuthorized("new") THEN {} ELSE {"new"})
+    [] RetirementProfile ->
+        UNION {RetirementClaimedNeeds(cut) : cut \in AccountedRetirementCuts \cup {retirement.head}}
     [] OTHER ->
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN ReplacementObjects ELSE {}) ELSE {})
@@ -250,7 +275,8 @@ Reach == ReachWithoutFork \cup
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
-ActualReach == IF ReaderSweepProfile THEN NominalReaderSweepRoots
+ActualReach == IF RetirementProfile THEN Reach \cup RetirementRoots
+    ELSE IF ReaderSweepProfile THEN NominalReaderSweepRoots
     ELSE IF PhysicalOwnersProfile THEN owners.held
     ELSE IF MetadataProfile THEN Reach \cup HeldMetadata
     ELSE Reach \cup ReaderNeeds \cup (IF ResetProfile \/ ReleaseReceiptProfile THEN {} ELSE RecoveryNeeds)
@@ -341,6 +367,9 @@ Init ==
                  readers |-> [readerId \in ReplicaReaders |-> [phase |-> "idle", request |-> "none",
                      first |-> NoPin, pin |-> NoPin, stopped |-> FALSE, timedOut |-> FALSE]]],
              archive |-> [pin |-> "none", copying |-> FALSE, verified |-> FALSE],
+             retirement |-> [head |-> 0, intent |-> NoGeneration, accepted |-> 0, receipt |-> 0, floor |-> 0,
+                 checkpoint |-> 0, reader |-> NoGeneration, io |-> NoGeneration,
+                 recovery |-> NoGeneration, fork |-> NoGeneration],
              reference |-> [head |-> 0, current |-> ReferenceNames, withdrawn |-> {}, writer |-> "idle",
                  plannedAt |-> 0, planned |-> {}, backfilled |-> NoSequence, listed |-> NoSequence,
                  readStale |-> FALSE, advancedAfterBackfill |-> FALSE],
@@ -527,6 +556,8 @@ Collect(x) ==
     /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (AuthorityComposition /\ ~Serving)
         \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
     /\ (AuthorityComposition /\ Serving /\ x = "old" => state.cutFloor = 1)
+    /\ (~RetirementProfile \/ (x \in (present \cap RetirementObjects) /\ RetiredAt(x) <= retirement.floor
+        /\ (\A cut \in AccountedRetirementCuts : cut >= RetiredAt(x))))
     /\ (~OffloadedProfile \/
         (x = OffloadedSource /\ offloaded.bound /\ offloaded.fenced /\ Mutation # "offloaded-global-floor"))
     /\ \/ x \in Candidates
@@ -559,7 +590,8 @@ Delete(x) ==
          /\ Mutation # "offloaded-wait-for-absent-journal"))
     /\ state' = [state EXCEPT !.present = present \ ({x} \cup
         (IF (Mutation = "reuse-generation-path" /\ x = "old") \/ Mutation = "offloaded-delete-by-path"
-         THEN {OffloadedReplacement} ELSE {})),
+         THEN {OffloadedReplacement} ELSE {}) \cup
+        (IF Mutation = "retirement-delete-by-key" /\ x = "old" THEN {"retirement-replacement"} ELSE {})),
         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @,
         !.handoff.orphanRemovedDuringRead = (@ \/ (handoff.reading /\ x = "orphan")),
         !.retainedRelease.resumed = (@ \/ (ReleaseReceiptProfile /\ release.receipt = "missing"))]
@@ -1853,6 +1885,76 @@ ReaderSweepNext ==
         \/ (\E cut \in ReaderSweepCuts : AdmitSweepReader(id, cut))
     \/ \E name \in ReaderSweepNames : PublishSweepRelease(name) \/ Collect(name) \/ Delete(name) \/ Settle(name)
 
+StageCatalogRetirement ==
+    /\ retirement.head < 2 /\ retirement.intent = NoGeneration /\ retirement.accepted = retirement.head
+    /\ state' = [state EXCEPT !.retirement.intent = retirement.head + 1, !.retirement.accepted = retirement.head + 1]
+
+InstallRetirementCatalog ==
+    /\ retirement.intent = retirement.head + 1 /\ retirement.intent # NoGeneration
+    /\ RetirementNeeds(retirement.intent) \subseteq present
+    /\ state' = [state EXCEPT !.retirement.head = retirement.intent, !.ledger.version = @ + 1]
+
+AcknowledgeRetirement ==
+    /\ retirement.intent # NoGeneration /\ retirement.receipt < retirement.intent
+    /\ (retirement.head = retirement.intent \/ Mutation = "retirement-reply-before-install")
+    /\ state' = [state EXCEPT !.retirement.receipt = retirement.intent]
+
+ConfirmRetirementFloor ==
+    /\ retirement.receipt = retirement.intent /\ retirement.receipt > retirement.floor
+    /\ state' = [state EXCEPT !.retirement.floor = retirement.receipt, !.retirement.intent = NoGeneration]
+
+SelectRetirementCheckpoint ==
+    /\ retirement.checkpoint < retirement.head
+    /\ state' = [state EXCEPT !.retirement.checkpoint = retirement.head, !.ledger.version = @ + 1]
+
+OpenRetirementReader(cut) ==
+    /\ retirement.reader = NoGeneration /\ cut \in 0..retirement.head
+    /\ (retirement.floor <= cut \/ Mutation = "retirement-ignore-admission-floor")
+    /\ state' = [state EXCEPT !.retirement.reader = cut]
+
+CloseRetirementReader ==
+    /\ retirement.reader # NoGeneration
+    /\ state' = [state EXCEPT !.retirement.reader = NoGeneration]
+
+BeginRetirementIO ==
+    /\ retirement.reader # NoGeneration /\ retirement.io = NoGeneration
+    /\ state' = [state EXCEPT !.retirement.io = retirement.reader]
+
+DrainRetirementIO ==
+    /\ retirement.io # NoGeneration
+    /\ state' = [state EXCEPT !.retirement.io = NoGeneration]
+
+OpenRetirementRecovery ==
+    /\ retirement.recovery = NoGeneration
+    /\ state' = [state EXCEPT !.retirement.recovery = retirement.checkpoint]
+
+CloseRetirementRecovery ==
+    /\ retirement.recovery # NoGeneration
+    /\ state' = [state EXCEPT !.retirement.recovery = NoGeneration]
+
+PublishRetirementFork ==
+    /\ retirement.fork = NoGeneration /\ retirement.reader # NoGeneration
+    /\ state' = [state EXCEPT !.retirement.fork = retirement.reader]
+
+ReleaseRetirementFork ==
+    /\ retirement.fork # NoGeneration
+    /\ state' = [state EXCEPT !.retirement.fork = NoGeneration]
+
+CrashRetirement ==
+    state' = [state EXCEPT !.retirement.reader = NoGeneration, !.retirement.io = NoGeneration,
+        !.retirement.recovery = NoGeneration, !.retirement.intent =
+        IF Mutation = "retirement-forget-intent" \/
+            (Mutation = "retirement-forget-installed-intent" /\ retirement.head = retirement.intent)
+        THEN NoGeneration ELSE @]
+
+ResidenceRetirementNext ==
+    \/ StageCatalogRetirement \/ InstallRetirementCatalog \/ AcknowledgeRetirement \/ ConfirmRetirementFloor
+    \/ SelectRetirementCheckpoint \/ CloseRetirementReader \/ BeginRetirementIO \/ DrainRetirementIO
+    \/ OpenRetirementRecovery \/ CloseRetirementRecovery \/ PublishRetirementFork \/ ReleaseRetirementFork
+    \/ CrashRetirement
+    \/ \E cut \in 0..2 : OpenRetirementReader(cut)
+    \/ \E name \in RetirementObjects : Collect(name) \/ Delete(name) \/ Settle(name)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1878,6 +1980,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] UnversionedProfile -> UnversionedNext
           [] CopyEvidenceProfile -> CopyEvidenceNext
           [] ReaderSweepProfile -> ReaderSweepNext
+          [] RetirementProfile -> ResidenceRetirementNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1892,7 +1995,8 @@ Spec ==
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
-                            "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact"} => Fair)
+                            "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact",
+                            "residence-retirement"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -2032,6 +2136,13 @@ TypeOK ==
     /\ archive.pin \in {"none", "journal", "archive", "closed"}
     /\ archive.copying \in BOOLEAN
     /\ archive.verified \in BOOLEAN
+    /\ retirement.head \in 0..2
+    /\ retirement.intent \in 0..NoGeneration
+    /\ retirement.accepted \in 0..2
+    /\ retirement.receipt \in 0..2
+    /\ retirement.floor \in 0..retirement.receipt
+    /\ retirement.checkpoint \in 0..retirement.head
+    /\ {retirement.reader, retirement.io, retirement.recovery, retirement.fork} \subseteq (0..retirement.head) \cup {NoGeneration}
     /\ reference.head \in 0..3
     /\ reference.current \subseteq ReferenceNames
     /\ reference.withdrawn \subseteq ReferenceNames
@@ -2191,6 +2302,12 @@ NeverCollectsSupersededMetadata == ~({MetadataNames[1], MetadataNames[2]} \cap p
     \E r \in MetadataReaders : metadata.held[r] = 3)
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
+
+CoveredIntent == retirement.accepted <= retirement.floor \/ retirement.intent = retirement.accepted
+ReceiptCoversInstalled == retirement.receipt <= retirement.head
+HeadReadable == RetirementNeeds(retirement.head) \subseteq present
+RetainedRootsReadable == \A cut \in RetirementReaderCuts : RetirementNeeds(cut) \subseteq present
+RetirementWitness == ~(retirement.head = 2 /\ (present \cap RetirementObjects) = {"new", "retirement-replacement"})
 
 BindingNamesCommittedRecord == offloaded.bound => offloaded.append = "committed"
 AdmittedReaderCanResolve == offloaded.read => OffloadedPresent /\ ~offloaded.keyWithdrawn
