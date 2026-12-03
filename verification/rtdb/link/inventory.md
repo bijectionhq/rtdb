@@ -52,11 +52,11 @@ These names come from the current area manifests and their matching equivalence 
 | --- | --- |
 | `activation` | `link_can_publish` |
 | `apply_before_observe` | `link_may_observe` |
-| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input` |
+| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input`, `link_erase_position_matches` |
 | `certified_checkpoint` | `link_same_publication_digest` |
 | `codec` | `link_supported_codec` |
 | `compaction_heap` | `link_all_heads` |
-| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position` |
+| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
 | `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
