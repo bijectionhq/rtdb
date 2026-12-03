@@ -364,6 +364,10 @@ impl Node {
         if Arc::ptr_eq(memory, &self.factory.memory) { self.query_memory() } else { Arc::clone(memory) }
     }
     pub fn cache_budget(&self) -> &Arc<CacheBudget> { &self.factory.cache }
+    /// The counter behind `rtdb.erasure.forced_unreadable`: the `erasure_observer` of the domain this node's placed
+    /// databases open from, so the passes after a flush are counted as well as admin ones.
+    #[cfg(feature = "multi")]
+    pub fn erasure_observer(&self) -> Arc<dyn rtdb_db::ErasureObserver> { self.factory.forced_unreadable.clone() }
     pub fn hold_active_call(&self, database: &Database) -> Option<Box<dyn Send + Sync>> {
         self.read_fence.as_ref()?.hold_active_call(database)
     }

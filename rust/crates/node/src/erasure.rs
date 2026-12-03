@@ -10,20 +10,15 @@ pub(crate) const FORCED_UNREADABLE: &str = "rtdb.erasure.forced_unreadable";
 #[derive(Default)]
 pub(crate) struct ForcedUnreadable(Mutex<BTreeMap<Uuid, u64>>);
 
-impl ForcedUnreadable {
-    pub(crate) fn record(&self, database: &str, generation: Option<u64>, incarnations: &[Uuid]) {
-        {
-            let mut counts = self.0.lock();
-            for inc in incarnations { *counts.entry(*inc).or_default() += 1; }
-        }
-        for inc in incarnations {
-            tracing::error!(
-                metric = "rtdb_erasure_forced_unreadable", db = database, inc = %inc, generation = ?generation,
-                "The erasure deadline destroyed a key generation this incarnation's roots still name; its reads of those units refuse rtdb/unit-erased",
-            );
-        }
+#[cfg(feature = "multi")]
+impl rtdb_db::ErasureObserver for ForcedUnreadable {
+    fn forced_unreadable(&self, _database: Uuid, _generation: u64, incarnations: &[Uuid]) {
+        let mut counts = self.0.lock();
+        for inc in incarnations { *counts.entry(*inc).or_default() += 1; }
     }
+}
 
+impl ForcedUnreadable {
     pub(crate) fn len(&self) -> usize { self.0.lock().len() }
 
     pub(crate) fn rows(&self) -> Vec<CatalogMetric> {
@@ -35,17 +30,20 @@ impl ForcedUnreadable {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "multi"))]
 mod tests {
+    use rtdb_db::ErasureObserver;
+
     use super::*;
 
     #[test]
     fn each_listed_incarnation_raises_its_forced_unreadable_counter_once_per_pass() {
         let forced = ForcedUnreadable::default();
         let (child, parent) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        forced.record("xtdb", Some(1), &[child, parent]);
-        forced.record("xtdb", Some(2), &[child]);
-        forced.record("xtdb", None, &[]);
+        let database = Uuid::from_u128(3);
+        forced.forced_unreadable(database, 1, &[child, parent]);
+        forced.forced_unreadable(database, 2, &[child]);
+        forced.forced_unreadable(database, 3, &[]);
         let rows = forced.rows();
         let count = |inc: Uuid| rows.iter().find_map(|row| match row {
             CatalogMetric::Counter { name, tags, count } if name == FORCED_UNREADABLE && tags.get("inc") == Some(&inc.to_string()) => Some(*count),

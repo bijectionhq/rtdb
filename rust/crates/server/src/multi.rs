@@ -1,13 +1,13 @@
 //! The storage domain a placed node's databases live in (SPEC §5.7–§5.9).
 
 #[cfg(feature = "s3")]
-pub use storage::domain_storage;
+pub use storage::{domain_storage, observed_domain_storage};
 
 #[cfg(feature = "s3")]
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, StampSource};
+    use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{IoRegion, ObjectKey};
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
@@ -24,6 +24,22 @@ mod storage {
     /// Its databases charge their memory to a scope of the node's `memory`.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+    ) -> Result<DomainStorage> {
+        open(configuration, scope, stamps, memory, None).await
+    }
+
+    /// [`domain_storage`] for a node whose holders destroy key generations, telling `erasure_observer` (the serving
+    /// node's `Node::erasure_observer`) of each incarnation an erasure deadline leaves unreadable.
+    pub async fn observed_domain_storage(
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        erasure_observer: Arc<dyn ErasureObserver>,
+    ) -> Result<DomainStorage> {
+        open(configuration, scope, stamps, memory, Some(erasure_observer)).await
+    }
+
+    async fn open(
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        erasure_observer: Option<Arc<dyn ErasureObserver>>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -49,7 +65,7 @@ mod storage {
             collection_grace: settings.collection_grace,
             retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
-            erasure_observer: None,
+            erasure_observer,
         };
         DomainStorage::new(domain, store, Arc::new(keys), options)
     }
