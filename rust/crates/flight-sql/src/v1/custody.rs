@@ -8,7 +8,7 @@ use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_crypt::tokens::CustodyReadProof;
 use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity, SystemClock,
-    serving::{LeasedHead, ServingDriver},
+    serving::ServingDriver,
     serving::custody_release::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
@@ -450,11 +450,13 @@ impl Service {
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
             let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let leased = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let head = &leased.head;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
                 let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
-                let written_at = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
+                leased.check().await.map_err(error::anomaly)?;
+                let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
                 inventory.contributors.push(confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?);
             }
         }
@@ -513,12 +515,14 @@ impl Service {
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let leased = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let head = &leased.head;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
-            let written = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?;
+            leased.check().await.map_err(error::anomaly)?;
+            let written = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?;
             let receipt = driver.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
                 .await.map_err(error::anomaly)?;
             if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
@@ -542,12 +546,14 @@ impl Service {
             return Ok(inventory);
         }
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let LeasedHead { head, root_lease: _lease } = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let leased = driver.leased_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let head = &leased.head;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
-            let written_at = rtdb_node::serving::cut::exact(&head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
+            leased.check().await.map_err(error::anomaly)?;
+            let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
             let evidence = confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?;
             // Include the repeated field tag and length prefix.
             let evidence_length = evidence.encoded_len();

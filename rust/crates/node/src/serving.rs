@@ -40,6 +40,8 @@ mod visibility;
 pub use custody::CustodyScan;
 pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
 pub use root_lease::{DEFAULT_ROOT_LEASE, RootLease, RootLeases};
+#[cfg(feature = "multi")]
+pub(crate) use root_lease::{Claim, NodeRootLeases};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 
@@ -70,6 +72,16 @@ pub struct QueryHead {
 pub struct LeasedHead {
     pub head: HeadState,
     pub root_lease: Option<RootLease>,
+}
+
+impl LeasedHead {
+    /// See [`RootLease::check`]: called before each read of the head's files.
+    pub async fn check(&self) -> Result<()> {
+        match &self.root_lease {
+            Some(lease) => lease.check().await,
+            None => Ok(()),
+        }
+    }
 }
 
 pub struct QueryView {

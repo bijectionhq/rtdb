@@ -243,7 +243,6 @@ impl Service {
             .map_err(error::map_status)?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            let _root_lease = root_lease;
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
@@ -255,6 +254,7 @@ impl Service {
             let mut sent = 0_u64;
             loop {
                 service.check_target_attachment(&call, &target)?;
+                if let Some(lease) = &root_lease { lease.check().await.map_err(error::anomaly)?; }
                 let encoded = cursor.encode_next_batch(|batch| -> Result<_, Status> {
                     let rows = batch.batch().num_rows() as u64;
                     let discard = rows.min(skip);

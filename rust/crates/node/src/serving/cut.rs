@@ -76,6 +76,9 @@ pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snaps
 
 /// `read`'s partition with `tables` resident.
 pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Snapshot> {
+    if let Some(lease) = &read.root_lease {
+        lease.check().await?;
+    }
     let snapshot = snapshot(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
     // `snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
     let cap = snapshot.tx_basis().map(|_| read.cut.system_time);

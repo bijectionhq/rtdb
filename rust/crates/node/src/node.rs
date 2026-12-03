@@ -1305,7 +1305,7 @@ impl Node {
         self.catalog.with_current_attachment(&attachment, || {
             PlaintextView::track_release_check(key.finalize().into(), Arc::new(crate::multi_serving::MultiSqlDelivery {
                 catalog: Arc::clone(&self.catalog), attachment: Arc::downgrade(&attachment),
-                generation: Some(generation), groups: BTreeSet::new(),
+                generation: Some(generation), groups: BTreeSet::new(), root_lease: None,
             }))
         })
     }
@@ -4610,7 +4610,7 @@ impl NativeSessionService {
                 let read = &capture.read;
                 let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
-                    generation: read.key_generation, groups: read.custody_groups.clone(),
+                    generation: read.key_generation, groups: read.custody_groups.clone(), root_lease: read.root_lease.clone(),
                 });
                 let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
