@@ -141,7 +141,6 @@ The indexing leader writes such a message to object storage and appends a refere
 Followers resolve the reference as they apply the record, so indexing is not bounded by the topic's message cap.
 
 Block collection preserves offloaded payloads, since a follower may still need them to apply retained replica records.
-The [`blocksToKeep`](/ops/config#garbage-collector) setting governs checkpoint metadata.
 
 The source log is not covered: a client transaction larger than the cap is rejected when it is submitted, and the `TriesAdded` records the indexer and compactor post there are subject to the cap in their own right.
 

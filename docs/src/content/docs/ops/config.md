@@ -5,6 +5,16 @@ title: Configuration
 <details>
 <summary>Changelog (last updated v2.3.0)</summary>
 
+v2.3.0: `rowsPerBlock`, `blocksToKeep` and `garbageLifetime` removed
+
+: A block is cut on age and unflushed bytes rather than on row count — see [Indexer](#indexer) — and the garbage collector keeps no window of its own — see [Garbage Collector](#garbage-collector).
+
+  Previously `indexer.rowsPerBlock` cut a block after a number of rows, and `garbageCollector.blocksToKeep` and `garbageCollector.garbageLifetime` held superseded files for a fixed window.
+  The indexer now cuts a block once its unflushed writes reach a byte budget, or once the oldest of them is `flushDuration` old.
+  The collector reclaims superseded files without a configured retention window.
+
+  Upgrade step: delete `indexer.rowsPerBlock`, `garbageCollector.blocksToKeep` and `garbageCollector.garbageLifetime` from your configuration; a node refuses to start with any of them set.
+
 v2.3.0: the compactor writes a more compact, recency-branched historical format
 
 : The compactor writes two changes to historical files:
@@ -38,14 +48,13 @@ v2.2: blocks are flushed every 15 minutes
 
   No upgrade steps: config that sets `flushDuration` explicitly is honoured unchanged.
   Expect more, smaller blocks on quiet databases, and correspondingly more compaction work.
-  A database busy enough to reach `rowsPerBlock` is unaffected — it cuts on row count long before the timer fires.
 
 v2.2: garbage collection is on by default
 
 : Superseded object-store files are reclaimed without any configuration — see [Garbage Collector](#garbage-collector).
 
   Previously `garbageCollector.enabled` defaulted to `false`, so storage grew monotonically unless an operator opted in.
-  Collection now runs on each database's indexing leader at block boundaries, bounded by `blocksToKeep` and `garbageLifetime`.
+  Collection now runs on each database's indexing leader at block boundaries.
 
   No upgrade steps: existing config that sets `enabled` explicitly is still honoured, and a node started with GC enabled collects the backlog left by earlier versions.
 
@@ -322,12 +331,9 @@ indexer:
   # Low-level tuning, most deployments leave this alone.
   pageLimit: 1024 # default
 
-  # Number of operations the in-memory live-index buffers before flushing to the object store.
-  # Low-level tuning, most deployments leave this alone.
-  rowsPerBlock: 102400 # default
-
-  # ISO-8601 duration after which the current block is finished even if it
-  # hasn't reached `rowsPerBlock`
+  # ISO-8601 age at which a flush cut is due: once the oldest unflushed write
+  # is this old, the current block is cut however little it holds.
+  # A busy database cuts earlier, when its unflushed writes reach the byte budget.
   flushDuration: PT15M # default
 
   # Transaction ids to skip during indexing
@@ -350,12 +356,6 @@ Runs on each database's indexing leader, at block boundaries.
 garbageCollector:
   # Set to false to retain superseded files indefinitely
   enabled: true # default
-
-  # Number of recent blocks to retain
-  blocksToKeep: 10 # default
-
-  # ISO-8601 duration for which superseded trie files are retained
-  garbageLifetime: PT24H # default
 ```
 
 ### Node ID

@@ -64,16 +64,10 @@ Tracked in [this ticket](https://github.com/xtdb/xtdb/issues/5497)
 XTDB creates a replication slot, and Postgres retains WAL for that slot until XTDB confirms it.
 XTDB confirms only as far as the last block it has written to object storage, so the WAL that Postgres must retain is sized by XTDB's *block cadence*, not by how quickly it indexes each transaction.
 
-Two [node settings](/ops/config) drive that cadence, whichever comes first:
+A block is cut when its unflushed writes reach the indexer's byte budget, or when the oldest of them reaches the [`flushDuration`](/ops/config#indexer) age (default `PT15M`), whichever comes first.
 
-`rowsPerBlock` (default `102400`)
-
-: A busy database reaches this long before any timeout, so retention tracks throughput.
-
-`flushDuration` (default `PT15M`)
-
-: A quiet database cuts a block on this timer instead.
-  On the default it sets the worst case: up to fifteen minutes of WAL.
+A busy database reaches the byte budget first, so retention tracks throughput.
+A quiet database cuts on age instead; on the default that sets the worst case: up to fifteen minutes of WAL.
 
 Size `max_slot_wal_keep_size` to cover the peak WAL rate over that worst case, plus headroom:
 
