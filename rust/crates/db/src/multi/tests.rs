@@ -2208,6 +2208,15 @@ async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins(
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
 }
 
+#[tokio::test]
+async fn a_database_reads_as_disposed_only_once_disposed() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+    cell.storage.dispose(DATABASE).await.unwrap();
+    assert!(cell.storage.disposed(DATABASE).await.unwrap());
+}
+
 /// The first pass deletes the disposal record and the pages it retires, then fails on its keyring punctures, leaving the
 /// root objects for the sweep: a second dispose completes from there, and a third changes nothing.
 #[tokio::test]
