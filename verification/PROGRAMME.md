@@ -20,6 +20,9 @@ The live S10 gate still has to exercise the provider selected by that change. [B
 Bijection's draft-4 funded timing decision uses the original authenticated Store commit reference and its recorded time against the exclusive cutoff.
 The upstream change removes the stamp-bundle requirement from the funded path.
 The live adapter gate still needs to bind the original commit reference and its recorded time to the authorization used by the funded caller. [Bijection funded decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
+The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
+Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
+The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5)
 
 ## Ground rules
 
@@ -180,14 +183,19 @@ G8.5 still needs offline restore through the exact cap into a fresh incarnation 
 
 Multi exposes `set_history_window` and `restore_points` as writer acts and wakes a parked database to serve either request.
 The route records a tier, and the control and node checks cap positive windows at one day for Free and 35 days for Standard.
+Create and fork record the selected window in the birth root, which the first replay folds before applying any write.
 A downgrade rewrites the route before narrowing the folded window.
-The release gate needs a durable retry across a crash between those steps and a widening request that reaches the writer after its tier changes. [History administration](../dev/doc/control-plane-cutover.md#draft-4-phase-3-the-control-plane-on-the-head-register)
+The release gate needs a durable retry across a crash between those steps and a widening request that reaches the writer after its tier changes. [History administration](../dev/doc/control-plane-cutover.md#draft-4-phase-3-the-control-plane-on-the-head-register) · [Birth window](https://github.com/bijectionhq/rtdb/commit/ce7234dfb7c5fc3e80068908b8dcbc561e8eedd1)
 
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
 The adapter transport can encode a typed `Restored` reply with the cap to rebuild at and the marker to resume after, with no row data.
 It checks the requested incarnation and `cap ≤ after < marker`.
 When a request bounds coverage with `through`, it also checks `marker ≤ through`.
+Both tracked schemas use field 3 for this reply.
+The design partner's reply calls for `ChangesRestored` at field 4 and a marker before any page crosses the restore position.
+At or before the cap that marker is informational, and a cursor inside the undone interval rebuilds from the cap.
+The canonical RTDB proto and the vendored client descriptor need a paired rollout with those cursor rules. [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/b979c113db59ba62329bdb6823b3f4bc1d9136b5/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 The production backend still needs to derive both positions from the admitted view and stop a page before undone history.
 The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter reply](https://github.com/bijectionhq/rtdb/commit/6ff20dae6c55dcfbdcba29f086513cc91fdc8151)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
@@ -491,6 +499,8 @@ An applied descendant notice retains the original erasure deadline.
 The current notice groups subjects by catalog OID and carries each subject's lineage-keyed IID.
 The descendant stages an IID erase, with an ordinary entity erase when it finds a tallied row by that IID.
 DEC-E11 requires the inherited event bound on both paths to preserve the descendant's later writes to the same entity.
+The adapter design reply describes descendant coverage through the erasure's admission time.
+The live erase gate follows the inherited bound in DEC-E11 and checks a child-only write between its fork and the ancestor erasure. [Adapter erase scope](https://github.com/bijectionhq/bijection/blob/b979c113db59ba62329bdb6823b3f4bc1d9136b5/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 An unreadable notice stops advancement of that ancestor's notice cursor.
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
