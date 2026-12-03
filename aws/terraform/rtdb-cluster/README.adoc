@@ -97,7 +97,7 @@ The `control` role, `rtdb.<cell>.control`, is the only writer of routes; ingress
 ECS tasks and the principals in `multi.control_principals` may assume it.
 
 Keeper retirements, `retire/<cell>/<keeper>`, are written by operators, never by keepers.
-The registers bucket policy lets the role ARNs in `multi.keeper_retire_principals` (default none) put objects under `retire/<cell>/`, and denies `PutObject` under `retire/` to every other principal, whatever its IAM policies grant.
+The registers bucket policy lets the role ARNs in `multi.keeper_retire_principals` (default none) put objects under `retire/<cell>/` and list and read `keeper/<cell>/` and `retire/<cell>/`, and denies `PutObject` under `retire/` to every other principal, whatever its IAM policies grant.
 The keeper role lists and reads `retire/<cell>/` and writes nothing there.
 
 === Storage

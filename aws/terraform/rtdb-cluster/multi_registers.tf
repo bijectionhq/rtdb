@@ -44,8 +44,11 @@
 #
 # Writer of `retire/<cell>/`: an operator, never a keeper. A keeper's retirement is decided outside the keepers, so the
 # keeper role reads `retire/<cell>/` and writes nothing there. The bucket policy grants PutObject on `retire/<cell>/*`
-# to the principals in `multi.keeper_retire_principals` and denies PutObject anywhere under `retire/` to every other
-# principal, whatever its IAM policies say (`aws:PrincipalArn` is a role's ARN for its sessions too).
+# to the principals in `multi.keeper_retire_principals`, with ListBucket and GetObject on `keeper/<cell>/` and
+# `retire/<cell>/` (the operators' CLI lists the hints first), and denies PutObject anywhere under `retire/` to every
+# other principal, whatever its IAM policies say (`aws:PrincipalArn` is a role's ARN for its sessions too). The CLI
+# writes a retirement unconditionally, so `retire/` is not in `DenyUnconditionalWrites`: the principal-scoped deny
+# guards it.
 
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
@@ -177,6 +180,22 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Principal = { AWS = local.multi_retire_writers }
         Action    = "s3:PutObject"
         Resource  = "${local.multi_registers_arn}/${local.multi_retire_prefix}*"
+      }],
+      # The operators' CLI lists and reads the keepers' hints before it retires one, and reads retirements back.
+      [for _ in local.multi_retire_named : {
+        Sid       = "OperatorsListKeeperRegisters"
+        Effect    = "Allow"
+        Principal = { AWS = local.multi_retire_writers }
+        Action    = "s3:ListBucket"
+        Resource  = local.multi_registers_arn
+        Condition = { StringLike = { "s3:prefix" = ["${local.multi_keeper_prefix}*", "${local.multi_retire_prefix}*"] } }
+      }],
+      [for _ in local.multi_retire_named : {
+        Sid       = "OperatorsReadKeeperRegisters"
+        Effect    = "Allow"
+        Principal = { AWS = local.multi_retire_writers }
+        Action    = "s3:GetObject"
+        Resource  = ["${local.multi_registers_arn}/${local.multi_keeper_prefix}*", "${local.multi_registers_arn}/${local.multi_retire_prefix}*"]
       }],
     )
   })

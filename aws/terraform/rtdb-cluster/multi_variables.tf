@@ -29,7 +29,8 @@ variable "multi" {
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `keeper_retire_principals`: optional IAM principal ARNs (operator roles; give a role's ARN, not an assumed-role
-      session's) that may write keeper retirements, `retire/<cell>/<keeper>` in the registers bucket. The bucket
+      session's) that may write keeper retirements, `retire/<cell>/<keeper>` in the registers bucket, and list and read
+      `keeper/<cell>/` and `retire/<cell>/`. The bucket
       policy denies that write to every other principal; keepers only read it (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
