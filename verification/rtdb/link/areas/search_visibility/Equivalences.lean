@@ -6,13 +6,31 @@ namespace RTDB.Link.search_visibility
 open RTDB.Core.Temporal
 open RTDB.Repr.Temporal (meets)
 
+private theorem flat_merge_form (leftFrom leftTo leftSystemFrom leftSystemTo
+    rightFrom rightTo rightSystemFrom rightSystemTo : Int) :
+    RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo
+      rightFrom rightTo rightSystemFrom rightSystemTo =
+      if leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom ∧ leftSystemTo = rightSystemTo then
+        some (leftFrom, rightTo, leftSystemFrom, leftSystemTo)
+      else none := by
+  by_cases compatible : leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom ∧
+      leftSystemTo = rightSystemTo <;>
+    simp [RTDB.Query.SearchVisibility.merge, RTDB.Repr.Temporal.merge, compatible]
+
 theorem link_merge_rule (leftFrom leftTo leftSystemFrom leftSystemTo
     rightFrom rightTo rightSystemFrom rightSystemTo : Int) :
     merge_rule leftFrom leftTo leftSystemFrom leftSystemTo rightFrom rightTo rightSystemFrom rightSystemTo =
       RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo rightFrom rightTo rightSystemFrom rightSystemTo := by
   change _ = RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo
     rightFrom rightTo rightSystemFrom rightSystemTo
-  simp only [merge_rule, RTDB.Query.SearchVisibility.merge, and_assoc]
+  rw [flat_merge_form]
+  unfold merge_rule
+  have sameTest : ((leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom) ∧
+      leftSystemTo = rightSystemTo) =
+      (leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom ∧ leftSystemTo = rightSystemTo) :=
+    propext and_assoc
+  exact ite_cond_congr (x := some (leftFrom, rightTo, leftSystemFrom, leftSystemTo))
+    (y := none) sameTest
 
 theorem linked_merge_preserves_window_visibility (window : Window) (left right : Row Key Value)
     (lo hi systemFrom systemTo : Int)
