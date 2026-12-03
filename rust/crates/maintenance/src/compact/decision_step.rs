@@ -46,6 +46,10 @@ verus! {
         event_time < erase_time || (event_time == erase_time && event_ordinal < erase_ordinal)
     }
 
+    pub open spec fn below_erase_position(position: nat, bound: nat) -> bool {
+        position < bound
+    }
+
     pub open spec fn visible_cell(lower: int, upper: int, start: int, end: int) -> bool {
         lower < upper && start < end
     }
@@ -85,13 +89,13 @@ pub fn advance(previous: Option<Key>, current: Key) -> KeyAdvance {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (earlier(event.0 as int, event.1 as nat, erase.0 as int, erase.1 as nat)
-            && (bound is None || event.0 < bound->Some_0)),
+            && (bound is None || below_erase_position(position as nat, bound->Some_0 as nat))),
 ))]
-pub fn erase_masks(event: (i64, u64), erase: (i64, u64), bound: Option<i64>) -> bool {
+pub fn erase_masks(event: (i64, u64), erase: (i64, u64), position: u64, bound: Option<u64>) -> bool {
     let earlier = event.0 < erase.0 || (event.0 == erase.0 && event.1 < erase.1);
     earlier
         && match bound {
-            Some(bound) => event.0 < bound,
+            Some(bound) => position < bound,
             None => true,
         }
 }
@@ -143,3 +147,6 @@ pub fn emission(
 
 #[cfg(test)]
 mod differential;
+
+#[cfg(test)]
+mod stream;

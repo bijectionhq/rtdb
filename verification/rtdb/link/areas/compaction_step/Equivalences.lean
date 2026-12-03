@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Repr.Exec.MergeStream
 import RTDB.Repr.Merge
 
 namespace RTDB.Link.compaction_step
@@ -6,6 +7,10 @@ namespace RTDB.Link.compaction_step
 theorem link_earlier (oldTime : Int) (oldOrdinal : Nat) (newTime : Int) (newOrdinal : Nat) :
     earlier oldTime oldOrdinal newTime newOrdinal ↔
       (RTDB.Repr.Prec.mk oldTime oldOrdinal).before ⟨newTime, newOrdinal⟩ := by
+  rfl
+
+theorem link_below_erase_position (position bound : Nat) :
+    below_erase_position position bound ↔ RTDB.Repr.Exec.MergeStream.belowErasePosition position bound := by
   rfl
 
 theorem link_marker_may_elide (position bound : Nat) :
@@ -25,6 +30,7 @@ theorem link_precedes (leftIid : Nat) (leftSystem : Int) (leftOrdinal : Nat) (le
     eq_comm (a := rightSystem), and_or_left, and_assoc, or_assoc] <;> rfl
 
 #print axioms link_earlier
+#print axioms link_below_erase_position
 #print axioms link_marker_may_elide
 #print axioms link_visible_cell
 #print axioms link_precedes

@@ -51,10 +51,10 @@
       }]
     },
     "ignore_erase_before_bound": {
-      "defect": "A bounded erase drops newer writes that lie outside the erased time range.",
+      "defect": "A bounded erase drops eligible rows at or above its exclusive history position.",
       "mutate": [{
         "file": "rust/crates/maintenance/src/compact/decision_step.rs",
-        "find": "Some(bound) => event.0 < bound,",
+        "find": "Some(bound) => position < bound,",
         "replace": "Some(_) => true,"
       }],
       "expect": [{

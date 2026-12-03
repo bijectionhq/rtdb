@@ -1,5 +1,12 @@
 [
   {
+    "name": "erases_at_exclusive_bound",
+    "file": "rust/crates/maintenance/src/compact/decision_step.rs",
+    "find": "        position < bound",
+    "replace": "        position <= bound",
+    "theorem": "link_below_erase_position"
+  },
+  {
     "name": "marker_at_floor_retained",
     "file": "rust/crates/maintenance/src/compact/decision_step.rs",
     "find": "pos <= bound",

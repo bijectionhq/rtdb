@@ -38,9 +38,9 @@ fn refinement_checks_ordered_merge_keys_against_lean() {
 
 #[test]
 fn refinement_uses_the_same_ordinal_and_floor_endpoint_as_the_predicates() {
-    assert!(erase_masks((32, 4), (32, 5), Some(33)));
-    assert!(!erase_masks((32, 5), (32, 5), Some(33)));
-    assert!(!erase_masks((32, 4), (32, 5), Some(32)));
+    assert!(erase_masks((32, 4), (32, 5), 7, Some(8)));
+    assert!(!erase_masks((32, 5), (32, 5), 7, Some(8)));
+    assert!(!erase_masks((32, 4), (32, 5), 8, Some(8)));
     assert!(retains_cell(0, 10, 5, 6));
     assert!(!retains_cell(0, 10, 5, 5));
     assert_eq!(

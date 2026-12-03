@@ -34,12 +34,14 @@ def erase (input : Input) : Bool :=
   | .erase | .inherited _ => true
   | _ => false
 
+abbrev belowErasePosition (position bound : Nat) : Prop := position < bound
+
 def masked (inputs : List Input) (input : Input) : Bool :=
   inputs.any fun marker =>
     marker.iid == input.iid && older input marker &&
       match marker.operation with
       | .erase => true
-      | .inherited bound => input.position < bound
+      | .inherited bound => decide (belowErasePosition input.position bound)
       | _ => false
 
 def cellBoundaries (input : Input) (newer : List Input) : List Int :=
