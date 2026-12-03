@@ -5,6 +5,7 @@ mod entity_history;
 mod failure;
 pub mod gc;
 mod job;
+pub mod jobs;
 mod merge;
 mod publication;
 mod table_history;

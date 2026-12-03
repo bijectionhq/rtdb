@@ -16,10 +16,12 @@ use uuid::Uuid;
 use crate::{MultiDatabase, MultiOptions, journal::Stream, multi::fork::ForkMarker};
 
 mod collection;
+mod jobs;
 mod versioned;
 
 pub use collection::Collected;
 pub(crate) use collection::{register_roots, unregister_roots};
+pub(crate) use jobs::DomainJobs;
 use versioned::delete_missing_ok;
 
 pub use rtdb_crypt::StorageDomain as DomainId;
@@ -114,19 +116,33 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// Compaction and artefact builds for the domain's holders, over the derived-publication path.
-    /// Not yet served: the listener is held, and every connection is closed, until `cancel`.
+    /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
+    /// `tls` requires and verifies each peer's certificate; every connection is a holder of this domain's databases.
     pub async fn serve_jobs(
-        &self, listener: TcpListener, _tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
+        &self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken,
     ) -> Result<()> {
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls);
+        let worker = DomainJobs(self);
+        let mut connections = futures::stream::FuturesUnordered::new();
         loop {
             tokio::select! {
                 () = cancel.cancelled() => return Ok(()),
-                accepted = listener.accept() => {
-                    if let Err(error) = accepted {
-                        tracing::warn!(%error, "A job connection could not be accepted");
+                Some(()) = futures::StreamExt::next(&mut connections), if !connections.is_empty() => {}
+                accepted = listener.accept() => match accepted {
+                    Ok((stream, peer)) => {
+                        let (acceptor, worker, cancel) = (acceptor.clone(), &worker, &cancel);
+                        connections.push(async move {
+                            let served = match acceptor.accept(stream).await {
+                                Ok(mut stream) => rtdb_maintenance::jobs::serve_connection(&mut stream, worker, cancel).await,
+                                Err(error) => Err(rtdb_types::Anomaly::incorrect("rtdb.jobs/handshake", error.to_string())),
+                            };
+                            if let Err(error) = served {
+                                tracing::warn!(%peer, code = %error.code, "A job connection ended in error");
+                            }
+                        });
                     }
-                }
+                    Err(error) => tracing::warn!(%error, "A job connection could not be accepted"),
+                },
             }
         }
     }

@@ -385,6 +385,46 @@ async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
 }
 
 #[tokio::test]
+async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_collected() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "compacted")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let root = writer.job_root().expect("an announced root");
+    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the flushed L0 file is offered for compaction");
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
+    let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
+    let objects = |record: &rtdb_format::PublishRecord| record.publication().outputs.iter()
+        .map(|output| rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(output.name).unwrap()).unwrap())
+        .collect::<Vec<_>>();
+    let (published, abandoned) = (objects(&built), objects(&lost));
+    assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
+
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    let stale = writer.accept_job(JobReply::Built(lost.clone())).await.unwrap();
+    assert!(stale.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied),
+        "the same job's second result is an outcome, not a second publication: {stale:?}");
+    assert_eq!(writer.accept_job(JobReply::NotOffered).await.unwrap(), None);
+
+    writer.transact(&put(2, 2, "announces the compaction")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 61_000_000);
+    cell.storage.collect().await.unwrap();
+    for key in &published { assert!(cell.store.get(key).await.is_ok(), "{key} is reachable from the new root"); }
+    for key in &abandoned { assert!(cell.store.get(key).await.is_err(), "{key} no root reaches is collected"); }
+    let reader = cell.reader(DATABASE, &log).await;
+    assert_eq!(reader.head().cut(), writer.head().cut());
+}
+
+#[tokio::test]
 async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
