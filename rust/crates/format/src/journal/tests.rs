@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_types::{TableRef, Timestamp, kernel::{Incarnation, ObjectRef, Pos}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -8,26 +9,6 @@ fn object(kind: ObjectKind) -> ObjectId {
         seq: 42,
         digest: [0xab; 32],
     }
-}
-
-#[test]
-fn recovery_custody_requires_a_restore_and_a_non_nil_operation() {
-    let checkpoint = Checkpoint {
-        manifest: object(ObjectKind::Manifest),
-        through: 9,
-        key_generation: 2,
-        restore: false,
-        recovery_operation: Some(Uuid::from_u128(11)),
-    };
-    assert!(Record::Checkpoint(checkpoint).encode().is_err());
-    let invalid_operation = Checkpoint {
-        manifest: object(ObjectKind::Manifest),
-        through: 9,
-        key_generation: 2,
-        restore: true,
-        recovery_operation: Some(Uuid::nil()),
-    };
-    assert!(Record::Checkpoint(invalid_operation).encode().is_err());
 }
 
 #[test]
@@ -43,13 +24,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
             payload: vec![2, 4, 8],
             objects: vec![object(ObjectKind::File)],
         },
-        Record::Checkpoint(Checkpoint {
-            manifest,
-            through: 9,
-            key_generation: 2,
-            restore: true,
-            recovery_operation: Some(Uuid::from_u128(11)),
-        }),
         Record::Lease { until: i64::MIN },
         Record::Pin(pin.clone()),
         Record::Unpin { id: pin.id },
@@ -68,12 +42,6 @@ fn record_kinds_round_trip_with_fixed_tags() {
         },
         Record::WriterRelease { lease_until: i64::MAX },
         Record::DeploymentRetirement { lease_until: i64::MAX },
-        Record::RankedCatalog(RankedCatalog {
-            manifest,
-            position: 8,
-            system_time: i64::MIN,
-            key_generation: 2,
-        }),
         Record::Commissioned,
         Record::StorePurgeFloor {
             since: Basis::new([0xab; 16], u64::MAX),
@@ -94,11 +62,15 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Hold(Hold { id: [6; 16], from: u64::MAX, until: Some(i64::MIN) }),
         Record::Unhold { id: [6; 16] },
         Record::HoldingRelease { hold: [8; 16], lease_until: i64::MAX },
+        Record::Publish(publication()),
+        Record::Announce(announce()),
+        Record::Removed { names: vec![name(1), name(2)] },
     ];
-    for (i, record) in records.into_iter().enumerate() {
+    // Fields 2, 12 and 13 belonged to removed records and stay unused.
+    let fields = [1u8, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+    assert_eq!(records.len(), fields.len());
+    for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
-        // Field 13 belonged to the removed `Recovered` record and stays unused.
-        let field = i as u8 + 1 + u8::from(i >= 12);
         let tag = (field << 3) | 2;
         if tag >= 128 {
             assert_eq!(&encoded[RECORD_HEADER.len()..][..2], &[tag, 1]);
@@ -106,6 +78,34 @@ fn record_kinds_round_trip_with_fixed_tags() {
             assert_eq!(encoded[RECORD_HEADER.len()], tag);
         }
         assert_eq!(Record::decode(&encoded).unwrap(), record);
+    }
+}
+
+fn name(seq: u64) -> kernel::ObjectName {
+    kernel::ObjectName { incarnation: Incarnation([9; 32]), seq }
+}
+
+fn publication() -> kernel::Publication {
+    kernel::Publication {
+        table: TableRef::new("public", "docs"),
+        base: Pos(3),
+        inputs: vec![],
+        tail: Some((Pos(3), Pos(8))),
+        outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],
+        drop_markers_below: None,
+        absorbs_erase: Some(Pos(2)),
+    }
+}
+
+fn announce() -> kernel::Announce {
+    kernel::Announce {
+        through: Pos(8),
+        root: [1; 32],
+        codec: 2,
+        keys: vec![],
+        chain: [3; 32],
+        fold: [4; 32],
+        t_through: Timestamp(-5),
     }
 }
 
@@ -137,7 +137,7 @@ fn malformed_record_envelopes_are_refused() {
     assert!(Record::decode(&bytes).is_err());
 
     let mut unknown = RECORD_HEADER.to_vec();
-    unknown.extend_from_slice(&[0xaa, 0x01, 0]);
+    unknown.extend_from_slice(&[0xc2, 0x01, 0]);
     assert!(Record::decode(&unknown).is_err());
     // A hold names its 16-byte ID.
     for tag in [0x92, 0x9a, 0xa2] {
@@ -148,41 +148,10 @@ fn malformed_record_envelopes_are_refused() {
     let mut missing_floor_basis = RECORD_HEADER.to_vec();
     missing_floor_basis.extend_from_slice(&[0x7a, 0]);
     assert!(Record::decode(&missing_floor_basis).is_err());
-    assert!(
-        Record::Checkpoint(Checkpoint {
-            manifest: object(ObjectKind::File),
-            through: 3,
-            key_generation: 1,
-            restore: false,
-            recovery_operation: None,
-        })
-        .encode()
-        .is_err()
-    );
-}
-
-#[test]
-fn manifest_round_trips_complete_file_and_pin_state() {
-    let manifest = Manifest {
-        sql: Some(SqlCheckpointFiles {
-            state: ObjectId { seq: 40, ..object(ObjectKind::File) },
-            runs: ObjectId { seq: 41, ..object(ObjectKind::File) },
-        }),
-        recovery_base: None,
-        files: vec![object(ObjectKind::File)],
-        pins: vec![Pin {
-            id: Uuid::from_u128(42),
-            manifest: object(ObjectKind::Manifest),
-            until: None,
-        }],
-        store_holds: vec![OrderedStoreHold { basis: Basis::new([0xab; 16], 12), id: [1; 16], reader: [2; 32], expires_at_micros: 25,
-            change_history: true, watch_turn: Some(OrderedStoreWatchTurn { receipt: [3; 16], receiver: StoreWatchReceiver { session: [4; 16], drain_key: [5; 32] } }) }],
-        journal_holds: vec![Hold { id: [6; 16], from: 4, until: Some(31) }],
-        payload: vec![1, 2, 3],
-    };
-    let encoded = manifest.encode().unwrap();
-    assert_eq!(Manifest::decode(&encoded).unwrap(), manifest);
-    assert!(Record::decode(&encoded).is_err());
+    assert!(Record::Pin(Pin { id: Uuid::from_u128(1), manifest: object(ObjectKind::File), until: None }).encode().is_err());
+    let mut reversed_tail = publication();
+    reversed_tail.tail = Some((Pos(8), Pos(3)));
+    assert!(Record::decode(&Record::Publish(reversed_tail).encode().unwrap()).is_err());
 }
 
 #[test]

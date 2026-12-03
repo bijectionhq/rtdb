@@ -1,15 +1,14 @@
-//! RTDB's versioned plaintext journal records and checkpoint manifest format.
+//! RTDB's versioned plaintext journal records.
 
 mod wire;
 
 use std::{fmt, str::FromStr};
 
 use prost::Message;
-use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
 use uuid::Uuid;
 
 const RECORD_HEADER: &[u8] = b"RTDBR\x01";
-const MANIFEST_HEADER: &[u8] = b"RTDBM\x01";
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ObjectKind {
@@ -94,30 +93,6 @@ impl FromStr for ObjectId {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Checkpoint {
-    pub manifest: ObjectId,
-    pub through: u64,
-    pub key_generation: u64,
-    /// Installs an independently rewritten state into a fresh deployment.
-    pub restore: bool,
-    pub recovery_operation: Option<Uuid>,
-}
-
-impl Checkpoint {
-    pub fn recovery_hold(&self, at: u64) -> Option<Hold> {
-        self.recovery_operation.map(|id| Hold { id: *id.as_bytes(), from: at, until: None })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RankedCatalog {
-    pub manifest: ObjectId,
-    pub position: u64,
-    pub system_time: i64,
-    pub key_generation: u64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pin {
     pub id: Uuid,
     pub manifest: ObjectId,
@@ -176,13 +151,19 @@ impl StorePurgeClock {
 /// All wall-clock fields are UTC microseconds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
-    /// Storage dependencies of the resolved transactions are enumerated in `objects`.
+    /// One batch. Storage dependencies of the resolved transactions are enumerated in `objects`.
     Tx {
         payload: Vec<u8>,
         objects: Vec<ObjectId>,
     },
-    Checkpoint(Checkpoint),
-    RankedCatalog(RankedCatalog),
+    /// Files a flush or a compaction added to one table's catalog.
+    Publish(kernel::Publication),
+    /// A catalog root covering every position through `through`.
+    Announce(kernel::Announce),
+    /// Files garbage collection deleted.
+    Removed {
+        names: Vec<kernel::ObjectName>,
+    },
     Lease {
         until: i64,
     },
@@ -269,44 +250,6 @@ impl Record {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         decode::<wire::Record>(RECORD_HEADER, bytes)?.try_into()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SqlCheckpointFiles {
-    pub state: ObjectId,
-    pub runs: ObjectId,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RecoveryBase {
-    pub object: ObjectId,
-    pub replay: Vec<u8>,
-}
-
-/// The files and SQL checkpoint files are the complete storage closure for this image.
-/// The pins are the active pin state at this checkpoint's replay boundary.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Manifest {
-    pub files: Vec<ObjectId>,
-    pub sql: Option<SqlCheckpointFiles>,
-    pub recovery_base: Option<RecoveryBase>,
-    pub pins: Vec<Pin>,
-    /// Byte retention promises at the local replay boundary, by hold ID.
-    pub store_holds: Vec<OrderedStoreHold>,
-    /// Journal retention promises present at the captured cut.
-    pub journal_holds: Vec<Hold>,
-    pub payload: Vec<u8>,
-}
-
-impl Manifest {
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let wire = wire::Manifest::try_from(self)?;
-        Ok(encode(MANIFEST_HEADER, wire))
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        decode::<wire::Manifest>(MANIFEST_HEADER, bytes)?.try_into()
     }
 }
 

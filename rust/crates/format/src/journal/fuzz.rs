@@ -23,138 +23,61 @@ fn seeded_checkpoint_envelopes() {
     let mut refused = 0;
     for seed in first..first.checked_add(count).unwrap() {
         let mut state = seed;
-        let mut object = |kind| ObjectId {
-            database: Uuid::from_u128(u128::from(random(&mut state))),
-            kind,
-            epoch: random(&mut state) | 1,
-            seq: random(&mut state) | 1,
-            digest: std::array::from_fn(|_| random(&mut state) as u8),
+        let mut name = || kernel::ObjectName {
+            incarnation: kernel::Incarnation(std::array::from_fn(|_| random(&mut state) as u8)),
+            seq: random(&mut state),
         };
-        let manifest_object = object(ObjectKind::Manifest);
-        let checkpoint = Record::Checkpoint(Checkpoint {
-            manifest: manifest_object,
-            through: seed | 1,
-            key_generation: 1 + seed % 256,
-            restore: seed % 2 == 0,
-            recovery_operation: (seed % 4 == 2).then(|| Uuid::from_u128(seed as u128)),
+        let inputs = (0..seed % 4).map(|_| name()).collect::<Vec<_>>();
+        let outputs = (0..seed % 3).map(|_| kernel::ObjectRef { name: name(), digest: [seed as u8; 32] }).collect();
+        let lower = seed % 1024;
+        let publish = Record::Publish(kernel::Publication {
+            table: rtdb_types::TableRef::new("public", format!("t{}", seed % 7)),
+            base: kernel::Pos(lower),
+            tail: (seed % 2 == 0).then_some((kernel::Pos(lower), kernel::Pos(lower + 1 + seed % 64))),
+            inputs: inputs.clone(),
+            outputs,
+            drop_markers_below: (seed % 5 == 0).then_some(kernel::Pos(lower / 2)),
+            absorbs_erase: (seed % 3 == 0).then_some(kernel::Pos(lower)),
         });
-        let file = object(ObjectKind::File);
-        let pins = if seed % 3 == 0 {
-            vec![Pin {
-                id: Uuid::from_u128(u128::from(random(&mut state))),
-                manifest: manifest_object,
-                until: (seed % 2 == 0).then_some((random(&mut state) & 0x7fff_ffff) as i64),
-            }]
-        } else {
-            Vec::new()
-        };
-        let store_holds = if seed % 2 == 0 {
-            vec![OrderedStoreHold {
-                basis: Basis::new(
-                    std::array::from_fn(|_| random(&mut state) as u8),
-                    (random(&mut state) % 1024) + 1,
-                ),
-                id: std::array::from_fn(|_| random(&mut state) as u8),
-                reader: std::array::from_fn(|_| random(&mut state) as u8),
-                expires_at_micros: (random(&mut state) & 0x7fff_ffff) as i64,
-                change_history: seed % 4 == 0,
-                watch_turn: (seed % 4 == 2).then(|| OrderedStoreWatchTurn {
-                    receipt: std::array::from_fn(|_| random(&mut state) as u8),
-                    receiver: StoreWatchReceiver {
-                        session: std::array::from_fn(|_| random(&mut state) as u8),
-                        drain_key: std::array::from_fn(|_| random(&mut state) as u8),
-                    },
-                }),
-            }]
-        } else {
-            Vec::new()
-        };
-        let journal_holds = if seed % 5 == 0 {
-            vec![Hold {
-                id: std::array::from_fn(|_| random(&mut state) as u8),
-                from: (random(&mut state) % 1024) + 1,
-                until: (seed % 2 == 1).then_some((random(&mut state) & 0x7fff_ffff) as i64),
-            }]
-        } else {
-            Vec::new()
-        };
-        let closure = Manifest {
-            files: vec![file],
-            sql: (seed % 2 == 1).then_some(SqlCheckpointFiles {
-                state: file,
-                runs: file,
-            }),
-            recovery_base: (seed % 3 == 0).then_some(RecoveryBase {
-                object: file,
-                replay: vec![42],
-            }),
-            pins,
-            store_holds,
-            journal_holds,
-            payload: (0..seed % 512).map(|_| random(&mut state) as u8).collect(),
-        };
-        let announce = checkpoint.encode().unwrap();
-        let image = closure.encode().unwrap();
-        assert_eq!(Record::decode(&announce).unwrap(), checkpoint, "seed {seed}");
-        assert_eq!(Manifest::decode(&image).unwrap(), closure, "seed {seed}");
-        assert!(
-            Manifest::decode(&announce).is_err() && Record::decode(&image).is_err(),
-            "seed {seed} mixed envelope kinds"
-        );
-        for end in 0..RECORD_HEADER.len() {
-            assert!(
-                Record::decode(&announce[..end]).is_err(),
-                "seed {seed} accepted a truncated record header"
-            );
-        }
-        for end in 0..MANIFEST_HEADER.len() {
-            assert!(
-                Manifest::decode(&image[..end]).is_err(),
-                "seed {seed} accepted a truncated manifest header"
-            );
-        }
-        for _ in 0..16 {
-            let mut mutated = image.clone();
-            let at = (random(&mut state) % mutated.len() as u64) as usize;
-            mutated[at] ^= 1 << (random(&mut state) % 8);
-            match Manifest::decode(&mutated) {
-                Ok(recovered) => {
-                    let canonical = recovered.encode().unwrap();
-                    assert_eq!(
-                        Manifest::decode(&canonical).unwrap(),
-                        recovered,
-                        "seed {seed} manifest at {at}"
-                    );
-                    accepted += 1;
+        let announce = Record::Announce(kernel::Announce {
+            through: kernel::Pos(seed | 1),
+            root: std::array::from_fn(|_| random(&mut state) as u8),
+            codec: seed % 4,
+            keys: (0..seed % 3)
+                .map(|generation| kernel::KeyName { domain: kernel::Incarnation([7; 32]), generation })
+                .collect(),
+            chain: std::array::from_fn(|_| random(&mut state) as u8),
+            fold: std::array::from_fn(|_| random(&mut state) as u8),
+            t_through: rtdb_types::Timestamp(random(&mut state) as i64),
+        });
+        let removed = Record::Removed { names: inputs };
+        for record in [publish, announce, removed] {
+            let encoded = record.encode().unwrap();
+            assert_eq!(Record::decode(&encoded).unwrap(), record, "seed {seed}");
+            for end in 0..RECORD_HEADER.len() {
+                assert!(
+                    Record::decode(&encoded[..end]).is_err(),
+                    "seed {seed} accepted a truncated record header"
+                );
+            }
+            for _ in 0..8 {
+                let mut mutated = encoded.clone();
+                let at = (random(&mut state) % mutated.len() as u64) as usize;
+                mutated[at] ^= 1 << (random(&mut state) % 8);
+                match Record::decode(&mutated) {
+                    Ok(recovered) => {
+                        let canonical = recovered.encode().unwrap();
+                        assert_eq!(
+                            Record::decode(&canonical).unwrap(),
+                            recovered,
+                            "seed {seed} record at {at}"
+                        );
+                        accepted += 1;
+                    }
+                    Err(_) => refused += 1,
                 }
-                Err(_) => refused += 1,
             }
         }
-        for _ in 0..8 {
-            let mut mutated = announce.clone();
-            let at = (random(&mut state) % mutated.len() as u64) as usize;
-            mutated[at] ^= 1 << (random(&mut state) % 8);
-            match Record::decode(&mutated) {
-                Ok(recovered) => {
-                    let canonical = recovered.encode().unwrap();
-                    assert_eq!(
-                        Record::decode(&canonical).unwrap(),
-                        recovered,
-                        "seed {seed} record at {at}"
-                    );
-                    accepted += 1;
-                }
-                Err(_) => refused += 1,
-            }
-        }
-        let wrong_kind = Manifest {
-            files: vec![manifest_object],
-            ..closure
-        };
-        assert!(
-            wrong_kind.encode().is_err(),
-            "seed {seed} accepted a manifest as a data file"
-        );
     }
     println!(
         "DST_RESULT {}",

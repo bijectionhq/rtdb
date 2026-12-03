@@ -3,10 +3,12 @@ use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};
+use crate::log::proto;
 
 #[derive(Message)]
 pub(super) struct Record {
-    #[prost(oneof = "Kind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20")]
+    // 2 was Checkpoint, 12 RankedCatalog and 13 Recovered: their tags stay unused.
+    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23")]
     kind: Option<Kind>,
 }
 
@@ -14,8 +16,6 @@ pub(super) struct Record {
 enum Kind {
     #[prost(message, tag = "1")]
     Tx(Tx),
-    #[prost(message, tag = "2")]
-    Checkpoint(Checkpoint),
     #[prost(message, tag = "3")]
     Lease(Lease),
     #[prost(message, tag = "4")]
@@ -34,8 +34,6 @@ enum Kind {
     WriterRelease(Lease),
     #[prost(message, tag = "11")]
     DeploymentRetirement(Lease),
-    #[prost(message, tag = "12")]
-    RankedCatalog(RankedCatalog),
     #[prost(message, tag = "14")]
     Commissioned(Commissioned),
     #[prost(message, tag = "15")]
@@ -50,6 +48,12 @@ enum Kind {
     Unhold(Unhold),
     #[prost(message, tag = "20")]
     HoldingRelease(HoldingRelease),
+    #[prost(message, tag = "21")]
+    Publish(proto::Publication),
+    #[prost(message, tag = "22")]
+    Announce(proto::CheckpointAnnounce),
+    #[prost(message, tag = "23")]
+    Removed(proto::Removed),
 }
 
 #[derive(Message)]
@@ -85,32 +89,6 @@ struct Tx {
     payload: Vec<u8>,
     #[prost(string, repeated, tag = "2")]
     objects: Vec<String>,
-}
-
-#[derive(Message)]
-struct Checkpoint {
-    #[prost(string, tag = "1")]
-    manifest: String,
-    #[prost(uint64, tag = "2")]
-    through: u64,
-    #[prost(uint64, tag = "3")]
-    key_generation: u64,
-    #[prost(bool, tag = "4")]
-    restore: bool,
-    #[prost(bytes, optional, tag = "5")]
-    recovery_operation: Option<Vec<u8>>,
-}
-
-#[derive(Message)]
-struct RankedCatalog {
-    #[prost(string, tag = "1")]
-    manifest: String,
-    #[prost(uint64, tag = "2")]
-    position: u64,
-    #[prost(sint64, tag = "3")]
-    system_time: i64,
-    #[prost(uint64, tag = "4")]
-    key_generation: u64,
 }
 
 #[derive(Message)]
@@ -235,40 +213,6 @@ struct TimedDecision {
     tx_lsn: u64,
 }
 
-#[derive(Message)]
-pub(super) struct Manifest {
-    #[prost(string, repeated, tag = "1")]
-    files: Vec<String>,
-    #[prost(message, repeated, tag = "2")]
-    pins: Vec<Pin>,
-    #[prost(bytes, tag = "3")]
-    payload: Vec<u8>,
-    #[prost(message, repeated, tag = "4")]
-    store_holds: Vec<OrderedStoreHold>,
-    #[prost(message, repeated, tag = "5")]
-    journal_holds: Vec<Hold>,
-    #[prost(message, optional, tag = "6")]
-    sql: Option<SqlCheckpointFiles>,
-    #[prost(message, optional, tag = "7")]
-    recovery_base: Option<RecoveryBase>,
-}
-
-#[derive(Message)]
-struct RecoveryBase {
-    #[prost(string, tag = "1")]
-    object: String,
-    #[prost(bytes, tag = "2")]
-    replay: Vec<u8>,
-}
-
-#[derive(Message)]
-struct SqlCheckpointFiles {
-    #[prost(string, tag = "1")]
-    state: String,
-    #[prost(string, tag = "2")]
-    runs: String,
-}
-
 impl TryFrom<&super::Record> for Record {
     type Error = Anomaly;
 
@@ -279,23 +223,10 @@ impl TryFrom<&super::Record> for Record {
                 payload: payload.clone(),
                 objects: objects.iter().map(ToString::to_string).collect(),
             }),
-            Checkpoint(checkpoint) => {
-                if checkpoint.recovery_operation.is_some_and(|id| !checkpoint.restore || id.is_nil()) {
-                    return Err(invalid("Recovery custody requires a restored checkpoint and operation"));
-                }
-                Kind::Checkpoint(self::Checkpoint {
-                    manifest: require_kind(checkpoint.manifest, ObjectKind::Manifest)?.to_string(),
-                    through: checkpoint.through,
-                    key_generation: checkpoint.key_generation,
-                    restore: checkpoint.restore,
-                    recovery_operation: checkpoint.recovery_operation.map(|id| id.as_bytes().to_vec()),
-                })
-            }
-            RankedCatalog(catalog) => Kind::RankedCatalog(self::RankedCatalog {
-                manifest: require_kind(catalog.manifest, ObjectKind::Manifest)?.to_string(),
-                position: catalog.position,
-                system_time: catalog.system_time,
-                key_generation: catalog.key_generation,
+            Publish(publication) => Kind::Publish(publication.clone().into()),
+            Announce(announce) => Kind::Announce(announce.clone().try_into()?),
+            Removed { names } => Kind::Removed(proto::Removed {
+                names: names.iter().copied().map(Into::into).collect(),
             }),
             Lease { until } => Kind::Lease(self::Lease { until: *until }),
             Pin(pin) => Kind::Pin(pin.try_into()?),
@@ -370,25 +301,11 @@ impl TryFrom<Record> for super::Record {
                         .map(|key| key.parse())
                         .collect::<Result<_>>()?,
                 },
-                Kind::Checkpoint(checkpoint) => {
-                    let recovery_operation = checkpoint.recovery_operation.as_deref().map(uuid).transpose()?;
-                    if recovery_operation.is_some_and(|id| !checkpoint.restore || id.is_nil()) {
-                        return Err(invalid("Recovery custody requires a restored checkpoint and operation"));
-                    }
-                    Self::Checkpoint(super::Checkpoint {
-                        manifest: require_kind(checkpoint.manifest.parse()?, ObjectKind::Manifest)?,
-                        through: checkpoint.through,
-                        key_generation: checkpoint.key_generation,
-                        restore: checkpoint.restore,
-                        recovery_operation,
-                    })
-                }
-                Kind::RankedCatalog(catalog) => Self::RankedCatalog(super::RankedCatalog {
-                    manifest: require_kind(catalog.manifest.parse()?, ObjectKind::Manifest)?,
-                    position: catalog.position,
-                    system_time: catalog.system_time,
-                    key_generation: catalog.key_generation,
-                }),
+                Kind::Publish(publication) => Self::Publish(publication.try_into()?),
+                Kind::Announce(announce) => Self::Announce(announce.try_into()?),
+                Kind::Removed(removed) => Self::Removed {
+                    names: rtdb_types::kernel::Removed::try_from(removed)?.names,
+                },
                 Kind::Lease(lease) => Self::Lease { until: lease.until },
                 Kind::Pin(pin) => Self::Pin(pin.try_into()?),
                 Kind::Unpin(unpin) => Self::Unpin {
@@ -529,64 +446,6 @@ impl TryFrom<Hold> for super::Hold {
             id: hold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
             from: hold.from,
             until: hold.until,
-        })
-    }
-}
-
-impl TryFrom<&super::Manifest> for Manifest {
-    type Error = Anomaly;
-
-    fn try_from(manifest: &super::Manifest) -> Result<Self> {
-        Ok(Self {
-            files: manifest
-                .files
-                .iter()
-                .map(|id| require_kind(*id, ObjectKind::File).map(|id| id.to_string()))
-                .collect::<Result<_>>()?,
-            pins: manifest
-                .pins
-                .iter()
-                .map(Pin::try_from)
-                .collect::<Result<_>>()?,
-            store_holds: manifest.store_holds.iter().map(OrderedStoreHold::from).collect(),
-            journal_holds: manifest.journal_holds.iter().map(Hold::from).collect(),
-            payload: manifest.payload.clone(),
-            recovery_base: manifest.recovery_base.as_ref().map(|base| -> Result<_> { Ok(RecoveryBase {
-                object: require_kind(base.object, ObjectKind::File)?.to_string(), replay: base.replay.clone(),
-            }) }).transpose()?,
-            sql: manifest.sql.map(|files| -> Result<_> { Ok(SqlCheckpointFiles {
-                state: require_kind(files.state, ObjectKind::File)?.to_string(),
-                runs: require_kind(files.runs, ObjectKind::File)?.to_string(),
-            }) }).transpose()?,
-        })
-    }
-}
-
-impl TryFrom<Manifest> for super::Manifest {
-    type Error = Anomaly;
-
-    fn try_from(manifest: Manifest) -> Result<Self> {
-        Ok(Self {
-            files: manifest
-                .files
-                .iter()
-                .map(|key| require_kind(key.parse()?, ObjectKind::File))
-                .collect::<Result<_>>()?,
-            pins: manifest
-                .pins
-                .into_iter()
-                .map(super::Pin::try_from)
-                .collect::<Result<_>>()?,
-            store_holds: manifest.store_holds.into_iter().map(super::OrderedStoreHold::try_from).collect::<Result<_>>()?,
-            journal_holds: manifest.journal_holds.into_iter().map(super::Hold::try_from).collect::<Result<_>>()?,
-            payload: manifest.payload,
-            recovery_base: manifest.recovery_base.map(|base| -> Result<_> { Ok(super::RecoveryBase {
-                object: require_kind(base.object.parse()?, ObjectKind::File)?, replay: base.replay,
-            }) }).transpose()?,
-            sql: manifest.sql.map(|files| -> Result<_> { Ok(super::SqlCheckpointFiles {
-                state: require_kind(files.state.parse()?, ObjectKind::File)?,
-                runs: require_kind(files.runs.parse()?, ObjectKind::File)?,
-            }) }).transpose()?,
         })
     }
 }
