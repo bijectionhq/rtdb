@@ -37,7 +37,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::application::port::{Activation, Fut, Holding, ReadableFloor, RestorableRange, RestorePoints, Restored};
+use crate::application::port::{Activation, Fut, Holding, Kept, ReadableFloor, RestorableRange, RestorePoints, Restored};
 use crate::application::{RosterWorkers, worker_client_tls};
 use crate::candidates::{self, Member, node_ref, now_ms};
 use crate::peer::{Dialer, Inc, Verdict, catalog_name, incarnation, parse_inc, stream};
@@ -633,7 +633,7 @@ impl Agent {
     /// the restore itself: it holds the database for the whole restore and appends under this tenure, so no write
     /// lands between its flush and `Restored`. The seal follows, since a sealed holder's writer can append nothing. A
     /// repeat whose head's last `Restored` is already at `as_of` answers that record and leaves the holding serving.
-    async fn restore_log(&self, inc: Inc, epoch: Epoch, as_of: i64, keep_undone: bool) -> Result<Restored> {
+    async fn restore_log(&self, inc: Inc, epoch: Epoch, as_of: i64, keep_undone: Option<String>) -> Result<Restored> {
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
         let restored = {
@@ -867,13 +867,13 @@ impl Holding for Held {
         })
     }
 
-    fn restore_to(&self, as_of_micros: i64, keep_undone: bool) -> Fut<'_, Restored> {
+    fn restore_to(&self, as_of_micros: i64, keep_undone: Option<String>) -> Fut<'_, Restored> {
         Box::pin(async move { self.agent()?.restore_log(self.inc, self.epoch, as_of_micros, keep_undone).await })
     }
 }
 
 /// Storage's in-place restore of the holding's database as of `as_of` (UTC microseconds).
-async fn restore_to(database: &mut MultiDatabase, as_of: i64, keep_undone: bool) -> Result<Restored> {
+async fn restore_to(database: &mut MultiDatabase, as_of: i64, keep_undone: Option<String>) -> Result<Restored> {
     let restored = database.restore_to(rtdb_types::Timestamp(as_of), keep_undone).await?;
     Ok(restored_answer(&restored))
 }
@@ -884,7 +884,10 @@ fn last_restored(database: &MultiDatabase) -> Option<Restored> {
 }
 
 fn restored_answer(restored: &rtdb_db::Restored) -> Restored {
-    Restored { cap: restored.cap.0, at: restored.at, root: restored.root, kept: restored.kept.map(Inc) }
+    Restored {
+        cap: restored.cap.0, at: restored.at, root: restored.root,
+        kept: restored.kept.as_ref().map(|kept| Kept { inc: Inc(kept.child), name: kept.name.clone() }),
+    }
 }
 
 #[async_trait::async_trait]

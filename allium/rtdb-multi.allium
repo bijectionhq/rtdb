@@ -166,7 +166,8 @@ contract DomainCollection {
 
     @invariant RestoreInPlace
         -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
-        -- The holder runs it under its own tenure: it flushes and announces its head, optionally pins that root for a fork child that keeps the undone head, then appends `Restored { cap, position, at, root }`.
+        -- The holder runs it under its own tenure: it flushes and announces its head, then appends `Restored { cap, position, at, root, kept }`.
+        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database and the name, so a kept fork never exists without the name it is bound to.
         -- From that record on, the definitions and custody groups are those set by c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and every descendant, forks taken before the restore included, receives its notice.

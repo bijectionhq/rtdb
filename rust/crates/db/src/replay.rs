@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, PageCache},
-    fold_meta::{FoldMeta, FoldMetaEffect, PinnedRoot, Restore},
+    fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
@@ -703,7 +703,7 @@ impl Committed {
                 if !self.rooted(lsn)? {
                     let restore = Restore {
                         position: *position, cap: Timestamp(*cap), at: self.coordinates.position(lsn)?, through: *at, root: *root,
-                        kept: kept.map(Uuid::into_bytes),
+                        kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
                     };
                     let restored = self.transactions.head().restored(restore)?;
                     self.transactions.rebase(restored)?;

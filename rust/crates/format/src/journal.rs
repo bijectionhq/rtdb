@@ -164,6 +164,13 @@ impl StorePurgeClock {
     }
 }
 
+/// The fork a `Restored` record keeps the undone head in, and the name the control plane binds it to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptFork {
+    pub child: Uuid,
+    pub name: String,
+}
+
 /// All fields measured in journal positions are unsigned LSN values.
 /// All wall-clock fields are UTC microseconds.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -278,13 +285,14 @@ pub enum Record {
     },
     /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
     /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at]` reads as never
-    /// written, and the journal goes on. `kept` is the fork child pinned on that root to keep the undone head.
+    /// written, and the journal goes on. `kept` is the fork the record pins that root for, to keep the undone head
+    /// under a name.
     Restored {
         cap: i64,
         position: u64,
         at: u64,
         root: [u8; 32],
-        kept: Option<Uuid>,
+        kept: Option<KeptFork>,
     },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {

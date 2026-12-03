@@ -7,7 +7,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     head::{Cut, HeadState},
     store::{StoreReads, watch::{StoreWatchIndex, store_key}},
-    fold_meta::Restore,
+    fold_meta::RestoreMark,
     visibility::written_basis,
 };
 use rtdb_query::ReadKey;
@@ -59,7 +59,7 @@ pub(crate) struct AppliedBatch {
     pub previous: Cut,
     pub writes: Vec<BatchWrite>,
     /// The restore this batch is the first read above, when the read crossed one.
-    pub restored: Option<Restore>,
+    pub restored: Option<RestoreMark>,
 }
 
 pub(crate) struct BatchWrite {

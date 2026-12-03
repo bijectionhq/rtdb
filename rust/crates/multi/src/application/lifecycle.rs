@@ -423,7 +423,7 @@ impl Lifecycle {
                 format!("{name}: keep_undone is not available yet; fork the database first, then restore"),
             ));
         }
-        let restored = holding.restore_to(as_of, keep_undone).await?;
+        let restored = holding.restore_to(as_of, None).await?;
         // TODO(keep_as, post-M4): bind `restored.kept` to a name of the caller's
         // choice through the create path: `Creating{kept, basis}` at this
         // name's depth plus one, then `Finish::Bind` once its log is open.

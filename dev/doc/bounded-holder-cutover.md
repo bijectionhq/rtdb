@@ -328,8 +328,10 @@ Page and file statistics over hidden events only widen, but a capped file's rece
 Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
 
-A restore is in place: `MultiDatabase::restore_to(time, keep_undone: bool) -> Result<Restored { cap, at, root, kept: Option<Uuid> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to` calls.
-It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and announces the head (`fork_point`), pins that root for a kept child when `keep_undone` (its id derived from the database, root and time, so a retry pins the same child), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { inc, name }> }` calls.
+It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and announces the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+`keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database and the name, and folding the same record pins the head's root for it, so no kept fork exists without its name and a retry keeps the same one.
+The control plane binds the name and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
 It needs the writer, so the agent seals the tenure after it.
 A restore cannot be undone; the kept fork can be read.
 Folding it applies `FoldMeta::restored`: definitions and custody groups as set by the cap, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).

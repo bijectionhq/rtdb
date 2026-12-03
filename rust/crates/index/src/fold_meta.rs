@@ -32,7 +32,7 @@ pub use store_holds::StoreHeld;
 pub use erasure::{ERASURE_DESTROY_LEAD, ERASURE_DESTROY_MARGIN, EraseBy, LEGAL_ERASURE_BOUND, destroy_by};
 pub use fork_pins::PinnedRoot;
 pub use pins::HeldPin;
-pub use restore::{MAX_RESTORES, Restore};
+pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark};
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};

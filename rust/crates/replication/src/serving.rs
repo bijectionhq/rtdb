@@ -4,7 +4,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{DataKey, KeyService, ServiceGeneration, tokens::VerifiedClaims};
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
-use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}, fold_meta::Restore};
+use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}, fold_meta::RestoreMark};
 use rtdb_query::{prefetch, projected_basis};
 use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_tx::transact::{
@@ -123,7 +123,7 @@ pub struct ChangedBatch {
     pub cut: Cut,
     pub previous: Cut,
     /// The restore this batch is the first read above, when a read from files crossed one.
-    pub restored: Option<Restore>,
+    pub restored: Option<RestoreMark>,
 }
 
 #[derive(Clone)]

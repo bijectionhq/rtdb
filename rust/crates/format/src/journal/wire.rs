@@ -92,6 +92,8 @@ struct Restored {
     root: Vec<u8>,
     #[prost(bytes, tag = "5")]
     kept: Vec<u8>,
+    #[prost(string, tag = "6")]
+    kept_name: String,
 }
 
 #[derive(Message)]
@@ -419,7 +421,9 @@ impl TryFrom<&super::Record> for Record {
             HistoryPin { name, time, expires } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             Restored { cap, position, at, root, kept } => Kind::Restored(self::Restored {
-                cap: *cap, position: *position, at: *at, root: root.to_vec(), kept: kept.map_or_else(Vec::new, |kept| kept.as_bytes().to_vec()),
+                cap: *cap, position: *position, at: *at, root: root.to_vec(),
+                kept: kept.as_ref().map_or_else(Vec::new, |kept| kept.child.as_bytes().to_vec()),
+                kept_name: kept.as_ref().map_or_else(String::new, |kept| kept.name.clone()),
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
@@ -539,7 +543,11 @@ impl TryFrom<Record> for super::Record {
                 Kind::Restored(restored) => Self::Restored {
                     cap: restored.cap, position: restored.position, at: restored.at,
                     root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
-                    kept: if restored.kept.is_empty() { None } else { Some(uuid(&restored.kept)?) },
+                    kept: match (restored.kept.is_empty(), restored.kept_name.is_empty()) {
+                        (true, true) => None,
+                        (false, false) => Some(super::KeptFork { child: uuid(&restored.kept)?, name: restored.kept_name }),
+                        _ => return Err(invalid("A kept fork has both a child and a name")),
+                    },
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },

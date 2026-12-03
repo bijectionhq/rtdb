@@ -5,7 +5,7 @@ use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     Snapshot,
-    fold_meta::{FoldMeta, Restore},
+    fold_meta::{FoldMeta, RestoreMark},
     head::{Cut, HeadState},
     store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::needs_closure_check, sizes::StorageSizes},
 };
@@ -225,7 +225,7 @@ pub struct ChangeGroup {
     pub rows: Vec<ChangeRow>,
     /// The restore between the previous group and this one: every batch after its time up to it reads as never
     /// written, so a consumer rebuilds from its time rather than apply this group over what it holds.
-    pub restored: Option<Restore>,
+    pub restored: Option<RestoreMark>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

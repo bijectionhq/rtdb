@@ -1036,9 +1036,9 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let (mut writer, c, undone) = written_past(&cell, &log).await;
-    let restored = writer.restore_to(c, false).await.unwrap();
-    assert_eq!((restored.cap, restored.kept), (c, None));
-    assert_eq!(writer.last_restored(), Some(restored), "the fold keeps the restore, so a repeat at the same time is done");
+    let restored = writer.restore_to(c, None).await.unwrap();
+    assert_eq!((restored.cap, restored.kept.clone()), (c, None));
+    assert_eq!(writer.last_restored(), Some(restored.clone()), "the fold keeps the restore, so a repeat at the same time is done");
     assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
     assert!(writer.tx_status(&[2; 16]).await.is_err());
     assert_eq!(visible_docs_at(&writer, undone).await, 1, "an as-of read between the restore's time and the restore reads the state then");
@@ -1053,7 +1053,7 @@ async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
     let log = cell.log(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell, &log).await;
     writer.transact(&erase(4, 1)).await.unwrap();
-    writer.restore_to(c, false).await.unwrap();
+    writer.restore_to(c, None).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 0, "the erase is never undone, and the row after the restore's time is hidden");
 }
 
@@ -1066,7 +1066,7 @@ async fn an_erase_after_a_restore_reaches_the_files_from_before_it_and_the_forks
     writer.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
     let child_log = cell.child_log(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, &child_log, 1).await;
-    writer.restore_to(c, false).await.unwrap();
+    writer.restore_to(c, None).await.unwrap();
 
     let erased = writer.transact(&erase(5, 1)).await.unwrap().basis.position();
     drain(&cell, DATABASE, &mut writer, 10).await;
@@ -1082,9 +1082,12 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let (mut writer, c, _) = written_past(&cell, &log).await;
-    let restored = writer.restore_to(c, true).await.unwrap();
-    let kept = restored.kept.expect("keep_undone names the fork that keeps the undone head");
-    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the undone head is pinned for the kept fork");
+    let restored = writer.restore_to(c, Some("before-restore".into())).await.unwrap();
+    let kept = restored.kept.clone().expect("keep_undone names the fork that keeps the undone head");
+    assert_eq!(kept.name, "before-restore", "the kept fork comes with the name it is bound to");
+    assert_eq!(writer.last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
+    let kept = kept.child;
+    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
     assert_eq!((pin.at, pin.root), (restored.at, restored.root));
     let child_log = cell.child_log_for(kept, DATABASE, pin.at, pin.root).await;
     let child = cell.writer(kept, &child_log, 1).await;
