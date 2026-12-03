@@ -390,6 +390,7 @@ contract UnitCacheRevocation {
         -- A keyring lease starts before the provider unwrap.
         -- An unwrap that finishes at or after the lease cutoff is discarded and reopened under a fresh lease.
         -- If the fresh unwrap also finishes at or after its cutoff, the caller gets a retryable provider error.
+        -- Only a keyring with time remaining on its lease enters the cache.
 }
 
 contract UnitCacheRead {

@@ -102,21 +102,55 @@ impl UnitKeyrings {
     /// The keyring `seal` names, and the end of its lease on the lease clock: the copy read within [`L_KEY`], else one
     /// read afresh. `object` names the unit in an error; a keyring the key home does not hold refuses
     /// `rtdb/unit-key-missing`, and one it retired, `rtdb/unit-erased`.
-    pub async fn lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, Duration)> {
+    pub async fn lease(
+        &self,
+        object: &ObjectKey,
+        seal: UnitSeal,
+    ) -> Result<(Arc<Keyring>, Duration)> {
         let at = (seal.lineage, seal.keyring);
-        let started = self.clock.now();
-        if let Some(lease) = self.leases.lock().get(&at).filter(|lease| started < lease.until) {
-            return Ok((Arc::clone(&lease.keyring), lease.until));
+        let mut retried_expiry = false;
+        loop {
+            let started = {
+                let leases = self.leases.lock();
+                let now = self.clock.now();
+                if let Some(lease) = leases.get(&at).filter(|lease| now < lease.until) {
+                    return Ok((Arc::clone(&lease.keyring), lease.until));
+                }
+                now
+            };
+            let keyring = self
+                .keyrings
+                .read(home(at.0), &keyring_name(seal.keyring))
+                .await
+                .map_err(|error| key_error(object, error))?
+                .ok_or_else(|| Error::UnitKeyMissing {
+                    key: object.to_string(),
+                })?;
+            let until = started + L_KEY;
+            let mut leases = self.leases.lock();
+            let now = self.clock.now();
+            if now >= until {
+                if retried_expiry {
+                    return Err(Error::Remote {
+                        key: object.to_string(),
+                        message: "The provider did not open the keyring within its serving lease"
+                            .into(),
+                    });
+                }
+                retried_expiry = true;
+                continue;
+            }
+            let keyring = Arc::new(keyring);
+            leases.retain(|_, lease| now < lease.until);
+            leases.insert(
+                at,
+                Lease {
+                    keyring: Arc::clone(&keyring),
+                    until,
+                },
+            );
+            return Ok((keyring, until));
         }
-        let keyring = self.keyrings.read(home(at.0), &keyring_name(seal.keyring)).await
-            .map_err(|error| key_error(object, error))?
-            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
-        let (keyring, until) = (Arc::new(keyring), started + L_KEY);
-        let mut leases = self.leases.lock();
-        let now = self.clock.now();
-        leases.retain(|_, lease| now < lease.until);
-        leases.insert(at, Lease { keyring: Arc::clone(&keyring), until });
-        Ok((keyring, until))
     }
 
     /// Punctures every page of the object `seal` names in its keyring, so that no node opens it once its lease ends.
@@ -309,7 +343,140 @@ impl LeaseClock for ManualClock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use bytes::Bytes;
+    use futures::future::BoxFuture;
+    use keyhome::{Precondition, Tag, Versioning};
+    use tokio::sync::Notify;
+
     use super::*;
+
+    struct PausedBucket {
+        inner: MemoryKeyBucket,
+        remaining: AtomicUsize,
+        opened: Notify,
+        resume: Notify,
+    }
+
+    impl KeyBucket for PausedBucket {
+        fn name(&self) -> &str {
+            self.inner.name()
+        }
+
+        fn versioning(&self) -> BoxFuture<'_, keyhome::Result<Versioning>> {
+            self.inner.versioning()
+        }
+
+        fn get<'a>(
+            &'a self,
+            path: &'a str,
+        ) -> BoxFuture<'a, keyhome::Result<Option<(Bytes, Tag)>>> {
+            Box::pin(async move {
+                let stored = self.inner.get(path).await?;
+                if path.contains("/keyrings/")
+                    && self
+                        .remaining
+                        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                            count.checked_sub(1)
+                        })
+                        .is_ok()
+                {
+                    self.opened.notify_one();
+                    self.resume.notified().await;
+                }
+                Ok(stored)
+            })
+        }
+
+        fn put<'a>(
+            &'a self,
+            path: &'a str,
+            bytes: Bytes,
+            condition: Option<Precondition>,
+        ) -> BoxFuture<'a, keyhome::Result<Tag>> {
+            self.inner.put(path, bytes, condition)
+        }
+    }
+
+    async fn pausing_keyring_reads(
+        count: usize,
+    ) -> (
+        Arc<UnitKeyrings>,
+        Arc<ManualClock>,
+        Arc<PausedBucket>,
+        ObjectKey,
+        UnitSeal,
+    ) {
+        let clock = Arc::new(ManualClock::default());
+        let bucket = Arc::new(PausedBucket {
+            inner: MemoryKeyBucket::new("primary"),
+            remaining: AtomicUsize::new(0),
+            opened: Notify::new(),
+            resume: Notify::new(),
+        });
+        let home = Arc::new(
+            KeyHome::open(
+                "test",
+                bucket.clone(),
+                Arc::new(MemoryKeyBucket::new("secondary")),
+            )
+            .await
+            .unwrap(),
+        );
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
+        let object = ObjectKey::new("~objects/leased/0").unwrap();
+        let (seal, _) = publication.assign(&object).await.unwrap();
+        publication.publish().await.unwrap();
+        bucket.remaining.store(count, Ordering::Relaxed);
+        (keyrings, clock, bucket, object, seal)
+    }
+
+    #[tokio::test]
+    async fn a_provider_reply_at_the_lease_cutoff_observes_keyring_retirement() {
+        let (keyrings, clock, bucket, object, seal) = pausing_keyring_reads(1).await;
+        let opening = tokio::spawn({
+            let keyrings = Arc::clone(&keyrings);
+            async move { keyrings.lease(&object, seal).await }
+        });
+        bucket.opened.notified().await;
+        keyrings
+            .keyrings
+            .retire(home(seal.lineage), &keyring_name(seal.keyring))
+            .await
+            .unwrap();
+        clock.advance(L_KEY);
+        bucket.resume.notify_one();
+
+        assert!(matches!(
+            opening.await.unwrap(),
+            Err(Error::UnitErased { .. })
+        ));
+        assert!(keyrings.leases.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn two_expired_keyring_reads_return_a_retryable_provider_error() {
+        let (keyrings, clock, bucket, object, seal) = pausing_keyring_reads(2).await;
+        let mut opening = tokio::spawn({
+            let keyrings = Arc::clone(&keyrings);
+            async move { keyrings.lease(&object, seal).await }
+        });
+        for _ in 0..2 {
+            tokio::select! {
+                _ = bucket.opened.notified() => {}
+                _ = &mut opening => panic!("The caller resolved before reading the keyring twice"),
+            }
+            clock.advance(L_KEY);
+            bucket.resume.notify_one();
+        }
+
+        assert!(matches!(opening.await.unwrap(), Err(Error::Remote { .. })));
+        assert!(keyrings.leases.lock().is_empty());
+    }
 
     #[tokio::test]
     async fn a_publication_names_its_objects_in_upload_order_only_once_published() {
