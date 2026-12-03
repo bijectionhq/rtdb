@@ -20,7 +20,7 @@
 //! the pages still sealed under an earlier one are re-sealed under new names a bounded number of bytes per root
 //! ([`RESEAL_BYTES`]), until no page names an earlier generation.
 
-use std::{collections::{BTreeMap, BTreeSet, HashMap}, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, sync::{Arc, Weak}};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -75,6 +75,31 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 
 /// The name of the top page an `Announce` with `through` names: the root's transaction id is its cut.
 pub fn root_name(incarnation: Incarnation, through: Pos) -> ObjectName { ObjectName { incarnation, seq: TOP_PAGE_SEQ | through.0 } }
+
+/// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
+/// [`BoundedCatalog::changes_to`]. Pages are named by their stored keys, published objects by their names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogChanges {
+    pub retired_pages: BTreeSet<ObjectKey>,
+    pub retired_objects: BTreeSet<ObjectName>,
+    pub retired_generations: BTreeSet<KeyName>,
+    pub added_pages: BTreeSet<ObjectKey>,
+    pub added_objects: BTreeSet<ObjectName>,
+}
+
+/// A table's page and its leaf pages.
+fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> HashSet<PageRef> {
+    slot.map(|slot| slot.page).into_iter().chain(body.into_iter().flat_map(|body| body.leaves.values().copied())).collect()
+}
+
+/// Every object a live file of the table's leaves names: its data, its metadata and each derived file.
+fn table_objects(body: Option<&TableBody>) -> BTreeSet<ObjectName> {
+    body.into_iter()
+        .flat_map(|body| body.cat.leaves.values())
+        .flat_map(|leaf| leaf.live.values())
+        .flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
+        .collect()
+}
 
 /// The pages written since an earlier catalog image, ending with the new top page, and `σ_cat`.
 #[derive(Clone, Debug, PartialEq)]
@@ -491,6 +516,46 @@ impl BoundedCatalog {
             let (store, cache) = (store.clone(), Arc::clone(&cache));
             async move { walk.step(&store, &cache).await }
         })
+    }
+
+    /// What `next`, a later image of this catalog or of a fork child reincarnated from it, no longer reaches of what this
+    /// image reaches, and what it reaches that this image does not. Neither image's own top page is named.
+    /// Both images' pages must be stored. Only the tables whose table page differs are loaded, so the cost follows what
+    /// changed between the two rather than the size of the catalog.
+    pub async fn changes_to(&self, next: &BoundedCatalog) -> Result<CatalogChanges> {
+        let mut changes = CatalogChanges::default();
+        let fixed = |catalog: &BoundedCatalog| -> HashSet<PageRef> {
+            catalog.fold_meta.pages.iter().copied().chain(catalog.schema_page.page).chain(catalog.stats_page.page).collect()
+        };
+        let (before, after) = (fixed(self), fixed(next));
+        for page in before.difference(&after) {
+            changes.retired_pages.insert(self.store.key(*page)?);
+        }
+        for page in after.difference(&before) {
+            changes.added_pages.insert(next.store.key(*page)?);
+        }
+        let tables: BTreeSet<&TableRef> = self.tables.keys().chain(next.tables.keys()).collect();
+        for table in tables {
+            let (was, is) = (self.tables.get(table), next.tables.get(table));
+            if was.map(|slot| slot.page) == is.map(|slot| slot.page) { continue; }
+            let was_body = if was.is_some() { self.load_resident(table).await? } else { None };
+            let is_body = if is.is_some() { next.load_resident(table).await? } else { None };
+            let (was_pages, is_pages) = (table_pages(was, was_body.as_deref()), table_pages(is, is_body.as_deref()));
+            for page in was_pages.difference(&is_pages) {
+                changes.retired_pages.insert(self.store.key(*page)?);
+            }
+            for page in is_pages.difference(&was_pages) {
+                changes.added_pages.insert(next.store.key(*page)?);
+            }
+            let (was_objects, is_objects) = (table_objects(was_body.as_deref()), table_objects(is_body.as_deref()));
+            changes.retired_objects.extend(was_objects.difference(&is_objects).copied());
+            changes.added_objects.extend(is_objects.difference(&was_objects).copied());
+        }
+        let generations = |catalog: &BoundedCatalog| -> BTreeSet<KeyName> {
+            catalog.fold.sealed_keys().chain(catalog.fold.page_keys()).collect()
+        };
+        changes.retired_generations = generations(self).difference(&generations(next)).copied().collect();
+        Ok(changes)
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves
@@ -2080,6 +2145,36 @@ mod tests {
         BoundedCatalog::install(root, &store, one, PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert!(BoundedCatalog::install(root, &store, two, PageCache::new(MemoryBudget::new(0))).await.is_err(),
             "another lineage's key names no stored top page");
+    }
+
+    #[tokio::test]
+    async fn a_compaction_root_retires_its_inputs_and_the_pages_it_rewrote_and_adds_its_output() {
+        use futures::TryStreamExt as _;
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
+            .step(Pos(4), &flush(1, 3, 101)).unwrap();
+        let first_root = written(&first, &empty, &store).await;
+        let compaction = Publication { table: table(), base: Pos(4), inputs: vec![output(100).name, output(101).name], tail: None,
+            outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        let second = first.step(Pos(5), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
+        let second_root = written(&second, &first, &store).await;
+
+        let changes = first.changes_to(&second).await.unwrap();
+        assert_eq!(changes.retired_objects, [output(100).name, output(101).name].into());
+        assert_eq!(changes.added_objects, [output(102).name].into());
+        let reach = |root| BoundedCatalog::reachable_pages(root, &store, ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
+            .try_collect::<BTreeSet<_>>();
+        let (before, after) = (reach(first_root).await.unwrap(), reach(second_root).await.unwrap());
+        let tops = [root_key(&first_root, &ObjectNameKey::for_tests()).unwrap(), root_key(&second_root, &ObjectNameKey::for_tests()).unwrap()];
+        let expected_retired: BTreeSet<_> = before.difference(&after).filter(|key| !tops.contains(key)).cloned().collect();
+        let expected_added: BTreeSet<_> = after.difference(&before).filter(|key| !tops.contains(key)).cloned().collect();
+        assert_eq!(changes.retired_pages, expected_retired, "exactly the pages the first root reaches and the second does not");
+        assert_eq!(changes.added_pages, expected_added);
+        assert_eq!(second.changes_to(&second).await.unwrap(), CatalogChanges::default(), "an unchanged image retires nothing");
     }
 
     #[test]
