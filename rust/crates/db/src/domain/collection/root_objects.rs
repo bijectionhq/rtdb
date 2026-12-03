@@ -3,9 +3,10 @@
 //! - A root object is retired by [`roots::retired`]: never the newest announced root's nor the one before it, never
 //!   one above the newest announced, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
-//! - Which roots are announced is what the registry records as announced; a root object written for an `Announce` that
-//!   never landed sits above them, and leaves through its tenure's tag once that tenure has ended.
-//! - It reads only the database's own root objects, registry and lineage manifest, and its fork children's root
+//! - Which roots are announced is what the registry records as announced, and below the oldest of those, the root
+//!   objects that have lost their tenure tag. A root object written for an `Announce` that never landed keeps its tag,
+//!   is never retired here, and leaves through that tag once its tenure has ended.
+//! - It reads only the database's own root objects, registry, tags and lineage manifest, and its fork children's root
 //!   objects.
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
@@ -37,7 +38,8 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: Obj
         meta.as_ref().and_then(|meta| meta.oldest_store_hold_floor()),
         meta.as_ref().and_then(|meta| meta.oldest_pin()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
-    let retired = roots::retired(&objects, &announced, &protected_roots(store.as_ref(), db).await?, floor);
+    let tagged: BTreeSet<ObjectKey> = super::super::tags::of(store.as_ref(), db).await?.into_keys().collect();
+    let retired = roots::retired(&objects, &announced, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);
     }

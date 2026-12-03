@@ -233,6 +233,7 @@ rule DeleteOrphan {
 rule RetireRootObject {
     -- Part of each `CollectionPass`, reading only the database's own root objects, registry and lineage manifest, and its fork children's birth roots.
     -- Root objects are ranked by the roots the registry records as announced: a root registered before its `Announce` is marked pending until a later registration.
+    -- Below the oldest root the registry records, a root object counts as announced once its tenure tag is gone, which happens only after the registry recorded it announced; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
     -- A hold or pin that expires or is released changes the floor only at the next root.
     -- The floor is the newest announced root's read floor, lowered to its oldest scoped hold, Store hold and pin, as its compaction horizon is.
     -- A root object stays while it is the newest announced root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
