@@ -134,6 +134,11 @@ impl Snapshot {
     /// The seeds this database's meta-file blooms and column sketches are hashed under.
     pub fn stats_seed(&self) -> StatsSeed { self.visible.iid_key.stats_seed() }
 
+    /// The oids and keyed iids fold metadata names this snapshot's rows by.
+    pub fn addresses(&self) -> crate::fold_meta::Addresses<'_> {
+        crate::fold_meta::Addresses::new(&self.visible.table_catalog, &self.visible.iid_key)
+    }
+
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
         let mut next = (*self.visible).clone();
         mutate(&mut next)?;

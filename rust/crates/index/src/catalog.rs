@@ -96,6 +96,9 @@ impl TableCatalog {
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
     pub fn entries(&self) -> impl Iterator<Item = &TableEntry> { self.entries.values() }
     pub fn entry(&self, table: &TableRef) -> Option<&TableEntry> { self.entries.get(table) }
+    pub fn table_of(&self, oid: u32) -> Option<&TableRef> {
+        self.entries.values().find(|entry| entry.oid == oid).map(|entry| &entry.table)
+    }
     pub fn metadata(&self, table: &TableRef) -> Option<&TableMeta> { self.tables.get(table) }
     pub fn contributed_type(&self, table: &TableRef, name: &str) -> LogicalType {
         self.tables.get(table).map_or(LogicalType::Nothing, |meta| meta.contributed_type(name))

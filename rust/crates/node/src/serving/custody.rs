@@ -3,19 +3,45 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_crypt::CustodyVault;
+use rtdb_format::data::StoredOperation;
 use rtdb_index::{
     catalog::Admission,
     fold_meta::FoldMeta,
+    head::HeadState,
+    store::StoreReads,
     visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN},
 };
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
-use rtdb_tx::transact::{CustodyGroupId, CustodyPayload};
-use rtdb_types::{Anomaly, Result, StructFields, Value};
+use rtdb_storage::cache::BufferPool;
+use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, CustodyPayload};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value};
 
 use super::ChangePage;
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
+
+/// The bytes reading one protected row's history may take.
+const TARGET_READ_BYTES: u64 = 1 << 20;
+
+/// The table and id of the protected row `occurrence` placed in `group`. Fold metadata names the row only by its
+/// table's oid and keyed iid, so the table's name comes from the catalog's sealed schema and the id from the row.
+pub async fn custody_target_row(
+    head: &HeadState, storage: &Arc<BufferPool>, group: CustodyGroupId, occurrence: &CustodyOccurrence,
+) -> Result<(TableRef, EntityId)> {
+    let unavailable = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-target", "The placed protected row is unavailable");
+    let table = head.snapshot.table_catalog().table_of(occurrence.target.table).cloned().ok_or_else(unavailable)?;
+    let iid = occurrence.target.iid;
+    let reads = super::point_histories(head, storage, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
+    let id = reads.point(&table, iid)?.iter()
+        .find(|row| occurrence.matches_row(group, row))
+        .and_then(|row| match &row.operation {
+            StoredOperation::Put(cells) => cells.get("_id")?.entity_id().ok(),
+            _ => None,
+        })
+        .ok_or_else(unavailable)?;
+    Ok((table, id))
+}
 
 pub(crate) async fn open(vault: &CustodyVault, group: [u8; 16], stored: &CustodyPayload) -> Result<StructFields<Value>> {
     let clear = vault.open(group, stored.binding, &stored.envelope).await?;

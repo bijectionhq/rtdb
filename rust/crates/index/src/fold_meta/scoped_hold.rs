@@ -1,24 +1,69 @@
-use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, IidKey, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, kernel::LabelScope, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use super::FoldMeta;
+use super::{Addresses, FoldMeta, Visibility};
 use crate::visibility::{custody_group, written_basis};
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;
 const MAX_HOLD_MICROS: i64 = 3_600_000_000;
 
+/// A projected hold on a publication row: as fold metadata holds it, the row's [`PublicationAddress`]; as a request
+/// names it, a [`PublicationRow`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScopedHold {
+pub struct ScopedHold<P = PublicationAddress> {
     pub id: [u8; 16],
     pub owner: [u8; 32],
     pub basis: Basis,
     pub valid_at: Timestamp,
     pub expires_at: Timestamp,
-    pub publication_table: TableRef,
-    pub publication_id: EntityId,
+    pub publication: P,
     pub publication_written: Basis,
+}
+
+/// The publication row a hold request names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicationRow {
+    pub table: TableRef,
+    pub id: EntityId,
+}
+
+/// The publication row as fold metadata holds it: its table's catalog oid and its keyed iid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicationAddress {
+    pub table: u32,
+    pub iid: Iid,
+}
+
+pub type HoldRequest = ScopedHold<PublicationRow>;
+
+impl HoldRequest {
+    pub fn address(&self, addresses: &Addresses<'_>) -> Result<ScopedHold> {
+        let PublicationRow { table, id } = &self.publication;
+        Ok(ScopedHold {
+            id: self.id, owner: self.owner, basis: self.basis, valid_at: self.valid_at, expires_at: self.expires_at,
+            publication: PublicationAddress { table: addresses.oid(table)?, iid: addresses.iid(table, id) },
+            publication_written: self.publication_written,
+        })
+    }
+}
+
+impl<P> ScopedHold<P> {
+    /// The publication's version among `events`, its row's events newest first, as `labels` reads it at system time
+    /// `at` under the table's `visibility`.
+    pub fn publication_version<'e>(
+        &self, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
+    ) -> Option<&'e StoredEvent> {
+        let version = events.iter()
+            .filter(|event| event.system_from <= at)
+            .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+            .find(|event| event.valid_time.contains(self.valid_at))?;
+        match &version.operation {
+            StoredOperation::Put(cells) if visibility.label(cells).is_some_and(|label| labels.read.contains(label)) => Some(version),
+            _ => None,
+        }
+    }
 }
 
 /// A folded scoped hold, with the history floor when it was decided.
@@ -30,7 +75,7 @@ pub(super) struct HeldScope {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopedHoldCommand {
-    Retain(ScopedHold),
+    Retain(HoldRequest),
     Release { id: [u8; 16], owner: [u8; 32] },
 }
 
@@ -62,26 +107,26 @@ impl FoldMeta {
     }
 
     /// `publication` is the hold's publication row as the holder's label scope sees it at the hold's basis and valid
-    /// time, from the request's read set.
+    /// time ([`ScopedHold::publication_version`]).
     pub fn open_scoped_hold(
-        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>, iid_key: &IidKey,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
         let hold = self.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, publication, iid_key)?;
+        self.check_scoped_publication(hold, publication)?;
         Ok(hold)
     }
 
     pub fn check_scoped_hold_view(
-        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>, iid_key: &IidKey,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
     ) -> Result<()> {
         let hold = self.scoped_hold(id, owner)
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, publication, iid_key)
+        self.check_scoped_publication(hold, publication)
     }
 
     pub fn check_scoped_hold(
-        &self, command: &ScopedHoldCommand, now: Timestamp, publication: Option<&StoredEvent>, iid_key: &IidKey,
+        &self, command: &ScopedHoldCommand, now: Timestamp, publication: Option<&StoredEvent>, addresses: &Addresses<'_>,
     ) -> Result<()> {
         if command.id() == [0; 16] || command.owner() == [0; 32] {
             return Err(unavailable());
@@ -99,25 +144,26 @@ impl FoldMeta {
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
-                self.check_scoped_publication(hold, publication, iid_key)
+                self.check_scoped_publication(&hold.address(addresses)?, publication)
             }
             ScopedHoldCommand::Release { id, owner } => self.scoped_holds.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
     }
 
-    fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>, iid_key: &IidKey) -> Result<()> {
+    fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
         if self.latest_custody_revocation.is_some_and(|revoked| revoked > hold.basis) {
             return Err(unavailable());
         }
-        let iid = iid_key.table(&hold.publication_table).of(&hold.publication_id);
-        let row = publication.filter(|row| row.iid == iid).ok_or_else(unavailable)?;
+        let row = publication.filter(|row| row.iid == hold.publication.iid).ok_or_else(unavailable)?;
         if written_basis(row) != Some(hold.publication_written) || custody_group(row).is_some() {
             return Err(unavailable());
         }
         Ok(())
     }
 
-    pub(super) fn apply_scoped_hold(&mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp) {
+    pub(super) fn apply_scoped_hold(
+        &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: &Addresses<'_>,
+    ) -> Result<()> {
         let expired = self.scoped_holds.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
@@ -125,15 +171,51 @@ impl FoldMeta {
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
+                let hold = hold.address(addresses)?;
                 self.scoped_holds.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {
                 self.scoped_holds.remove(&(owner, id));
             }
         }
+        Ok(())
     }
 }
 
 fn unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::{IidKey, Interval, StructFields, Value};
+
+    use super::*;
+    use crate::{TableCatalog, fold_meta::FoldMetaEffect, head::Cut, visibility::WRITTEN_BASIS_COLUMN};
+
+    #[test]
+    fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {
+        let docs = TableRef::new("public", "docs");
+        let catalog = TableCatalog::default().with_entries_for([docs.clone()])?;
+        let key = IidKey::for_tests();
+        let written = Basis::new([1; 16], 1);
+        let request = ScopedHold {
+            id: [1; 16], owner: [2; 32], basis: written, valid_at: Timestamp(1), expires_at: Timestamp(1_000),
+            publication: PublicationRow { table: docs.clone(), id: EntityId::Integer(7) }, publication_written: written,
+        };
+        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?.apply_above(
+            FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(request), observed_at: Timestamp(1), floor: Timestamp::MIN },
+            Timestamp::MIN, &Addresses::new(&catalog, &key),
+        )?;
+        let row = |id: i64| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: key.table(&docs).of(&EntityId::Integer(id)), system_from: Timestamp(1),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([(WRITTEN_BASIS_COLUMN.into(), Value::Binary(written.to_bytes().to_vec()))])),
+        };
+        meta.check_scoped_hold_view([1; 16], [2; 32], Timestamp(10), written, Some(&row(7)))?;
+        assert!(meta.open_scoped_hold([1; 16], [2; 32], Timestamp(10), Some(&row(7))).is_ok());
+        assert!(meta.check_scoped_hold_view([1; 16], [2; 32], Timestamp(10), written, Some(&row(8))).is_err(),
+            "another row of the publication's table does not satisfy the hold");
+        Ok(())
+    }
 }

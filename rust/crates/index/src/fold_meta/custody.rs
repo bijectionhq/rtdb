@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, EntityId, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::store::store_table;
 
-use super::{FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
+use super::{Addresses, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
 
 pub type CustodyGroupId = [u8; 16];
 
@@ -147,9 +147,10 @@ impl CustodyGroup {
         Self { created: self.created.map(rebase), revoked: self.revoked.map(rebase), releases, live_releases: 0, ..self.clone() }
     }
 
-    fn targets(&self) -> impl Iterator<Item = (&TableRef, &EntityId)> {
-        self.original.iter().map(|occurrence| (&occurrence.target.table, &occurrence.target.id))
-            .chain(self.reservations.values().map(|entry| (&entry.reservation.target.table, &entry.reservation.target.id)))
+    /// Each placed or reserved row, by table oid and iid.
+    fn targets(&self) -> impl Iterator<Item = (u32, Iid)> + '_ {
+        self.original.iter().map(|occurrence| (occurrence.target.table, occurrence.target.iid))
+            .chain(self.reservations.values().map(|entry| (entry.reservation.target.table, entry.reservation.target.iid)))
     }
 }
 
@@ -172,9 +173,9 @@ impl FoldMeta {
         self.custody.values().any(|group| group.at(time).is_some())
     }
 
-    pub fn require_classic_write(&self, table: &TableRef) -> Result<()> {
+    pub fn require_classic_write(&self, table: &TableRef, addresses: &Addresses<'_>) -> Result<()> {
         if self.table(table).is_some_and(|definition| definition.visibility.is_some())
-            || self.has_custody_relation(table)
+            || self.has_custody_relation(table, addresses)
             || (*table == store_table() && self.store_writer_fence_position().is_some())
         {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/protected-relation", "A protected relation requires canonical writer admission"));
@@ -182,12 +183,17 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn has_custody_relation(&self, table: &TableRef) -> bool {
-        self.custody.values().any(|group| group.targets().any(|(target, _)| target == table))
+    /// Whether a custody placement or reservation targets a row of `table`; a table the catalog holds no oid for has
+    /// none.
+    pub fn has_custody_relation(&self, table: &TableRef, addresses: &Addresses<'_>) -> bool {
+        let Some(oid) = addresses.registered(table) else { return false };
+        self.custody.values().any(|group| group.targets().any(|(target, _)| target == oid))
     }
 
-    pub fn has_custody_address(&self, table: &TableRef, id: &EntityId) -> bool {
-        self.custody.values().any(|group| group.targets().any(|target| target == (table, id)))
+    pub fn has_custody_address(&self, table: &TableRef, id: &EntityId, addresses: &Addresses<'_>) -> bool {
+        let Some(oid) = addresses.registered(table) else { return false };
+        let iid = addresses.iid(table, id);
+        self.custody.values().any(|group| group.targets().any(|target| target == (oid, iid)))
     }
 
     pub fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool> {

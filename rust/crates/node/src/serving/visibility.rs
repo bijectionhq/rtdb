@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{fold_meta::Visibility, head::{Cut, HeadState}, store::StoreReads};
+use rtdb_index::{fold_meta::{ScopedHold, Visibility}, head::{Cut, HeadState}, store::StoreReads};
 use rtdb_query::LabelFilter;
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::ScopedTransact;
@@ -57,8 +57,12 @@ impl ServingScope {
             At::AsOf(_) => super::cut::resolve(head, storage, source.at).await?,
         };
         let basis = projected(head, storage, memory, &self.labels, raw).await?;
-        if let Some(hold) = self.hold {
-            head.meta.check_scoped_hold_view(hold, self.receipt_namespace, now, basis)?;
+        if let Some(id) = self.hold {
+            let publication = match head.meta.scoped_hold(id, self.receipt_namespace) {
+                Some(hold) => scoped_hold_publication(head, storage, hold, raw, &self.labels).await?,
+                None => None,
+            };
+            head.meta.check_scoped_hold_view(id, self.receipt_namespace, now, basis, publication.as_ref())?;
         }
         let governed = head.meta.tables_at(raw.system_time)
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
@@ -153,6 +157,23 @@ impl ServingScope {
             key_generation: source.generation,
         })
     }
+}
+
+/// The bytes reading a hold's publication row may take.
+const PUBLICATION_READ_BYTES: u64 = 1 << 20;
+
+/// `hold`'s publication row as `labels` reads it at `at`, the raw cut its basis selects: the hold names the row by its
+/// table's oid and keyed iid, and the table's name comes from the catalog's sealed schema.
+pub async fn scoped_hold_publication(
+    head: &HeadState, storage: &Arc<BufferPool>, hold: &ScopedHold, at: Cut, labels: &LabelScope,
+) -> Result<Option<StoredEvent>> {
+    let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
+    let Some(visibility) = head.meta.definition_at(table, at.system_time)
+        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref()) else {
+        return Ok(None);
+    };
+    let reads = super::point_histories(head, storage, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
+    Ok(hold.publication_version(reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
 }
 
 /// A version is visible iff its table declares a label column and the label is in the read scope.

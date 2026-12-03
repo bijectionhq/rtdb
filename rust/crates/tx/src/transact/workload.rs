@@ -1,5 +1,6 @@
 use super::*;
 use super::state::View;
+use rtdb_index::fold_meta::Addresses;
 
 mod appointment;
 mod provision;
@@ -732,6 +733,7 @@ impl Point {
                 let transaction = transaction.filter(|tx| tx.key == key).ok_or_else(denied)?;
                 self.check_write(
                     state.meta(),
+                    &state.head.snapshot.addresses(),
                     transaction,
                     matches!(authority, Authority::CustodyWrite { .. }),
                 )?;
@@ -804,7 +806,7 @@ impl Point {
         Ok(())
     }
 
-    fn check_write(&self, index: &FoldMeta, request: &Transact, custody: bool) -> Result<()> {
+    fn check_write(&self, index: &FoldMeta, addresses: &Addresses<'_>, request: &Transact, custody: bool) -> Result<()> {
         if request.ops.is_empty() && request.otherwise.is_empty()
             || request.uses_custody() != custody
             || request.custody_request_digest.is_some()
@@ -817,8 +819,8 @@ impl Point {
             .iter()
             .chain(&request.requires)
             .any(|guard| match guard {
-                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id),
-                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table),
+                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id, addresses),
+                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table, addresses),
                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
                 | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                 | Guard::StoreWriterGeneration { .. } => true,
@@ -834,7 +836,7 @@ impl Point {
             }
         }
         let protected = |table: &TableRef, id: &EntityId| {
-            index.has_custody_address(table, id)
+            index.has_custody_address(table, id, addresses)
                 || placements.get(table).is_some_and(|ids| ids.contains(id))
         };
         for op in request.ops.iter().chain(&request.otherwise) {
@@ -871,7 +873,7 @@ impl Point {
                                 | Declaration::SingleLabelPerTx
                         )
                         && (!matches!(change, Declaration::Ttl(_))
-                            || !index.has_custody_relation(table)) => {}
+                            || !index.has_custody_relation(table, addresses)) => {}
                 _ => return Err(denied()),
             }
         }

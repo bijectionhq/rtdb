@@ -3098,6 +3098,8 @@ value FoldMeta {
     -- Every field is bounded by configuration or by a fold limit, never by the number of rows, keys or groups a database holds, so a database opens with fold metadata of the same size however much data it has.
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
     -- Its name-bearing part, the table definitions, the attached databases with their configurations and the pin names, is stored in the root's schema page (CatalogRoot).
+    -- Custody placements, custody reservations and scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
+    -- A custody commitment binds the row by its iid alone.
     -- The rest is stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
     -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
     -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.

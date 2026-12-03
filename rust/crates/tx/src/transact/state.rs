@@ -651,7 +651,7 @@ pub(super) fn read_keys(
                 keys.insert(whole_table(table));
             }
             Op::ScopedHold(ScopedHoldCommand::Retain(hold)) => {
-                keys.insert(point(&hold.publication_table, &hold.publication_id));
+                keys.insert(point(&hold.publication.table, &hold.publication.id));
             }
             Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
             | Op::StoreReadmissionEpochs { append, .. } => {

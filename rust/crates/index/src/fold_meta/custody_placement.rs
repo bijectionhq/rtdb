@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, IidKey, Interval, Result, TableRef, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, TableRef, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CustodyGroupId, FoldMeta};
+use super::{Addresses, CustodyGroupId, FoldMeta};
 use crate::visibility::{custody_group, custody_payload, written_basis};
 
 pub type CustodyPlacementId = [u8; 16];
 
+/// A protected row as a request names it. Only requests and the log carry it; fold metadata holds its
+/// [`CustodyAddress`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustodyTarget<T = Interval> {
     pub table: TableRef,
@@ -18,15 +20,28 @@ pub struct CustodyTarget<T = Interval> {
 }
 
 impl<T> CustodyTarget<T> {
+    pub fn address(self, addresses: &Addresses<'_>) -> Result<CustodyAddress<T>> {
+        Ok(CustodyAddress { table: addresses.oid(&self.table)?, iid: addresses.iid(&self.table, &self.id), valid: self.valid })
+    }
+}
+
+/// A protected row as fold metadata holds it: its table's catalog oid and its keyed iid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustodyAddress<T = Interval> {
+    pub table: u32,
+    pub iid: Iid,
+    pub valid: T,
+}
+
+impl<T> CustodyAddress<T> {
+    /// Binds the row by its iid alone, which binds its table too. A table first written in the committing record has
+    /// its oid only once the record is staged, after the resolve has computed the commitment.
     fn commit_row(&self, hash: &mut Sha256) {
-        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), &self.id.handle_bytes()] {
-            hash.update((part.len() as u64).to_be_bytes());
-            hash.update(part);
-        }
+        hash.update(self.iid.as_bytes());
     }
 
-    fn with_valid<U>(&self, valid: U) -> CustodyTarget<U> {
-        CustodyTarget { table: self.table.clone(), id: self.id.clone(), valid }
+    fn with_valid<U>(&self, valid: U) -> CustodyAddress<U> {
+        CustodyAddress { table: self.table, iid: self.iid, valid }
     }
 }
 
@@ -44,16 +59,29 @@ pub struct DerivedCustodyReservation {
     pub link_sha256: [u8; 32],
 }
 
+/// A placement's reservation: fold metadata holds it with its target's [`CustodyAddress`], a request as a
+/// [`ReservationRequest`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CustodyReservation {
+pub struct CustodyReservation<A = CustodyAddress<ValidTime>> {
     pub original: [u8; 32],
     pub source: [u8; 32],
     pub destination: CustodyPlacementId,
     pub link: CustodyPlacementId,
-    pub target: CustodyTarget<ValidTime>,
+    pub target: A,
     pub review_sha256: [u8; 32],
     pub carrier_sha256: [u8; 32],
     pub link_sha256: [u8; 32],
+}
+
+pub type ReservationRequest = CustodyReservation<CustodyTarget<ValidTime>>;
+
+impl ReservationRequest {
+    pub fn address(self, addresses: &Addresses<'_>) -> Result<CustodyReservation> {
+        let Self { original, source, destination, link, target, review_sha256, carrier_sha256, link_sha256 } = self;
+        Ok(CustodyReservation {
+            original, source, destination, link, target: target.address(addresses)?, review_sha256, carrier_sha256, link_sha256,
+        })
+    }
 }
 
 impl CustodyReservation {
@@ -91,10 +119,12 @@ impl CustodyReservation {
     }
 }
 
+/// A placed protected row: fold metadata holds it with the row's [`CustodyAddress`], the placing record as a
+/// [`PlacedOccurrence`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CustodyOccurrence {
+pub struct CustodyOccurrence<A = CustodyAddress> {
     pub placement_id: CustodyPlacementId,
-    pub target: CustodyTarget,
+    pub target: A,
     pub written: Basis,
     /// Locator for the applied carrier receipt.
     #[serde(default)]
@@ -106,12 +136,24 @@ pub struct CustodyOccurrence {
     pub link_sha256: Option<[u8; 32]>,
 }
 
+pub type PlacedOccurrence = CustodyOccurrence<CustodyTarget>;
+
+impl PlacedOccurrence {
+    pub fn address(self, addresses: &Addresses<'_>) -> Result<CustodyOccurrence> {
+        let Self { placement_id, target, written, receipt_key, ordinal, carrier_sha256, envelope_sha256, reservation, link_sha256 } = self;
+        Ok(CustodyOccurrence {
+            placement_id, target: target.address(addresses)?, written, receipt_key, ordinal, carrier_sha256, envelope_sha256,
+            reservation, link_sha256,
+        })
+    }
+}
+
 impl CustodyOccurrence {
     /// Whether `row`, read at the target's IID, is the protected version this occurrence placed.
-    pub fn matches_row(&self, group: CustodyGroupId, row: &StoredEvent, iid_key: &IidKey) -> bool {
+    pub fn matches_row(&self, group: CustodyGroupId, row: &StoredEvent) -> bool {
         written_basis(row) == Some(self.written)
             && row.valid_time == self.target.valid
-            && row.iid == iid_key.table(&self.target.table).of(&self.target.id)
+            && row.iid == self.target.iid
             && custody_group(row) == Some(group)
             && custody_payload(row).is_some_and(|payload| <[u8; 32]>::from(Sha256::digest(&payload.envelope)) == self.envelope_sha256)
     }
@@ -253,18 +295,18 @@ impl FoldMeta {
 
     /// The sealed payload of the occurrence `commitment` names, read from its protected `row`.
     pub fn custody_occurrence_payload(
-        &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32], row: &StoredEvent, iid_key: &IidKey,
+        &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32], row: &StoredEvent,
     ) -> Result<super::CustodyPayload> {
         let (_, occurrence) = self.custody_read_occurrence(selected, group, commitment)?;
-        if !occurrence.matches_row(group, row, iid_key) { return Err(placement_conflict()); }
+        if !occurrence.matches_row(group, row) { return Err(placement_conflict()); }
         custody_payload(row).ok_or_else(placement_conflict)
     }
 
-    /// The group and occurrence commitment a protected `row` of `table` contributes, when exactly one placed it.
-    pub fn custody_row_contributor(&self, table: &TableRef, row: &StoredEvent, iid_key: &IidKey) -> Option<(CustodyGroupId, [u8; 32])> {
+    /// The group and occurrence commitment a protected `row` contributes, when exactly one placed it.
+    pub fn custody_row_contributor(&self, row: &StoredEvent) -> Option<(CustodyGroupId, [u8; 32])> {
         let group = custody_group(row)?;
         let mut matches = self.live_custody(group).ok()?.occurrences()
-            .filter(|occurrence| occurrence.target.table == *table && occurrence.matches_row(group, row, iid_key));
+            .filter(|occurrence| occurrence.matches_row(group, row));
         let occurrence = matches.next()?;
         if matches.next().is_some() { return None; }
         Some((group, occurrence.commitment(group)))
@@ -351,4 +393,49 @@ impl FoldMeta {
 
 pub(super) fn placement_conflict() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/custody-placement", "Custody placement differs from its original, reservation or ordered occurrence")
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_format::data::StoredOperation;
+    use rtdb_types::{IidKey, StructFields, Timestamp, Value};
+
+    use super::*;
+    use crate::{
+        TableCatalog,
+        fold_meta::FoldMetaEffect,
+        head::Cut,
+        visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN},
+    };
+
+    #[test]
+    fn a_placed_row_is_found_by_the_keyed_iid_its_occurrence_folded() -> Result<()> {
+        let secrets = TableRef::new("public", "secrets");
+        let catalog = TableCatalog::default().with_entries_for([secrets.clone()])?;
+        let key = IidKey::for_tests();
+        let (group, written, envelope) = ([5; 16], Basis::new([1; 16], 1), b"sealed".to_vec());
+        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: written, system_time: Timestamp(1) })?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group })?
+            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
+                placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: EntityId::Integer(1), valid: Interval::ALL },
+                written, receipt_key: vec![9; 16], ordinal: 1, carrier_sha256: [1; 32], envelope_sha256: Sha256::digest(&envelope).into(),
+                reservation: None, link_sha256: None,
+            } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?;
+        let row = |id: i64| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: key.table(&secrets).of(&EntityId::Integer(id)), system_from: Timestamp(1),
+            commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(id)),
+                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(written.to_bytes().to_vec())),
+                (CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec())),
+                (CUSTODY_BINDING_COLUMN.into(), Value::Binary(vec![3; 32])),
+                (CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(envelope.clone())),
+            ])),
+        };
+        let (contributed, commitment) = meta.custody_row_contributor(&row(1)).expect("the protected row has its occurrence");
+        assert_eq!(contributed, group);
+        assert_eq!(meta.custody_occurrence_payload(written, group, commitment, &row(1))?.envelope, envelope);
+        assert_eq!(meta.custody_row_contributor(&row(2)), None, "another row of the table was not placed");
+        Ok(())
+    }
 }

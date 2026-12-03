@@ -12,7 +12,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
 use rtdb_index::fold_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_index::head::{Cut, HeadState};
-use rtdb_index::{StagedWrite, TransactionBuffer};
+use rtdb_index::{StagedWrite, TableCatalog, TransactionBuffer};
 use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, store_table};
 use rtdb_index::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 pub use rtdb_query::{ReadKey, ReadSet};
@@ -236,6 +236,15 @@ impl Effect {
 
     pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. }) }
 
+    /// The table a row or definition this effect writes lives in.
+    fn written_table(&self) -> Option<&TableRef> {
+        match self {
+            Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } => Some(table),
+            Self::Meta(FoldMetaEffect::Define { table, .. }) => Some(table),
+            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
+        }
+    }
+
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
         matches!(self, Self::StoreSize { .. } | Self::CountGroup { .. } | Self::StoreKey(_))
@@ -250,9 +259,37 @@ pub(crate) struct Staged {
 
 /// Stages `effects` and the receipt row at `cut` over `base`. Both the leader's resolve and a
 /// follower's apply call this, so they cannot disagree about what a record writes.
+///
+/// Fold metadata names the rows an effect names by their table's oid. A table the record writes for the first time
+/// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
+/// over an estimate first and again over the oids its write gives when the estimate missed.
 pub(crate) fn stage(
     base: &HeadState, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
 ) -> Result<Staged> {
+    let catalog = base.snapshot.table_catalog();
+    let addressed: BTreeSet<&TableRef> = effects.iter().filter_map(|effect| match effect {
+        Effect::Meta(change) => change.addressed_table(),
+        _ => None,
+    }).collect();
+    if addressed.iter().all(|table| catalog.entry(table).is_some()) {
+        return stage_over(base, catalog, cut, effects, receipt, memory);
+    }
+    let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
+    let estimate = catalog.with_entries_for(effects.iter().filter_map(Effect::written_table).chain(addressed.iter().copied()).cloned())?;
+    let staged = stage_over(base, &estimate, cut, effects, receipt.clone(), memory)?;
+    let written = catalog.with_entries_for(staged.write.tables().keys().cloned())?;
+    if oids(&estimate) == oids(&written) { return Ok(staged); }
+    let restaged = stage_over(base, &written, cut, effects, receipt, memory)?;
+    if oids(&catalog.with_entries_for(restaged.write.tables().keys().cloned())?) != oids(&written) {
+        return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
+    }
+    Ok(restaged)
+}
+
+fn stage_over(
+    base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>,
+) -> Result<Staged> {
+    let addresses = rtdb_index::fold_meta::Addresses::new(catalog, base.snapshot.iid_key());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance(cut)?;
@@ -300,7 +337,7 @@ pub(crate) fn stage(
                     buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
                 }
                 system.observe(change);
-                meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor())?;
+                meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor(), &addresses)?;
             }
         }
     }
@@ -310,6 +347,7 @@ pub(crate) fn stage(
 }
 
 /// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read.
+#[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) key: Vec<u8>,

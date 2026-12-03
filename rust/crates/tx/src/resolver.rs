@@ -704,7 +704,7 @@ impl TxResolver {
         };
         if outcome.is_ok() && let Some(authority) = classic_authority {
             let mut tables = tx.buffer.pending_tables().chain(prepared_writes.iter().flat_map(|write| write.tables().keys()));
-            outcome = tables.try_for_each(|table| authority.require_classic_write(table));
+            outcome = tables.try_for_each(|table| authority.require_classic_write(table, &base.addresses()));
             if outcome.is_ok() {
                 outcome = tx.buffer.pending_tables()
                     .try_for_each(|table| authority.require_declared_columns(table, &tx.buffer.pending_put_types(table)));

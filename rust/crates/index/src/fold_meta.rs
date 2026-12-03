@@ -13,6 +13,7 @@ use prost::Message;
 use rtdb_format::database::proto::DatabaseConfig;
 use serde::{Deserialize, Serialize};
 
+mod addresses;
 mod custody;
 mod custody_placement;
 mod custody_release;
@@ -28,6 +29,7 @@ mod schema;
 mod scoped_hold;
 mod store_floor;
 mod store_holds;
+pub use addresses::Addresses;
 pub use store_holds::StoreHeld;
 pub use erasure::{ERASURE_DESTROY_LEAD, ERASURE_DESTROY_MARGIN, EraseBy, LEGAL_ERASURE_BOUND, destroy_by};
 pub use fork_child::fork_too_deep;
@@ -37,10 +39,13 @@ pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark};
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
-pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation};
+pub use custody_placement::{
+    CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
+    PlacedOccurrence, ReservationRequest,
+};
 pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
-pub use scoped_hold::{ScopedHold, ScopedHoldCommand};
+pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
@@ -321,9 +326,9 @@ pub enum FoldMetaEffect {
     Define { table: TableRef, definition: BranchTable },
     CreateCustodyGroup { group: CustodyGroupId },
     RevokeCustodyGroup { group: CustodyGroupId },
-    ReserveCustodyPlacement { group: CustodyGroupId, reservation: CustodyReservation },
-    ActivateCustodyOccurrence { group: CustodyGroupId, occurrence: CustodyOccurrence },
-    ActivateDerivedCustodyOccurrence { group: CustodyGroupId, occurrence: CustodyOccurrence, reservation: DerivedCustodyReservation },
+    ReserveCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
+    ActivateCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence },
+    ActivateDerivedCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence, reservation: DerivedCustodyReservation },
     CustodyRelease(CustodyRelease),
     NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
@@ -367,6 +372,20 @@ pub enum FoldMetaEffect {
     Pin { name: String, time: Timestamp, expires: Timestamp },
     /// A `HistoryPinReleased` drops the pin `name`.
     ReleasePin { name: String },
+}
+
+impl FoldMetaEffect {
+    /// The table of the row this effect names by its id, which folding it keys into an oid and an iid.
+    pub fn addressed_table(&self) -> Option<&TableRef> {
+        match self {
+            Self::ReserveCustodyPlacement { reservation, .. } => Some(&reservation.target.table),
+            Self::ActivateCustodyOccurrence { occurrence, .. } | Self::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
+                Some(&occurrence.target.table)
+            }
+            Self::ScopedHold { command: ScopedHoldCommand::Retain(hold), .. } => Some(&hold.publication.table),
+            _ => None,
+        }
+    }
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -665,21 +684,29 @@ impl FoldMeta {
         Ok(next)
     }
 
-    /// Applies one resolved effect at the head with no history floor, so a full definition history evicts nothing.
+    /// Applies the effect of a control record at the head with no history floor, so a full definition history evicts
+    /// nothing. A control record names no row, so an effect that does ([`FoldMetaEffect::addressed_table`]) faults.
     /// A refusal leaves `self` as it was, including a full map's `Busy`.
-    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> { self.apply_above(effect, Timestamp::MIN) }
-
-    /// Applies one resolved effect at the head above the image's history floor `floor`
-    /// ([`crate::catalog::FoldImage::read_floor`]), which a full definition history may evict below.
-    /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
-    pub fn apply_above(&self, effect: FoldMetaEffect, floor: Timestamp) -> Result<Self> {
+    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {
         let mut next = self.clone();
-        next.apply_effect(effect, floor)?;
+        next.apply_effect(effect, Timestamp::MIN, None)?;
         next.require_limits()?;
         Ok(next)
     }
 
-    fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp) -> Result<()> {
+    /// Applies one resolved effect at the head above the image's history floor `floor`
+    /// ([`crate::catalog::FoldImage::read_floor`]), which a full definition history may evict below.
+    /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
+    /// `addresses` keys the rows the effect names, over the catalog of the write that carries it.
+    pub fn apply_above(&self, effect: FoldMetaEffect, floor: Timestamp, addresses: &Addresses<'_>) -> Result<Self> {
+        let mut next = self.clone();
+        next.apply_effect(effect, floor, Some(addresses))?;
+        next.require_limits()?;
+        Ok(next)
+    }
+
+    fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
+        let addressed = || addresses.ok_or_else(|| Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row"));
         match effect {
             FoldMetaEffect::Define { table, definition } => {
                 let limit = self.limits.definitions_per_table;
@@ -699,14 +726,18 @@ impl FoldMeta {
             }
             FoldMetaEffect::CreateCustodyGroup { group } => self.create_custody_group(group)?,
             FoldMetaEffect::RevokeCustodyGroup { group } => self.revoke_custody_group(group)?,
-            FoldMetaEffect::ReserveCustodyPlacement { group, reservation } => self.reserve_custody_placement(group, reservation)?,
-            FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence } => self.activate_custody_occurrence(group, occurrence, None)?,
+            FoldMetaEffect::ReserveCustodyPlacement { group, reservation } => {
+                self.reserve_custody_placement(group, reservation.address(addressed()?)?)?;
+            }
+            FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence } => {
+                self.activate_custody_occurrence(group, occurrence.address(addressed()?)?, None)?;
+            }
             FoldMetaEffect::ActivateDerivedCustodyOccurrence { group, occurrence, reservation } => {
-                self.activate_custody_occurrence(group, occurrence, Some(reservation))?;
+                self.activate_custody_occurrence(group, occurrence.address(addressed()?)?, Some(reservation))?;
             }
             FoldMetaEffect::CustodyRelease(release) => self.apply_custody_release(release)?,
             FoldMetaEffect::NativeCustodyTransfer { custody, destination } => self.apply_native_custody_transfer(custody, destination)?,
-            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor),
+            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addressed()?)?,
             FoldMetaEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
             FoldMetaEffect::StoreWriterFence { incarnation, fence } => self.apply_store_writer_fence(incarnation, fence)?,
             FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
@@ -1067,8 +1098,9 @@ mod tests {
     }
 
     fn define_at(meta: &FoldMeta, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<FoldMeta> {
+        let (catalog, key) = (crate::TableCatalog::default(), rtdb_types::IidKey::for_tests());
         meta.advance(timed(position, position as i64 * 10))?
-            .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor)
+            .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor, &Addresses::new(&catalog, &key))
     }
 
     fn generation(generation: u64) -> BranchTable { BranchTable { generation, ..BranchTable::default() } }
@@ -1149,20 +1181,71 @@ mod tests {
         Ok(())
     }
 
+    fn hold_request(table: TableRef, id: EntityId) -> HoldRequest {
+        ScopedHold {
+            id: [1; 16], owner: [2; 32], basis: Basis::new([1; 16], 1), valid_at: Timestamp(1), expires_at: Timestamp(1_000),
+            publication: PublicationRow { table, id }, publication_written: Basis::new([1; 16], 1),
+        }
+    }
+
     #[test]
     fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
-        let hold = ScopedHold {
-            id: [1; 16], owner: [2; 32], basis: Basis::new([1; 16], 1), valid_at: Timestamp(1), expires_at: Timestamp(1_000),
-            publication_table: TableRef::new("public", "docs"), publication_id: rtdb_types::EntityId::Integer(1),
-            publication_written: Basis::new([1; 16], 1),
-        };
+        let docs = TableRef::new("public", "docs");
+        let (catalog, key) = (crate::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_types::IidKey::for_tests());
+        let addresses = Addresses::new(&catalog, &key);
+        let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
-        let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(retain)?;
+        let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply_above(retain, Timestamp::MIN, &addresses)?;
         assert_eq!(meta.oldest_scoped_hold_floor(), Some(Timestamp(5)), "the horizon stays at or below the hold's floor");
+        assert_eq!(meta.scoped_hold([1; 16], [2; 32]).map(|hold| hold.publication), Some(PublicationAddress {
+            table: catalog.entry(&docs).unwrap().oid, iid: key.table(&docs).of(&EntityId::Integer(1)),
+        }), "the hold names its publication by oid and keyed iid");
         let release = FoldMetaEffect::ScopedHold {
             command: ScopedHoldCommand::Release { id: [1; 16], owner: [2; 32] }, observed_at: Timestamp(20), floor: Timestamp(50),
         };
         assert_eq!(meta.apply(release)?.oldest_scoped_hold_floor(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_control_record_cannot_fold_an_effect_that_names_a_row() -> Result<()> {
+        let hold = hold_request(TableRef::new("public", "docs"), EntityId::Integer(1));
+        let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
+        let refused = FoldMeta::new([1; 16]).advance(cut(1))?.apply(retain).unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
+        Ok(())
+    }
+
+    #[test]
+    fn encoded_fold_metadata_holds_no_natural_id_and_no_table_name() -> Result<()> {
+        let secrets = TableRef::new("public", "patient_secrets");
+        let publications = TableRef::new("public", "press_releases");
+        let secret = EntityId::String("patient-4711-record".into());
+        let publication = EntityId::String("release-2026-ward-b".into());
+        let catalog = crate::TableCatalog::default().with_entries_for([secrets.clone(), publications.clone()])?;
+        let key = rtdb_types::IidKey::for_tests();
+        let addresses = Addresses::new(&catalog, &key);
+        let group = [5; 16];
+        let meta = FoldMeta::new([1; 16]).advance(cut(1))?
+            .apply(FoldMetaEffect::CreateCustodyGroup { group })?
+            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
+                placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: secret.clone(), valid: rtdb_types::Interval::ALL },
+                written: Basis::new([1; 16], 1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
+                reservation: None, link_sha256: None,
+            } }, Timestamp::MIN, &addresses)?
+            .apply_above(FoldMetaEffect::ScopedHold {
+                command: ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())),
+                observed_at: Timestamp(1), floor: Timestamp::MIN,
+            }, Timestamp::MIN, &addresses)?;
+        assert!(meta.has_custody_address(&secrets, &secret, &addresses), "the folded target still matches the row it names");
+        assert!(meta.has_custody_relation(&secrets, &addresses));
+        assert!(!meta.has_custody_relation(&publications, &addresses));
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&meta, &mut encoded).unwrap();
+        let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());
+        for needle in ["patient-4711-record", "release-2026-ward-b", "patient_secrets", "press_releases"] {
+            assert!(!holds(needle), "the encoded fold metadata holds {needle}");
+        }
         Ok(())
     }
 }

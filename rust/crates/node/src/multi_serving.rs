@@ -1048,7 +1048,7 @@ impl ServingDriver for MultiServing {
                 meta.require_local_custody()?;
                 if meta.has_visibility_history() || cut.incarnation() != self.incarnation
                     || meta.has_custody_groups() && (request.tables.is_empty()
-                        || request.tables.iter().any(|table| meta.has_custody_relation(table)))
+                        || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
                 {
                     return Err(workload::denied());
                 }

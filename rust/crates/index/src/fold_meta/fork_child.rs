@@ -114,7 +114,7 @@ mod tests {
 
     use super::*;
     use crate::fold_meta::ForkCap;
-    use crate::fold_meta::{BranchTable, CustodyGroupAt, CustodyOccurrence, CustodyTarget, FoldMetaEffect};
+    use crate::fold_meta::{Addresses, BranchTable, CustodyGroupAt, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
@@ -130,15 +130,18 @@ mod tests {
 
     fn parent() -> Result<FoldMeta> {
         let table = TableRef::new("public", "docs");
+        let secrets = TableRef::new("public", "secrets");
+        let catalog = crate::TableCatalog::default().with_entries_for([secrets.clone()])?;
+        let key = rtdb_types::IidKey::for_tests();
         FoldMeta::new(PARENT).advance(timed(1, 100))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { generation: 1, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [6; 16] })?
-            .apply(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: CustodyOccurrence {
-                placement_id: PLACEMENT, target: CustodyTarget { table: TableRef::new("public", "secrets"), id: EntityId::Integer(1), valid: Interval::ALL },
+            .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: PlacedOccurrence {
+                placement_id: PLACEMENT, target: CustodyTarget { table: secrets, id: EntityId::Integer(1), valid: Interval::ALL },
                 written: Basis::new(PARENT, 1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
                 reservation: None, link_sha256: None,
-            } })?
+            } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?
             .advance(timed(2, 200))?
             .apply(FoldMetaEffect::Define { table, definition: BranchTable { generation: 2, ..BranchTable::default() } })?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?

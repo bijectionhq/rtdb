@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Result,
+    Anomaly, AnomalyCategory, Result,
     rtdb_v1::{
         Basis, DependentCustodyReceipt, DependentKeyCustody, DependentKeyTerminal, ManagedCheckpointReservation,
         NativeCheckpointCustody, NativeCheckpointMember, NativeCustodyFence, NativeDependentCustodyDisposition,
@@ -44,19 +44,8 @@ impl FoldMeta {
         };
         let mut contributors = BTreeMap::new();
         let mut selected = read.occurrence;
-        let mut address_bytes = 64_usize * 1024;
         loop {
             let (original, occurrence) = self.custody_read_occurrence(cut, scope.group, selected)?;
-            let target = &occurrence.target;
-            let id_bytes = match &target.id {
-                EntityId::String(id) => id.len(),
-                EntityId::Keyword(id) => id.as_str().len(),
-                EntityId::Binary(id) => id.len(),
-                EntityId::Integer(_) | EntityId::Uuid(_) => 16,
-            };
-            address_bytes = address_bytes
-                .checked_sub(id_bytes + target.table.schema.len() + target.table.table.len())
-                .ok_or_else(dependent_conflict)?;
             if contributors.len() == 32 || contributors.insert(selected, occurrence).is_some()
                 || !enrollment.members.iter().any(|member| {
                     member.native.placement == occurrence.placement_id

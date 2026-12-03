@@ -3,9 +3,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 pub use rtdb_index::fold_meta::{
     BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyPayload, CustodyRelease, CustodyReservation,
-    CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount,
-    IndexDefinition, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind,
-    ScopedHoldCommand,
+    CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest,
+    IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration,
+    RankedIndexDefinition, RankedIndexKind, ScopedHoldCommand,
 };
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
 use rtdb_index::store::{
@@ -411,10 +411,10 @@ pub enum Op {
     DropBranch { branch: String },
     CreateCustodyGroup { group: CustodyGroupId },
     RevokeCustodyGroup { group: CustodyGroupId, inventory_sha256: [u8; 32] },
-    ReserveCustodyPlacement { group: CustodyGroupId, reservation: CustodyReservation },
+    ReserveCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
     PlaceCustodyRow { table: TableRef, row: Row, placement: CustodyPlacement },
     /// A reviewed placement reads its source on a review branch: retired with branches.
-    ReserveReviewedCustodyPlacement { group: CustodyGroupId, reservation: CustodyReservation },
+    ReserveReviewedCustodyPlacement { group: CustodyGroupId, reservation: ReservationRequest },
     LandCustodyBranch { branch: String, placements: Vec<ReviewedCustodyPlacement> },
     ScopedHold(ScopedHoldCommand),
     /// `rtdb.store.v1.Append`'s writes and window: the request's only operation,

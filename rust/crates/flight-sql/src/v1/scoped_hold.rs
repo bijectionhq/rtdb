@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use rtdb_node::{
     Database, DatabaseAccess,
-    serving::{ServingDriver, ServingScope},
+    serving::{ServingDriver, ServingScope, cut, scoped_hold_publication},
 };
-use rtdb_tx::transact::{Outcome, ScopedHoldCommand, Transact};
+use rtdb_tx::transact::{HoldRequest, Outcome, PublicationRow, ScopedHoldCommand, Transact};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::Deserialize;
 use tonic::Status;
@@ -83,15 +83,16 @@ impl Service {
                         !schema.is_empty() && !table.is_empty() && !table.contains('.')
                     })
                     .ok_or_else(|| error::incorrect("The publication needs a qualified table"))?;
-                let command = ScopedHoldCommand::Retain(rtdb_node::serving::ScopedHold {
+                let command = ScopedHoldCommand::Retain(HoldRequest {
                     id: hold_id,
                     owner: scope.receipt_namespace,
                     basis: Basis::from_bytes(&basis).map_err(error::anomaly)?,
                     valid_at: Timestamp(valid_at_micros),
                     expires_at: Timestamp(expires_at_micros),
-                    publication_table: TableRef::new(schema, table),
-                    publication_id: EntityId::from_handle_bytes(&publication.row_id)
-                        .map_err(error::anomaly)?,
+                    publication: PublicationRow {
+                        table: TableRef::new(schema, table),
+                        id: EntityId::from_handle_bytes(&publication.row_id).map_err(error::anomaly)?,
+                    },
                     publication_written: Basis::from_bytes(&publication.written_basis)
                         .map_err(error::anomaly)?,
                 });
@@ -151,17 +152,18 @@ impl Service {
         handle: &[u8],
     ) -> Result<rtdb_node::serving::ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let index = driver
+        let head = driver
             .current_custody(&call.cancellation)
             .await
             .map_err(error::anomaly)?;
-        let hold = index
-            .open_scoped_hold(
-                id,
-                scope.receipt_namespace,
-                &scope.labels,
-                self.0.node.now(),
-            )
+        let held = head.meta.scoped_hold(id, scope.receipt_namespace).ok_or_else(hold_unavailable)?;
+        let at = cut::exact(&head, database.storage(), held.basis).await.map_err(|_| hold_unavailable())?;
+        let publication = scoped_hold_publication(&head, database.storage(), held, at, &scope.labels)
+            .await
+            .map_err(|_| hold_unavailable())?;
+        let hold = head
+            .meta
+            .open_scoped_hold(id, scope.receipt_namespace, self.0.node.now(), publication.as_ref())
             .map_err(|_| hold_unavailable())?;
         self.check_attachment(call, database)?;
         Ok(hold.clone())

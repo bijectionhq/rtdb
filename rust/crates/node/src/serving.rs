@@ -37,8 +37,8 @@ pub mod ranked_ivf;
 mod store_changes;
 mod store_watch_window;
 mod visibility;
-pub use custody::CustodyScan;
-pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
+pub use custody::{CustodyScan, custody_target_row};
+pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY, scoped_hold_publication};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 

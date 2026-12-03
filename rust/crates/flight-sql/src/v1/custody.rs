@@ -455,7 +455,7 @@ impl Service {
             for &(group, commitment) in &contributors {
                 let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
                 let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-                inventory.contributors.push(confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?);
+                inventory.contributors.push(confirmed_occurrence(call, driver, head, database, group, original, occurrence, written_at).await?);
             }
         }
         let proof = CustodyReadProof {
@@ -548,7 +548,7 @@ impl Service {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
             let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-            let evidence = confirmed_occurrence(call, driver, group, original, occurrence, written_at).await?;
+            let evidence = confirmed_occurrence(call, driver, head, database, group, original, occurrence, written_at).await?;
             // Include the repeated field tag and length prefix.
             let evidence_length = evidence.encoded_len();
             encoded_length += 1 + prost::length_delimiter_len(evidence_length) + evidence_length;
@@ -915,8 +915,9 @@ impl Service {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn confirmed_occurrence(
-    call: &Call, driver: &dyn ServingDriver, group: CustodyGroupId,
+    call: &Call, driver: &dyn ServingDriver, head: &rtdb_index::head::HeadState, database: &Database, group: CustodyGroupId,
     original: [u8; 32], occurrence: &CustodyOccurrence, written_at: Timestamp,
 ) -> Result<proto::CustodyReadContributor, Status> {
     let receipt = driver.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
@@ -926,13 +927,15 @@ async fn confirmed_occurrence(
     {
         return Err(unavailable());
     }
-    let target = &occurrence.target;
+    let (table, id) = rtdb_node::serving::custody_target_row(head, database.storage(), group, occurrence)
+        .await.map_err(|_| unavailable())?;
+    let valid = occurrence.target.valid;
     Ok(proto::CustodyReadContributor {
         group: group.to_vec(), original: original.to_vec(), occurrence: occurrence.commitment(group).to_vec(),
         receipt_key: receipt.key, written_basis: Some(receipt.basis.into()), system_time_micros: receipt.system_time.0,
-        table: format!("{}.{}", target.table.schema, target.table.table), row_id: target.id.handle_bytes(),
-        valid_from_micros: target.valid.lower().0, valid_to_micros: target.valid.upper().0,
-        carrier_sha256: occurrence.carrier_sha256.to_vec(), branch: target.branch.clone(), ordinal: occurrence.ordinal,
+        table: format!("{}.{}", table.schema, table.table), row_id: id.handle_bytes(),
+        valid_from_micros: valid.lower().0, valid_to_micros: valid.upper().0,
+        carrier_sha256: occurrence.carrier_sha256.to_vec(), branch: Default::default(), ordinal: occurrence.ordinal,
         placement_id: occurrence.placement_id.to_vec(), reservation_sha256: occurrence.reservation.map(|digest| digest.to_vec()),
         link_sha256: occurrence.link_sha256.map(|digest| digest.to_vec()),
     })

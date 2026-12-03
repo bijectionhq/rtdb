@@ -1,7 +1,7 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
 use super::candidate::Candidate;
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::data::StoredEvent;
 
 use super::holder::{Cut, Effect, FoldMetaEffect};
 use super::state::{Input, Rows, View};
@@ -207,7 +207,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     } else if let Some(command) = hold {
         let labels = scope.ok_or_else(invalid_scoped_hold)?;
         let publication = scoped_publication(view, command, labels)?;
-        view.meta().check_scoped_hold(command, now, publication.as_ref(), view.head.snapshot.iid_key()).map(|()| {
+        view.meta().check_scoped_hold(command, now, publication.as_ref(), &view.head.snapshot.addresses()).map(|()| {
             let floor = view.head.catalog.fold().read_floor();
             (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now, floor })])
         })
@@ -502,19 +502,12 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
 /// A retained hold's publication row as the scope sees it at the hold's basis and valid time.
 fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &LabelScope) -> Result<Option<StoredEvent>> {
     let ScopedHoldCommand::Retain(hold) = command else { return Ok(None); };
-    let table = &hold.publication_table;
+    let table = &hold.publication.table;
     let cut = view.exact(hold.basis)?;
     let Some(visibility) = view.meta().definition_at(table, cut.system_time)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let events = rtdb_index::store::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication_id))?;
-    let version = events.iter()
-        .filter(|event| event.system_from <= cut.system_time)
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .find(|event| event.valid_time.contains(hold.valid_at));
-    Ok(version.filter(|event| match &event.operation {
-        StoredOperation::Put(cells) => visibility.label(cells).is_some_and(|label| labels.read.contains(label)),
-        _ => false,
-    }).cloned())
+    let events = rtdb_index::store::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
+    Ok(hold.publication_version(events, cut.system_time, &visibility, labels).cloned())
 }

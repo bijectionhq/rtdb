@@ -31,6 +31,10 @@ pub(super) struct Candidate<'a> {
     sizes: BTreeMap<rtdb_index::store::sizes::SizeBucket, rtdb_index::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_index::fold_meta::CountedGroup, rtdb_index::fold_meta::GroupCount>,
+    /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
+    /// does not hold yet, assigned as the arm first names it.
+    /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
+    provisional: Option<rtdb_index::TableCatalog>,
 }
 
 impl Rows for Candidate<'_> {
@@ -89,6 +93,7 @@ impl<'a> Candidate<'a> {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
+            provisional: None,
         })
     }
 
@@ -103,9 +108,27 @@ impl<'a> Candidate<'a> {
     }
 
     fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor())?;
+        if let Some(table) = effect.addressed_table() { self.provision(table)?; }
+        let snapshot = &self.view.head.snapshot;
+        let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
+        let addresses = rtdb_index::fold_meta::Addresses::new(catalog, snapshot.iid_key());
+        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
+    }
+
+    fn provision(&mut self, table: &TableRef) -> Result<()> {
+        let snapshot = &self.view.head.snapshot;
+        let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
+        if catalog.entry(table).is_none() {
+            self.provisional = Some(catalog.with_entries_for([table.clone()])?);
+        }
+        Ok(())
+    }
+
+    fn addresses(&self) -> rtdb_index::fold_meta::Addresses<'_> {
+        let snapshot = &self.view.head.snapshot;
+        rtdb_index::fold_meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.iid_key())
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {
@@ -184,7 +207,9 @@ impl<'a> Candidate<'a> {
                 }
                 Op::ReserveCustodyPlacement { group, reservation } => {
                     self.require_unrestricted()?;
-                    if self.meta.check_custody_reservation(*group, reservation)? {
+                    self.provision(&reservation.target.table)?;
+                    let addressed = reservation.clone().address(&self.addresses())?;
+                    if self.meta.check_custody_reservation(*group, &addressed)? {
                         self.write_definition(&reservation.target.table)?;
                         self.push_meta(FoldMetaEffect::ReserveCustodyPlacement { group: *group, reservation: reservation.clone() })?;
                     }
@@ -223,7 +248,7 @@ impl<'a> Candidate<'a> {
         let (Some(group), Some(payload), Some(commitments)) = (row.custody_group, &row.custody_payload, placement.commitments) else {
             return Err(Anomaly::incorrect("rtdb/custody-placement", "Custody placement requires a sealed carrier and its commitments"));
         };
-        let occurrence = CustodyOccurrence {
+        let occurrence = PlacedOccurrence {
             placement_id: placement.placement_id,
             target: CustodyTarget { table: table.clone(), id: row.id.clone(), valid },
             written: self.cut.basis,
