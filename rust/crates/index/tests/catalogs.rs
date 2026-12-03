@@ -139,7 +139,7 @@ fn a_trie_keeps_the_first_artefact_per_definition_version_and_unknown_tries_take
 fn removing_an_artefact_drops_its_record_whatever_its_stats_and_leaves_the_rest() {
     let key: rtdb_format::keys::TrieKey = "l01-rc-b00".parse().unwrap();
     let recorded = apply(&[("l01-rc-b00", 30)]).with_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 1)), (key.clone(), artefact(BODY, 2, 2))]);
-    let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 7)), (key.clone(), artefact("title", 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact(BODY, 2, 2))]);
+    let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 7)), (key.clone(), artefact(BODY + 1, 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact(BODY, 2, 2))]);
     assert_eq!(removed.all_tries(&table())[0].artefacts, vec![artefact(BODY, 2, 2)]);
     assert_eq!(removed.without_artefacts(&table(), [(key, artefact(BODY, 1, 1))]).all_tries(&table()), removed.all_tries(&table()), "removing an absent record changes nothing");
 }

@@ -302,6 +302,7 @@ mod tests {
 
     #[test]
     fn published_runs_keep_the_directory_covering_them_whatever_order_their_files_arrive_in() {
+        let definition = ArtefactId::new(16_390, "searchf16");
         let directory = |runs: &[u8]| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(Vec::new()), runs: Some(runs.len() as i64),
             run_set: Some(term_directory::run_set(runs.iter().map(|&id| [id; 32])).to_vec()) };
@@ -313,12 +314,13 @@ mod tests {
             let roots = if later_first { vec![current.clone(), stale] } else { vec![stale, current.clone()] };
             search.install_published_directories(roots, Timestamp(1));
             assert_eq!(search.active().count(), 2);
-            assert_eq!(search.term_directory("searchf16", 20), Some(&current));
+            assert_eq!(search.term_directory(&definition, 20), Some(&current));
         }
     }
 
     #[test]
     fn directory_publication_compares_the_root_and_active_inputs_and_survives_checkpoint_recovery() {
+        let definition = ArtefactId::new(16_390, "searchf16");
         let empty_root = |runs| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(Vec::new()), runs: Some(runs), run_set: None };
         let update = |run: SearchRun, replaces, root, basis: [u8; 32]| SearchRunChange {
@@ -336,7 +338,7 @@ mod tests {
         let replacement = |expected| update(merged.clone(), vec![vec![1; 32], vec![2; 32]], empty_root(1), expected);
         assert!(!search.publish(replacement(first), Timestamp(3)));
         assert_eq!(search.active().collect::<Vec<_>>(), [&a, &b]);
-        assert_eq!(search.term_directory("searchf16", 20), Some(&empty_root(2)));
+        assert_eq!(search.term_directory(&definition, 20), Some(&empty_root(2)));
         let second = term_directory::publication_basis(Some(&empty_root(2)), [[2; 32], [1; 32]]);
         let rebuilt_page = rtdb_format::cow_tree::RootRef::legacy(
             rtdb_format::cow_tree::PageDigest([42; 32]),
@@ -351,17 +353,18 @@ mod tests {
         assert!(search.publish(replacement(repaired), Timestamp(4)));
         assert!(search.publish(replacement(repaired), Timestamp(4)));
         assert_eq!(search.active().collect::<Vec<_>>(), [&merged]);
-        assert_eq!(before_merge.term_directory("searchf16", 20), Some(&empty_root(2)));
+        assert_eq!(before_merge.term_directory(&definition, 20), Some(&empty_root(2)));
         let retired: Vec<_> = search.retired().cloned().collect();
         let mut reopened = SearchManifest::load(&[merged], &retired).unwrap();
         reopened.load_term_directories(&[empty_root(1)], &[], Timestamp(5)).unwrap();
-        assert_eq!(reopened.term_directory("searchf16", 20), Some(&empty_root(1)));
+        assert_eq!(reopened.term_directory(&definition, 20), Some(&empty_root(1)));
         assert!(reopened.publish(SearchRunChange { run: Some(run(4, &[2])), ..Default::default() }, Timestamp(5)));
-        assert!(reopened.term_directory("searchf16", 20).is_none());
+        assert!(reopened.term_directory(&definition, 20).is_none());
     }
 
     #[test]
     fn a_replaced_term_directory_with_pages_is_retired_at_the_replacing_time_until_released() {
+        let definition = ArtefactId::new(16_390, "searchf16");
         let paged = |digest: u8, runs| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(rtdb_format::cow_tree::RootRef::legacy(
                 rtdb_format::cow_tree::PageDigest([digest; 32]), 4096, 0, 1.0f64.to_be_bytes().to_vec(),
@@ -388,7 +391,7 @@ mod tests {
 
         let mut stale = SearchManifest::load(&[a], &[]).unwrap();
         stale.load_term_directories(&[paged(8, 2)], &[], Timestamp(30)).unwrap();
-        assert!(stale.term_directory("searchf16", 20).is_none());
+        assert!(stale.term_directory(&definition, 20).is_none());
         assert_eq!(stale.retired_term_directories().cloned().collect::<Vec<_>>(),
             [RetiredTermDirectory { root: Some(paged(8, 2)), superseded_at: Some(30) }]);
     }
