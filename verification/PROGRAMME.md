@@ -101,6 +101,12 @@ The [settlement audit](rtdb/evidence/W0-W10-settlement-consumers.md) covers the 
 The turnover model keeps admitted I/O protected when a successor installs.
 Under its fairness premises, an object that stays unreachable is eventually settled and removed. [RTDBReclaim turnover configuration](tla/RTDBReclaim-turnover.cfg)
 
+The Multi head-register cutover removes root leases from its collector and serving paths.
+Flight and Pgwire restart a missing-file attempt before delivery with a bounded retry count, and a missing file after delivery returns `rtdb/root-collected`.
+Fixed-basis requests still need exact re-admission at their original cut and query clock after collection, including a resumed page or an explicit SQL transaction.
+The G6 gate must account for an already admitted attempt that could previously finish under a root hold and now returns a retryable failure.
+The timed erasure refusal remains a distinct outcome. [Root lease cutover](https://github.com/bijectionhq/rtdb/commit/253649cfbc689fff037690079dc23f52a8663e47) · [Flight retry](../rust/crates/flight-sql/src/v1/query.rs) · [Pgwire retry](https://github.com/bijectionhq/rtdb/commit/cc12f75a1d61c0e4f507825906211b31b633f1b0)
+
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.
 The earlier standalone proof covered the strict provider deadline.
@@ -473,6 +479,8 @@ The pin re-enables the successor-writer mirror tests and still needs a clean nat
 The new optional segment probe refuses a terminal head; its older quorum fallback carries the head and mask watermark but drops the same observation's terminal flag.
 A same-position `End` needs to refuse through both the mirror and confirmed paths.
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+The fresh-read cutover removed the previous holder-side adapter cut helper.
+The adapter still needs a live authenticated held-cut path through the segment or Cold-head observation. [Fresh-read cutover](https://github.com/bijectionhq/rtdb/commit/32e0604d2ae3c44c4271182b6e66ac8eb2e02c25) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
