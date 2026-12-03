@@ -40,9 +40,13 @@ private def controlStops (trace : FramedWholeCell) (scopedStreams : List Nat)
   let node ← row.getObjValAs? Nat "node"
   let effects ← (← row.getObjVal? "effects").getArr?
   let mut stops := []
+  let mut demoted := false
   for (effect, index) in effects.toList.zipIdx do
     let kind ← effect.getObjValAs? String "kind"
-    if kind == "stop" || kind == "release" then
+    match kind with
+    | "demote" => demoted := true
+    | "serve" => demoted := false
+    | "stop" | "release" =>
       match effect.getObjVal? "cause" with
       | .ok cause =>
         if (← cause.getObjValAs? String "kind") == "control" then
@@ -52,10 +56,12 @@ private def controlStops (trace : FramedWholeCell) (scopedStreams : List Nat)
           stops := ⟨node, sequence, index, source⟩ :: stops
       | .error reason =>
         unless trace.format == .v3 && kind == "release" do throw reason
+        unless demoted do throw "scoped Release requires preceding demotion"
         let epoch ← effect.getObjValAs? Nat "epoch"
         let target ← effect.getObjValAs? (Option Nat) "to"
         unless ← trace.body.anyM (matchesRelease scopedStreams sequence index epoch target) do
           throw "scoped release effect has no matching keeper call"
+    | _ => pure ()
   return stops.reverse
 
 def traceControlPlaneStops (input : String) : Except String (List ControlPlaneStop) := do
@@ -92,7 +98,9 @@ private def scopedReleaseTrace : String := r#"{"kind":"start","version":3,"seed"
   | _ => throw (IO.userError "a stop that cites itself was accepted")
 
 #eval show IO Unit from do
-  for input in [scopedReleaseTrace, scopedReleaseTrace.replace "\"to\":2" "\"to\":null"] do
+  let afterApply := scopedReleaseTrace.replace
+    r#""event":{"kind":"release","to":2,"retire":false}"# r#""event":{"kind":"applied","through":5}"#
+  for input in [scopedReleaseTrace, scopedReleaseTrace.replace "\"to\":2" "\"to\":null", afterApply] do
     match traceControlPlaneStops input with
     | .ok [] => pure ()
     | _ => throw (IO.userError "a scoped Release invocation was treated as a control-plane stop")
@@ -108,5 +116,14 @@ private def scopedReleaseTrace : String := r#"{"kind":"start","version":3,"seed"
   match traceControlPlaneStops (scopedReleaseTrace.replace "\"version\":3" "\"version\":2") with
   | .error _ => pure ()
   | _ => throw (IO.userError "a version 2 release effect without a cause was accepted")
+
+#eval show IO Unit from do
+  let missing := scopedReleaseTrace.replace r#"{"kind":"demote"},"# r#"{"kind":"ack"},"#
+  let resumed := (scopedReleaseTrace.replace r#"{"kind":"demote"},"# r#"{"kind":"demote"},{"kind":"serve"},"#)
+    |>.replace "\"request\":[2,1]" "\"request\":[2,2]"
+  for input in [missing, resumed] do
+    match traceControlPlaneStops input with
+    | .error "scoped Release requires preceding demotion" => pure ()
+    | _ => throw (IO.userError "a scoped Release without an effective demotion was accepted")
 
 end RTDB.System.Sim
