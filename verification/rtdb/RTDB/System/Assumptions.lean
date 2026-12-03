@@ -202,6 +202,7 @@ structure KafkaConfig where
   retention : KafkaRetention
   rackDiverseIsr : Bool
   flushMessages : Option Nat
+  /-- Effective milliseconds through the slowest assigned broker’s scheduler. -/
   flushMillis : Option Nat
   deriving DecidableEq
 
